@@ -1,0 +1,16 @@
+{
+  "name": "@persona-agent/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@persona-agent/contracts": "workspace:*"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@persona-agent/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@persona-agent/contracts": "workspace:*",
+    "@persona-agent/db": "workspace:*",
+    "@persona-agent/persona-core": "workspace:*"
+  }
+}

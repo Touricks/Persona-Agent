@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "baseUrl": ".",
+    "paths": {
+      "@persona-agent/contracts": ["packages/contracts/src/index.ts"],
+      "@persona-agent/contracts/*": ["packages/contracts/src/*"],
+      "@persona-agent/db": ["packages/db/src/index.ts"],
+      "@persona-agent/db/*": ["packages/db/src/*"],
+      "@persona-agent/persona-core": ["packages/persona-core/src/index.ts"],
+      "@persona-agent/persona-core/*": ["packages/persona-core/src/*"],
+      "@persona-agent/ui": ["packages/ui/src/index.ts"],
+      "@persona-agent/ui/*": ["packages/ui/src/*"]
+    }
+  }
+}
