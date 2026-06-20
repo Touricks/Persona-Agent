@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { Button } from "@mui/material";
+
 export default function HomePage() {
   return (
     <main className="page">
@@ -7,6 +10,9 @@ export default function HomePage() {
         <p className="lede">
           上传真实对话，绑定说话人，审查态度卡片，再把学习对象的判断方式迁移到当前问题。
         </p>
+        <Button LinkComponent={Link} href="/workspaces/new" sx={{ mt: 3 }} variant="contained">
+          Open workspace
+        </Button>
       </section>
 
       <section className="workflow" aria-label="MVP workflow">

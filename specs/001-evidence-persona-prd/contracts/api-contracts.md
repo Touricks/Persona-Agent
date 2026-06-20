@@ -82,7 +82,14 @@ Response:
 ```json
 {
   "workspaceId": "ws_...",
-  "workflowStatus": "workspace_draft"
+  "workflowStatus": "workspace_draft",
+  "orientationAssumptions": {
+    "selfOrientation": "optional user-provided assumption",
+    "targetOrientation": "optional user-provided assumption",
+    "orientationNotes": "optional free text",
+    "assumptionLabel": "user_provided_assumption",
+    "evidenceOverrideAllowed": false
+  }
 }
 ```
 
@@ -326,75 +333,71 @@ Response:
 
 ### Get Memory Document
 
-`GET /api/workspaces/{workspaceId}/memory-document`
+`GET /api/workspaces/{workspaceId}/memory/document`
 
 Response:
 
 ```json
 {
-  "memoryDocumentId": "memdoc_...",
-  "currentVersionId": "memver_...",
-  "versionNumber": 3,
-  "markdownBody": "# Memory Document\n\n## Judgment Patterns\n...",
+  "workflowStatus": "memory_ready",
+  "indexerMode": "noop",
+  "document": {
+    "id": "memdoc_...",
+    "workspaceId": "ws_...",
+    "currentVersionId": "memver_...",
+    "status": "active",
+    "createdAt": "2026-06-20T10:00:00.000Z",
+    "updatedAt": "2026-06-20T10:00:00.000Z"
+  },
+  "version": {
+    "id": "memver_...",
+    "workspaceId": "ws_...",
+    "memoryDocumentId": "memdoc_...",
+    "renderedMarkdown": "# Memory Document\n\n## Judgment Patterns\n...",
+    "entryIds": ["mem_..."],
+    "createdAt": "2026-06-20T10:00:00.000Z"
+  },
   "entries": [
     {
       "id": "mem_...",
+      "workspaceId": "ws_...",
       "kind": "correction",
-      "title": "Avoid overstating weak patterns",
-      "body": "Frame this as bounded guidance unless direct evidence is cited.",
       "status": "active",
+      "content": "Frame this as bounded guidance unless direct evidence is cited.",
+      "sourceRefs": [{ "type": "correction_guidance", "id": "corr_..." }],
       "confidence": 0.82,
-      "sourceAttitudeCardIds": ["card_..."],
-      "sourceEvidenceSpanIds": ["ev_..."],
-      "sourceFeedbackEventIds": ["fb_..."],
-      "sourceCorrectionGuidanceIds": ["corr_..."],
-      "sourceEvidenceGapIds": [],
       "embeddingText": "Avoid overstating weak patterns...",
-      "graphHints": []
-    }
-  ],
-  "workflowStatus": "memory_ready"
-}
-```
-
-### List Memory Document Versions
-
-`GET /api/workspaces/{workspaceId}/memory-document/versions`
-
-Response:
-
-```json
-{
-  "versions": [
-    {
-      "versionId": "memver_...",
-      "versionNumber": 3,
-      "sourcePatchApplicationId": "mempatch_...",
-      "createdAt": "2026-06-20T10:00:00.000Z"
+      "graphHints": [],
+      "createdAt": "2026-06-20T10:00:00.000Z",
+      "updatedAt": "2026-06-20T10:00:00.000Z"
     }
   ]
 }
 ```
 
-### Revoke Memory Entry
+### List Evidence Gaps
 
-`PATCH /api/workspaces/{workspaceId}/memory-entries/{entryId}`
-
-Request:
-
-```json
-{
-  "status": "revoked"
-}
-```
+`GET /api/workspaces/{workspaceId}/evidence-gaps`
 
 Response:
 
 ```json
 {
-  "entryId": "mem_...",
-  "status": "revoked",
-  "memoryWriteJobId": "job_..."
+  "workspaceId": "ws_...",
+  "gaps": [
+    {
+      "id": "gap_...",
+      "workspaceId": "ws_...",
+      "questionId": "q_...",
+      "questionText": "What will the weather be tomorrow?",
+      "normalizedQuestion": "what will the weather be tomorrow",
+      "answerMode": "no_answer",
+      "status": "open",
+      "similarQuestionCount": 2,
+      "createdAt": "2026-06-20T10:00:00.000Z",
+      "updatedAt": "2026-06-20T10:00:00.000Z"
+    }
+  ]
 }
 ```
 

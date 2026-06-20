@@ -84,6 +84,31 @@ pnpm --filter @persona-agent/worker typecheck
 - Memory Document entries are source-linked, versioned, and auditable in `/test`.
 - The P0 MemoryIndexer runs as no-op and does not require Qdrant or Neo4j.
 
+## Implementation Validation Notes
+
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, and focused Playwright flows are
+  the source validation gates for this local MVP shell.
+- Browser validation uses `/test/workspaces/{workspaceId}/cards`,
+  `/corrections`, `/memory`, and `/evidence-gaps` audit pages for tester-facing
+  review loops.
+- The current web demo keeps workspace creation local to the Next.js demo shell,
+  while API contracts and integration tests validate the same orientation
+  assumption and evidence-gap shapes.
+- Evidence gap recording is deterministic for `no_answer` outputs and aggregates
+  similar questions by normalized text. Gaps are not converted into attitude
+  cards or Memory Entries unless a later explicit memory-writing task consumes
+  them with source references.
+
+## Accepted Deviations And Follow-Ups
+
+- The P0 MemoryIndexer is intentionally `noop`; vector and graph indexing remain
+  future integration work.
+- `/test` audit pages use static representative data for UI contract validation;
+  API behavior is covered separately by Vitest integration tests.
+- Playwright can be run through `pnpm test:e2e`; if the web server is already
+  managed manually, direct `pnpm exec playwright test ... --pass-with-no-tests`
+  is also valid.
+
 ## Artifact References
 
 - Feature spec: `specs/001-evidence-persona-prd/spec.md`

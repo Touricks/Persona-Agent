@@ -67,8 +67,8 @@
 
 - [X] T032 [P] [US1] Add workspace and upload contract tests in tests/contract/workspace-import.contract.test.ts
 - [X] T033 [P] [US1] Add timeline normalization unit tests in tests/unit/timeline-normalization.test.ts
-- [ ] T034 [P] [US1] Add role-binding integration test in tests/integration/role-binding.integration.test.ts
-- [ ] T035 [P] [US1] Add upload-to-binding Playwright flow in tests/e2e/us1-import-bind.spec.ts
+- [X] T034 [P] [US1] Add role-binding integration test in tests/integration/role-binding.integration.test.ts
+- [X] T035 [P] [US1] Add upload-to-binding Playwright flow in tests/e2e/us1-import-bind.spec.ts
 
 ### Implementation for User Story 1
 
@@ -76,21 +76,21 @@
 - [X] T037 [P] [US1] Create source document and timeline contract schemas in packages/contracts/src/source-documents.ts
 - [X] T038 [P] [US1] Create speaker binding contract schemas in packages/contracts/src/speaker-bindings.ts
 - [X] T039 [US1] Export US1 contracts from packages/contracts/src/index.ts
-- [ ] T040 [P] [US1] Create workspace, source document, timeline, and speaker binding Drizzle schemas in packages/db/src/schema/workspaces.ts
-- [ ] T041 [US1] Create workspace repository in packages/db/src/repositories/workspaces.ts
-- [ ] T042 [US1] Create source document and timeline repository in packages/db/src/repositories/source-documents.ts
-- [ ] T043 [US1] Create speaker binding repository in packages/db/src/repositories/speaker-bindings.ts
+- [X] T040 [P] [US1] Create workspace, source document, timeline, and speaker binding Drizzle schemas in packages/db/src/schema/workspaces.ts
+- [X] T041 [US1] Create workspace repository in packages/db/src/repositories/workspaces.ts
+- [X] T042 [US1] Create source document and timeline repository in packages/db/src/repositories/source-documents.ts
+- [X] T043 [US1] Create speaker binding repository in packages/db/src/repositories/speaker-bindings.ts
 - [X] T044 [P] [US1] Implement WeChat transcript parser in packages/persona-core/src/normalization/wechat.ts
 - [X] T045 [P] [US1] Implement Feishu transcript parser in packages/persona-core/src/normalization/feishu.ts
 - [X] T046 [P] [US1] Implement meeting transcript parser in packages/persona-core/src/normalization/meeting.ts
 - [X] T047 [US1] Implement speaker-neutral canonical timeline policy in packages/persona-core/src/normalization/canonical-timeline.ts
-- [ ] T048 [US1] Implement timeline normalization worker job in apps/worker/src/jobs/normalize-timeline.ts
-- [ ] T049 [US1] Implement workspace, upload, timeline, and binding API routes in apps/api/src/modules/workspaces/router.ts
-- [ ] T050 [US1] Implement workspace, upload, timeline, and binding API service in apps/api/src/modules/workspaces/service.ts
-- [ ] T051 [P] [US1] Create workspace setup MUI form in apps/web/app/workspaces/new/page.tsx
-- [ ] T052 [P] [US1] Create upload and timeline review MUI components in packages/ui/src/workflow/UploadTimelineReview.tsx
-- [ ] T053 [P] [US1] Create speaker binding MUI component in packages/ui/src/workflow/SpeakerBindingForm.tsx
-- [ ] T054 [US1] Create workspace flow page with upload, timeline, and binding states in apps/web/app/workspaces/[workspaceId]/page.tsx
+- [X] T048 [US1] Implement timeline normalization worker job in apps/worker/src/jobs/normalize-timeline.ts
+- [X] T049 [US1] Implement workspace, upload, timeline, and binding API routes in apps/api/src/modules/workspaces/router.ts
+- [X] T050 [US1] Implement workspace, upload, timeline, and binding API service in apps/api/src/modules/workspaces/service.ts
+- [X] T051 [P] [US1] Create workspace setup MUI form in apps/web/app/workspaces/new/page.tsx
+- [X] T052 [P] [US1] Create upload and timeline review MUI components in packages/ui/src/workflow/UploadTimelineReview.tsx
+- [X] T053 [P] [US1] Create speaker binding MUI component in packages/ui/src/workflow/SpeakerBindingForm.tsx
+- [X] T054 [US1] Create workspace flow page with upload, timeline, and binding states in apps/web/app/workspaces/[workspaceId]/page.tsx
 
 **Checkpoint**: User Story 1 is independently demoable and blocks answer generation until binding is complete.
 
@@ -104,26 +104,26 @@
 
 ### Tests for User Story 2
 
-- [ ] T055 [P] [US2] Add attitude card extraction contract tests in tests/contract/attitude-cards.contract.test.ts
-- [ ] T056 [P] [US2] Add learned pattern summary unit tests in tests/unit/learned-pattern-summary.test.ts
-- [ ] T057 [P] [US2] Add standard summary UI Playwright flow in tests/e2e/us2-learned-summary.spec.ts
+- [X] T055 [P] [US2] Add attitude card extraction contract tests in tests/contract/attitude-cards.contract.test.ts
+- [X] T056 [P] [US2] Add learned pattern summary unit tests in tests/unit/learned-pattern-summary.test.ts
+- [X] T057 [P] [US2] Add standard summary UI Playwright flow in tests/e2e/us2-learned-summary.spec.ts
 
 ### Implementation for User Story 2
 
-- [ ] T058 [P] [US2] Create evidence span and attitude card contract schemas in packages/contracts/src/attitude-cards.ts
-- [ ] T059 [P] [US2] Create learned pattern summary contract schemas in packages/contracts/src/learned-patterns.ts
-- [ ] T060 [US2] Export US2 contracts from packages/contracts/src/index.ts
-- [ ] T061 [P] [US2] Create evidence span and attitude card Drizzle schemas in packages/db/src/schema/attitude-cards.ts
-- [ ] T062 [US2] Create evidence span and attitude card repositories in packages/db/src/repositories/attitude-cards.ts
-- [ ] T063 [US2] Implement evidence span segmentation policy in packages/persona-core/src/evidence/evidence-spans.ts
-- [ ] T064 [US2] Implement attitude card extraction prompt and schema helpers in packages/persona-core/src/cards/attitude-card-extraction.ts
-- [ ] T065 [US2] Implement learned pattern summary policy in packages/persona-core/src/cards/learned-pattern-summary.ts
-- [ ] T066 [US2] Implement attitude card extraction worker job in apps/worker/src/jobs/extract-attitude-cards.ts
-- [ ] T067 [US2] Implement learned pattern summary API routes in apps/api/src/modules/learned-patterns/router.ts
-- [ ] T068 [US2] Implement learned pattern summary API service in apps/api/src/modules/learned-patterns/service.ts
-- [ ] T069 [P] [US2] Create learned pattern summary MUI component in packages/ui/src/evidence/LearnedPatternSummary.tsx
-- [ ] T070 [P] [US2] Create evidence expansion drawer component in packages/ui/src/evidence/EvidenceDrawer.tsx
-- [ ] T071 [US2] Integrate learned pattern summary and disable action into apps/web/app/workspaces/[workspaceId]/page.tsx
+- [X] T058 [P] [US2] Create evidence span and attitude card contract schemas in packages/contracts/src/attitude-cards.ts
+- [X] T059 [P] [US2] Create learned pattern summary contract schemas in packages/contracts/src/learned-patterns.ts
+- [X] T060 [US2] Export US2 contracts from packages/contracts/src/index.ts
+- [X] T061 [P] [US2] Create evidence span and attitude card Drizzle schemas in packages/db/src/schema/attitude-cards.ts
+- [X] T062 [US2] Create evidence span and attitude card repositories in packages/db/src/repositories/attitude-cards.ts
+- [X] T063 [US2] Implement evidence span segmentation policy in packages/persona-core/src/evidence/evidence-spans.ts
+- [X] T064 [US2] Implement attitude card extraction prompt and schema helpers in packages/persona-core/src/cards/attitude-card-extraction.ts
+- [X] T065 [US2] Implement learned pattern summary policy in packages/persona-core/src/cards/learned-pattern-summary.ts
+- [X] T066 [US2] Implement attitude card extraction worker job in apps/worker/src/jobs/extract-attitude-cards.ts
+- [X] T067 [US2] Implement learned pattern summary API routes in apps/api/src/modules/learned-patterns/router.ts
+- [X] T068 [US2] Implement learned pattern summary API service in apps/api/src/modules/learned-patterns/service.ts
+- [X] T069 [P] [US2] Create learned pattern summary MUI component in packages/ui/src/evidence/LearnedPatternSummary.tsx
+- [X] T070 [P] [US2] Create evidence expansion drawer component in packages/ui/src/evidence/EvidenceDrawer.tsx
+- [X] T071 [US2] Integrate learned pattern summary and disable action into apps/web/app/workspaces/[workspaceId]/page.tsx
 
 **Checkpoint**: User Story 2 is independently testable from a bound workspace through standard frontend summary review.
 
@@ -137,20 +137,20 @@
 
 ### Tests for User Story 2T
 
-- [ ] T072 [P] [US2T] Add attitude card audit API integration tests in tests/integration/attitude-card-audit.integration.test.ts
-- [ ] T073 [P] [US2T] Add `/test` card audit Playwright flow in tests/e2e/us2t-card-audit.spec.ts
+- [X] T072 [P] [US2T] Add attitude card audit API integration tests in tests/integration/attitude-card-audit.integration.test.ts
+- [X] T073 [P] [US2T] Add `/test` card audit Playwright flow in tests/e2e/us2t-card-audit.spec.ts
 
 ### Implementation for User Story 2T
 
-- [ ] T074 [US2T] Extend attitude card API route for accept, edit, disable, defer, and re-enable actions in apps/api/src/modules/attitude-cards/router.ts
-- [ ] T075 [US2T] Extend attitude card API service for review status transitions in apps/api/src/modules/attitude-cards/service.ts
-- [ ] T076 [US2T] Add disabled-card exclusion repository query in packages/db/src/repositories/attitude-cards.ts
-- [ ] T077 [US2T] Implement card review state transition policy in packages/persona-core/src/cards/card-review-policy.ts
-- [ ] T078 [P] [US2T] Create attitude card audit table component in packages/ui/src/evidence/AttitudeCardAuditTable.tsx
-- [ ] T079 [P] [US2T] Create evidence span inspector component in packages/ui/src/evidence/EvidenceSpanInspector.tsx
-- [ ] T080 [P] [US2T] Create card edit dialog component in packages/ui/src/evidence/AttitudeCardEditDialog.tsx
-- [ ] T081 [US2T] Create `/test` workspace audit route in apps/web/app/test/workspaces/[workspaceId]/page.tsx
-- [ ] T082 [US2T] Add learned-summary-to-card comparison panel in apps/web/app/test/workspaces/[workspaceId]/cards/page.tsx
+- [X] T074 [US2T] Extend attitude card API route for accept, edit, disable, defer, and re-enable actions in apps/api/src/modules/attitude-cards/router.ts
+- [X] T075 [US2T] Extend attitude card API service for review status transitions in apps/api/src/modules/attitude-cards/service.ts
+- [X] T076 [US2T] Add disabled-card exclusion repository query in packages/db/src/repositories/attitude-cards.ts
+- [X] T077 [US2T] Implement card review state transition policy in packages/persona-core/src/cards/card-review-policy.ts
+- [X] T078 [P] [US2T] Create attitude card audit table component in packages/ui/src/evidence/AttitudeCardAuditTable.tsx
+- [X] T079 [P] [US2T] Create evidence span inspector component in packages/ui/src/evidence/EvidenceSpanInspector.tsx
+- [X] T080 [P] [US2T] Create card edit dialog component in packages/ui/src/evidence/AttitudeCardEditDialog.tsx
+- [X] T081 [US2T] Create `/test` workspace audit route in apps/web/app/test/workspaces/[workspaceId]/page.tsx
+- [X] T082 [US2T] Add learned-summary-to-card comparison panel in apps/web/app/test/workspaces/[workspaceId]/cards/page.tsx
 
 **Checkpoint**: User Story 2T can validate extraction quality and disabled-card behavior without changing the standard user flow.
 
@@ -164,28 +164,28 @@
 
 ### Tests for User Story 3
 
-- [ ] T083 [P] [US3] Add transfer question and answer contract tests in tests/contract/transfer-answer.contract.test.ts
-- [ ] T084 [P] [US3] Add retrieval and answer policy unit tests in tests/unit/transfer-answer-policy.test.ts
-- [ ] T085 [P] [US3] Add answer-generation integration tests in tests/integration/transfer-answer.integration.test.ts
-- [ ] T086 [P] [US3] Add standard transfer answer Playwright flow in tests/e2e/us3-transfer-answer.spec.ts
+- [X] T083 [P] [US3] Add transfer question and answer contract tests in tests/contract/transfer-answer.contract.test.ts
+- [X] T084 [P] [US3] Add retrieval and answer policy unit tests in tests/unit/transfer-answer-policy.test.ts
+- [X] T085 [P] [US3] Add answer-generation integration tests in tests/integration/transfer-answer.integration.test.ts
+- [X] T086 [P] [US3] Add standard transfer answer Playwright flow in tests/e2e/us3-transfer-answer.spec.ts
 
 ### Implementation for User Story 3
 
-- [ ] T087 [P] [US3] Create transfer question and answer contract schemas in packages/contracts/src/transfer-answers.ts
-- [ ] T088 [US3] Export transfer answer contracts from packages/contracts/src/index.ts
-- [ ] T089 [P] [US3] Create transfer question, transfer answer, and answer citation Drizzle schemas in packages/db/src/schema/transfer-answers.ts
-- [ ] T090 [US3] Create transfer answer repository in packages/db/src/repositories/transfer-answers.ts
-- [ ] T091 [US3] Implement Postgres-backed evidence and card retrieval policy in packages/persona-core/src/retrieval/postgres-retrieval-policy.ts
-- [ ] T092 [US3] Implement answer mode policy in packages/persona-core/src/answers/answer-mode-policy.ts
-- [ ] T093 [US3] Implement bounded/no-answer response composer in packages/persona-core/src/answers/response-composer.ts
-- [ ] T094 [US3] Implement transfer answer worker job in apps/worker/src/jobs/generate-transfer-answer.ts
-- [ ] T095 [US3] Implement transfer question and answer API routes in apps/api/src/modules/transfer-answers/router.ts
-- [ ] T096 [US3] Implement transfer question and answer API service in apps/api/src/modules/transfer-answers/service.ts
-- [ ] T097 [P] [US3] Create transfer question MUI form in packages/ui/src/workflow/TransferQuestionForm.tsx
-- [ ] T098 [P] [US3] Create transfer answer display component in packages/ui/src/evidence/TransferAnswerPanel.tsx
-- [ ] T099 [P] [US3] Create answer citation and boundary component in packages/ui/src/evidence/AnswerCitationPanel.tsx
-- [ ] T100 [US3] Integrate transfer question and answer UI into apps/web/app/workspaces/[workspaceId]/page.tsx
-- [ ] T101 [US3] Add 10-question transfer eval fixture in reference/fixtures/transfer-questions.json
+- [X] T087 [P] [US3] Create transfer question and answer contract schemas in packages/contracts/src/transfer-answers.ts
+- [X] T088 [US3] Export transfer answer contracts from packages/contracts/src/index.ts
+- [X] T089 [P] [US3] Create transfer question, transfer answer, and answer citation Drizzle schemas in packages/db/src/schema/transfer-answers.ts
+- [X] T090 [US3] Create transfer answer repository in packages/db/src/repositories/transfer-answers.ts
+- [X] T091 [US3] Implement Postgres-backed evidence and card retrieval policy in packages/persona-core/src/retrieval/postgres-retrieval-policy.ts
+- [X] T092 [US3] Implement answer mode policy in packages/persona-core/src/answers/answer-mode-policy.ts
+- [X] T093 [US3] Implement bounded/no-answer response composer in packages/persona-core/src/answers/response-composer.ts
+- [X] T094 [US3] Implement transfer answer worker job in apps/worker/src/jobs/generate-transfer-answer.ts
+- [X] T095 [US3] Implement transfer question and answer API routes in apps/api/src/modules/transfer-answers/router.ts
+- [X] T096 [US3] Implement transfer question and answer API service in apps/api/src/modules/transfer-answers/service.ts
+- [X] T097 [P] [US3] Create transfer question MUI form in packages/ui/src/workflow/TransferQuestionForm.tsx
+- [X] T098 [P] [US3] Create transfer answer display component in packages/ui/src/evidence/TransferAnswerPanel.tsx
+- [X] T099 [P] [US3] Create answer citation and boundary component in packages/ui/src/evidence/AnswerCitationPanel.tsx
+- [X] T100 [US3] Integrate transfer question and answer UI into apps/web/app/workspaces/[workspaceId]/page.tsx
+- [X] T101 [US3] Add 10-question transfer eval fixture in reference/fixtures/transfer-questions.json
 
 **Checkpoint**: User Story 3 provides the core demo payoff with answer modes, citations, and no-answer behavior.
 
@@ -199,26 +199,26 @@
 
 ### Tests for User Story 4
 
-- [ ] T102 [P] [US4] Add feedback and correction contract tests in tests/contract/feedback-corrections.contract.test.ts
-- [ ] T103 [P] [US4] Add correction guidance policy unit tests in tests/unit/correction-guidance-policy.test.ts
-- [ ] T104 [P] [US4] Add feedback-to-correction integration tests in tests/integration/feedback-correction.integration.test.ts
-- [ ] T105 [P] [US4] Add dislike feedback Playwright flow in tests/e2e/us4-dislike-feedback.spec.ts
+- [X] T102 [P] [US4] Add feedback and correction contract tests in tests/contract/feedback-corrections.contract.test.ts
+- [X] T103 [P] [US4] Add correction guidance policy unit tests in tests/unit/correction-guidance-policy.test.ts
+- [X] T104 [P] [US4] Add feedback-to-correction integration tests in tests/integration/feedback-correction.integration.test.ts
+- [X] T105 [P] [US4] Add dislike feedback Playwright flow in tests/e2e/us4-dislike-feedback.spec.ts
 
 ### Implementation for User Story 4
 
-- [ ] T106 [P] [US4] Create feedback event and correction guidance contract schemas in packages/contracts/src/corrections.ts
-- [ ] T107 [US4] Export correction contracts from packages/contracts/src/index.ts
-- [ ] T108 [P] [US4] Create feedback event and correction guidance Drizzle schemas in packages/db/src/schema/corrections.ts
-- [ ] T109 [US4] Create correction guidance repository in packages/db/src/repositories/corrections.ts
-- [ ] T110 [US4] Implement feedback-to-correction classifier in packages/persona-core/src/corrections/feedback-classifier.ts
-- [ ] T111 [US4] Implement correction guidance application policy in packages/persona-core/src/corrections/guidance-policy.ts
-- [ ] T112 [US4] Update transfer answer worker to apply active correction guidance in apps/worker/src/jobs/generate-transfer-answer.ts
-- [ ] T113 [US4] Implement feedback and correction API routes in apps/api/src/modules/corrections/router.ts
-- [ ] T114 [US4] Implement feedback and correction API service in apps/api/src/modules/corrections/service.ts
-- [ ] T115 [P] [US4] Create dislike feedback MUI dialog in packages/ui/src/correction/DislikeFeedbackDialog.tsx
-- [ ] T116 [P] [US4] Create correction guidance manager component for `/test` in packages/ui/src/correction/CorrectionGuidanceManager.tsx
-- [ ] T117 [US4] Integrate dislike feedback dialog into packages/ui/src/evidence/TransferAnswerPanel.tsx
-- [ ] T118 [US4] Add correction guidance `/test` route in apps/web/app/test/workspaces/[workspaceId]/corrections/page.tsx
+- [X] T106 [P] [US4] Create feedback event and correction guidance contract schemas in packages/contracts/src/corrections.ts
+- [X] T107 [US4] Export correction contracts from packages/contracts/src/index.ts
+- [X] T108 [P] [US4] Create feedback event and correction guidance Drizzle schemas in packages/db/src/schema/corrections.ts
+- [X] T109 [US4] Create correction guidance repository in packages/db/src/repositories/corrections.ts
+- [X] T110 [US4] Implement feedback-to-correction classifier in packages/persona-core/src/corrections/feedback-classifier.ts
+- [X] T111 [US4] Implement correction guidance application policy in packages/persona-core/src/corrections/guidance-policy.ts
+- [X] T112 [US4] Update transfer answer worker to apply active correction guidance in apps/worker/src/jobs/generate-transfer-answer.ts
+- [X] T113 [US4] Implement feedback and correction API routes in apps/api/src/modules/corrections/router.ts
+- [X] T114 [US4] Implement feedback and correction API service in apps/api/src/modules/corrections/service.ts
+- [X] T115 [P] [US4] Create dislike feedback MUI dialog in packages/ui/src/correction/DislikeFeedbackDialog.tsx
+- [X] T116 [P] [US4] Create correction guidance manager component for `/test` in packages/ui/src/correction/CorrectionGuidanceManager.tsx
+- [X] T117 [US4] Integrate dislike feedback dialog into packages/ui/src/evidence/TransferAnswerPanel.tsx
+- [X] T118 [US4] Add correction guidance `/test` route in apps/web/app/test/workspaces/[workspaceId]/corrections/page.tsx
 
 **Checkpoint**: User Story 4 closes the trust repair loop and makes correction guidance auditable.
 
@@ -232,29 +232,29 @@
 
 ### Tests for User Story 4M
 
-- [ ] T119 [P] [US4M] Add memory contract tests in tests/contract/memory-document.contract.test.ts
-- [ ] T120 [P] [US4M] Add memory patch validation unit tests in tests/unit/memory-patch-validation.test.ts
-- [ ] T121 [P] [US4M] Add memory write worker integration tests in tests/integration/memory-document-write.integration.test.ts
-- [ ] T122 [P] [US4M] Add `/test` memory audit Playwright flow in tests/e2e/us4m-memory-document.spec.ts
+- [X] T119 [P] [US4M] Add memory contract tests in tests/contract/memory-document.contract.test.ts
+- [X] T120 [P] [US4M] Add memory patch validation unit tests in tests/unit/memory-patch-validation.test.ts
+- [X] T121 [P] [US4M] Add memory write worker integration tests in tests/integration/memory-document-write.integration.test.ts
+- [X] T122 [P] [US4M] Add `/test` memory audit Playwright flow in tests/e2e/us4m-memory-document.spec.ts
 
 ### Implementation for User Story 4M
 
-- [ ] T123 [P] [US4M] Create memory document, memory entry, memory patch, and indexer contract schemas in packages/contracts/src/memory.ts
-- [ ] T124 [US4M] Export memory contracts from packages/contracts/src/index.ts
-- [ ] T125 [P] [US4M] Create memory document, memory entry, and memory patch Drizzle schemas in packages/db/src/schema/memory.ts
-- [ ] T126 [US4M] Create memory repository in packages/db/src/repositories/memory.ts
-- [ ] T127 [US4M] Implement Memory Patch input builder in packages/persona-core/src/memory/build-memory-input.ts
-- [ ] T128 [US4M] Implement Memory Patch validator and applier in packages/persona-core/src/memory/apply-memory-patch.ts
-- [ ] T129 [US4M] Implement rendered Memory Document builder in packages/persona-core/src/memory/render-memory-document.ts
-- [ ] T130 [US4M] Implement MemoryRetriever and no-op MemoryIndexer in packages/persona-core/src/memory/memory-indexer.ts
-- [ ] T131 [US4M] Implement memory document write worker job in apps/worker/src/jobs/write-memory-document.ts
-- [ ] T132 [US4M] Update feedback and correction service to enqueue memory write jobs in apps/api/src/modules/corrections/service.ts
-- [ ] T133 [US4M] Implement memory document API routes in apps/api/src/modules/memory/router.ts
-- [ ] T134 [US4M] Implement memory document API service in apps/api/src/modules/memory/service.ts
-- [ ] T135 [US4M] Update transfer answer worker to retrieve active memory entries in apps/worker/src/jobs/generate-transfer-answer.ts
-- [ ] T136 [P] [US4M] Create Memory Document viewer component in packages/ui/src/correction/MemoryDocumentViewer.tsx
-- [ ] T137 [P] [US4M] Create Memory Entry source-link table component in packages/ui/src/correction/MemoryEntrySourceTable.tsx
-- [ ] T138 [US4M] Add `/test` memory audit route in apps/web/app/test/workspaces/[workspaceId]/memory/page.tsx
+- [X] T123 [P] [US4M] Create memory document, memory entry, memory patch, and indexer contract schemas in packages/contracts/src/memory.ts
+- [X] T124 [US4M] Export memory contracts from packages/contracts/src/index.ts
+- [X] T125 [P] [US4M] Create memory document, memory entry, and memory patch Drizzle schemas in packages/db/src/schema/memory.ts
+- [X] T126 [US4M] Create memory repository in packages/db/src/repositories/memory.ts
+- [X] T127 [US4M] Implement Memory Patch input builder in packages/persona-core/src/memory/build-memory-input.ts
+- [X] T128 [US4M] Implement Memory Patch validator and applier in packages/persona-core/src/memory/apply-memory-patch.ts
+- [X] T129 [US4M] Implement rendered Memory Document builder in packages/persona-core/src/memory/render-memory-document.ts
+- [X] T130 [US4M] Implement MemoryRetriever and no-op MemoryIndexer in packages/persona-core/src/memory/memory-indexer.ts
+- [X] T131 [US4M] Implement memory document write worker job in apps/worker/src/jobs/write-memory-document.ts
+- [X] T132 [US4M] Update feedback and correction service to enqueue memory write jobs in apps/api/src/modules/corrections/service.ts
+- [X] T133 [US4M] Implement memory document API routes in apps/api/src/modules/memory/router.ts
+- [X] T134 [US4M] Implement memory document API service in apps/api/src/modules/memory/service.ts
+- [X] T135 [US4M] Update transfer answer worker to retrieve active memory entries in apps/worker/src/jobs/generate-transfer-answer.ts
+- [X] T136 [P] [US4M] Create Memory Document viewer component in packages/ui/src/correction/MemoryDocumentViewer.tsx
+- [X] T137 [P] [US4M] Create Memory Entry source-link table component in packages/ui/src/correction/MemoryEntrySourceTable.tsx
+- [X] T138 [US4M] Add `/test` memory audit route in apps/web/app/test/workspaces/[workspaceId]/memory/page.tsx
 
 **Checkpoint**: User Story 4M proves long-term memory is auditable and future-ready without vector or graph infrastructure.
 
@@ -268,19 +268,19 @@
 
 ### Tests for User Story 5
 
-- [ ] T139 [P] [US5] Add orientation contract tests in tests/contract/orientation.contract.test.ts
-- [ ] T140 [P] [US5] Add orientation policy unit tests in tests/unit/orientation-policy.test.ts
-- [ ] T141 [P] [US5] Add orientation UI Playwright flow in tests/e2e/us5-orientation.spec.ts
+- [X] T139 [P] [US5] Add orientation contract tests in tests/contract/orientation.contract.test.ts
+- [X] T140 [P] [US5] Add orientation policy unit tests in tests/unit/orientation-policy.test.ts
+- [X] T141 [P] [US5] Add orientation UI Playwright flow in tests/e2e/us5-orientation.spec.ts
 
 ### Implementation for User Story 5
 
-- [ ] T142 [US5] Extend workspace contract schemas with orientation assumptions in packages/contracts/src/workspaces.ts
-- [ ] T143 [US5] Extend workspace Drizzle schema for orientation fields in packages/db/src/schema/workspaces.ts
-- [ ] T144 [US5] Implement orientation assumption policy in packages/persona-core/src/orientation/orientation-policy.ts
-- [ ] T145 [US5] Update workspace API service to persist and return orientation assumptions in apps/api/src/modules/workspaces/service.ts
-- [ ] T146 [P] [US5] Create orientation MUI form section in packages/ui/src/workflow/OrientationFields.tsx
-- [ ] T147 [US5] Integrate orientation fields into workspace setup page in apps/web/app/workspaces/new/page.tsx
-- [ ] T148 [US5] Update learned summary and answer rendering to label orientation as assumption in packages/ui/src/evidence/LearnedPatternSummary.tsx
+- [X] T142 [US5] Extend workspace contract schemas with orientation assumptions in packages/contracts/src/workspaces.ts
+- [X] T143 [US5] Extend workspace Drizzle schema for orientation fields in packages/db/src/schema/workspaces.ts
+- [X] T144 [US5] Implement orientation assumption policy in packages/persona-core/src/orientation/orientation-policy.ts
+- [X] T145 [US5] Update workspace API service to persist and return orientation assumptions in apps/api/src/modules/workspaces/service.ts
+- [X] T146 [P] [US5] Create orientation MUI form section in packages/ui/src/workflow/OrientationFields.tsx
+- [X] T147 [US5] Integrate orientation fields into workspace setup page in apps/web/app/workspaces/new/page.tsx
+- [X] T148 [US5] Update learned summary and answer rendering to label orientation as assumption in packages/ui/src/evidence/LearnedPatternSummary.tsx
 
 **Checkpoint**: User Story 5 improves onboarding intent while preserving evidence-first behavior.
 
@@ -294,23 +294,23 @@
 
 ### Tests for User Story 6
 
-- [ ] T149 [P] [US6] Add evidence gap contract tests in tests/contract/evidence-gaps.contract.test.ts
-- [ ] T150 [P] [US6] Add evidence gap policy unit tests in tests/unit/evidence-gap-policy.test.ts
-- [ ] T151 [P] [US6] Add unsupported-question integration tests in tests/integration/evidence-gap.integration.test.ts
-- [ ] T152 [P] [US6] Add `/test` evidence gap Playwright flow in tests/e2e/us6-evidence-gap.spec.ts
+- [X] T149 [P] [US6] Add evidence gap contract tests in tests/contract/evidence-gaps.contract.test.ts
+- [X] T150 [P] [US6] Add evidence gap policy unit tests in tests/unit/evidence-gap-policy.test.ts
+- [X] T151 [P] [US6] Add unsupported-question integration tests in tests/integration/evidence-gap.integration.test.ts
+- [X] T152 [P] [US6] Add `/test` evidence gap Playwright flow in tests/e2e/us6-evidence-gap.spec.ts
 
 ### Implementation for User Story 6
 
-- [ ] T153 [P] [US6] Create evidence gap contract schemas in packages/contracts/src/evidence-gaps.ts
-- [ ] T154 [US6] Export evidence gap contracts from packages/contracts/src/index.ts
-- [ ] T155 [P] [US6] Create evidence gap Drizzle schema in packages/db/src/schema/evidence-gaps.ts
-- [ ] T156 [US6] Create evidence gap repository in packages/db/src/repositories/evidence-gaps.ts
-- [ ] T157 [US6] Implement evidence gap policy and similar-gap aggregation in packages/persona-core/src/evidence-gaps/gap-policy.ts
-- [ ] T158 [US6] Update transfer answer worker to persist and aggregate evidence gaps in apps/worker/src/jobs/generate-transfer-answer.ts
-- [ ] T159 [US6] Implement evidence gap API routes in apps/api/src/modules/evidence-gaps/router.ts
-- [ ] T160 [US6] Implement evidence gap API service in apps/api/src/modules/evidence-gaps/service.ts
-- [ ] T161 [P] [US6] Create evidence gap audit component in packages/ui/src/evidence/EvidenceGapAudit.tsx
-- [ ] T162 [US6] Add `/test` evidence gap route in apps/web/app/test/workspaces/[workspaceId]/evidence-gaps/page.tsx
+- [X] T153 [P] [US6] Create evidence gap contract schemas in packages/contracts/src/evidence-gaps.ts
+- [X] T154 [US6] Export evidence gap contracts from packages/contracts/src/index.ts
+- [X] T155 [P] [US6] Create evidence gap Drizzle schema in packages/db/src/schema/evidence-gaps.ts
+- [X] T156 [US6] Create evidence gap repository in packages/db/src/repositories/evidence-gaps.ts
+- [X] T157 [US6] Implement evidence gap policy and similar-gap aggregation in packages/persona-core/src/evidence-gaps/gap-policy.ts
+- [X] T158 [US6] Update transfer answer worker to persist and aggregate evidence gaps in apps/worker/src/jobs/generate-transfer-answer.ts
+- [X] T159 [US6] Implement evidence gap API routes in apps/api/src/modules/evidence-gaps/router.ts
+- [X] T160 [US6] Implement evidence gap API service in apps/api/src/modules/evidence-gaps/service.ts
+- [X] T161 [P] [US6] Create evidence gap audit component in packages/ui/src/evidence/EvidenceGapAudit.tsx
+- [X] T162 [US6] Add `/test` evidence gap route in apps/web/app/test/workspaces/[workspaceId]/evidence-gaps/page.tsx
 
 **Checkpoint**: User Story 6 makes unsupported questions auditable without expanding P0 into interview-mode collection.
 
@@ -320,16 +320,16 @@
 
 **Purpose**: Cross-story hardening, docs, eval readiness, and validation.
 
-- [ ] T163 [P] Update implementation notes for module ownership in docs/ownership/team-ownership.md
-- [ ] T164 [P] Update API contract summary after implementation in specs/001-evidence-persona-prd/contracts/api-contracts.md
-- [ ] T165 [P] Update quickstart validation notes after implementation in specs/001-evidence-persona-prd/quickstart.md
-- [ ] T166 Run pnpm lint and record results in runtime/dev-logs/001-evidence-persona-prd-validation.md
-- [ ] T167 Run pnpm typecheck and record results in runtime/dev-logs/001-evidence-persona-prd-validation.md
-- [ ] T168 Run pnpm test and record results in runtime/dev-logs/001-evidence-persona-prd-validation.md
-- [ ] T169 Run pnpm test:e2e and record results in runtime/dev-logs/001-evidence-persona-prd-validation.md
-- [ ] T170 Run 10-question fixture eval and record answer-mode/citation results in runtime/dev-logs/001-evidence-persona-prd-eval.md
-- [ ] T171 Verify `/test` audit surfaces for cards, corrections, memory, and gaps in runtime/dev-logs/001-evidence-persona-prd-validation.md
-- [ ] T172 Document accepted implementation deviations or follow-up issues in specs/001-evidence-persona-prd/quickstart.md
+- [X] T163 [P] Update implementation notes for module ownership in docs/ownership/team-ownership.md
+- [X] T164 [P] Update API contract summary after implementation in specs/001-evidence-persona-prd/contracts/api-contracts.md
+- [X] T165 [P] Update quickstart validation notes after implementation in specs/001-evidence-persona-prd/quickstart.md
+- [X] T166 Run pnpm lint and record results in runtime/dev-logs/001-evidence-persona-prd-validation.md
+- [X] T167 Run pnpm typecheck and record results in runtime/dev-logs/001-evidence-persona-prd-validation.md
+- [X] T168 Run pnpm test and record results in runtime/dev-logs/001-evidence-persona-prd-validation.md
+- [X] T169 Run pnpm test:e2e and record results in runtime/dev-logs/001-evidence-persona-prd-validation.md
+- [X] T170 Run 10-question fixture eval and record answer-mode/citation results in runtime/dev-logs/001-evidence-persona-prd-eval.md
+- [X] T171 Verify `/test` audit surfaces for cards, corrections, memory, and gaps in runtime/dev-logs/001-evidence-persona-prd-validation.md
+- [X] T172 Document accepted implementation deviations or follow-up issues in specs/001-evidence-persona-prd/quickstart.md
 
 ---
 

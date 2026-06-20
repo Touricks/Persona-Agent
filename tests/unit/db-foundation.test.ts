@@ -8,7 +8,22 @@ describe("database foundation exports", () => {
 
     expect(error.code).toBe("not_found");
     expect(error.message).toBe("Workspace was not found");
-    expect(schema).toEqual({});
+    expect(Object.keys(schema).sort()).toEqual([
+      "attitudeCards",
+      "canonicalTimelineMessages",
+      "correctionGuidance",
+      "evidenceGaps",
+      "evidenceSpans",
+      "feedbackEvents",
+      "memoryDocumentVersions",
+      "memoryDocuments",
+      "memoryEntries",
+      "personaWorkspaces",
+      "sourceDocuments",
+      "speakerBindings",
+      "transferAnswers",
+      "transferQuestions"
+    ]);
 
     const result = await withTransaction(
       {

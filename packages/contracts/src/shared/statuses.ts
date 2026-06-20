@@ -77,5 +77,6 @@ export type WorkflowStatus = z.infer<typeof workflowStatusSchema>;
 export type ProductRole = z.infer<typeof productRoleSchema>;
 export type AnswerMode = z.infer<typeof answerModeSchema>;
 export type CardReviewStatus = z.infer<typeof cardReviewStatusSchema>;
+export type SourceKind = z.infer<typeof sourceKindSchema>;
 export type FeedbackType = z.infer<typeof feedbackTypeSchema>;
 export type MemoryEntryStatus = z.infer<typeof memoryEntryStatusSchema>;

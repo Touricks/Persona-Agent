@@ -9,6 +9,8 @@ test-results/
 playwright-report/
 blob-report/
 *.tsbuildinfo
+**/src/**/*.js
+**/src/**/*.d.ts
 
 # Logs
 *.log

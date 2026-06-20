@@ -55,6 +55,23 @@ product boundary:
 - `MemoryIndexer`
 - `Evidence Gap`
 
+## Implementation Notes
+
+Current MVP slices are intentionally contract-first:
+
+- Workspace orientation is owned by B for schema/API persistence, A for MUI setup
+  fields and assumption labels, and C for the policy that prevents orientation
+  from changing answer mode or overriding reviewed evidence.
+- Evidence gaps are owned by C for no-answer detection and question
+  normalization, B for `EvidenceGap` contracts/repository/API routes, and A for
+  `/test` audit rendering.
+- Memory Document remains B/C-owned: B protects source-linked persistence and
+  version shape, while C controls patch validation and the no-op `MemoryIndexer`
+  boundary.
+- `/test` audit pages are implementation support surfaces; they may use static
+  demo data when validating UI contracts, but API/integration tests must exercise
+  the shared contracts and in-memory repositories.
+
 ## Review Rules
 
 - A change to `packages/contracts` requires A, B, and C awareness before merge.
