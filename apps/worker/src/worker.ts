@@ -1,3 +1,23 @@
+import type { PersonaQueueName } from "./queues.js";
+import { listRegisteredQueues } from "./queues.js";
+
+export type WorkerJobHandler = (payload: unknown) => Promise<void>;
+export type WorkerJobHandlers = Partial<Record<PersonaQueueName, WorkerJobHandler>>;
+
+export function createWorkerDispatcher(handlers: WorkerJobHandlers = {}) {
+  return {
+    queues: listRegisteredQueues(),
+    async dispatch(queueName: PersonaQueueName, payload: unknown): Promise<void> {
+      const handler = handlers[queueName];
+      if (!handler) {
+        throw new Error(`No worker handler registered for ${queueName}`);
+      }
+      await handler(payload);
+    }
+  };
+}
+
 export function startWorker(): void {
-  console.log("Persona Agent worker ready. No queues are registered in restart mode.");
+  const queues = listRegisteredQueues().join(", ");
+  console.log(`Persona Agent worker ready. Registered queues: ${queues}`);
 }

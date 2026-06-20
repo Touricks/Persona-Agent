@@ -22,7 +22,10 @@ pnpm-debug.log*
 !.env.example
 
 # Local services and generated state
-runtime/
+runtime/*
+!runtime/dev-logs/
+runtime/dev-logs/*
+!runtime/dev-logs/*.md
 .turbo/
 
 # OS / editor

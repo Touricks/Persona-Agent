@@ -1,0 +1,24 @@
+import { z } from "zod";
+
+import { workspaceIdSchema } from "./shared/ids.js";
+import { workflowStatusSchema } from "./shared/statuses.js";
+
+export const createWorkspaceRequestSchema = z
+  .object({
+    displayName: z.string().min(1),
+    primaryLanguage: z.string().min(2).default("zh-CN"),
+    selfOrientation: z.string().optional(),
+    targetOrientation: z.string().optional(),
+    orientationNotes: z.string().optional()
+  })
+  .strict();
+
+export const createWorkspaceResponseSchema = z
+  .object({
+    workspaceId: workspaceIdSchema,
+    workflowStatus: workflowStatusSchema.extract(["workspace_draft"])
+  })
+  .strict();
+
+export type CreateWorkspaceRequest = z.infer<typeof createWorkspaceRequestSchema>;
+export type CreateWorkspaceResponse = z.infer<typeof createWorkspaceResponseSchema>;
