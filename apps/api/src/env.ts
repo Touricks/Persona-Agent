@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 export type ApiEnv = {
   port: number;
@@ -24,7 +24,29 @@ export function readApiEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
   };
 }
 
-function readDotEnvLocal(envPath = resolve(process.cwd(), ".env.local")): NodeJS.ProcessEnv {
+export function findDotEnvLocal(startDir = process.cwd()): string | undefined {
+  let currentDir = resolve(startDir);
+
+  while (true) {
+    const candidate = resolve(currentDir, ".env.local");
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+
+    const parentDir = dirname(currentDir);
+    if (parentDir === currentDir) {
+      return undefined;
+    }
+
+    currentDir = parentDir;
+  }
+}
+
+function readDotEnvLocal(envPath = findDotEnvLocal()): NodeJS.ProcessEnv {
+  if (!envPath) {
+    return {};
+  }
+
   if (!existsSync(envPath)) {
     return {};
   }
