@@ -12,7 +12,7 @@ appendix is `docs/prd/Appendix_v8.md`.
 
 ## Current Doc Map
 
-- `docs/prd/Persona_Agent_PRD_v8_Fixed.md`: archived copy of the v8 PRD text now mirrored into `PRD.md`.
+- `docs/prd/PRD_v8.md`: archived copy of the v8 PRD text now mirrored into `PRD.md`.
 - `docs/prd/Appendix_v8.md`: quality metrics, roadmap, and DTO consumption matrix.
 - `docs/frontend/ui-governance.md`: MUI interaction rules for the next web surfaces.
 - `docs/ownership/team-ownership.md`: owner boundaries for the retained monorepo shell.
