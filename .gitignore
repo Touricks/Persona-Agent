@@ -30,6 +30,9 @@ runtime/dev-logs/*
 !runtime/dev-logs/*.md
 .turbo/
 
+# Local research/export drafts
+docs/self-use/
+
 # OS / editor
 .DS_Store
 Thumbs.db
