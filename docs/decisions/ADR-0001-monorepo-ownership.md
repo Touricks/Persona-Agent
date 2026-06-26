@@ -2,9 +2,9 @@
 
 Status: accepted
 Owner: Project team
-Last Updated: 2026-06-26
+Last Updated: 2026-06-27
 Applies To: `person-agent`
-Depends On: `../../PRD.md`
+Depends On: `../prd/PRD_v8.md`
 Decision State: accepted
 
 ## Context

@@ -42,15 +42,24 @@
 
 Record PASS, FAIL, N/A, or EXCEPTION for each applicable constitution gate:
 
+- Docs/PRD source authority and reference routing: product intent comes from
+  `docs/prd/PRD_v8.md` and `docs/prd/Appendix_v8.md`; Feishu input or provider
+  API behavior references `docs/reference/` when in scope.
 - Evidence-first behavior: claims are source-backed or explicitly abstain.
 - Speaker-neutral normalization: imported speakers are not assigned product
   roles before user-confirmed binding.
+- External model availability gate: all providers referenced by active
+  environment variables were tested before implementation starts, or unavailable
+  providers are blocking with explicit user assistance requested.
 - Product-level spec and contract-first delivery: shared API, job, and data
   shapes are represented by contracts before implementation depends on them.
-- Material UI form interaction standard: any new or materially changed frontend
-  form uses MUI components for controls, click/loading/error states, and
-  drag-and-drop behavior when transfer, reorder, or comparison between forms is
-  in scope.
+- MUI-first frontend delivery: any new or materially changed frontend UI
+  considers MUI first, and form surfaces use MUI components for controls,
+  click/loading/error states, and drag-and-drop behavior when transfer, reorder,
+  or comparison between forms is in scope.
+- Module README inventory discipline: affected `apps/*` and `packages/*`
+  modules have README inventories and update tasks for changed code files,
+  business logic, dependencies, and consumers.
 - Testable demo quality gates: validation commands and browser/interaction
   tests are identified for the feature.
 

@@ -11,12 +11,14 @@ import { listRegisteredQueues } from "../../apps/worker/src/queues.js";
 
 describe("v8 runtime foundation", () => {
   it("exposes the v8 restart context", () => {
-    expect(getRestartContext()).toMatchObject({
+    const context = getRestartContext();
+
+    expect(context).toMatchObject({
       status: "v8-phase-0",
-      currentPrd: "PRD.md",
-      activeSpec: null,
-      nextSpec: "specs/003-evidence-grounded-persona-memory"
+      product: "Persona Agent"
     });
+    expect(JSON.stringify(context)).not.toMatch(/d[o]cs\//);
+    expect(JSON.stringify(context)).not.toMatch(/s[p]ecs\//);
   });
 
   it("keeps worker queues aligned with contract queues", () => {

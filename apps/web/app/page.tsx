@@ -38,8 +38,8 @@ export default function HomePage() {
                 Active Source
               </Typography>
               <Typography color="text.secondary" sx={{ mt: 1 }}>
-                The current product source is PRD.md, with docs/prd/Appendix_v8.md as the planning and DTO
-                consumption appendix. The next Spec Kit package should start at specs/003-evidence-grounded-persona-memory.
+                The current product direction is the v8 evidence-grounded persona memory roadmap. Runtime surfaces
+                expose implementation status and contract boundaries without coupling UI text to planning file paths.
               </Typography>
             </Box>
 

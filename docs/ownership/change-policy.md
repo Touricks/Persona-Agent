@@ -2,7 +2,7 @@
 
 Status: active
 Owner: Project team
-Last Updated: 2026-06-26
+Last Updated: 2026-06-27
 Applies To: `person-agent`
 Depends On: `team-ownership.md`
 Decision State: accepted
@@ -11,7 +11,7 @@ Decision State: accepted
 
 For cross-boundary v8 features:
 
-1. Update `PRD.md` or `docs/prd/Appendix_v8.md` only when product intent changes.
+1. Update `docs/prd/PRD_v8.md` or `docs/prd/Appendix_v8.md` only when product intent changes.
 2. Generate or update the active Spec Kit package.
 3. Freeze `packages/contracts` shapes before API, worker, DB, or UI code uses them.
 4. Add deterministic policy in `packages/persona-core`.

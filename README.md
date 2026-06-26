@@ -5,9 +5,10 @@ persona memory product.
 
 ## Current Source
 
-- Product source: `PRD.md`
+- Product source: `docs/prd/PRD_v8.md`
 - Appendix: `docs/prd/Appendix_v8.md`
-- Next planning package: `specs/003-evidence-grounded-persona-memory/`
+- Input/API references: `docs/reference/`
+- Next planning package: `specs/001-evidence-grounded-persona-memory/`
 
 ## Local Setup
 

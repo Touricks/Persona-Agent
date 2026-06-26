@@ -1,8 +1,8 @@
 # Test Directory Guide
 
 The current test suite is reduced to v8 Phase 0 gates. It protects the restart
-shell and the first shared contracts while `specs/003-evidence-grounded-persona-memory/`
-is still pending.
+shell and the first shared contracts while `specs/001-evidence-grounded-persona-memory/`
+tracks the new roadmap planning package.
 
 ## Test Areas
 

@@ -99,6 +99,10 @@ drag-and-drop user interactions when users transfer, reorder, or compare items
 between form surfaces. Keep implementation library choices in plan/tasks unless
 the user explicitly asks for them in the specification.
 
+For Feishu input, transcript parsing, external API, or provider-facing workflows,
+reference the applicable material under `docs/reference/` and capture expected
+availability or failure behavior without embedding secrets.
+
 *Example of marking unclear requirements:*
 
 - **FR-006**: System MUST authenticate users via [NEEDS CLARIFICATION: auth method not specified - email/password, SSO, OAuth?]
@@ -135,3 +139,5 @@ the user explicitly asks for them in the specification.
 - [Assumption about scope boundaries, e.g., "Mobile support is out of scope for v1"]
 - [Assumption about data/environment, e.g., "Existing authentication system will be reused"]
 - [Dependency on existing system/service, e.g., "Requires access to the existing user profile API"]
+- [External provider dependency, e.g., "Provider configured by TEXT_BASE_URL,
+  TEXT_ENDPOINT_ID, and TEXT_API_KEY must be available before implementation"]

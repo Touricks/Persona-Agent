@@ -2,9 +2,9 @@
 
 Status: active
 Owner: Project team
-Last Updated: 2026-06-26
+Last Updated: 2026-06-27
 Applies To: `person-agent`
-Depends On: `../README.md`, `../../PRD.md`
+Depends On: `../README.md`, `../prd/PRD_v8.md`
 Decision State: accepted
 
 ## Owners

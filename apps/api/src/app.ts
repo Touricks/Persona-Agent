@@ -7,10 +7,6 @@ import { requestLogging } from "./middleware/logging.js";
 export interface RestartContext {
   product: "Persona Agent";
   status: "v8-phase-0";
-  currentPrd: "PRD.md";
-  appendix: "docs/prd/Appendix_v8.md";
-  activeSpec: null;
-  nextSpec: "specs/003-evidence-grounded-persona-memory";
   contractSurface: string[];
 }
 
@@ -18,10 +14,6 @@ export function getRestartContext(): RestartContext {
   return {
     product: "Persona Agent",
     status: "v8-phase-0",
-    currentPrd: "PRD.md",
-    appendix: "docs/prd/Appendix_v8.md",
-    activeSpec: null,
-    nextSpec: "specs/003-evidence-grounded-persona-memory",
     contractSurface: [
       "SourceDocument",
       "CanonicalInputMessage",

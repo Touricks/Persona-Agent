@@ -2,9 +2,9 @@
 
 Status: active
 Owner: Frontend/Product Owner
-Last Updated: 2026-06-26
+Last Updated: 2026-06-27
 Applies To: `apps/web`, `packages/ui`
-Depends On: `../../PRD.md`
+Depends On: `../prd/PRD_v8.md`
 Decision State: accepted
 
 The frontend should expose v8 persona memory workflows as evidence review and
