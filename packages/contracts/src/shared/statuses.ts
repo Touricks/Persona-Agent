@@ -57,6 +57,7 @@ export const memoryEntryKinds = [
 export const memoryEntryStatuses = ["active", "revoked", "superseded"] as const;
 export const memoryPatchValidationStatuses = ["valid", "invalid"] as const;
 export const evidenceGapStatuses = ["open", "merged", "resolved"] as const;
+export const personalityExtractionRunStatuses = ["pending", "completed", "failed"] as const;
 
 export const workflowStatusSchema = z.enum(workflowStatuses);
 export const productRoleSchema = z.enum(productRoles);
@@ -72,6 +73,7 @@ export const memoryEntryKindSchema = z.enum(memoryEntryKinds);
 export const memoryEntryStatusSchema = z.enum(memoryEntryStatuses);
 export const memoryPatchValidationStatusSchema = z.enum(memoryPatchValidationStatuses);
 export const evidenceGapStatusSchema = z.enum(evidenceGapStatuses);
+export const personalityExtractionRunStatusSchema = z.enum(personalityExtractionRunStatuses);
 
 export type WorkflowStatus = z.infer<typeof workflowStatusSchema>;
 export type ProductRole = z.infer<typeof productRoleSchema>;
@@ -80,3 +82,4 @@ export type CardReviewStatus = z.infer<typeof cardReviewStatusSchema>;
 export type SourceKind = z.infer<typeof sourceKindSchema>;
 export type FeedbackType = z.infer<typeof feedbackTypeSchema>;
 export type MemoryEntryStatus = z.infer<typeof memoryEntryStatusSchema>;
+export type PersonalityExtractionRunStatus = z.infer<typeof personalityExtractionRunStatusSchema>;

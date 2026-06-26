@@ -1,6 +1,6 @@
 import type { ParsedTranscriptMessage } from "./types.js";
 
-const speakerLinePattern = /^(说话人\s+\d+)\s+\d{2}:\d{2}(?::\d{2})?$/;
+const speakerLinePattern = /^(说话人\s+\d+)\s+\d{1,2}:\d{2}(?::\d{2})?$/;
 
 export function parseFeishuTranscript(text: string): ParsedTranscriptMessage[] {
   const lines = text.split(/\n/);

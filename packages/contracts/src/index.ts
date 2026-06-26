@@ -4,6 +4,7 @@ export * from "./evidence-gaps.js";
 export * from "./jobs/index.js";
 export * from "./learned-patterns.js";
 export * from "./memory.js";
+export * from "./personality.js";
 export * from "./source-documents.js";
 export * from "./speaker-bindings.js";
 export * from "./shared/errors.js";

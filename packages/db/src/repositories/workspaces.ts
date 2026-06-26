@@ -1,4 +1,9 @@
-import type { BrandedId, CreateWorkspaceRequest, WorkflowStatus } from "@persona-agent/contracts";
+import type {
+  BrandedId,
+  CreateWorkspaceRequest,
+  PersonalityDimensionSet,
+  WorkflowStatus
+} from "@persona-agent/contracts";
 import { createId } from "@persona-agent/contracts";
 
 import { RepositoryError } from "./errors.js";
@@ -11,6 +16,7 @@ export interface WorkspaceRecord {
   targetOrientation: string | undefined;
   orientationNotes: string | undefined;
   orientationAssumptionLabel: string;
+  personalityDimensionSet: PersonalityDimensionSet;
   workflowStatus: WorkflowStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -35,6 +41,7 @@ export class InMemoryWorkspaceRepository implements WorkspaceRepository {
       targetOrientation: input.targetOrientation,
       orientationNotes: input.orientationNotes,
       orientationAssumptionLabel: "user_provided_assumption",
+      personalityDimensionSet: input.personalityDimensionSet ?? "combined_mbti_ocean",
       workflowStatus: "workspace_draft",
       createdAt: now,
       updatedAt: now

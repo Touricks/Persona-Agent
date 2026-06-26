@@ -4,6 +4,7 @@ export * from "./repositories/corrections.js";
 export * from "./repositories/evidence-gaps.js";
 export * from "./repositories/errors.js";
 export * from "./repositories/memory.js";
+export * from "./repositories/personality.js";
 export * from "./repositories/source-documents.js";
 export * from "./repositories/speaker-bindings.js";
 export * from "./repositories/transaction.js";

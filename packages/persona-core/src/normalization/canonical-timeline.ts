@@ -13,17 +13,41 @@ function uniqueInOrder(values: string[]): string[] {
   return [...new Set(values)];
 }
 
+const feishuSpeakerLinePattern = /^说话人\s+\d+\s+\d{1,2}:\d{2}(?::\d{2})?$/m;
+const wechatTimestampLinePattern = /^\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}$/m;
+const meetingSpeakerLinePattern = /^.+?\s+\d{1,2}:\d{2}(?::\d{2})?$/m;
+
+export function detectTranscriptSourceKind(text: string): Exclude<TranscriptNormalizationInput["sourceKind"], "unknown_txt"> | "unknown_txt" {
+  if (feishuSpeakerLinePattern.test(text)) {
+    return "feishu_txt";
+  }
+  if (wechatTimestampLinePattern.test(text)) {
+    return "wechat_txt";
+  }
+  if (meetingSpeakerLinePattern.test(text)) {
+    return "meeting_txt";
+  }
+  return "unknown_txt";
+}
+
 function selectParser(input: TranscriptNormalizationInput): ParsedTranscriptMessage[] {
-  if (input.sourceKind === "wechat_txt") {
+  const sourceKind = input.sourceKind === "unknown_txt" ? detectTranscriptSourceKind(input.text) : input.sourceKind;
+  if (sourceKind === "wechat_txt") {
     return parseWechatTranscript(input.text);
   }
-  if (input.sourceKind === "feishu_txt") {
+  if (sourceKind === "feishu_txt") {
     return parseFeishuTranscript(input.text);
   }
-  if (input.sourceKind === "meeting_txt") {
+  if (sourceKind === "meeting_txt") {
     return parseMeetingTranscript(input.text);
   }
-  return [...parseWechatTranscript(input.text), ...parseFeishuTranscript(input.text), ...parseMeetingTranscript(input.text)];
+
+  const candidates = [
+    parseWechatTranscript(input.text),
+    parseFeishuTranscript(input.text),
+    parseMeetingTranscript(input.text)
+  ];
+  return candidates.sort((left, right) => right.length - left.length)[0] ?? [];
 }
 
 export function normalizeTranscript(input: TranscriptNormalizationInput): TimelineNormalizationResult {

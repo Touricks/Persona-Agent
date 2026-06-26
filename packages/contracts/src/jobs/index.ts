@@ -50,7 +50,14 @@ export const memorySourceRecordRefSchema = z.discriminatedUnion("type", [
 export const writeMemoryDocumentJobPayloadSchema = z.object({
   jobId: jobIdSchema,
   workspaceId: workspaceIdSchema,
-  trigger: z.enum(["feedback_submitted", "correction_revoked", "memory_entry_revoked", "manual_rebuild"]),
+  trigger: z.enum([
+    "feedback_submitted",
+    "correction_revoked",
+    "memory_entry_revoked",
+    "binding_complete",
+    "manual_rebuild"
+  ]),
+  version: z.literal(2).default(2),
   sourceRecordRefs: z.array(memorySourceRecordRefSchema)
 });
 

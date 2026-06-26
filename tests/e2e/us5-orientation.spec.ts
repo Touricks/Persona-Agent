@@ -12,6 +12,7 @@ test("user adds orientation assumptions without turning them into evidence facts
 
   await expect(page).toHaveURL(/\/workspaces\/ws_/);
   await page.getByRole("button", { name: "Normalize timeline" }).click();
+  await page.getByRole("button", { exact: true, name: "Next" }).click();
   await page.getByRole("combobox").first().click();
   await page.getByRole("option", { name: "ideal_role" }).click();
   await page.getByRole("combobox").nth(1).click();

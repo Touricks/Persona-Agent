@@ -105,6 +105,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@persona-agent/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -126,9 +129,15 @@ importers:
       '@mui/material':
         specifier: ^9.1.1
         version: 9.1.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@persona-agent/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@persona-agent/persona-core':
+        specifier: workspace:*
+        version: link:../../packages/persona-core
       '@persona-agent/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -138,6 +147,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@persona-agent/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -147,6 +159,15 @@ importers:
       '@persona-agent/persona-core':
         specifier: workspace:*
         version: link:../../packages/persona-core
+
+  packages/ai:
+    dependencies:
+      '@persona-agent/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      zod:
+        specifier: ^4.0.0
+        version: 4.4.3
 
   packages/contracts: {}
 
@@ -158,6 +179,9 @@ importers:
 
   packages/persona-core:
     dependencies:
+      '@persona-agent/ai':
+        specifier: workspace:*
+        version: link:../ai
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../contracts

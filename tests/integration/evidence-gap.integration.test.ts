@@ -10,6 +10,7 @@ import { createApp } from "../../apps/api/src/app.js";
 import { createEvidenceGapService } from "../../apps/api/src/modules/evidence-gaps/service.js";
 import { createTransferAnswerService } from "../../apps/api/src/modules/transfer-answers/service.js";
 import { createApiTestClient } from "../utils/api-client.js";
+import { createTestLlmProvider } from "../utils/test-llm-provider.js";
 
 describe("unsupported transfer questions create evidence gaps", () => {
   it("persists and aggregates no-answer questions without creating persona facts", async () => {
@@ -19,7 +20,12 @@ describe("unsupported transfer questions create evidence gaps", () => {
     const app = createApp({
       evidenceGaps: { service: createEvidenceGapService({ evidenceGaps }) },
       transferAnswers: {
-        service: createTransferAnswerService({ attitudeCards, evidenceGaps, transferAnswers })
+        service: createTransferAnswerService({
+          attitudeCards,
+          evidenceGaps,
+          transferAnswers,
+          provider: createTestLlmProvider({ summary: "LLM: no reviewed evidence supports this question." })
+        })
       }
     });
     const client = createApiTestClient(app);

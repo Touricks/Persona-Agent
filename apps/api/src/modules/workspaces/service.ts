@@ -78,6 +78,7 @@ export function createWorkspaceService(repositories = createInMemoryWorkspaceRep
       return createWorkspaceResponseSchema.parse({
         workspaceId: workspace.id,
         workflowStatus: workspace.workflowStatus,
+        personalityDimensionSet: workspace.personalityDimensionSet,
         orientationAssumptions: normalizeOrientationAssumptions(workspace)
       });
     },

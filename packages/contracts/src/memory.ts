@@ -14,6 +14,7 @@ import {
   memoryPatchValidationStatusSchema,
   workflowStatusSchema
 } from "./shared/statuses.js";
+import { personalityExtractionResponseSchema, personalitySignalInputSchema } from "./personality.js";
 
 export const memorySourceRefSchema = z.object({
   type: z.enum(["correction_guidance", "attitude_card", "evidence_gap", "feedback_event"]),
@@ -62,6 +63,13 @@ export const memoryPatchSchema = z.object({
   entries: z.array(memoryEntrySchema.omit({ id: true, createdAt: true, updatedAt: true }))
 });
 
+export const personalityMemoryExtractionOutputSchema = z
+  .object({
+    signals: z.array(personalitySignalInputSchema),
+    memoryPatch: memoryPatchSchema
+  })
+  .strict();
+
 export const memoryPatchApplicationSchema = z
   .object({
     id: memoryPatchApplicationIdSchema,
@@ -79,6 +87,7 @@ export const memoryDocumentResponseSchema = z
     document: memoryDocumentSchema,
     version: memoryDocumentVersionSchema.nullable(),
     entries: z.array(memoryEntrySchema),
+    personalityExtraction: personalityExtractionResponseSchema.optional(),
     indexerMode: z.literal("noop")
   })
   .strict();
@@ -87,5 +96,6 @@ export type MemoryEntry = z.infer<typeof memoryEntrySchema>;
 export type MemoryDocument = z.infer<typeof memoryDocumentSchema>;
 export type MemoryDocumentVersion = z.infer<typeof memoryDocumentVersionSchema>;
 export type MemoryPatch = z.infer<typeof memoryPatchSchema>;
+export type PersonalityMemoryExtractionOutput = z.infer<typeof personalityMemoryExtractionOutputSchema>;
 export type MemoryPatchApplication = z.infer<typeof memoryPatchApplicationSchema>;
 export type MemoryDocumentResponse = z.infer<typeof memoryDocumentResponseSchema>;

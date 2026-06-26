@@ -8,7 +8,13 @@ export * from "./transfer-answers.js";
 import { attitudeCards, evidenceSpans } from "./attitude-cards.js";
 import { correctionGuidance, feedbackEvents } from "./corrections.js";
 import { evidenceGaps } from "./evidence-gaps.js";
-import { memoryDocumentVersions, memoryDocuments, memoryEntries } from "./memory.js";
+import {
+  memoryDocumentVersions,
+  memoryDocuments,
+  memoryEntries,
+  personalityExtractionRuns,
+  personalitySignals
+} from "./memory.js";
 import { transferAnswers, transferQuestions } from "./transfer-answers.js";
 import {
   canonicalTimelineMessages,
@@ -28,6 +34,8 @@ export const schema = {
   memoryDocuments,
   memoryEntries,
   personaWorkspaces,
+  personalityExtractionRuns,
+  personalitySignals,
   sourceDocuments,
   speakerBindings,
   transferAnswers,

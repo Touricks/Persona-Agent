@@ -1,8 +1,8 @@
-curl https://ark.cn-beijing.volces.com/api/v3/responses \
+curl "${TEXT_BASE_URL%/}/responses" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $ARK_API_KEY" \
+  -H "Authorization: Bearer $TEXT_API_KEY" \
   -d '{
-    "model": "doubao-seed-1-6-251015",
+    "model": "'"$TEXT_ENDPOINT_ID"'",
     "input": [
         {
             "role": "user",

@@ -1,6 +1,6 @@
 import type { ParsedTranscriptMessage } from "./types.js";
 
-const meetingSpeakerLinePattern = /^(.+?)\s+\d{2}:\d{2}(?::\d{2})?$/;
+const meetingSpeakerLinePattern = /^(.+?)\s+\d{1,2}:\d{2}(?::\d{2})?$/;
 
 export function parseMeetingTranscript(text: string): ParsedTranscriptMessage[] {
   const lines = text.split(/\n/);

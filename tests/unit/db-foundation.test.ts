@@ -19,6 +19,8 @@ describe("database foundation exports", () => {
       "memoryDocuments",
       "memoryEntries",
       "personaWorkspaces",
+      "personalityExtractionRuns",
+      "personalitySignals",
       "sourceDocuments",
       "speakerBindings",
       "transferAnswers",

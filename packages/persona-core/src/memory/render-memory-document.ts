@@ -1,6 +1,18 @@
-import type { MemoryEntry } from "@persona-agent/contracts";
+import type { MemoryEntry, PersonalitySignalInput } from "@persona-agent/contracts";
 
-export function renderMemoryDocument(entries: MemoryEntry[]): string {
+import { renderPersonalitySignals } from "./personality-memory-extraction.js";
+
+export function renderMemoryDocument(
+  entries: MemoryEntry[],
+  options: { personalitySignals?: PersonalitySignalInput[] } = {}
+): string {
   const activeEntries = entries.filter((entry) => entry.status === "active");
-  return ["# Memory Document", "", ...activeEntries.map((entry) => `- (${entry.kind}) ${entry.content}`)].join("\n");
+  return [
+    "# Memory Document",
+    "",
+    ...(options.personalitySignals ? [renderPersonalitySignals(options.personalitySignals), ""] : []),
+    "## Active Memory Entries",
+    "",
+    ...activeEntries.map((entry) => `- (${entry.kind}) ${entry.content}`)
+  ].join("\n");
 }

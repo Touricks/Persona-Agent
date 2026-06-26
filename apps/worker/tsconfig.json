@@ -8,6 +8,7 @@
   "include": ["src/**/*.ts"],
   "references": [
     { "path": "../../packages/contracts" },
+    { "path": "../../packages/ai" },
     { "path": "../../packages/db" },
     { "path": "../../packages/persona-core" }
   ]

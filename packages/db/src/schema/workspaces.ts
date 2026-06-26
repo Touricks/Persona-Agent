@@ -8,6 +8,7 @@ export const personaWorkspaces = pgTable("persona_workspaces", {
   targetOrientation: text("target_orientation"),
   orientationNotes: text("orientation_notes"),
   orientationAssumptionLabel: text("orientation_assumption_label").notNull().default("user_provided_assumption"),
+  personalityDimensionSet: text("personality_dimension_set").notNull().default("combined_mbti_ocean"),
   workflowStatus: text("workflow_status").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()

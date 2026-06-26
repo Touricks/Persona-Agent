@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 export type ApiEnv = {
   port: number;
   databaseUrl: string;
@@ -8,13 +11,37 @@ export type ApiEnv = {
 };
 
 export function readApiEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
+  const shouldReadLocalEnv = env === process.env;
+  const mergedEnv = shouldReadLocalEnv ? { ...readDotEnvLocal(), ...env } : env;
   return {
-    port: Number(env.API_PORT ?? 8787),
+    port: Number(mergedEnv.API_PORT ?? 8787),
     databaseUrl:
-      env.DATABASE_URL ?? "postgres://persona_agent:persona_agent@localhost:5433/persona_agent",
-    redisUrl: env.REDIS_URL ?? "redis://localhost:6380",
-    ...(env.TEXT_API_KEY ? { textApiKey: env.TEXT_API_KEY } : {}),
-    ...(env.TEXT_BASE_URL ? { textBaseUrl: env.TEXT_BASE_URL } : {}),
-    ...(env.TEXT_ENDPOINT_ID ? { textEndpointId: env.TEXT_ENDPOINT_ID } : {})
+      mergedEnv.DATABASE_URL ?? "postgres://persona_agent:persona_agent@localhost:5433/persona_agent",
+    redisUrl: mergedEnv.REDIS_URL ?? "redis://localhost:6380",
+    ...(mergedEnv.TEXT_API_KEY ? { textApiKey: mergedEnv.TEXT_API_KEY } : {}),
+    ...(mergedEnv.TEXT_BASE_URL ? { textBaseUrl: mergedEnv.TEXT_BASE_URL } : {}),
+    ...(mergedEnv.TEXT_ENDPOINT_ID ? { textEndpointId: mergedEnv.TEXT_ENDPOINT_ID } : {})
   };
+}
+
+function readDotEnvLocal(envPath = resolve(process.cwd(), ".env.local")): NodeJS.ProcessEnv {
+  if (!existsSync(envPath)) {
+    return {};
+  }
+
+  return Object.fromEntries(
+    readFileSync(envPath, "utf8")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#"))
+      .map((line) => {
+        const separator = line.indexOf("=");
+        if (separator === -1) {
+          return [line, ""];
+        }
+        const key = line.slice(0, separator).trim();
+        const value = line.slice(separator + 1).trim().replace(/^["']|["']$/g, "");
+        return [key, value];
+      })
+  );
 }

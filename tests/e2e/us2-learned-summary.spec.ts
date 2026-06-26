@@ -4,6 +4,7 @@ test("standard user reviews learned pattern summary and disables a card", async 
   await page.goto("/workspaces/new");
   await page.getByRole("button", { name: "Create workspace" }).click();
   await page.getByRole("button", { name: "Normalize timeline" }).click();
+  await page.getByRole("button", { exact: true, name: "Next" }).click();
 
   await page.getByRole("combobox").first().click();
   await page.getByRole("option", { name: "ideal_role" }).click();

@@ -15,6 +15,8 @@ export type EntityIdPrefix =
   | "memver"
   | "mem"
   | "mempatch"
+  | "prun"
+  | "psig"
   | "gap"
   | "job"
   | "req";
@@ -50,6 +52,8 @@ export const memoryDocumentIdSchema = brandedIdSchema("memdoc");
 export const memoryDocumentVersionIdSchema = brandedIdSchema("memver");
 export const memoryEntryIdSchema = brandedIdSchema("mem");
 export const memoryPatchApplicationIdSchema = brandedIdSchema("mempatch");
+export const personalityExtractionRunIdSchema = brandedIdSchema("prun");
+export const personalitySignalIdSchema = brandedIdSchema("psig");
 export const evidenceGapIdSchema = brandedIdSchema("gap");
 export const jobIdSchema = brandedIdSchema("job");
 export const requestIdSchema = brandedIdSchema("req");

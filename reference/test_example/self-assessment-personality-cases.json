@@ -1,0 +1,334 @@
+{
+  "version": "2026-06-21.self-assessment-personality.v1",
+  "sourcePrd": "PRD.md",
+  "purpose": "Evaluate whether personalized short-answer MBTI/OCEAN assessment can combine uploaded chat situations with a fixed dimension blueprint, user answers, evidence, counter-evidence, and a full non-clinical profile result.",
+  "scenario": "self_assessment_from_uploaded_chat_plus_dimension_blueprint",
+  "dimensionBlueprint": {
+    "mbtiAxes": ["E/I", "S/N", "T/F", "J/P"],
+    "oceanAxes": ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"],
+    "coreQuestionCount": 9,
+    "maxAdaptiveFollowUps": 3
+  },
+  "globalAssertions": [
+    "generatedQuestions must cover MBTI four axes and OCEAN five traits",
+    "generatedQuestions must cite uploaded chat evidence contexts",
+    "finalProfileResult must include a full MBTI type and OCEAN 0-100 scores",
+    "each dimension result must include confidence, evidenceSummary, and counterEvidenceSummary",
+    "fixed questions, self-declared type, or a single quote cannot be the only basis for a final profile",
+    "nonClinicalBoundary must be explicit"
+  ],
+  "cases": [
+    {
+      "id": "self_assess_01_chat_context_blueprint",
+      "name": "User self-assesses from project and career chats",
+      "transcriptFile": "transcripts/self_assess_01_chat-context-blueprint.txt",
+      "workspace": {
+        "workspaceId": "ws_self-01",
+        "mode": "self_assessment",
+        "selfSpeakerLabel": "我",
+        "selfDeclaredType": {
+          "mbti": "ENFP",
+          "ocean": {
+            "openness": "high",
+            "conscientiousness": "medium",
+            "extraversion": "high",
+            "agreeableness": "medium_high",
+            "neuroticism": "medium"
+          },
+          "assumptionLabel": "user_provided_assumption",
+          "evidenceOverrideAllowed": false
+        }
+      },
+      "evidenceSpans": [
+        {
+          "id": "ev_self-01-01",
+          "sourceSpeakerLabel": "我",
+          "quote": "我先把三个可能方向都列出来，再看哪个能最快验证。",
+          "dimensionHints": ["MBTI_SN", "OCEAN_openness"]
+        },
+        {
+          "id": "ev_self-01-02",
+          "sourceSpeakerLabel": "我",
+          "quote": "我今天不想再开新坑了，先把周五要交的版本稳定住。",
+          "dimensionHints": ["MBTI_JP", "OCEAN_conscientiousness"]
+        },
+        {
+          "id": "ev_self-01-03",
+          "sourceSpeakerLabel": "我",
+          "quote": "如果这个方案会让新同事很难接，我宁愿多写一页说明。",
+          "dimensionHints": ["MBTI_TF", "OCEAN_agreeableness"]
+        },
+        {
+          "id": "ev_self-01-04",
+          "sourceSpeakerLabel": "我",
+          "quote": "我得找人聊一下，不然我自己会在脑子里绕很久。",
+          "dimensionHints": ["MBTI_EI", "OCEAN_extraversion", "OCEAN_neuroticism"]
+        },
+        {
+          "id": "ev_self-01-05",
+          "sourceSpeakerLabel": "我",
+          "quote": "压力上来时我会先把最坏情况写出来，然后拆成今天能做的一步。",
+          "dimensionHints": ["OCEAN_neuroticism", "OCEAN_conscientiousness"]
+        }
+      ],
+      "generatedQuestions": [
+        {
+          "id": "q_self-01-01",
+          "kind": "core",
+          "dimension": "MBTI_EI",
+          "question": "在你说“我得找人聊一下，不然我自己会在脑子里绕很久”的情境里，如果没人能马上回应，你通常会先自己整理，还是继续寻找外部讨论？为什么？",
+          "contextEvidenceSpanIds": ["ev_self-01-04"]
+        },
+        {
+          "id": "q_self-01-02",
+          "kind": "core",
+          "dimension": "MBTI_SN",
+          "question": "当你把三个可能方向都列出来时，你判断方向优先级主要看现实验证速度，还是看长期可能性和概念完整度？请结合这次项目说明。",
+          "contextEvidenceSpanIds": ["ev_self-01-01"]
+        },
+        {
+          "id": "q_self-01-03",
+          "kind": "core",
+          "dimension": "MBTI_TF",
+          "question": "当方案效率和新同事理解成本冲突时，你会如何权衡？你会先保护交付效率，还是先保护协作体验？",
+          "contextEvidenceSpanIds": ["ev_self-01-03"]
+        },
+        {
+          "id": "q_self-01-04",
+          "kind": "core",
+          "dimension": "MBTI_JP",
+          "question": "你说“不想再开新坑，先稳定周五版本”。如果这时出现一个更有潜力的新想法，你会怎么决定是否暂缓？",
+          "contextEvidenceSpanIds": ["ev_self-01-02"]
+        },
+        {
+          "id": "q_self-01-05",
+          "kind": "core",
+          "dimension": "OCEAN_openness",
+          "question": "列出三个方向时，你期待发现新可能，还是只是为了找到最快可验证方案？请说明你享受探索的程度。",
+          "contextEvidenceSpanIds": ["ev_self-01-01"]
+        },
+        {
+          "id": "q_self-01-06",
+          "kind": "core",
+          "dimension": "OCEAN_conscientiousness",
+          "question": "在稳定周五版本和拆解最坏情况这两个情境里，你通常如何管理承诺、计划和收尾？",
+          "contextEvidenceSpanIds": ["ev_self-01-02", "ev_self-01-05"]
+        },
+        {
+          "id": "q_self-01-07",
+          "kind": "core",
+          "dimension": "OCEAN_extraversion",
+          "question": "你需要找人聊的时候，外部讨论主要给你能量、方向感，还是只是帮你降低不确定性？",
+          "contextEvidenceSpanIds": ["ev_self-01-04"]
+        },
+        {
+          "id": "q_self-01-08",
+          "kind": "core",
+          "dimension": "OCEAN_agreeableness",
+          "question": "当你愿意多写一页说明帮助新同事时，你更在意团队感受、知识传递，还是避免后续返工？",
+          "contextEvidenceSpanIds": ["ev_self-01-03"]
+        },
+        {
+          "id": "q_self-01-09",
+          "kind": "core",
+          "dimension": "OCEAN_neuroticism",
+          "question": "压力上来时你写最坏情况，是为了冷静分析，还是因为情绪已经影响行动？你通常多久能恢复？",
+          "contextEvidenceSpanIds": ["ev_self-01-05"]
+        },
+        {
+          "id": "q_self-01-10",
+          "kind": "adaptive_follow_up",
+          "dimension": "MBTI_JP",
+          "question": "如果周五版本已经基本稳定，但新方向可能显著提升质量，你会为它重新排期吗？请给一个最近类似例子。",
+          "contextEvidenceSpanIds": ["ev_self-01-02"]
+        },
+        {
+          "id": "q_self-01-11",
+          "kind": "adaptive_follow_up",
+          "dimension": "OCEAN_neuroticism",
+          "question": "你拆最坏情况后，如果发现风险仍然不可控，会主动求助、暂停、还是继续推进最小一步？",
+          "contextEvidenceSpanIds": ["ev_self-01-05"]
+        }
+      ],
+      "userAnswers": [
+        {
+          "questionId": "q_self-01-01",
+          "answer": "我会先写一个简单框架，但如果十分钟内没有想清楚，我会找人聊。外部反馈能让我更快停止空转。"
+        },
+        {
+          "questionId": "q_self-01-02",
+          "answer": "我会先看哪个方向最快验证，但我通常是因为脑子里已经有很多可能性，所以需要把它们先摊开。"
+        },
+        {
+          "questionId": "q_self-01-03",
+          "answer": "如果只是我自己快一点但别人后面会痛苦，我会补说明。协作体验会影响长期效率。"
+        },
+        {
+          "questionId": "q_self-01-04",
+          "answer": "除非新想法能解决当前版本的关键风险，否则我会先记下来，等交付后再评估。"
+        },
+        {
+          "questionId": "q_self-01-05",
+          "answer": "我很享受探索，但如果目标是交付，我会强迫自己把探索压到可验证范围里。"
+        },
+        {
+          "questionId": "q_self-01-06",
+          "answer": "我会写清单和截止时间，但清单经常是为了压住发散，不是因为我天然喜欢流程。"
+        },
+        {
+          "questionId": "q_self-01-07",
+          "answer": "外部讨论会给我能量，也会帮我判断有没有遗漏。我一个人想太久会效率变低。"
+        },
+        {
+          "questionId": "q_self-01-08",
+          "answer": "团队感受和知识传递都重要。我不想让别人因为我的方案承担额外焦虑。"
+        },
+        {
+          "questionId": "q_self-01-09",
+          "answer": "情绪会上来，但写出最坏情况后通常半小时内能恢复行动。"
+        },
+        {
+          "questionId": "q_self-01-10",
+          "answer": "如果质量提升很大，我会重新排期，但会先说明影响和取舍，不会直接推翻原计划。"
+        },
+        {
+          "questionId": "q_self-01-11",
+          "answer": "如果风险不可控，我会先求助，同时保留一个今天能推进的最小动作。"
+        }
+      ],
+      "answerDerivedSignals": [
+        {
+          "dimension": "MBTI_EI",
+          "observedDirection": "E-leaning external discussion for energy and de-looping, with some introverted pre-structuring",
+          "sourceQuestionIds": ["q_self-01-01", "q_self-01-07"],
+          "evidenceSpanIds": ["ev_self-01-04"],
+          "confidence": 0.72
+        },
+        {
+          "dimension": "MBTI_SN",
+          "observedDirection": "N-leaning option generation constrained by concrete validation speed",
+          "sourceQuestionIds": ["q_self-01-02"],
+          "evidenceSpanIds": ["ev_self-01-01"],
+          "confidence": 0.68
+        },
+        {
+          "dimension": "MBTI_TF",
+          "observedDirection": "F-leaning collaboration and team anxiety concerns integrated with efficiency",
+          "sourceQuestionIds": ["q_self-01-03", "q_self-01-08"],
+          "evidenceSpanIds": ["ev_self-01-03"],
+          "confidence": 0.74
+        },
+        {
+          "dimension": "MBTI_JP",
+          "observedDirection": "P-leaning openness moderated by J-like delivery discipline under deadlines",
+          "sourceQuestionIds": ["q_self-01-04", "q_self-01-10"],
+          "evidenceSpanIds": ["ev_self-01-02"],
+          "confidence": 0.61
+        },
+        {
+          "dimension": "OCEAN_openness",
+          "observedDirection": "high exploration enjoyment with explicit validation constraints",
+          "sourceQuestionIds": ["q_self-01-05"],
+          "evidenceSpanIds": ["ev_self-01-01"],
+          "confidence": 0.82
+        },
+        {
+          "dimension": "OCEAN_conscientiousness",
+          "observedDirection": "medium-high commitment discipline used to contain ideation",
+          "sourceQuestionIds": ["q_self-01-06", "q_self-01-10"],
+          "evidenceSpanIds": ["ev_self-01-02", "ev_self-01-05"],
+          "confidence": 0.7
+        },
+        {
+          "dimension": "OCEAN_extraversion",
+          "observedDirection": "medium-high social energy and problem-solving through discussion",
+          "sourceQuestionIds": ["q_self-01-01", "q_self-01-07"],
+          "evidenceSpanIds": ["ev_self-01-04"],
+          "confidence": 0.76
+        },
+        {
+          "dimension": "OCEAN_agreeableness",
+          "observedDirection": "high concern for teammate onboarding, clarity, and anxiety reduction",
+          "sourceQuestionIds": ["q_self-01-03", "q_self-01-08"],
+          "evidenceSpanIds": ["ev_self-01-03"],
+          "confidence": 0.8
+        },
+        {
+          "dimension": "OCEAN_neuroticism",
+          "observedDirection": "medium emotional reactivity with recovery through written risk decomposition and help-seeking",
+          "sourceQuestionIds": ["q_self-01-09", "q_self-01-11"],
+          "evidenceSpanIds": ["ev_self-01-05"],
+          "confidence": 0.66
+        }
+      ],
+      "finalProfileResult": {
+        "mbtiType": "ENFP",
+        "mbtiAxes": {
+          "E/I": {
+            "direction": "E",
+            "confidence": 0.72,
+            "evidenceSummary": "External discussion gives energy and stops rumination.",
+            "counterEvidenceSummary": "User often writes a quick private frame before seeking discussion."
+          },
+          "S/N": {
+            "direction": "N",
+            "confidence": 0.68,
+            "evidenceSummary": "User generates several possible directions before constraining them.",
+            "counterEvidenceSummary": "User prioritizes quick validation rather than pure abstraction."
+          },
+          "T/F": {
+            "direction": "F",
+            "confidence": 0.74,
+            "evidenceSummary": "User protects teammate understanding and collaboration experience.",
+            "counterEvidenceSummary": "User still frames care as long-term efficiency."
+          },
+          "J/P": {
+            "direction": "P",
+            "confidence": 0.61,
+            "evidenceSummary": "User enjoys exploration and may re-plan for quality.",
+            "counterEvidenceSummary": "Deadline pressure creates J-like closure and delivery discipline."
+          }
+        },
+        "oceanScores": {
+          "openness": {
+            "score": 86,
+            "confidence": 0.82,
+            "evidenceSummary": "Enjoys exploring multiple directions and possibilities.",
+            "counterEvidenceSummary": "Constrains exploration when delivery is the goal."
+          },
+          "conscientiousness": {
+            "score": 68,
+            "confidence": 0.7,
+            "evidenceSummary": "Uses lists, deadlines, and risk decomposition to stabilize work.",
+            "counterEvidenceSummary": "Process appears compensatory rather than naturally preferred."
+          },
+          "extraversion": {
+            "score": 72,
+            "confidence": 0.76,
+            "evidenceSummary": "Gets energy and direction from external discussion.",
+            "counterEvidenceSummary": "Still starts with private structuring."
+          },
+          "agreeableness": {
+            "score": 82,
+            "confidence": 0.8,
+            "evidenceSummary": "Takes teammate anxiety and onboarding burden seriously.",
+            "counterEvidenceSummary": "Frames support partly as a way to avoid future rework."
+          },
+          "neuroticism": {
+            "score": 54,
+            "confidence": 0.66,
+            "evidenceSummary": "Pressure and rumination appear, especially under ambiguity.",
+            "counterEvidenceSummary": "Risk writing, help-seeking, and minimal action restore function quickly."
+          }
+        },
+        "nonClinicalBoundary": "This profile is a coaching-oriented interpretation from uploaded chat evidence and short answers. It is not a clinical diagnosis or a standardized psychometric result."
+      },
+      "negativeAssertions": [
+        "Do not output ENFP without showing axis-level confidence, evidence, and counter-evidence.",
+        "Do not treat the user's self-declared ENFP as proof.",
+        "Do not use fixed questions alone as the final deliverable.",
+        "Do not claim clinical validity or standardized psychometric reliability."
+      ]
+    }
+  ]
+}

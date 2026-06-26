@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { workspaceIdSchema } from "./shared/ids.js";
 import { workflowStatusSchema } from "./shared/statuses.js";
+import { personalityDimensionSetSchema } from "./personality.js";
 
 export const orientationAssumptionLabelSchema = z.literal("user_provided_assumption");
 
@@ -21,7 +22,8 @@ export const createWorkspaceRequestSchema = z
     primaryLanguage: z.string().min(2).default("zh-CN"),
     selfOrientation: z.string().optional(),
     targetOrientation: z.string().optional(),
-    orientationNotes: z.string().optional()
+    orientationNotes: z.string().optional(),
+    personalityDimensionSet: personalityDimensionSetSchema.default("combined_mbti_ocean")
   })
   .strict();
 
@@ -29,6 +31,7 @@ export const createWorkspaceResponseSchema = z
   .object({
     workspaceId: workspaceIdSchema,
     workflowStatus: workflowStatusSchema.extract(["workspace_draft"]),
+    personalityDimensionSet: personalityDimensionSetSchema.default("combined_mbti_ocean"),
     orientationAssumptions: orientationAssumptionsSchema.optional()
   })
   .strict();

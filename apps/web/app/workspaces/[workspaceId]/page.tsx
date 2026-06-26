@@ -2,40 +2,54 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { Alert, Chip, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Button, Chip, Paper, Stack, Step, StepLabel, Stepper, Typography } from "@mui/material";
+import { demoWorkspaceFixture } from "@persona-agent/ai/demo/workspace-demo";
 import type {
   AttitudeCard,
   CanonicalTimelineMessage,
   EvidenceSpan,
   LearnedPatternSummary as LearnedPatternSummaryModel,
   OrientationAssumptions,
+  SourceKind,
   SpeakerBindingInput,
   TransferAnswer
 } from "@persona-agent/contracts";
+import { normalizeTranscript } from "@persona-agent/persona-core/normalization/canonical-timeline";
 import {
   LearnedPatternSummary,
   SpeakerBindingForm,
   TransferAnswerPanel,
   TransferQuestionForm,
-  UploadTimelineReview,
   WorkflowShell
 } from "@persona-agent/ui";
+import { UploadTimelineReview } from "@persona-agent/ui/workflow/UploadTimelineReview";
 
-const demoTranscript =
-  "Mentor\n2026/06/19 10:00\n先看证据，再给建议。\n\nStudent\n2026/06/19 10:01\n我会整理材料。";
+const workflowSteps = [
+  { id: "import", label: "Import" },
+  { id: "binding", label: "Bind speakers" },
+  { id: "patterns", label: "Review patterns" },
+  { id: "answer", label: "Ask question" }
+] as const;
 
 export default function WorkspaceFlowPage() {
   const params = useParams<{ workspaceId: string }>();
-  const [rawText, setRawText] = useState(demoTranscript);
+  const demoFixture = useMemo(() => demoWorkspaceFixture(params.workspaceId), [params.workspaceId]);
+  const [rawText, setRawText] = useState(demoFixture.transcriptText);
+  const [sourceKind, setSourceKind] = useState<SourceKind>("unknown_txt");
+  const [activeStep, setActiveStep] = useState(0);
   const [messages, setMessages] = useState<CanonicalTimelineMessage[]>([]);
   const [bindings, setBindings] = useState<SpeakerBindingInput[]>([]);
   const [cards, setCards] = useState<AttitudeCard[]>([]);
   const [answer, setAnswer] = useState<TransferAnswer | null>(null);
+  const [answerError, setAnswerError] = useState<string | null>(null);
+  const [answerLoading, setAnswerLoading] = useState(false);
   const [correctionSaved, setCorrectionSaved] = useState(false);
   const [orientationAssumptions, setOrientationAssumptions] = useState<OrientationAssumptions | undefined>();
   const sourceSpeakers = useMemo(() => [...new Set(messages.map((message) => message.sourceSpeakerLabel))], [messages]);
   const evidenceSpans = useMemo(() => buildEvidenceSpans(params.workspaceId, messages, bindings), [bindings, messages, params.workspaceId]);
   const summary = useMemo(() => buildSummary(params.workspaceId, cards, evidenceSpans), [cards, evidenceSpans, params.workspaceId]);
+  const activeStepId = workflowSteps[activeStep]?.id ?? "import";
+  const canGoNext = canAdvance(activeStep, messages, bindings, cards);
 
   useEffect(() => {
     const stored = globalThis.localStorage?.getItem(`persona-agent:orientation:${params.workspaceId}`);
@@ -49,12 +63,25 @@ export default function WorkspaceFlowPage() {
     }
   }, [params.workspaceId]);
 
-  function normalize() {
-    setMessages(parseDemoTranscript(rawText));
+  function updateRawText(value: string) {
+    setRawText(value);
+    setMessages([]);
     setBindings([]);
     setCards([]);
     setAnswer(null);
+    setAnswerError(null);
     setCorrectionSaved(false);
+    setActiveStep(0);
+  }
+
+  function normalize() {
+    setMessages(parseDemoTranscript(rawText, sourceKind));
+    setBindings([]);
+    setCards([]);
+    setAnswer(null);
+    setAnswerError(null);
+    setCorrectionSaved(false);
+    setActiveStep(0);
   }
 
   function confirmBinding(nextBindings: SpeakerBindingInput[]) {
@@ -62,7 +89,39 @@ export default function WorkspaceFlowPage() {
     const nextEvidence = buildEvidenceSpans(params.workspaceId, messages, nextBindings);
     setCards(buildCards(params.workspaceId, nextEvidence));
     setAnswer(null);
+    setAnswerError(null);
     setCorrectionSaved(false);
+    setActiveStep(2);
+  }
+
+  async function requestProviderAnswer(questionText: string) {
+    setAnswer(null);
+    setAnswerError(null);
+    setAnswerLoading(true);
+    try {
+      const response = await fetch("/api/transfer-answer", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          workspaceId: params.workspaceId,
+          questionText,
+          cards,
+          evidenceSpans
+        })
+      });
+      const body = (await response.json()) as TransferAnswer | { error?: { message?: string } };
+      if (!response.ok) {
+        setAnswerError("provider-unavailable: " + ("error" in body ? body.error?.message ?? "missing provider" : "missing provider"));
+        return;
+      }
+      setAnswer(body as TransferAnswer);
+    } catch (error) {
+      setAnswerError(`provider-unavailable: ${error instanceof Error ? error.message : "request failed"}`);
+    } finally {
+      setAnswerLoading(false);
+    }
   }
 
   return (
@@ -82,23 +141,61 @@ export default function WorkspaceFlowPage() {
         </Paper>
 
         <Paper sx={{ borderRadius: 1, p: 3 }} variant="outlined">
-          <UploadTimelineReview
-            messages={messages}
-            onNormalize={normalize}
-            onRawTextChange={setRawText}
-            rawText={rawText}
-            sourceSpeakers={sourceSpeakers}
-            warnings={messages.length === 0 ? [] : ["Product roles are intentionally absent before binding."]}
-          />
+          <Stack spacing={2}>
+            <Stepper activeStep={activeStep}>
+              {workflowSteps.map((step) => (
+                <Step key={step.id}>
+                  <StepLabel>{step.label}</StepLabel>
+                </Step>
+              ))}
+            </Stepper>
+            <Stack direction="row" spacing={1} sx={{ justifyContent: "space-between" }}>
+              <Button
+                disabled={activeStep === 0}
+                onClick={() => setActiveStep((current) => Math.max(0, current - 1))}
+                variant="outlined"
+              >
+                Previous
+              </Button>
+              <Button
+                disabled={!canGoNext}
+                onClick={() => setActiveStep((current) => Math.min(workflowSteps.length - 1, current + 1))}
+                variant="contained"
+              >
+                Next
+              </Button>
+            </Stack>
+          </Stack>
         </Paper>
 
-        {messages.length > 0 ? (
+        {activeStepId === "import" ? (
+          <Paper sx={{ borderRadius: 1, p: 3 }} variant="outlined">
+            <UploadTimelineReview
+              messages={messages}
+              onNormalize={normalize}
+              onRawTextChange={updateRawText}
+              onSourceKindChange={setSourceKind}
+              rawText={rawText}
+              sourceKind={sourceKind}
+              sourceSpeakers={sourceSpeakers}
+              warnings={messages.length === 0 ? [] : ["Product roles are intentionally absent before binding."]}
+            />
+          </Paper>
+        ) : null}
+
+        {activeStepId === "binding" && messages.length > 0 ? (
           <Paper sx={{ borderRadius: 1, p: 3 }} variant="outlined">
             <SpeakerBindingForm onSubmit={confirmBinding} sourceSpeakers={sourceSpeakers} />
           </Paper>
         ) : null}
 
-        {bindings.length > 0 && cards.length > 0 ? (
+        {activeStepId === "patterns" && bindings.length > 0 ? (
+          <Alert severity="success">
+            Binding complete. Transfer answers can now use reviewed evidence from the bound source speakers.
+          </Alert>
+        ) : null}
+
+        {activeStepId === "patterns" && bindings.length > 0 && cards.length > 0 ? (
           <LearnedPatternSummary
             onDisableCard={(cardId) =>
               setCards((current) =>
@@ -110,21 +207,20 @@ export default function WorkspaceFlowPage() {
           />
         ) : null}
 
-        {bindings.length > 0 ? (
-          <Alert severity="success">
-            Binding complete. Transfer answers can now use reviewed evidence from the bound source speakers.
-          </Alert>
-        ) : null}
-
-        {bindings.length > 0 && cards.length > 0 ? (
+        {activeStepId === "answer" && bindings.length > 0 && cards.length > 0 ? (
           <Paper sx={{ borderRadius: 1, p: 3 }} variant="outlined">
             <TransferQuestionForm
-              onSubmit={(questionText) => setAnswer(buildAnswer(params.workspaceId, questionText, cards, evidenceSpans))}
+              onSubmit={(questionText) => {
+                void requestProviderAnswer(questionText);
+              }}
             />
           </Paper>
         ) : null}
 
-        {answer ? (
+        {activeStepId === "answer" && answerLoading ? <Alert severity="info">Generating answer with configured provider...</Alert> : null}
+        {activeStepId === "answer" && answerError ? <Alert severity="error">{answerError}</Alert> : null}
+
+        {activeStepId === "answer" && answer ? (
           <TransferAnswerPanel
             answer={answer}
             orientationAssumptions={orientationAssumptions}
@@ -134,40 +230,10 @@ export default function WorkspaceFlowPage() {
           />
         ) : null}
 
-        {correctionSaved ? <Alert severity="success">Correction guidance saved.</Alert> : null}
+        {activeStepId === "answer" && correctionSaved ? <Alert severity="success">Correction guidance saved.</Alert> : null}
       </Stack>
     </WorkflowShell>
   );
-}
-
-function buildAnswer(
-  workspaceId: string,
-  questionText: string,
-  cards: AttitudeCard[],
-  evidenceSpans: EvidenceSpan[]
-): TransferAnswer {
-  const usableCards = cards.filter((card) => card.reviewStatus !== "disabled" && card.reviewStatus !== "deferred");
-  const answerMode = /weather|天气|股价|price/i.test(questionText) || usableCards.length === 0 ? "no_answer" : "bounded";
-  return {
-    id: "ans_demo",
-    workspaceId: workspaceId as TransferAnswer["workspaceId"],
-    questionId: "q_demo",
-    answerMode,
-    summary:
-      answerMode === "no_answer"
-        ? "I do not have enough reviewed evidence to answer this safely."
-        : "Based on reviewed patterns, prepare by collecting concrete evidence first, then adapt the guidance to the current situation.",
-    directEvidence: answerMode === "no_answer" ? [] : evidenceSpans.map((span) => span.quote),
-    appliedGuidance: answerMode === "no_answer" ? [] : usableCards.map((card) => card.claim),
-    boundaries:
-      answerMode === "no_answer"
-        ? ["No reviewed cards or source evidence support this question yet."]
-        : ["Evidence supports judgment style transfer, not guaranteed outcomes."],
-    usedCardIds: answerMode === "no_answer" ? [] : usableCards.map((card) => card.id),
-    citedEvidenceSpanIds: answerMode === "no_answer" ? [] : evidenceSpans.map((span) => span.id),
-    providerTraceRef: null,
-    createdAt: "2026-06-20T10:00:00.000Z"
-  };
 }
 
 function statusLabel(messages: CanonicalTimelineMessage[], bindings: SpeakerBindingInput[]) {
@@ -180,33 +246,30 @@ function statusLabel(messages: CanonicalTimelineMessage[], bindings: SpeakerBind
   return "workspace_draft";
 }
 
-function parseDemoTranscript(text: string): CanonicalTimelineMessage[] {
-  return text
-    .split(/\n{2,}/)
-    .map((block) => block.trim())
-    .filter(Boolean)
-    .flatMap((block, index) => {
-      const lines = block
-        .split(/\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
-      if (lines.length < 3) {
-        return [];
-      }
-      const sourceText = lines.slice(2).join("\n");
-      return [
-        {
-          id: `msg_${index + 1}`,
-          sequenceIndex: index,
-          sourceSpeakerLabel: lines[0]!,
-          sourceText,
-          sourceStartOffset: 0,
-          sourceEndOffset: block.length,
-          parseConfidence: 0.9,
-          parseWarnings: []
-        }
-      ];
-    });
+function canAdvance(
+  step: number,
+  messages: CanonicalTimelineMessage[],
+  bindings: SpeakerBindingInput[],
+  cards: AttitudeCard[]
+) {
+  if (step === 0) {
+    return messages.length > 0;
+  }
+  if (step === 1) {
+    return bindings.length > 0;
+  }
+  if (step === 2) {
+    return bindings.length > 0 && cards.length > 0;
+  }
+  return false;
+}
+
+function parseDemoTranscript(text: string, sourceKind: SourceKind): CanonicalTimelineMessage[] {
+  return normalizeTranscript({
+    sourceDocumentId: "src_demo",
+    sourceKind,
+    text
+  }).messages;
 }
 
 function buildEvidenceSpans(
@@ -222,7 +285,7 @@ function buildEvidenceSpans(
     }
     return [
       {
-        id: `ev_${message.id}`,
+        id: `ev_${message.id.replaceAll("_", "-")}`,
         workspaceId: workspaceId as EvidenceSpan["workspaceId"],
         sourceDocumentId: "src_demo",
         timelineMessageIds: [message.id],

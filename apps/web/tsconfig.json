@@ -27,6 +27,12 @@
       "path": "../../packages/contracts"
     },
     {
+      "path": "../../packages/ai"
+    },
+    {
+      "path": "../../packages/persona-core"
+    },
+    {
       "path": "../../packages/ui"
     }
   ]

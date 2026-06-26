@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@persona-agent/ai": "workspace:*",
     "@persona-agent/contracts": "workspace:*"
   }
 }

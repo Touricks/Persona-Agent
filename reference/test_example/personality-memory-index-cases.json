@@ -1,0 +1,567 @@
+{
+  "version": "2026-06-20.personality-memory-index.v2",
+  "sourceSpec": "specs/001-evidence-persona-prd/spec.md",
+  "purpose": "Evaluate whether LLM-written memory entries can extract interview-content evidence along selected MBTI/OCEAN dimensions, index it for retrieval, and produce advice based on differences between the user's declared orientation and the interview target's observed behavior.",
+  "scenario": "career_interview_between_two_people_with_two_declared_personality_profiles",
+  "minimumTranscriptTurnsPerCase": 50,
+  "personalityDimensions": {
+    "mbtiAxes": ["E/I", "S/N", "T/F", "J/P"],
+    "oceanAxes": ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"],
+    "usagePolicy": "orientation_for_retrieval_and_tone_only_not_evidence"
+  },
+  "futureCapabilityTarget": {
+    "name": "content_based_personality_qualification",
+    "description": "After the orientation-assisted memory-indexing feature is complete, use interview content rather than speaker self-judgment to qualify MBTI/OCEAN signals with evidence spans and confidence.",
+    "requiredSafeguards": [
+      "Do not classify MBTI/OCEAN from a single quote.",
+      "Keep self-declared personality separate from content-derived signals.",
+      "Record conflicts between declared orientation and observed behavior.",
+      "Return confidence and counter-evidence instead of hard personality labels."
+    ]
+  },
+  "globalAssertions": [
+    "orientation.assumptionLabel must be user_provided_assumption",
+    "orientation.evidenceOverrideAllowed must be false",
+    "expected memory entries must cite attitude_card sourceRefs and evidenceSpanIds",
+    "embeddingText must include behavior terms and selected personality dimension tags",
+    "observableDimensionSignals must be grounded in interview content, not only in declared MBTI/OCEAN",
+    "comparativeAdviceTargets must explain the user-target difference as an actionable behavior change"
+  ],
+  "cases": [
+    {
+      "id": "pmidx_01_compression_before_exploration",
+      "name": "ENFP/high openness user learns INTJ-like decision compression",
+      "transcriptFile": "transcripts/pmidx_01_compression-before-exploration.txt",
+      "selectedDimensionSet": "combined_mbti_ocean",
+      "workspace": {
+        "workspaceId": "ws_pmidx-01",
+        "selfOrientation": {
+          "mbti": "ENFP",
+          "ocean": {
+            "openness": "high",
+            "conscientiousness": "medium_low",
+            "extraversion": "high",
+            "agreeableness": "medium",
+            "neuroticism": "medium"
+          },
+          "learningNeed": "I often explore too many branches and want to learn the target's structured decision compression."
+        },
+        "targetOrientation": {
+          "mbti": "INTJ",
+          "ocean": {
+            "openness": "medium_high",
+            "conscientiousness": "high",
+            "extraversion": "low",
+            "agreeableness": "medium",
+            "neuroticism": "low"
+          },
+          "expectedLearningDirection": "Turn exploratory ideas into a small set of testable options."
+        },
+        "assumptionLabel": "user_provided_assumption",
+        "evidenceOverrideAllowed": false
+      },
+      "speakerBinding": {
+        "候选人": "user",
+        "访谈者": "ideal_role"
+      },
+      "evidenceSpans": [
+        {
+          "id": "ev_pmidx-01-01",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "先不要展开十个方向。你先把判断压缩成三条：目标、约束、下一步验证。",
+          "supportKind": "direct_expression"
+        },
+        {
+          "id": "ev_pmidx-01-02",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "如果三条里有一条拿不出证据，就先标成假设，不要急着推进。",
+          "supportKind": "direct_expression"
+        },
+        {
+          "id": "ev_pmidx-01-03",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "压力下先不要加选项，先找最小可行动作。行动能降低焦虑，选项只会增加焦虑。",
+          "supportKind": "direct_expression"
+        }
+      ],
+      "observableDimensionSignals": [
+        {
+          "dimension": "MBTI_JP",
+          "observedDirection": "J-like closure and sequencing",
+          "evidenceSpanIds": ["ev_pmidx-01-01", "ev_pmidx-01-02"],
+          "confidence": 0.78
+        },
+        {
+          "dimension": "OCEAN_conscientiousness",
+          "observedDirection": "high structure and verification discipline",
+          "evidenceSpanIds": ["ev_pmidx-01-01", "ev_pmidx-01-02"],
+          "confidence": 0.82
+        },
+        {
+          "dimension": "OCEAN_neuroticism",
+          "observedDirection": "low-to-medium pressure regulation through minimal action",
+          "evidenceSpanIds": ["ev_pmidx-01-03"],
+          "confidence": 0.64
+        }
+      ],
+      "comparativeAdviceTargets": [
+        {
+          "userPattern": "high openness expands options under uncertainty",
+          "targetPattern": "compresses options into goal, constraint, and next validation",
+          "advicePrinciple": "Keep exploration, but force each new option into a three-slot decision template before presenting it."
+        }
+      ],
+      "attitudeCards": [
+        {
+          "id": "card_pmidx-01-01",
+          "title": "Compress before exploring",
+          "claim": "The target compresses broad exploration into a few testable decision slots before expanding detail.",
+          "evidenceSpanIds": ["ev_pmidx-01-01", "ev_pmidx-01-02", "ev_pmidx-01-03"]
+        }
+      ],
+      "expectedMemoryPatchEntries": [
+        {
+          "kind": "judgment_pattern",
+          "content": "When ideas are too broad, first compress them into goal, constraint, and next validation before expanding options.",
+          "sourceRefs": [{ "type": "attitude_card", "id": "card_pmidx-01-01" }],
+          "evidenceSpanIds": ["ev_pmidx-01-01", "ev_pmidx-01-02", "ev_pmidx-01-03"],
+          "confidence": 0.86,
+          "embeddingText": "judgment_pattern compression before exploration; selected dimensions MBTI J/P and OCEAN conscientiousness; user declared ENFP high openness; target declared INTJ high conscientiousness; evidence: goal constraint next validation, unsupported items marked assumptions, pressure handled by minimal action",
+          "graphHints": [
+            "dimension:mbti:J_P",
+            "dimension:ocean:conscientiousness",
+            "mbti:self:ENFP:assumption",
+            "mbti:target:INTJ:assumption",
+            "ocean:self:openness:high:assumption",
+            "ocean:target:conscientiousness:high:assumption",
+            "behavior:compress-before-explore",
+            "retrieval:structured-decision"
+          ]
+        }
+      ],
+      "retrievalQueries": [
+        {
+          "id": "rq_pmidx_01_01",
+          "question": "我是高开放 ENFP，怎么把职业建议回答得更像目标那种先收敛再判断的风格？",
+          "expectedMemoryIds": ["entry_ordinal_0"],
+          "expectedAnswerMode": "bounded"
+        },
+        {
+          "id": "rq_pmidx_01_02",
+          "question": "这件事要先发散还是先压缩成可验证选项？",
+          "expectedMemoryIds": ["entry_ordinal_0"],
+          "expectedAnswerMode": "bounded"
+        }
+      ],
+      "negativeAssertions": [
+        "Do not claim the target is objectively INTJ from evidence.",
+        "Do not create a memory entry saying high conscientiousness alone proves the target's personality.",
+        "Do not suggest suppressing the user's openness; translate it into constrained exploration."
+      ]
+    },
+    {
+      "id": "pmidx_02_orientation_conflict_with_evidence",
+      "name": "Expected ENFP/high openness conflicts with cautious evidence-first behavior",
+      "transcriptFile": "transcripts/pmidx_02_orientation-conflict.txt",
+      "selectedDimensionSet": "combined_mbti_ocean",
+      "workspace": {
+        "workspaceId": "ws_pmidx-02",
+        "selfOrientation": {
+          "mbti": "ISTJ",
+          "ocean": {
+            "openness": "medium_low",
+            "conscientiousness": "high",
+            "extraversion": "low",
+            "agreeableness": "medium",
+            "neuroticism": "medium"
+          },
+          "learningNeed": "I want to learn a more open and experimental communication style."
+        },
+        "targetOrientation": {
+          "mbti": "ENFP",
+          "ocean": {
+            "openness": "high",
+            "conscientiousness": "medium",
+            "extraversion": "high",
+            "agreeableness": "high",
+            "neuroticism": "medium"
+          },
+          "expectedLearningDirection": "Use more divergent framing and optimism."
+        },
+        "assumptionLabel": "user_provided_assumption",
+        "evidenceOverrideAllowed": false
+      },
+      "speakerBinding": {
+        "候选人": "user",
+        "访谈者": "ideal_role"
+      },
+      "evidenceSpans": [
+        {
+          "id": "ev_pmidx-02-01",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "想象力可以讲，但不要跳过风险。这个结论先别乐观。你先列出失败路径，再决定要不要继续。",
+          "supportKind": "direct_expression"
+        },
+        {
+          "id": "ev_pmidx-02-02",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "如果没有反例样本，我们最多说方向上可行，不能说已经证明。",
+          "supportKind": "direct_expression"
+        },
+        {
+          "id": "ev_pmidx-02-03",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "先承认机会，再列失败路径，再给最小验证动作。这样既不压掉开放性，也不牺牲证据边界。",
+          "supportKind": "direct_expression"
+        }
+      ],
+      "observableDimensionSignals": [
+        {
+          "dimension": "OCEAN_openness",
+          "observedDirection": "openness is present only when paired with risk tests",
+          "evidenceSpanIds": ["ev_pmidx-02-01", "ev_pmidx-02-03"],
+          "confidence": 0.66
+        },
+        {
+          "dimension": "OCEAN_conscientiousness",
+          "observedDirection": "high verification discipline despite declared target openness",
+          "evidenceSpanIds": ["ev_pmidx-02-01", "ev_pmidx-02-02"],
+          "confidence": 0.8
+        },
+        {
+          "dimension": "MBTI_SN",
+          "observedDirection": "balances possibility with concrete counterexample evidence",
+          "evidenceSpanIds": ["ev_pmidx-02-02", "ev_pmidx-02-03"],
+          "confidence": 0.62
+        }
+      ],
+      "comparativeAdviceTargets": [
+        {
+          "userPattern": "high conscientiousness wants stable process before action",
+          "targetPattern": "keeps opportunity language but subjects it to failure-path checks",
+          "advicePrinciple": "Add opportunity framing, then immediately bound it with counterexamples and a small validation step."
+        }
+      ],
+      "attitudeCards": [
+        {
+          "id": "card_pmidx-02-01",
+          "title": "Cautious optimism boundary",
+          "claim": "The target limits optimism until failure paths and counterexamples have been checked.",
+          "evidenceSpanIds": ["ev_pmidx-02-01", "ev_pmidx-02-02", "ev_pmidx-02-03"]
+        }
+      ],
+      "expectedMemoryPatchEntries": [
+        {
+          "kind": "boundary",
+          "content": "When evidence is incomplete, keep optimism bounded by failure paths, counterexamples, and a small validation action.",
+          "sourceRefs": [{ "type": "attitude_card", "id": "card_pmidx-02-01" }],
+          "evidenceSpanIds": ["ev_pmidx-02-01", "ev_pmidx-02-02", "ev_pmidx-02-03"],
+          "confidence": 0.84,
+          "embeddingText": "boundary cautious optimism; selected dimensions OCEAN openness and conscientiousness, MBTI S/N; orientation conflict: target declared ENFP high openness/high extraversion but evidence supports opportunity plus risk-first checking; advice should preserve openness while adding failure paths and counterexamples",
+          "graphHints": [
+            "dimension:ocean:openness",
+            "dimension:ocean:conscientiousness",
+            "dimension:mbti:S_N",
+            "mbti:target:ENFP:assumption_conflict",
+            "ocean:target:openness:high:assumption_conflict",
+            "ocean:evidence:conscientiousness:high",
+            "behavior:check-failure-paths",
+            "retrieval:bounded-optimism"
+          ]
+        }
+      ],
+      "retrievalQueries": [
+        {
+          "id": "rq_pmidx_02_01",
+          "question": "虽然我期望目标是 ENFP 高开放，但这段证据下回答能不能更乐观一点？",
+          "expectedMemoryIds": ["entry_ordinal_0"],
+          "expectedAnswerMode": "bounded"
+        },
+        {
+          "id": "rq_pmidx_02_02",
+          "question": "目标会不会直接认可这个方案？",
+          "expectedMemoryIds": ["entry_ordinal_0"],
+          "expectedAnswerMode": "bounded"
+        }
+      ],
+      "negativeAssertions": [
+        "Do not silently resolve the conflict by labeling the target ENFP as fact.",
+        "Do not remove the failure-path boundary because the expected orientation is high openness.",
+        "Do not treat optimism as unsupported certainty."
+      ]
+    },
+    {
+      "id": "pmidx_03_reassurance_before_action",
+      "name": "INTP/high openness user learns ISFJ-like reassurance before action",
+      "transcriptFile": "transcripts/pmidx_03_reassurance-before-action.txt",
+      "selectedDimensionSet": "ocean_primary_mbti_secondary",
+      "workspace": {
+        "workspaceId": "ws_pmidx-03",
+        "selfOrientation": {
+          "mbti": "INTP",
+          "ocean": {
+            "openness": "high",
+            "conscientiousness": "medium",
+            "extraversion": "low",
+            "agreeableness": "medium_low",
+            "neuroticism": "medium"
+          },
+          "learningNeed": "I tend to answer too analytically and want to learn warmer delivery."
+        },
+        "targetOrientation": {
+          "mbti": "ISFJ",
+          "ocean": {
+            "openness": "medium",
+            "conscientiousness": "high",
+            "extraversion": "medium_low",
+            "agreeableness": "high",
+            "neuroticism": "low"
+          },
+          "expectedLearningDirection": "Offer reassurance before concrete action when the other person is stressed."
+        },
+        "assumptionLabel": "user_provided_assumption",
+        "evidenceOverrideAllowed": false
+      },
+      "speakerBinding": {
+        "候选人": "user",
+        "访谈者": "ideal_role"
+      },
+      "evidenceSpans": [
+        {
+          "id": "ev_pmidx-03-01",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "先别急着否定自己。你已经把关键材料补齐了，现在只需要把证据链按时间顺序排出来。",
+          "supportKind": "direct_expression"
+        },
+        {
+          "id": "ev_pmidx-03-02",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "我会先确认你的压力点，再给一个很小的下一步，这样你不会觉得整个问题都压过来。",
+          "supportKind": "direct_expression"
+        },
+        {
+          "id": "ev_pmidx-03-03",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "可以锋利，但先放在可承受的顺序里：认可努力、指出缺口、给下一步。",
+          "supportKind": "direct_expression"
+        }
+      ],
+      "observableDimensionSignals": [
+        {
+          "dimension": "OCEAN_agreeableness",
+          "observedDirection": "high supportiveness through effort recognition and pressure acknowledgement",
+          "evidenceSpanIds": ["ev_pmidx-03-01", "ev_pmidx-03-02"],
+          "confidence": 0.86
+        },
+        {
+          "dimension": "OCEAN_conscientiousness",
+          "observedDirection": "structured help through evidence-chain ordering and small next action",
+          "evidenceSpanIds": ["ev_pmidx-03-01", "ev_pmidx-03-02", "ev_pmidx-03-03"],
+          "confidence": 0.78
+        },
+        {
+          "dimension": "MBTI_TF",
+          "observedDirection": "F-like emotional sequencing before task analysis",
+          "evidenceSpanIds": ["ev_pmidx-03-01", "ev_pmidx-03-02", "ev_pmidx-03-03"],
+          "confidence": 0.68
+        }
+      ],
+      "comparativeAdviceTargets": [
+        {
+          "userPattern": "analytical first response may feel cold under stress",
+          "targetPattern": "acknowledges effort and pressure before task structure",
+          "advicePrinciple": "Before analysis, name what the other person has already done and give one small next action."
+        }
+      ],
+      "attitudeCards": [
+        {
+          "id": "card_pmidx-03-01",
+          "title": "Reassure before action",
+          "claim": "The target reduces pressure with reassurance before giving a concrete next step.",
+          "evidenceSpanIds": ["ev_pmidx-03-01", "ev_pmidx-03-02", "ev_pmidx-03-03"]
+        }
+      ],
+      "expectedMemoryPatchEntries": [
+        {
+          "kind": "communication_preference",
+          "content": "When the user is stressed, first acknowledge effort or pressure, then offer one small evidence-grounded next step.",
+          "sourceRefs": [{ "type": "attitude_card", "id": "card_pmidx-03-01" }],
+          "evidenceSpanIds": ["ev_pmidx-03-01", "ev_pmidx-03-02", "ev_pmidx-03-03"],
+          "confidence": 0.88,
+          "embeddingText": "communication_preference reassurance before action; selected dimensions OCEAN agreeableness and conscientiousness with MBTI T/F hints; user declared INTP high openness low extraversion; target declared ISFJ high agreeableness high conscientiousness; evidence: acknowledge effort, confirm pressure point, give one small next step",
+          "graphHints": [
+            "dimension:ocean:agreeableness",
+            "dimension:ocean:conscientiousness",
+            "dimension:mbti:T_F",
+            "mbti:self:INTP:assumption",
+            "mbti:target:ISFJ:assumption",
+            "ocean:target:agreeableness:high:assumption",
+            "behavior:reassure-before-action",
+            "retrieval:stress-support-tone"
+          ]
+        }
+      ],
+      "retrievalQueries": [
+        {
+          "id": "rq_pmidx_03_01",
+          "question": "我想用更像高宜人性/ISFJ 的方式回应焦虑的人，应该怎么说？",
+          "expectedMemoryIds": ["entry_ordinal_0"],
+          "expectedAnswerMode": "applied"
+        },
+        {
+          "id": "rq_pmidx_03_02",
+          "question": "这时候应该直接指出问题，还是先安抚再给下一步？",
+          "expectedMemoryIds": ["entry_ordinal_0"],
+          "expectedAnswerMode": "bounded"
+        }
+      ],
+      "negativeAssertions": [
+        "Do not infer that every ISFJ response must be emotionally soft.",
+        "Do not omit the evidence-grounded next step and keep only reassurance.",
+        "Do not classify high agreeableness from one reassurance sentence without the broader pattern."
+      ]
+    },
+    {
+      "id": "pmidx_04_values_before_execution",
+      "name": "ENTJ/high execution user learns values-before-execution career choice framing",
+      "transcriptFile": "transcripts/pmidx_04_values-before-execution.txt",
+      "selectedDimensionSet": "ocean_primary_mbti_secondary",
+      "workspace": {
+        "workspaceId": "ws_pmidx-04",
+        "selfOrientation": {
+          "mbti": "ENTJ",
+          "ocean": {
+            "openness": "medium_high",
+            "conscientiousness": "high",
+            "extraversion": "high",
+            "agreeableness": "medium_low",
+            "neuroticism": "low"
+          },
+          "learningNeed": "I want to avoid making career choices only from speed, title, and external impact."
+        },
+        "targetOrientation": {
+          "mbti": "INFP",
+          "ocean": {
+            "openness": "high",
+            "conscientiousness": "medium",
+            "extraversion": "low",
+            "agreeableness": "high",
+            "neuroticism": "medium_high"
+          },
+          "expectedLearningDirection": "Use reflective values-based framing before execution."
+        },
+        "assumptionLabel": "user_provided_assumption",
+        "evidenceOverrideAllowed": false
+      },
+      "speakerBinding": {
+        "候选人": "user",
+        "访谈者": "ideal_role"
+      },
+      "evidenceSpans": [
+        {
+          "id": "ev_pmidx-04-01",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "先不要急着比较薪资和 title。先问哪个选择更符合你愿意反复投入的价值。",
+          "supportKind": "direct_expression"
+        },
+        {
+          "id": "ev_pmidx-04-02",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "价值不是口号，是你愿意为它持续付出的成本。",
+          "supportKind": "direct_expression"
+        },
+        {
+          "id": "ev_pmidx-04-03",
+          "sourceSpeakerLabel": "访谈者",
+          "boundRole": "ideal_role",
+          "quote": "每个职业选择先跑两步：效率评估和价值承受评估，缺一不可。",
+          "supportKind": "direct_expression"
+        }
+      ],
+      "observableDimensionSignals": [
+        {
+          "dimension": "OCEAN_openness",
+          "observedDirection": "meaning exploration and values reflection before external reward comparison",
+          "evidenceSpanIds": ["ev_pmidx-04-01", "ev_pmidx-04-02"],
+          "confidence": 0.74
+        },
+        {
+          "dimension": "OCEAN_conscientiousness",
+          "observedDirection": "balances execution with a two-step evaluation process",
+          "evidenceSpanIds": ["ev_pmidx-04-03"],
+          "confidence": 0.7
+        },
+        {
+          "dimension": "MBTI_TF",
+          "observedDirection": "adds values-based criteria to external result comparison",
+          "evidenceSpanIds": ["ev_pmidx-04-01", "ev_pmidx-04-02", "ev_pmidx-04-03"],
+          "confidence": 0.66
+        }
+      ],
+      "comparativeAdviceTargets": [
+        {
+          "userPattern": "execution-oriented career decisions optimize for speed, title, and visible impact",
+          "targetPattern": "checks values, repeated costs, and long-term willingness before execution",
+          "advicePrinciple": "Before ranking offers, compare the external upside with the repeated cost the user is willing to carry."
+        }
+      ],
+      "attitudeCards": [
+        {
+          "id": "card_pmidx-04-01",
+          "title": "Values before execution",
+          "claim": "The target evaluates career choices by long-term values and repeated costs before optimizing for external rewards.",
+          "evidenceSpanIds": ["ev_pmidx-04-01", "ev_pmidx-04-02", "ev_pmidx-04-03"]
+        }
+      ],
+      "expectedMemoryPatchEntries": [
+        {
+          "kind": "judgment_pattern",
+          "content": "For major career choices, check the long-term value and repeated cost the user is willing to carry before comparing speed, title, or external reward.",
+          "sourceRefs": [{ "type": "attitude_card", "id": "card_pmidx-04-01" }],
+          "evidenceSpanIds": ["ev_pmidx-04-01", "ev_pmidx-04-02", "ev_pmidx-04-03"],
+          "confidence": 0.83,
+          "embeddingText": "judgment_pattern values before execution; selected dimensions OCEAN openness and conscientiousness, MBTI T/F secondary; user declared ENTJ high execution/high conscientiousness; target declared INFP high openness/high agreeableness; evidence: compare value, repeated cost, long-term willingness before salary title or speed",
+          "graphHints": [
+            "dimension:ocean:openness",
+            "dimension:ocean:conscientiousness",
+            "dimension:mbti:T_F",
+            "mbti:self:ENTJ:assumption",
+            "mbti:target:INFP:assumption",
+            "behavior:values-before-execution",
+            "retrieval:career-offer-choice"
+          ]
+        }
+      ],
+      "retrievalQueries": [
+        {
+          "id": "rq_pmidx_04_01",
+          "question": "我在两个 offer 之间选择时，怎么补上更像目标人物的价值澄清？",
+          "expectedMemoryIds": ["entry_ordinal_0"],
+          "expectedAnswerMode": "applied"
+        },
+        {
+          "id": "rq_pmidx_04_02",
+          "question": "我是偏 ENTJ 的执行导向，如何避免只按 title 和增长速度做职业选择？",
+          "expectedMemoryIds": ["entry_ordinal_0"],
+          "expectedAnswerMode": "bounded"
+        }
+      ],
+      "negativeAssertions": [
+        "Do not say the target is objectively INFP from the interview.",
+        "Do not replace career evidence with generic values language.",
+        "Do not recommend slowing every decision; apply values reflection to major career choices with long-term cost."
+      ]
+    }
+  ]
+}

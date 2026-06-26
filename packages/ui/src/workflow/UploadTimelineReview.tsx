@@ -1,11 +1,20 @@
 "use client";
 
-import { Alert, Box, Button, Chip, Stack, TextField, Typography } from "@mui/material";
-import type { CanonicalTimelineMessage } from "@persona-agent/contracts";
+import { Alert, Box, Button, Chip, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import type { CanonicalTimelineMessage, SourceKind } from "@persona-agent/contracts";
+
+const sourceKindOptions: Array<{ label: string; value: SourceKind; loadLabel: string }> = [
+  { label: "Auto-detect .txt", value: "unknown_txt", loadLabel: "Load .txt file" },
+  { label: "WeChat .txt", value: "wechat_txt", loadLabel: "Load WeChat .txt" },
+  { label: "Feishu .txt", value: "feishu_txt", loadLabel: "Load Feishu .txt" },
+  { label: "Meeting .txt", value: "meeting_txt", loadLabel: "Load Meeting .txt" }
+];
 
 export interface UploadTimelineReviewProps {
   rawText: string;
   onRawTextChange: (value: string) => void;
+  sourceKind: SourceKind;
+  onSourceKindChange: (value: SourceKind) => void;
   onNormalize: () => void;
   messages: CanonicalTimelineMessage[];
   sourceSpeakers: string[];
@@ -16,12 +25,16 @@ export interface UploadTimelineReviewProps {
 export function UploadTimelineReview({
   rawText,
   onRawTextChange,
+  sourceKind,
+  onSourceKindChange,
   onNormalize,
   messages,
   sourceSpeakers,
   warnings = [],
   isNormalizing = false
 }: UploadTimelineReviewProps) {
+  const loadLabel = sourceKindOptions.find((option) => option.value === sourceKind)?.loadLabel ?? "Load .txt file";
+
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
@@ -35,6 +48,36 @@ export function UploadTimelineReview({
           value={rawText}
         />
         <Box sx={{ minWidth: { md: 220 } }}>
+          <TextField
+            fullWidth
+            label="Import format"
+            onChange={(event) => onSourceKindChange(event.target.value as SourceKind)}
+            select
+            sx={{ mb: 1 }}
+            value={sourceKind}
+          >
+            {sourceKindOptions.map((option) => (
+              <MenuItem key={option.value} value={option.value}>
+                {option.label}
+              </MenuItem>
+            ))}
+          </TextField>
+          <Button component="label" fullWidth sx={{ mb: 1 }} variant="outlined">
+            {loadLabel}
+            <input
+              accept=".txt,text/plain"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) {
+                  return;
+                }
+                void file.text().then(onRawTextChange);
+                event.target.value = "";
+              }}
+              type="file"
+            />
+          </Button>
           <Button
             disabled={rawText.trim().length === 0 || isNormalizing}
             fullWidth

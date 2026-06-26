@@ -11,6 +11,7 @@ export * from "./corrections/guidance-policy.js";
 export * from "./memory/apply-memory-patch.js";
 export * from "./memory/build-memory-input.js";
 export * from "./memory/memory-indexer.js";
+export * from "./memory/personality-memory-extraction.js";
 export * from "./memory/render-memory-document.js";
 export * from "./llm/provider.js";
 export * from "./llm/structured-output.js";

@@ -3,13 +3,16 @@ import type {
   CorrectionGuidanceRepository,
   EvidenceGapRepository,
   MemoryRepository,
+  PersonalityRepository,
   TransferAnswerRepository
 } from "@persona-agent/db";
+import type { LlmProvider } from "@persona-agent/ai";
 import { generateTransferAnswerJobPayloadSchema } from "@persona-agent/contracts";
 import {
   applyCorrectionGuidance,
   buildEvidenceGapDraft,
-  composeTransferAnswer,
+  composeTransferAnswerWithProvider,
+  MemoryRetriever,
   retrieveUsableEvidence,
   shouldRecordEvidenceGap
 } from "@persona-agent/persona-core";
@@ -19,6 +22,8 @@ export interface GenerateTransferAnswerJobDependencies {
   corrections?: CorrectionGuidanceRepository;
   evidenceGaps?: EvidenceGapRepository;
   memory?: MemoryRepository;
+  personality?: PersonalityRepository;
+  provider?: LlmProvider;
   transferAnswers: TransferAnswerRepository;
 }
 
@@ -35,13 +40,28 @@ export async function runGenerateTransferAnswerJob(
     cards,
     evidenceSpans
   });
-  const baseAnswer = composeTransferAnswer({
+  const activeCorrections = dependencies.corrections ? await dependencies.corrections.listActive(parsed.workspaceId) : [];
+  const activeMemoryEntries = dependencies.memory ? await dependencies.memory.listActiveEntries(parsed.workspaceId) : [];
+  const personalityExtraction = dependencies.personality
+    ? await dependencies.personality.getLatestForWorkspace(parsed.workspaceId)
+    : { run: null, signals: [] };
+  const personalitySignals =
+    personalityExtraction.run?.status === "completed" ? personalityExtraction.signals : [];
+  const memoryEntries = new MemoryRetriever(activeMemoryEntries).relevantEntries({
+    workspaceId: parsed.workspaceId,
+    questionText: question.questionText,
+    dimensionHints: personalitySignals.map((signal) => `dimension:${signal.dimension}`)
+  });
+  const baseAnswer = await composeTransferAnswerWithProvider({
     workspaceId: parsed.workspaceId,
     questionId: parsed.questionId,
+    questionText: question.questionText,
+    provider: requireProvider(dependencies.provider),
+    activeGuidance: activeCorrections,
+    memoryEntries,
+    personalitySignals,
     retrieval
   });
-  const activeCorrections = dependencies.corrections ? await dependencies.corrections.listActive(parsed.workspaceId) : [];
-  const memoryEntries = dependencies.memory ? await dependencies.memory.listActiveEntries(parsed.workspaceId) : [];
   const answer = applyCorrectionGuidance(baseAnswer, [
     ...activeCorrections,
     ...memoryEntries.map((entry) => ({ structuredGuidance: entry.content, status: "active" as const }))
@@ -65,4 +85,11 @@ export async function runGenerateTransferAnswerJob(
     usedCardIds: answer.usedCardIds,
     citedEvidenceSpanIds: answer.citedEvidenceSpanIds
   };
+}
+
+function requireProvider(provider: LlmProvider | undefined): LlmProvider {
+  if (provider) {
+    return provider;
+  }
+  throw new Error("provider-unavailable: transfer answer worker requires provider injection from runtime");
 }

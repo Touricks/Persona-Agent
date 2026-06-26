@@ -7,12 +7,12 @@ export default defineConfig({
     timeout: 5_000
   },
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: "http://127.0.0.1:3100",
     trace: "retain-on-failure"
   },
   webServer: {
-    command: "pnpm --filter @persona-agent/web dev",
-    url: "http://127.0.0.1:3000",
+    command: "pnpm --dir apps/web exec next dev -H 127.0.0.1 -p 3100",
+    url: "http://127.0.0.1:3100",
     reuseExistingServer: true,
     timeout: 60_000
   },
