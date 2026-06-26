@@ -2,14 +2,11 @@ import { serve } from "@hono/node-server";
 
 import { createApp } from "./app.js";
 import { readApiEnv } from "./env.js";
-import { getProviderEnvironmentProfile, maybeCreateProviderFromApiEnv } from "./provider.js";
+import { getProviderEnvironmentProfile } from "./provider.js";
 
 const env = readApiEnv();
-const provider = maybeCreateProviderFromApiEnv(env);
 const providerProfile = getProviderEnvironmentProfile(env);
-const app = createApp({
-  transferAnswers: provider ? { provider } : {}
-});
+const app = createApp();
 
 serve({ fetch: app.fetch, port: env.port }, (info) => {
   console.log(`Persona Agent API listening on http://localhost:${info.port}`);

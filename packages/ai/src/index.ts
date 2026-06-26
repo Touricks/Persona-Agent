@@ -1,13 +1,4 @@
 export * from "./provider/provider.js";
 export * from "./provider/structured-output.js";
-export * from "./prompts/attitude-card-extraction.js";
-export * from "./prompts/transfer-answer.js";
-export * from "./prompts/correction-guidance.js";
-export * from "./prompts/memory-patch.js";
-export * from "./prompts/personality-memory-extraction.js";
-export * from "./demo/workspace-demo.js";
-export * from "./demo/card-demo.js";
-export * from "./demo/correction-demo.js";
-export * from "./demo/memory-demo.js";
-export * from "./demo/evidence-gap-demo.js";
-export * from "./eval/transfer-questions.js";
+
+export const aiPackageStatus = "v8-phase-0";

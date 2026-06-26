@@ -2,57 +2,59 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 
 import { errorMiddleware, errorResponse } from "./middleware/errors.js";
-import { createAttitudeCardRouter, type AttitudeCardRouterOptions } from "./modules/attitude-cards/router.js";
-import { createCorrectionRouter, type CorrectionRouterOptions } from "./modules/corrections/router.js";
-import { createEvidenceGapRouter, type EvidenceGapRouterOptions } from "./modules/evidence-gaps/router.js";
-import { createLearnedPatternRouter, type LearnedPatternRouterOptions } from "./modules/learned-patterns/router.js";
-import { createMemoryDocumentRouter, type MemoryDocumentRouterOptions } from "./modules/memory/router.js";
 import { requestLogging } from "./middleware/logging.js";
-import { createTransferAnswerRouter, type TransferAnswerRouterOptions } from "./modules/transfer-answers/router.js";
-import { createWorkspaceRouter, type WorkspaceRouterOptions } from "./modules/workspaces/router.js";
 
-export interface AppOptions {
-  attitudeCards?: AttitudeCardRouterOptions;
-  corrections?: CorrectionRouterOptions;
-  evidenceGaps?: EvidenceGapRouterOptions;
-  learnedPatterns?: LearnedPatternRouterOptions;
-  memory?: MemoryDocumentRouterOptions;
-  transferAnswers?: TransferAnswerRouterOptions;
-  workspaces?: WorkspaceRouterOptions;
+export interface RestartContext {
+  product: "Persona Agent";
+  status: "v8-phase-0";
+  currentPrd: "PRD.md";
+  appendix: "docs/prd/Appendix_v8.md";
+  activeSpec: null;
+  nextSpec: "specs/003-evidence-grounded-persona-memory";
+  contractSurface: string[];
 }
 
-export function mountApiRoutes(app: Hono, options: AppOptions = {}): void {
-  app.get("/health", (c) => c.json({ ok: true }));
-  app.get("/api/health", (c) => c.json({ ok: true }));
-  app.route("/api/workspaces", createWorkspaceRouter(options.workspaces));
-  app.route("/api/workspaces", createAttitudeCardRouter(options.attitudeCards));
-  app.route("/api/workspaces", createCorrectionRouter(options.corrections));
-  app.route("/api/workspaces", createEvidenceGapRouter(options.evidenceGaps));
-  app.route("/api/workspaces", createLearnedPatternRouter(options.learnedPatterns));
-  app.route("/api/workspaces", createMemoryDocumentRouter(options.memory));
-  app.route("/api/workspaces", createTransferAnswerRouter(options.transferAnswers));
-  app.get("/v1/restart-context", (c) =>
-    c.json({
-      product: "Persona Agent",
-      status: "restart",
-      currentPrd: "PRD.md",
-      mvpLoop: [
-        "upload transcript",
-        "bind speakers",
-        "review attitude cards",
-        "ask transfer question",
-        "show evidence-bounded guidance"
-      ]
-    })
-  );
+export function getRestartContext(): RestartContext {
+  return {
+    product: "Persona Agent",
+    status: "v8-phase-0",
+    currentPrd: "PRD.md",
+    appendix: "docs/prd/Appendix_v8.md",
+    activeSpec: null,
+    nextSpec: "specs/003-evidence-grounded-persona-memory",
+    contractSurface: [
+      "SourceDocument",
+      "CanonicalInputMessage",
+      "CanonicalTimelineMessage",
+      "PersonEntity",
+      "SpeakerPersonBinding",
+      "AnalysisLens",
+      "EvidenceWindow",
+      "CandidateObservation",
+      "EvidenceRef",
+      "ObservationRecord",
+      "PersonEvidenceIndex",
+      "PersonaSnapshot",
+      "PersonaRepositoryCommit",
+      "PersonaHead",
+      "PersonaDocument",
+      "NumericContentGuardPolicy"
+    ]
+  };
 }
 
-export function createApp(options: AppOptions = {}) {
+export function mountApiRoutes(app: Hono): void {
+  app.get("/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
+  app.get("/api/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
+  app.get("/v1/restart-context", (c) => c.json(getRestartContext()));
+}
+
+export function createApp() {
   const app = new Hono();
   app.use(
     "*",
     cors({
-      origin: ["http://localhost:3000", "http://127.0.0.1:3000"],
+      origin: ["http://localhost:3000", "http://127.0.0.1:3000", "http://127.0.0.1:3100"],
       allowHeaders: ["Content-Type"],
       allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"]
     })
@@ -60,6 +62,6 @@ export function createApp(options: AppOptions = {}) {
   app.onError((error, c) => errorResponse(c, error));
   app.use("*", errorMiddleware);
   app.use("*", requestLogging);
-  mountApiRoutes(app, options);
+  mountApiRoutes(app);
   return app;
 }

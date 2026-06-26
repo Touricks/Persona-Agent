@@ -25,9 +25,7 @@ export function errorResponse(c: Context, error: unknown) {
     "recoverability" in error &&
     recoverabilitySchema.safeParse(error.recoverability).success
       ? error.recoverability
-      : code === "binding_required"
-        ? "bind_speakers"
-        : "contact_support";
+      : "contact_support";
   const status =
     typeof error === "object" &&
     error !== null &&
@@ -36,13 +34,7 @@ export function errorResponse(c: Context, error: unknown) {
     error.status >= 400 &&
     error.status < 600
       ? error.status
-      : code === "binding_required"
-        ? 409
-        : 500;
-  const details =
-    typeof error === "object" && error !== null && "details" in error && Array.isArray(error.details)
-      ? error.details
-      : [];
+      : 500;
 
   return c.json(
     apiErrorResponseSchema.parse({
@@ -50,7 +42,7 @@ export function errorResponse(c: Context, error: unknown) {
         code,
         message,
         recoverability,
-        details
+        details: []
       }
     }),
     status as ContentfulStatusCode

@@ -11,7 +11,6 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@persona-agent/contracts": "workspace:*",
     "zod": "^4.0.0"
   }
 }

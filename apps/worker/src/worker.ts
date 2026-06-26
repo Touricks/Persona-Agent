@@ -10,7 +10,7 @@ export function createWorkerDispatcher(handlers: WorkerJobHandlers = {}) {
     async dispatch(queueName: PersonaQueueName, payload: unknown): Promise<void> {
       const handler = handlers[queueName];
       if (!handler) {
-        throw new Error(`No worker handler registered for ${queueName}`);
+        throw new Error(`No v8 Phase 0 worker handler registered for ${queueName}`);
       }
       await handler(payload);
     }
@@ -19,5 +19,5 @@ export function createWorkerDispatcher(handlers: WorkerJobHandlers = {}) {
 
 export function startWorker(): void {
   const queues = listRegisteredQueues().join(", ");
-  console.log(`Persona Agent worker ready. Registered queues: ${queues}`);
+  console.log(`Persona Agent v8 Phase 0 worker ready. Registered queues: ${queues}`);
 }

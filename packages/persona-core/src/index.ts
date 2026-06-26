@@ -1,27 +1,4 @@
-export * from "./cards/attitude-card-extraction.js";
-export * from "./cards/card-review-policy.js";
-export * from "./cards/learned-pattern-summary.js";
 export * from "./domain-error.js";
-export * from "./evidence/evidence-spans.js";
-export * from "./evidence-gaps/gap-policy.js";
-export * from "./answers/answer-mode-policy.js";
-export * from "./answers/response-composer.js";
-export * from "./corrections/feedback-classifier.js";
-export * from "./corrections/guidance-policy.js";
-export * from "./memory/apply-memory-patch.js";
-export * from "./memory/build-memory-input.js";
-export * from "./memory/memory-indexer.js";
-export * from "./memory/personality-memory-extraction.js";
-export * from "./memory/render-memory-document.js";
-export * from "./llm/provider.js";
-export * from "./llm/structured-output.js";
-export * from "./normalization/canonical-timeline.js";
-export * from "./normalization/feishu.js";
-export * from "./normalization/meeting.js";
-export * from "./normalization/types.js";
-export * from "./normalization/wechat.js";
-export * from "./orientation/orientation-policy.js";
-export * from "./retrieval/postgres-retrieval-policy.js";
 export * from "./result.js";
 
-export const personaCoreStatus = "restart";
+export const personaCoreStatus = "v8-phase-0";

@@ -5,7 +5,6 @@ export type WorkerJobLogContext = {
   correlation_id?: string;
 };
 
-// Child loggers keep background job traces tied back to the import or request that created them.
 export const workerLogger = pino({
   name: "persona-agent-worker",
   level: process.env.LOG_LEVEL ?? (process.env.NODE_ENV === "test" ? "silent" : "info")

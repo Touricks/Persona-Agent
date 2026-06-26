@@ -1,597 +1,1430 @@
-# Persona Agent PRD
+# Persona Agent PRD v8: Evidence-grounded Persona Memory
 
-**版本**：v0.4 Evidence-grounded Personality Lab
-**日期**：2026-06-21
-**状态**：人格测评与人格学习 PRD 合同更新
+> PRD 版本: 2026-06-26 fixed-1
+> 文档类型: 独立产品需求文档
+> 产品形态: 全栈 Web 应用 + evidence-first AI workflow
+> 参考资料: Agentopia: Long-Term Life Simulation and Learning in Agent Societies; 当前 Persona Agent 业务需求
+> 核心边界: 本产品从带时间戳的真实对话中抽取可审计 Persona Memory；不做临床人格诊断，不做无限制人格扮演，不复刻 Agentopia 的社会、职业、经济、资产或多智能体生活模拟。
 
-## 1. 产品命题
+---
 
-Persona Agent 是一个证据驱动的人格测评与人格学习产品。它帮助用户把真实聊天、访谈、项目讨论和关系记录转化为两类结果：
+## 0. 产品一句话
 
-1. **测自己**：基于用户上传的聊天内容，生成贴近用户真实生活语境的个性化简答题，结合固定 MBTI/OCEAN 维度蓝图完成自我画像。
-2. **学他人**：基于用户上传的目标对象聊天或访谈内容，抽取目标对象在 MBTI/OCEAN 维度上的可观察行为逻辑，并给出可练习的学习建议。
+Persona Agent v8 把用户上传或补充的对话统一转成 **canonical conversation evidence**，在局部 Evidence Window 中抽取可验证 CandidateObservation，经 Critic 校验、跨窗口聚合和不可变 Snapshot Commit，沉淀为可追溯、可纠错、可回答问题的五域 Persona Document。
 
-固定题 MBTI/OCEAN 测试容易失真：用户会带着自我倾向作答，题目也常常脱离用户真实语境。Persona Agent 的新承诺是：
+v8 的核心是 **evidence-grounded persona memory**，不是“一次性让 LLM 写人格报告”。LLM 只能提出局部候选观察；系统负责身份绑定、quote 验证、领域归属、去重、聚合、版本、证据边界和回答复现。
 
-> 上传真实聊天，用证据构造个性化简答题，用证据校准人格画像，再用差异解释帮助用户学习自己或他人的行为逻辑。
+---
 
-第一版 Demo 应该是 **Evidence-grounded Personality Lab（证据驱动人格实验室）**。其中 **Judgment Transfer Console（判断迁移控制台）** 是“学他人”模块的一条核心路径。
+## 1. 基础信息
 
-P0 必须明确包含两个前端模块：
+### 1.1 项目名称
 
-- **用户前端**：标准 URL 进入，服务真实用户完成“测自己”或“学他人”的主流程。
-- **测试用前端**：在标准前端 URL 后追加 `/test` 进入，暴露 timeline、speaker binding、generated questions、assessment answers、dimension signals、attitude cards、evidence spans、answer modes、correction guidance、Memory Document 和 eval runner，用于评委、开发者和测试人员审计系统质量。
+**Persona Agent: Dialogue-to-Persona Memory**
 
-## 2. 业务目标
+### 1.2 产品形态
 
-用户常常拥有大量有价值的聊天记录，例如导师建议、面试复盘、项目讨论、亲友交流、人生经历访谈或与过去自己的对话。这些材料既能帮助用户理解自己，也能帮助用户学习他人的行为逻辑，但普通聊天记录搜索或固定人格测试都无法稳定完成这件事。
+全栈 Web 应用。系统接收飞书 `.txt` 或标准 JSONL 对话，生成 speaker-neutral canonical timeline；用户把 source speaker 绑定到稳定人物实体，选择本次 Analysis Lens；系统基于 reply graph、时间间隔、参与者变化和窗口大小等确定性规则生成可重叠 Evidence Windows，再由五个领域模块分别抽取局部候选观察。
 
-Persona Agent 要把这些材料变成一个可审计的人格学习空间：
+### 1.3 目标用户
 
-1. 原始对话作为不可篡改的证据保存。
-2. 导入后先做 speaker-neutral normalization，不猜测产品角色。
-3. 用户选择主线入口：测自己或学他人。
-4. 测自己时，系统用固定维度蓝图覆盖 MBTI 四轴和 OCEAN 五维，但题目情境来自上传聊天。
-5. 学他人时，系统抽取目标对象在 MBTI/OCEAN 维度上的可观察行为逻辑。
-6. 系统输出完整 MBTI 类型和 OCEAN 分数时，必须展示置信度、证据、反证和非诊断说明。
-7. 用户提出类似的新问题时，系统用已审查卡片、人格维度信号和证据给出有边界的建议。
-8. 用户像在 ChatGPT 中点 dislike 一样提交反馈，系统把 feedback 保存为长期 correction guidance，而不是改写原始证据。
-9. 系统把已审查卡片、人格维度信号、纠错指导和证据缺口汇编成可审计的 Memory Document，用于后续回答和 `/test` 审查。
+| 用户类型 | 主要需求 |
+|---|---|
+| 自我反思用户 | 从长期聊天、复盘、访谈或工作记录中理解自己的表达方式、判断模式、关系处理习惯和价值取舍。 |
+| 学习他人判断方式的用户 | 基于导师、同事、合作伙伴、客户等真实对话，学习对方如何判断、拒绝、推进问题、处理冲突和表达边界。 |
+| 团队协作用户 | 理解团队成员的沟通偏好、判断差异、关系模式、主题关注点和协作风险。 |
+| 研究与测试人员 | 审计候选观察是否有原文支撑，检查错误分类、过度归纳、关系污染、重复证据计数、版本复现和回答边界。 |
 
-产品的目标是帮助用户做自我理解和行为学习，而不是提供临床人格诊断、复活真实人物或复制某个人格。
+### 1.4 目标场景
 
-## 3. 目标用户
+1. 上传一批真实对话，生成五域 Persona Document。
+2. 把同一人在不同文件中的 speaker label 绑定到同一 PersonEntity。
+3. 从某个视角分析一个或多个人，而不把 target/self/context 写成永久身份。
+4. 展开每个画像结论到 ObservationRecord、EvidenceRef、source span 和 quote。
+5. 对错误身份、错误证据、错误归属或过度总结做纠错，并通过新 commit 形成可追溯版本。
+6. 基于指定 personaCommitId 回答新问题，并明确回答是 direct、applied、bounded 还是 no_answer。
 
-### 3.1 自我测评用户
+---
 
-用户觉得固定 MBTI/OCEAN 试题不够准，希望系统结合自己的真实聊天和真实情境来测量自己。
+## 2. 产品目标与非目标
 
-典型问题：
+### 2.1 产品目标
 
-- “我不确定自己到底是 ENFP 还是 ENTP，能不能根据我的聊天内容设计更贴近我的题？”
-- “我在标准测试里总会按理想自我作答，想让系统用真实对话校准。”
-- “我想知道我的 OCEAN 分数和具体行为证据，而不是只看一个标签。”
+1. 稳定接收飞书 `.txt` 与 JSONL，并统一成 canonical JSONL。
+2. 生成 speaker-neutral、可回溯、包含 reply graph 的 canonical timeline。
+3. 通过 Person Registry 与 Speaker Binding 解决跨文件人物身份一致性。
+4. 通过 Analysis Lens 分离“人物身份”和“本次分析目标”。
+5. 以确定性规则生成可重放、可重叠的 Evidence Windows。
+6. 让五域 Extractor 只输出可验证 CandidateObservation，不输出模型自报置信度、长期稳定性或模糊时间标签。
+7. 让领域维度由固定 Schema 路径决定，避免自由字符串分类漂移。
+8. 对模型引用的 message id 和 quote 做服务端原文验证，生成 EvidenceRef。
+9. 建立 PersonEvidenceIndex，明确观察属于谁、来自哪个窗口、使用哪个领域 key、扮演什么 evidence role。
+10. 通过跨窗口去重与聚合，将局部观察转换为 CoreValuePattern 或 AggregatedPersonaPattern。
+11. 用 EvidenceSupportSummary 与 lifecycle 管理模式，不把“模型觉得可信”包装成数值置信度。
+12. 通过不可变 Snapshot Commit、反向证据和版本历史维护长期 Persona。
+13. 提供普通用户可理解的画像页面和完整 `/test` 审计台。
+14. 支持 Persona-grounded Answer，并严格遵守 evidence boundary。
 
-### 3.2 人格学习者
+### 2.2 非目标
 
-用户想学习另一个人的判断方式和行为逻辑。
+P0 不承诺以下内容：
 
-典型场景：
+- 临床人格诊断、心理测量或医疗/法律/财务结论。
+- MBTI、Big Five、Agentopia 十维人格分数作为事实模型。
+- LLM 自报数值 confidence、stability、timeScope。
+- 从单个窗口生成长期全局人格。
+- Agentopia 式 life simulation、economy system、career system、assets、deposit、possessions、vitality、fulfillment、life reward、social score。
+- 任意历史 source 精确 unmerge。
+- Git 式 branch、rebase、cherry-pick、history rewrite。
+- P0 级 single-source 合并后精确隐私清洗。
+- unrestricted impersonation 或“复刻某个人”。
+- P0 新增非必要合规方案；P0 只保留导入前提示、合并前丢弃、workspace 级完整删除、导出和保留策略。
 
-- 职业发展中学习导师的判断习惯。
-- 复盘面试官对候选人的关注点。
-- 从项目复盘中学习资深同事的决策风格。
-- 从家人或朋友的人生经历访谈中学习价值取舍。
-- 纪念或回顾重要关系，但需要清晰证据边界。
+---
 
-### 3.3 自我提升用户
+## 3. 产品设计原则
 
-用户想理解“我当前的人格化行为模式”和“我想学习的方向”之间的差距。
+### 3.1 身份、画像与分析角色分离
 
-典型问题：
+- `PersonEntity` 回答“这个人是谁”。
+- Persona 五域模型回答“从对话中观察到了什么”。
+- `AnalysisLens` 回答“这次要分析谁、从谁的视角分析、谁只是上下文”。
+- `target_person`、`self`、`other` 不是永久身份，不决定记忆归属。
 
-- “我遇到选择容易犹豫，想学习 TA 怎么做决定。”
-- “我想比较自己的沟通风格和导师的沟通风格。”
-- “我想根据这次面试官看重的点，准备下一次类似面试。”
+### 3.2 局部观察优先
 
-### 3.4 Demo 评委
+- LLM 只对局部 Evidence Window 生成候选观察。
+- 候选观察必须描述当前窗口中可直接看到的行为、表达或选择。
+- 单个窗口不得输出“长期稳定”“这个人就是……”或绝对人格类型。
+- 窗口中没有可用信息时返回 `no_signal`。
+- 窗口缺少必要前文时返回 `insufficient_context`，不得自行补全。
 
-评委应能在一个流程中理解产品：
+### 3.3 结构合规不等于语义可信
+
+- JSON Schema 只能保证字段、数组和枚举合法，不能证明分类正确。
+- 数值 `confidence` 不进入候选观察，也不在用户界面显示为可信百分比。
+- `stability` 不由窗口级模型判断。
+- “近期”“长期”“历史”等标签不写入事实模型；系统保存真实 timestamp，并在使用场景中动态派生。
+- 分类准确性必须通过 fixture、人工标注和回归评估验证。
+
+### 3.4 领域分类由 Schema 路径表达
+
+- 通用 CandidateObservation 不含 `dimension: string`。
+- Dialogue / Decision / Relationship / Topic Extractor 只能写入各自固定 dimension 字段。
+- Core Extractor 只能写入 IdentityFactField 与 CoreValueKey 对应字段。
+- 数据库存储可使用 discriminated `PersonaPatternKey`，但不能退化为无约束自由字符串。
+
+### 3.5 证据优先
+
+- 原始 source document 是事实源。
+- canonical timeline 是证据标准化层。
+- Evidence Window 是局部上下文容器，不是语义事件真相。
+- CandidateObservation 是模型提议，不是正式证据对象。
+- 服务端验证后才生成 EvidenceRef、ObservationRecord 和 PersonEvidenceIndex。
+- Pattern 是跨窗口归并结果，不是心理诊断。
+- PersonaDocument 不能覆盖或改写原始证据。
+
+### 3.6 不把切分做成单点故障
+
+- P0 不要求模型给整条时间线切出唯一 Episode。
+- Evidence Window 由确定性规则生成，并保留前后重叠上下文。
+- 五个领域模块各自判断窗口对本领域是否有观察。
+- 某个窗口对一个领域返回 `no_signal`，不影响其他领域。
+- P1 Semantic Episode 的识别失败不得使 P0 ObservationRecord 失效。
+
+### 3.7 快照版本优先，而非可逆拆除
+
+- P0 的“变化可追溯”表示：知道某次文件合并或纠错产生了哪个版本，能够读取、比较和恢复该版本。
+- P0 不把“可追溯”解释为：可以低成本从任意历史状态中减去一份文档，并自动修复所有后续聚合结果。
+- 每次 source merge、user correction、pattern disable 或 restore 都生成新的 PersonaRepositoryCommit。
+- 历史 commit、snapshot、ObservationRecord、EvidenceRef 不原地修改。
+- 恢复旧版本时创建新的 restore commit，保持线性历史可审计。
+
+---
+
+## 4. Agentopia 思想的产品化映射
+
+Agentopia 对本产品的启发在于：persona 不只是单一标签，而应包含 profile、relationship memory、context management、long-term memory update 和 response verification 的组合。但 Agentopia 的目标是长期多智能体社会模拟；Persona Agent 的目标是真实对话证据驱动的 persona memory。因此 v8 只吸收结构思想，不搬运 simulation engine 和数值系统。
+
+| Agentopia 机制 | v8 产品化处理 | P0/P1 |
+|---|---|---|
+| Profile | 只保留 evidence-backed identity facts 与核心价值系统。 | P0 |
+| values / core_motivation / conflicts / preferences | 转化为 CoreValueKey 与 CoreValuePattern。 | P0 |
+| inter-character memory | 转化为有向 RelationshipMemory。 | P0 |
+| memory files: general / characters / others | 转化为 Core、Relationship、Topic 等五域 read model。 | P0 |
+| Context Management | 转化为 Persona-grounded Answer 的 retrieval/context assembly。 | P0 |
+| Profile Update | 转化为 Observation aggregation + Snapshot Commit。 | P0 |
+| Dynamic States | 近期压力、疲劳、阶段性状态留到 DynamicContext。 | P1 |
+| traits / talents / skills numeric score | 只作为 experimental derived view。 | P1 |
+| life reward / social reward / economy reward | 不进入当前产品。 | 不做 |
+| environment model / simulation engine | 不进入 P0；Critic 只做验证。 | 不做 |
+
+---
+
+## 5. 五域 Persona 模型
 
 ```text
-选择测自己或学他人 -> 上传对话 -> 绑定说话人 -> 生成题目或抽取行为逻辑 -> 查看证据边界 -> 提出迁移问题或学习建议 -> 点 dislike 反馈
+PersonEntity
+└── PersonaDocument
+    ├── CoreProfile
+    │   ├── identityFacts: IdentityFact[]
+    │   └── valueSystem: Partial<Record<CoreValueKey, CoreValuePattern[]>>
+    ├── DialogueProfile
+    │   └── Record<DialogueDimension, AggregatedPersonaPattern[]>
+    ├── DecisionProfile
+    │   └── Record<DecisionDimension, AggregatedPersonaPattern[]>
+    ├── RelationshipMemory[]
+    │   └── ownerPersonId -> counterpartPersonId
+    │       Record<RelationshipDimension, AggregatedPersonaPattern[]>
+    └── TopicMemory[]
+        └── personId + normalizedTopic
+            Record<TopicMemoryDimension, AggregatedPersonaPattern[]>
 ```
 
-## 4. 产品定位
-
-### 4.1 Persona Agent 是什么
-
-Persona Agent 是一个证据驱动的人格实验室。
-
-它生成和管理：
-
-- Speaker-neutral canonical timeline。
-- 用户确认的 role binding。
-- Evidence span。
-- 基于聊天内容生成的 MBTI/OCEAN 个性化简答题。
-- 用户答案和 answer-derived dimension signals。
-- 完整 MBTI 类型、OCEAN 0-100 分数、置信度、证据和反证。
-- 用户前端可理解的目标对象人格化行为逻辑。
-- 测试前端可完整审计的态度卡片、维度信号和证据链。
-- 带 answer mode 和 citation 的迁移回答。
-- 由 dislike feedback 沉淀的长期 correction guidance。
-- 由 LLM 写入、Postgres 版本化保存、可审计可撤销的 Memory Document。
-
-### 4.2 Persona Agent 不是什么
-
-Persona Agent 不是：
-
-- 临床人格诊断或心理测量学标准化量表。
-- 公开人格克隆平台。
-- 声音或头像克隆产品。
-- 普通聊天记录搜索引擎。
-- 只用固定题库交付 MBTI/OCEAN 结果的系统。
-- 只输出 MBTI 类型而不展示证据、置信度和反证的系统。
-- 允许 persona prompt、风格设定、用户自评或人格类型覆盖证据的产品。
-
-## 5. 为什么不直接用 ChatGPT 或固定人格测试
-
-如果产品只是“上传一份聊天记录，然后问答”，ChatGPT 或 Claude 已经能近似完成。如果产品只是“答一套固定 MBTI/OCEAN 题”，传统测试也已经存在。
-
-Persona Agent 的差异必须来自产品结构：
-
-- 固定题库只提供维度覆盖，真实聊天提供题目情境和证据校准。
-- 导入后先保持 speaker-neutral，用户确认角色后才进入人格测评或人格学习。
-- 个性化简答题要求用户在真实语境中解释行为选择，而不是在抽象题上选择理想自我。
-- 每个维度结论都需要证据、反证、置信度和不确定性。
-- 对话不是一次性上下文，而会沉淀成内部可审计、外部可理解的人格维度信号和学习模式。
-- 用户可以像 ChatGPT dislike feedback 一样自然提交错误反馈，系统把反馈变成长期 correction guidance。
-- 原始证据不可篡改，派生人格记忆可审查、可禁用、可撤销。
-
-LLM 是推理与表达引擎。产品价值在证据模型、测评工作流、审查机制和迁移策略。
-
-## 6. 核心 MVP 流程
-
-### Step 1：创建人格实验室 workspace
-
-用户创建 workspace，输入：
-
-- 展示名。
-- 主要回复语言。
-- 主线入口：`self_assessment` 或 `target_learning`。
-- 可选自评 MBTI/OCEAN、目标对象声明 MBTI/OCEAN 或自由文本描述。
-
-### Step 2：上传对话
-
-用户上传 `.txt` 对话文件。P0 支持微信风格、飞书风格和会议转写风格文本。
-
-系统解析为 canonical timeline，并保留：
-
-- 消息顺序。
-- 原始 speaker label。
-- 原文。
-- 可解析的时间戳。
-- source span。
-- parse confidence。
-
-解析阶段不得分配 `ideal_role`、`user` 或 `others`。
-
-### Step 3A：测自己入口
-
-用户确认哪个 source speaker 代表自己。系统基于固定 MBTI/OCEAN 维度蓝图和上传聊天内容生成个性化简答题：
-
-- 4 道 MBTI 轴题：E/I、S/N、T/F、J/P。
-- 5 道 OCEAN 维度题：开放性、尽责性、外向性、宜人性、神经质。
-- 每道题必须说明来自哪个聊天情境或 evidence span。
-
-用户回答 9 道核心简答题后，系统计算初版画像。低置信维度最多追加 3 道 adaptive follow-up。
-
-最终输出：
-
-- 完整 MBTI 四字母类型。
-- OCEAN 五维 0-100 分数。
-- 每个 MBTI 轴和 OCEAN 维度的置信度。
-- 证据摘要、反证摘要和 answer-derived signal。
-- 非临床诊断说明。
-
-### Step 3B：学他人入口
-
-用户确认每个 source speaker 对应：
-
-- `ideal_role`：学习对象。
-- `user`：用户本人或对话中代表用户的一方。
-- `others`：其他说话人。
-
-完成必要绑定前，不开放迁移回答。
-
-系统按 MBTI 四轴和 OCEAN 五维抽取目标对象的可观察行为逻辑，例如：
-
-- 如何处理不确定性。
-- 如何做取舍。
-- 如何表达支持或冲突。
-- 如何面对压力。
-- 如何在价值、效率、关系和风险之间排序。
-
-系统不能只说“TA 是某类型”，必须说明该类型或维度如何体现在具体行为、决策、沟通和压力反应中。
-
-### Step 4：查看人格维度摘要或学习模式摘要
-
-测自己入口展示自我画像摘要，允许展开每个维度的证据、反证、生成题目和用户答案。
-
-学他人入口展示目标对象的人格化行为逻辑摘要。用户前端不要求普通用户逐张审查态度卡片，而是展示一组可理解的学习模式摘要，例如：
-
-- 决策风格。
-- 价值取舍。
-- 沟通偏好。
-- 任务偏好。
-- 压力反应。
-- 冲突处理。
-
-每个摘要必须能展开查看支持证据，并标注它是直接表达、推断模式、answer-derived signal 还是辅助上下文。
-
-完整的卡片 accept、edit、disable、defer、support type、confidence、generated question、user answer 和 evidence span 审计不进入普通用户主流程，应放在 `/test` 测试前端。
-
-### Step 5：提出新问题或请求学习建议
-
-用户提出当前问题或相似问题。
-
-系统基于以下材料回答：
-
-- 已审查 attitude cards。
-- Evidence spans。
-- 自我 MBTI/OCEAN profile。
-- 目标对象 personality signals。
-- Active correction guidance。
-- Active memory entries。
-
-回答必须区分：
-
-- 用户自画像。
-- 目标对象声明类型。
-- 目标对象证据行为。
-- 系统建议。
-- 直接证据。
-- 推断解释。
-- 应用指导。
-- 有边界的建议。
-- 证据不足时的 no-answer。
-
-### Step 6：提交反馈并沉淀长期纠错记忆
-
-用户在回答下方点击 dislike 或类似负反馈入口，打开反馈弹窗。反馈体验应接近 ChatGPT 的 Share feedback 模式：
-
-- 选择反馈类型，例如“错误或不完整”“不是我想问的”“响应慢或有 bug”“风格或语气问题”“安全或法律风险”“其他”。
-- 可选填写详细评价。
-- 提交后系统保存回答上下文、使用的卡片、证据引用、画像结果、维度信号、反馈类型和用户评价。
-
-系统在后台把 feedback 转换为长期 correction guidance，用于影响后续相关回答。原始证据、timeline、source document、用户答案和人格画像不会被 feedback 直接改写。完整 feedback 记录、结构化 guidance、撤销和重放验证应放在 `/test` 测试前端。
-
-### Step 6.5：生成 Memory Document
-
-系统在后台把 accepted 或 edited attitude cards、active correction guidance、evidence gaps、personality signals、assessment results 和必要的 answer audit signals 汇编成 Memory Document。
-
-Memory Document 是 P0 长期记忆层，采用“索引 + 文档 + 按需加载 + 后台整理”的思路，但产品事实源仍是 Postgres：
-
-- LLM 只生成结构化 Memory Patch，不直接改写数据库事实。
-- 每条 memory entry 必须引用来源，例如 attitude card、evidence span、generated question、user answer、dimension signal、feedback event、correction guidance 或 evidence gap。
-- 系统保存 Memory Document 版本，支持 `/test` 查看差异、撤销条目和重放验证。
-- P0 不接 Qdrant 或 Neo4j；只预留 MemoryIndexer 接口和 `embeddingText`、`graphHints` 字段，方便后续插入向量索引或图谱投影。
-- Memory Document 可以影响后续回答，但不得覆盖原始证据、用户答案、已禁用卡片、no-answer policy 或用户撤销的 correction guidance。
-
-### Step 7：测试前端审计
-
-测试者或开发者可在标准前端 URL 后追加 `/test` 进入测试用前端。测试前端不是普通用户主流程，它用于验证：
-
-- Canonical timeline 是否 speaker-neutral。
-- Role binding 是否正确阻断或解锁后续步骤。
-- Generated questions 是否覆盖 MBTI 四轴和 OCEAN 五维。
-- Generated questions 是否来自上传聊天情境，而不是只复用固定题库。
-- User answers 是否生成 answer-derived dimension signals。
-- Final MBTI/OCEAN profile 是否带置信度、证据和反证。
-- Attitude card 是否有 evidence span、support type、confidence 和 review status。
-- Disabled card 是否不会进入迁移回答。
-- Answer mode 是否为 `direct`、`applied`、`bounded` 或 `no_answer`。
-- Dislike feedback 是否生成长期 correction guidance，并影响后续相关回答。
-- Memory Document 是否生成了有来源引用的长期记忆条目，并在后续回答中被可审计地使用。
-- Demo transfer questions 和 assessment cases 是否达到评测指标。
-
-## 7. 用户故事
-
-### US1：导入对话并绑定角色（用户前端）
-
-作为用户，我希望上传真实对话并确认每个说话人是谁，这样系统能知道哪些内容代表我、哪些内容代表学习对象、哪些内容只是上下文。
-
-验收标准：
-
-- 系统可以导入微信风格、飞书风格或会议转写风格 `.txt` 文件。
-- timeline 保留 source label、timestamp、message order 和原文。
-- normalization 阶段不推断产品角色。
-- 测自己入口必须确认代表自己的 speaker。
-- 学他人入口必须绑定学习对象和自己后才能进入迁移回答。
-- 用户可以回到已解锁的前序阶段查看或重新提交输入。
-
-### US2：查看学习模式摘要（用户前端）
-
-作为用户，我希望看到系统从目标对象对话中学到的关键人格化行为逻辑，并能展开查看证据或禁用明显错误的模式，这样我可以放心进入新问题提问。
-
-验收标准：
-
-- 系统只从已绑定目标对象的证据及相关上下文中生成学习模式摘要。
-- 每个摘要可以展开查看证据片段、支持类型和相关人格维度。
-- 用户可以继续进入提问，也可以禁用明显错误的学习模式。
-- 用户前端不要求用户逐张 accept、edit、defer 内部 attitude card。
-- 被禁用模式不得用于后续迁移回答，除非用户重新启用。
-
-### US2T：审计态度卡片和证据支持（测试用前端 `/test`）
-
-作为测试者、评委或开发者，我希望在 `/test` 中完整查看 attitude cards、support type、confidence、evidence spans、personality signals 和 review status，这样我可以验证抽取质量、证据链和 disabled-card 行为。
-
-验收标准：
-
-- `/test` 可以列出每张 attitude card 的 claim、category、support type、confidence、review status、personality dimension 和 evidence span。
-- 测试者可以 accept、edit、disable、defer 或重新启用卡片。
-- `/test` 可以验证被禁用卡片不会进入后续迁移回答。
-- `/test` 可以对比用户前端展示的学习模式摘要与底层 attitude cards、personality signals。
-
-### US3：询问相似的新问题（用户前端）
-
-作为用户，我希望提出一个新问题，并获得基于自我画像、目标对象行为逻辑和已审查证据的建议，这样我能把过去对话转化为当前决策帮助。
-
-验收标准：
-
-- 回答展示使用了哪些态度卡片、人格维度信号或自我画像结论。
-- 回答引用支持这些结论的 evidence span、generated question 或 user answer。
-- 回答区分用户自画像、目标对象声明类型、目标对象证据行为和迁移应用。
-- 当证据方向有用但不足以强结论时，系统给出 bounded guidance。
-- 当安全迁移不可行时，系统拒答或提示需要更多证据。
-
-### US4：通过 dislike feedback 纠错（用户前端）
-
-作为用户，我希望像使用 ChatGPT 一样对回答点 dislike，选择反馈类型并可选输入评价，这样系统能把我的反馈保存为长期纠错记忆，但我不需要管理数据库或内部卡片。
-
-验收标准：
-
-- 回答下方提供 dislike 或等价负反馈入口。
-- 反馈弹窗提供类型选项，例如“错误或不完整”“不是我想问的”“响应慢或有 bug”“风格或语气问题”“安全或法律风险”“其他”。
-- 用户可以填写可选的详细评价。
-- 系统保存回答上下文、反馈类型、用户评价、使用的卡片、维度信号和 evidence span，以便转换为长期 correction guidance。
-- 原始证据、用户答案和人格画像不会被纠错直接改写。
-- 后续相关回答会遵守长期 correction guidance。
-- `/test` 可以查看、撤销和重放验证该 feedback 生成的 correction guidance。
-
-### US4M：审查 Memory Document（测试用前端 `/test`）
-
-作为测试者、评委或开发者，我希望在 `/test` 中查看系统由 LLM 写出的 Memory Document、每条 memory entry 的来源和版本变化，这样我可以确认长期记忆没有脱离证据，也为后续接入向量或图数据库保留接口。
-
-验收标准：
-
-- `/test` 可以查看当前 Memory Document、历史版本和版本差异。
-- 每条 memory entry 必须显示来源，例如 attitude card、evidence span、generated question、user answer、dimension signal、feedback event、correction guidance 或 evidence gap。
-- 测试者可以禁用或撤销 memory entry，撤销后不得影响后续回答。
-- 系统提供 MemoryIndexer 接口的 P0 no-op 实现，并预留 future adapter 给 Qdrant 和 Neo4j。
-- Memory Document 不得把 evidence gap、provider style output、用户自评或目标对象声明类型单独当作 persona fact。
-
-### US5A：基于聊天内容测自己的 MBTI/OCEAN
-
-作为用户，我希望上传自己的聊天内容，回答系统基于真实聊天生成的简答题，并得到完整 MBTI 类型和 OCEAN 分数，这样我能获得比固定题更贴近真实生活的自我画像。
-
-验收标准：
-
-- 系统使用固定维度蓝图覆盖 MBTI 四轴和 OCEAN 五维。
-- 系统从上传聊天中抽取题目情境，生成 9 道核心简答题。
-- 用户完成核心题后，系统输出完整 MBTI 四字母类型和 OCEAN 五维 0-100 分数。
-- 每个 MBTI 轴和 OCEAN 维度必须展示置信度、证据摘要和反证摘要。
-- 低置信维度最多追加 3 道 adaptive follow-up。
-- 结果必须标注为非临床诊断，不承诺标准化量表效度。
-- 禁止只用固定题答案、用户自评或单条证据生成最终类型。
-
-### US5B：基于聊天内容学习他人的人格化行为逻辑
-
-作为用户，我希望上传目标对象聊天或访谈内容，看到目标对象在 MBTI/OCEAN 维度上的行为模式，这样我能理解 TA 的决策、沟通、价值取舍和压力反应。
-
-验收标准：
-
-- 系统按 MBTI 四轴和 OCEAN 五维抽取目标对象的可观察行为信号。
-- 每个信号必须引用 evidence span，并带置信度。
-- 系统不能只说“TA 是某类型”，必须解释维度如何体现在具体行为中。
-- 如果目标对象声明类型与证据行为冲突，系统必须展示冲突。
-- 目标对象声明类型只能作为 assumption 和检索标签，不能单独变成人格事实。
-
-### US5C：对比自我画像与目标对象行为逻辑
-
-作为用户，我希望知道自己和目标对象在 MBTI/OCEAN 维度上的差异，并获得可练习的行为建议。
-
-验收标准：
-
-- 系统展示用户自我画像和目标对象证据行为的差异。
-- 系统给出可练习建议，例如“先收敛成三条判断”“先确认压力点再给行动建议”。
-- 每条建议必须能追溯到目标对象 evidence span 或用户 answer-derived signal。
-- 系统必须区分用户自评、用户测评结果、目标对象声明类型和目标对象证据行为。
-
-### US6：记录证据缺口（用户前端 + 测试前端）
-
-作为用户，我希望系统记住哪些问题无法安全回答，这样我知道后续需要补充什么材料。
-
-验收标准：
-
-- 不支持的问题会生成轻量 evidence gap。
-- 相似 gap 会被聚合。
-- Gap 不会被转换成人格事实。
-- 完整 interview 式资料补全不进入 P0。
-
-## 8. 功能需求
-
-- **FR-001**：产品必须支持两个用户入口：测自己和学他人。
-- **FR-002**：产品必须支持两个前端模块：标准用户前端和 `/test` 测试用前端。
-- **FR-003**：用户前端必须支持创建 workspace、上传对话、绑定角色、生成题目或学习模式、查看结果、生成迁移回答和提交 dislike feedback 的引导式流程。
-- **FR-004**：测试用前端必须可通过标准前端 URL 后追加 `/test` 进入，并暴露 timeline、role binding、generated questions、assessment answers、dimension signals、attitude cards、evidence spans、answer modes、correction guidance、Memory Document 和 eval runner 的审计视图。
-- **FR-005**：P0 必须支持微信风格、飞书风格和会议转写风格 `.txt` 导入。
-- **FR-006**：系统必须在角色绑定前把导入内容归一化为 speaker-neutral timeline。
-- **FR-007**：系统必须保留 source evidence 和 source span，以支持后续 citation。
-- **FR-008**：测自己入口必须要求用户确认代表自己的 source speaker。
-- **FR-009**：学他人入口必须要求用户确认 `ideal_role` 和 `user` 后才开放迁移回答。
-- **FR-010**：系统必须支持从上传聊天中生成个性化简答题，但题目覆盖必须受固定 MBTI/OCEAN 维度蓝图约束。
-- **FR-011**：系统必须生成 9 道核心题：4 道 MBTI 轴题和 5 道 OCEAN 维度题。
-- **FR-012**：系统必须允许低置信维度最多追加 3 道 adaptive follow-up。
-- **FR-013**：系统必须保存 assessment session、generated questions、user answers、dimension signals 和 final profile result。
-- **FR-014**：MBTI 输出必须为完整四字母类型；每个轴必须附带 0-1 置信度、证据摘要和反证摘要。
-- **FR-015**：OCEAN 输出必须为五维 0-100 分数；每维必须附带 0-1 置信度、证据摘要和反证摘要。
-- **FR-016**：系统必须支持可选的自我 MBTI/OCEAN 和目标对象 MBTI/OCEAN 声明，但这些声明只能作为 assumption。
-- **FR-017**：系统必须把人格类型输入标注为不确定、用户提供、非诊断的假设。
-- **FR-018**：如果证据与用户自评或目标对象声明类型冲突，系统必须展示冲突，而不是静默选择一方。
-- **FR-019**：系统必须抽取带证据支持的态度卡片、判断卡片和人格维度信号。
-- **FR-020**：用户前端必须把底层态度卡片和人格维度信号折叠为少量学习模式摘要，允许展开证据和禁用明显错误的模式。
-- **FR-021**：测试用前端必须允许测试者 accept、edit、disable、defer 或重新启用 attitude cards。
-- **FR-022**：系统必须基于已审查卡片、personality signals、assessment results 和 evidence span 生成迁移回答。
-- **FR-023**：系统必须暴露回答模式：`direct`、`applied`、`bounded` 或 `no_answer`。
-- **FR-024**：当证据支持有边界的方向性建议时，系统应优先给出 bounded guidance，而不是直接 no-answer。
-- **FR-025**：系统不得编造不受支持的事实、私人意图或诊断结论。
-- **FR-026**：用户前端必须在回答体验中提供 dislike 或等价负反馈入口。
-- **FR-027**：反馈弹窗必须支持反馈类型选择和可选详细评价，并保存为长期 correction guidance。
-- **FR-028**：系统必须让 correction guidance 可审查、可复用、可撤销；完整管理入口放在 `/test`。
-- **FR-029**：系统必须把 accepted 或 edited attitude cards、active correction guidance、evidence gaps、personality signals 和 assessment results 汇编为版本化 Memory Document。
-- **FR-030**：LLM 只能输出 Memory Patch；系统必须用 schema 校验后再保存 Memory Document 版本和 entries。
-- **FR-031**：每条 memory entry 必须保存来源引用，并预留 `embeddingText` 和 `graphHints` 以支持未来 Qdrant/Neo4j adapter。
-- **FR-032**：P0 MemoryIndexer 必须提供 no-op 实现；不得要求 P0 运行向量数据库或图数据库。
-- **FR-033**：`/test` 测试前端必须允许查看 Memory Document、版本差异、来源引用和撤销状态。
-- **FR-034**：系统必须阻止 persona prompt、display name、固定题答案、用户自评、MBTI/OCEAN、风格偏好和 Memory Document 覆盖证据、已禁用卡片、no-answer policy 或已撤销 correction guidance。
-- **FR-035**：系统必须为导入失败、解析失败、题目生成失败、抽取失败、profile scoring 失败、memory patch 校验失败和 LLM 调用失败提供用户友好的状态。
-- **FR-036**：新增或重大修改的前端表单必须使用 MUI 渲染。
-
-## 9. 核心数据概念
-
-- **Persona Workspace**：用户为自我测评或人格学习创建的私有空间。
-- **Workspace Mode**：`self_assessment` 或 `target_learning`。
-- **Source Document**：上传原始对话的元数据和原文引用。
-- **Canonical Timeline**：speaker-neutral 的标准化消息序列。
-- **Speaker Binding**：用户确认的 source speaker 到产品角色的映射。
-- **Evidence Span**：从原始材料中派生的最小可引用证据单元。
-- **Assessment Session**：一次自我 MBTI/OCEAN 测评过程，包含题目、回答、维度信号和最终结果。
-- **Dimension Blueprint**：固定 MBTI 四轴和 OCEAN 五维覆盖蓝图，用于约束题目生成和评分。
-- **Generated Question**：由固定维度蓝图和上传聊天情境共同生成的个性化简答题。
-- **User Answer**：用户对 generated question 的简答。
-- **Dimension Signal**：由 evidence span 或 user answer 生成的 MBTI/OCEAN 维度信号，必须带来源和置信度。
-- **Profile Result**：完整 MBTI 类型、OCEAN 分数、置信度、证据和反证的自我画像结果。
-- **Personality Orientation**：用户提供的自我与目标对象 MBTI/OCEAN 或自由文本学习方向，必须标记为主观假设。
-- **Attitude Card**：关于立场、价值、取舍、决策风格或任务偏好的可审查派生模式。
-- **Learned Pattern Summary**：用户前端展示的学习模式摘要，由底层 attitude cards 和 dimension signals 聚合或折叠而来。
-- **Transfer Question**：用户提出的新问题，用于请求迁移应用已学习模式。
-- **Transfer Answer**：带 answer mode、使用卡片、画像信号和 citation 的有边界建议。
-- **Feedback Event**：用户通过 dislike feedback 提交的反馈类型、详细评价和回答上下文。
-- **Correction Guidance**：由 feedback event 生成的长期结构化指导。
-- **Memory Document**：由 LLM 根据已审查卡片、维度信号、测评结果、纠错指导和证据缺口生成的长期记忆文档，Postgres 版本化保存。
-- **Memory Entry**：Memory Document 中可单独审计、撤销和索引的条目，必须带来源引用。
-- **Memory Patch**：LLM 输出的结构化增量，必须通过 schema 校验后才可应用。
-- **MemoryIndexer**：P0 为 no-op 的索引接口，未来可接 Qdrant、Neo4j 或混合索引。
-- **Evidence Gap**：系统无法安全回答的问题或主题。
-
-## 10. 三人三周 MVP 范围
-
-### P0 范围
-
-- MUI 用户前端双入口：测自己、学他人。
-- MUI 测自己工作流：上传、timeline review、self speaker binding、generated questions、answer form、profile result。
-- MUI 学他人工作流：上传、timeline review、role binding、learned-pattern summary、transfer answer、dislike feedback。
-- MUI `/test` 测试前端：timeline inspector、question audit、answer scoring audit、dimension signal audit、attitude-card audit、evidence-span inspector、answer-mode audit、correction-guidance manager、Memory Document audit、eval runner。
-- Hono API 和 Zod contracts。
-- Postgres/Drizzle 持久化 source document、timeline、binding、evidence span、attitude card、transfer answer 和 correction。
-- Postgres/Drizzle 持久化 assessment session、generated question、user answer、dimension signal 和 profile result。
-- Postgres/Drizzle 持久化 Memory Document、Memory Entry、Memory Patch application audit 和版本历史。
-- 使用 LLM 做个性化题目生成、人格维度信号抽取、attitude-card extraction 和回答表达。
-- 使用 LLM 写 Memory Patch，把 assessment results、personality signals、feedback、accepted cards 和 evidence gaps 汇编为长期 Memory Document。
-- 使用 Ark 或兼容 LLM API 做抽取、题目生成、评分解释和回答表达。
-- 先用 Postgres 做简单 evidence retrieval；只有核心闭环稳定后才接 Qdrant。
-- P0 MemoryIndexer 使用 no-op adapter，预留 Qdrant/Neo4j 插拔接口但不运行相关基础设施。
-- 准备基于真实飞书或微信记录的 demo fixture。
-- 准备 self-assessment、target-learning 和 comparison 三类小型评测集。
-
-### 不进入 P0
-
-- 临床人格诊断。
-- 承诺心理测量学意义上的标准化量表效度。
-- 只用固定题库作为交付内容。
-- 只输出 MBTI 类型而不展示证据、置信度和反证。
-- 公开人格主页。
-- 声音、头像或实时音频。
-- 多人协作。
-- 基于 Neo4j 的完整 GraphRAG。
-- 基于 Qdrant 的向量长期记忆检索。
-- 基于 Neo4j/Graphiti 的图谱长期记忆投影。
-- Graphiti、Mem0、Letta 或 Microsoft GraphRAG runtime。
-- 完整 interview 式资料补全。
-- 自动公开分享、创作者分发或商业化功能。
-
-## 11. MVP 团队分工
-
-### 前端/Product Owner
-
-负责评委看得见的 Demo：
-
-- 双入口信息架构。
-- MUI 工作流。
-- 文件上传。
-- Timeline preview。
-- Role binding。
-- Generated question 和 answer form。
-- Profile result UI。
-- Learned-pattern summary。
-- Transfer answer UI。
-- Evidence panel 和 dislike feedback entry。
-- `/test` 测试前端的信息架构和可视化审计体验。
-
-### 后端/Contracts Owner
-
-负责产品状态机：
-
-- Hono routes。
-- Zod/OpenAPI contracts。
-- Drizzle schema。
-- Workflow status。
-- Assessment session、question、answer、dimension signal 和 profile result contracts。
-- LLM provider boundary。
-- Memory Document contracts、MemoryIndexer interface 和 no-op adapter。
-- Error states。
-
-### AI/Retrieval/Evaluation Owner
-
-负责测评与回答质量：
-
-- Parser 修复。
-- Evidence span segmentation。
-- Question generation prompt 和 schema。
-- Answer scoring prompt 和 schema。
-- Personality signal extraction prompt 和 schema。
-- Attitude-card extraction prompt 和 schema。
-- Retrieval policy。
-- Answer-mode policy。
-- Memory Patch prompt、schema 和 source-link validation。
-- Self-assessment、target-learning、comparison demo eval cases。
-- `/test` 中 question、answer scoring、dimension signal、attitude-card、evidence、answer mode、correction guidance 和 Memory Document 的测试判定规则。
-
-## 12. 成功指标
-
-- **SC-001**：首次使用者能在 10 分钟内用准备好的 transcript 完成一个 self-assessment 或 target-learning Demo。
-- **SC-002**：Demo 导入样例 100% 保留消息顺序和 source speaker label。
-- **SC-003**：0 个 normalized timeline 在用户确认前分配产品角色。
-- **SC-004**：Self-assessment case 100% 生成 9 道核心题，并覆盖 MBTI 四轴和 OCEAN 五维。
-- **SC-005**：Self-assessment result 100% 展示完整 MBTI 类型、OCEAN 五维分数、置信度、证据和反证。
-- **SC-006**：Target-learning case 100% 展示目标对象人格化行为逻辑，而不只输出人格类型标签。
-- **SC-007**：Comparison case 100% 区分用户自评、用户测评结果、目标对象声明类型和目标对象证据行为。
-- **SC-008**：合理 demo transfer questions 中至少 80% 返回 `direct`、`applied` 或 `bounded`，而不是立即 no-answer。
-- **SC-009**：故意设置的不支持问题中，至少 95% 不产生 unsupported factual claim。
-- **SC-010**：至少 90% 的回答主张能引用相关 evidence span、attitude card、generated question、user answer 或 dimension signal。
-- **SC-011**：用户能指出回答使用了哪些证据、学习模式摘要或画像维度。
-- **SC-012**：MBTI/OCEAN 输入始终展示为主观学习方向提示，而不是事实、诊断或证据。
-- **SC-013**：用户通过 dislike feedback 提交的评价会影响后续相关回答，并能在 `/test` 中审查或撤销。
-- **SC-014**：至少 90% 的 active memory entries 能追溯到 attitude card、evidence span、generated question、user answer、dimension signal、feedback event、correction guidance 或 evidence gap。
-- **SC-015**：测试者可以通过 `/test` 完整审计 generated questions、user answers、dimension signals、profile result、attitude cards、evidence spans、answer mode、disabled-card 影响、correction guidance 和 Memory Document。
-
-## 13. 架构假设
-
-P0 应保留 TypeScript product shell：
-
-- Next.js Web app。
-- 标准用户前端和 `/test` 测试用前端。
-- Hono API。
-- Zod contracts。
-- Drizzle/Postgres persistence。
-- LLM-written Memory Document with Postgres versioning and P0 no-op MemoryIndexer。
-- MUI frontend forms。
-- Vitest 和 Playwright tests。
-
-后续可以增加 Python evidence-memory service，用于 Docling、Instructor/Pydantic、Qdrant、Neo4j 和更完整的 GraphRAG 工作流。但除非三周 MVP 已经稳定跑通核心 Demo，否则这些应视为 P1/P2。P0 只保留 MemoryIndexer 接口和可索引字段，不接实际向量或图数据库。
-
-## 14. 产品原则
-
-1. 证据优先。
-2. 固定维度蓝图保证覆盖，上传聊天内容提供个性化情境。
-3. 先 speaker-neutral，再 role binding。
-4. 用户自评和目标对象声明类型是 assumption，不是真相。
-5. 完整 MBTI 类型和 OCEAN 分数必须带证据、反证、置信度和非诊断边界。
-6. 内部已审查态度卡片、人格维度信号和用户前端学习模式摘要是过去证据到新问题之间的桥。
-7. 有边界的建议好过虚假确定性。
-8. No-answer 好过 unsupported persona claim。
-9. 纠错体验要像 ChatGPT dislike feedback 一样自然，但结果必须沉淀为长期、可审计、可撤销的 correction guidance。
-10. 用户前端服务真实任务，测试前端服务审计和评测，两者必须分离。
-11. Memory Document 是证据、测评结果、维度信号和纠错的可审计派生层，不是新的事实源。
-12. Demo 必须让评委明白这不是一个 ChatGPT prompt，也不是一套固定人格题。
+横切对象：`EvidenceRef`、`ObservationRecord`、`PersonEvidenceIndex`、`EvidenceSupportSummary`、`EvidenceGap`、`PersonaSnapshot`、`PersonaRepositoryCommit`、`PersonaHead`、`AnswerTrace`。
+
+P0 的 PersonaDocument 不包含 active DynamicContext；如接口兼容需要保留字段，应固定为空数组并标注 P1-only。
+
+---
+
+## 6. P0 / P1 / P2 范围
+
+### 6.1 P0 功能范围
+
+| 编号 | 模块 | 目标实现 |
+|---|---|---|
+| P0-01 | 导入与标准格式转换 | 支持飞书 `.txt` 与 JSONL；下游只消费 canonical JSONL。 |
+| P0-02 | 时间线规范化 | 生成 speaker-neutral canonical timeline，保留 source span、reply graph 和 parser quality。 |
+| P0-03 | 导入质量报告 | 展示 speaker、timestamp、乱序、重复、reply_to 失败、低质量片段。 |
+| P0-04 | Person Registry | Workspace 内维护稳定 PersonEntity。 |
+| P0-05 | Speaker Binding | 用户绑定 source speaker 到 PersonEntity、unknown 或 ignore。 |
+| P0-06 | Analysis Lens | 用户选择 perspective、target、context、excluded；lens 不改变人物身份。 |
+| P0-07 | Correction as Conversation | 用户纠错、确认和补充说明都写成 canonical conversation message。 |
+| P0-08 | Evidence Window | 基于 reply_to、时间间隔、参与者变化、消息数和 token 数生成确定性、可重叠窗口。 |
+| P0-09 | Window Extraction | 五域 extractor 分别返回固定 schema 下的 CandidateObservation。 |
+| P0-10 | Provider Contract Guard | 拒绝未知字段、自由 dimension、confidence、stability、timeScope、模型生成 id。 |
+| P0-11 | Numeric Content Guard | 拒绝 claim / summary / answer 中的非原文数字、频率、长期/近期判断。 |
+| P0-12 | Evidence Validation | message id 与 quote 必须匹配 canonical message。 |
+| P0-13 | PersonEvidenceIndex | 记录 subject person、evidence role、domain key、window、dedupe group。 |
+| P0-14 | CoreProfile | 身份事实 + 核心价值系统。 |
+| P0-15 | DialogueProfile | 表达方式、语气、边界、修复、证据倾向等对话模式。 |
+| P0-16 | DecisionProfile | 问题框架、判断标准、证据阈值、风险、取舍、责任边界等判断模式。 |
+| P0-17 | RelationshipMemory | ownerPersonId -> counterpartPersonId 的有向关系记忆。 |
+| P0-18 | TopicMemory | personId + normalizedTopic 下的立场、偏好、关注点、风险边界。 |
+| P0-19 | Cross-window Aggregation | 从 validated ObservationRecord 生成 CoreValuePattern 或 AggregatedPersonaPattern。 |
+| P0-20 | Snapshot Commit | 每次 source merge / correction / restore 创建不可变 workspace commit。 |
+| P0-21 | PersonaDocument | 从指定 commit 组装五域 read model。 |
+| P0-22 | Persona Profile UI | 展示五域画像、commitNumber、证据摘要和适用边界。 |
+| P0-23 | Evidence Drawer | 展开模式到 ObservationRecord、EvidenceRef、window、source span 和 quote。 |
+| P0-24 | Persona-grounded Answer | 回答固定使用明确 personaCommitId，输出 direct / applied / bounded / no_answer。 |
+| P0-25 | `/test` 审计台 | 展示 import、binding、window、provider output、validation、aggregation、commit、answer trace。 |
+| P0-26 | Workspace-level governance | 合并前丢弃、workspace 完整删除、导出、保留策略；不新增非必要合规方案。 |
+
+### 6.2 P1 范围
+
+- Semantic Episode。
+- CrossWindowLink。
+- DynamicContext。
+- DerivedPersonalityView，包括 MBTI / Agentopia traits 实验派生视图。
+- selective source replay。
+- time-split eval。
+- version semantic diff。
+- multi-target persona comparison。
+
+### 6.3 P2 范围
+
+- 多来源导入：Slack、Discord、Telegram、CSV、meeting transcript。
+- 图谱可视化。
+- embedding / graph retrieval。
+- 小型固定场景模拟沙盒。
+- 高级评估数据集。
+
+---
+
+## 7. 端到端流程
+
+1. 用户创建 workspace。
+2. 用户上传飞书 `.txt` 或 JSONL。
+3. Ingestion 完成格式检测、schema validation 和 canonical JSONL 转换。
+4. 系统生成 SourceDocument、canonical timeline、SourceSpeaker 派生信息和 Import Quality Report。
+5. 用户将 source speaker 绑定到已有 Person、新建 Person、unknown 或 ignore。
+6. 用户创建或选择 Analysis Lens。
+7. EvidenceWindowBuilder 生成确定性、可重叠 Evidence Windows。
+8. WindowExtractionOrchestrator 为每个目标人物和领域构造 provider request。
+9. 五域 Extractor 返回领域专属 schema。
+10. Provider Contract Guard 拒绝禁止字段和未知字段。
+11. Numeric Content Guard 拒绝非原文伪数字和伪时间/频率判断。
+12. Evidence Validator 对 message id 与 quote 做匹配。
+13. 系统生成 EvidenceRef。
+14. 系统注入 subject person、domain、pattern key、window、时间范围和 dedupe key，生成 ObservationRecord。
+15. PersonEvidenceIndex 登记人物归属、evidence role、scope 和独立证据组。
+16. Core Aggregator 根据 IdentityPolicy 和 CoreValueActivationPolicy 生成 IdentityFact / CoreValuePattern next-state candidate。
+17. 非 Core Aggregator 生成 AggregatedPersonaPattern next-state candidate。
+18. Commit Service 原子创建新的 PersonaRepositoryCommit 和 PersonaSnapshot。
+19. Commit 完成后更新 PersonaHead.activeCommitId；失败时 head 保持不变。
+20. PersonaDocumentBuilder 按 active commit 或指定历史 commit 组装五域文档。
+21. 用户查看 Persona Profile、Evidence Drawer、Version History。
+22. 用户纠错、禁用或补充证据时，系统先把输入写成 canonical conversation message，再触发新的 correction commit。
+23. 用户提出新问题时，Answer 固定使用明确 personaCommitId 检索五域模式与 EvidenceGap。
+24. Answer 输出 direct / applied / bounded / no_answer，并记录 answer trace。
+25. `/test` 展示 import、binding、window、raw output、validation、aggregation、commit、snapshot 和 answer trace。
+
+---
+
+## 8. 核心数据模型
+
+本节是 v8 的 **canonical DTO list**。P0 核心数据模型共 **30 个 DTO / DTO families**，与 Appendix v8 的 DTO 消费关系保持同一编号和同一名称。P1-only DTO（SemanticEpisode、CrossWindowLink、DynamicContext、DerivedPersonalityView、SourceReplayPlan）不计入 P0 30 个核心 DTO。
+
+时间字段约定放在数据模型内部，而不是独立产品章节：contracts / API / Worker / Web 的 DTO 时间字段统一使用 `ISODateTimeString = string`，格式为 ISO-8601。DB 内部可以使用 PostgreSQL `timestamptz`，runtime 内部可以转 `Date`，但跨进程 DTO 不暴露 `Date`。字段命名规则：原始消息发生时间使用 `timestamp`；记录创建时间使用 `createdAt`；记录更新时间使用 `updatedAt`；文档或 read model 组装时间使用 `generatedAt`；证据首次/最近观察时间使用 `firstObservedAt` / `lastObservedAt`。
+
+```ts
+export type ISODateTimeString = string;
+```
+
+### 8.1 SourceDocument
+
+```ts
+export type SourceDocument = {
+  id: string;
+  workspaceId: string;
+  filename?: string;
+  importFormat: "feishu_txt" | "jsonl" | "system_correction_jsonl";
+  rawTextHash: string;
+  createdAt: ISODateTimeString;
+  language?: string;
+  parseStatus: "pending" | "parsed" | "warning" | "failed";
+  mergeStatus: "staged" | "merged" | "failed" | "discarded";
+  mergedCommitId?: string;
+};
+```
+
+功能：表示一份用户上传或系统生成的 source。
+消费者：Import Quality UI、CanonicalTimelineBuilder、Speaker Binding、EvidenceWindowBuilder、CommitService、Version History、Workspace Purge、Export。
+
+### 8.2 CanonicalInputMessage
+
+```ts
+export type CanonicalInputMessage = {
+  message_id: string;
+  timestamp: ISODateTimeString;
+  speaker: string;
+  text: string;
+  reply_to: string[];
+};
+```
+
+功能：用户输入的唯一 canonical message 格式；飞书 `.txt` 必须先转换为该格式。用户纠错也是 CanonicalInputMessage。
+
+### 8.3 CanonicalTimelineMessage
+
+```ts
+export type CanonicalTimelineMessage = {
+  id: string;
+  sourceDocumentId: string;
+  sourceMessageId: string;
+  orderIndex: number;
+  timestamp: ISODateTimeString;
+  sourceSpeakerLabel: string;
+  text: string;
+  replyTo: string[];
+  sourceSpan: {
+    startOffset: number;
+    endOffset: number;
+    lineStart?: number;
+    lineEnd?: number;
+  };
+  parserQuality?: "exact" | "normalized" | "warning";
+  threadId?: string;
+  messageType: "human_message" | "system_message" | "attachment_marker" | "unknown";
+};
+```
+
+功能：标准化后的内部消息对象，是 quote validation 的原文基准。
+
+### 8.4 PersonEntity
+
+```ts
+export type PersonEntity = {
+  id: string;
+  workspaceId: string;
+  displayName: string;
+  aliases: string[];
+  personType: "self" | "known_person" | "unknown_person" | "system_or_bot";
+  createdAt: ISODateTimeString;
+  updatedAt: ISODateTimeString;
+};
+```
+
+功能：Workspace 内稳定人物实体；Persona 归属绑定到 personId，而不是 source speaker label 或 lens role。
+
+### 8.5 SpeakerPersonBinding
+
+```ts
+export type SpeakerPersonBinding = {
+  id: string;
+  workspaceId: string;
+  sourceDocumentId: string;
+  sourceSpeakerId: string;
+  sourceSpeakerLabel: string;
+  personId?: string;
+  action: "bind_existing" | "create_new" | "unknown" | "ignore";
+  status: "suggested" | "confirmed" | "rejected";
+  confirmedByUser: boolean;
+  confirmationEvidenceRefIds?: string[];
+  confirmedAt?: ISODateTimeString;
+};
+```
+
+功能：将 source speaker label 绑定到 PersonEntity、unknown 或 ignore。`confirmedByUser` 是操作 metadata；能进入 IdentityFact 的确认仍必须来自 EvidenceRef。
+
+### 8.6 AnalysisLens
+
+```ts
+export type AnalysisLens = {
+  id: string;
+  workspaceId: string;
+  name: string;
+  purpose: "learn_self" | "learn_person" | "compare_people" | "relationship_analysis" | "team_persona_map";
+  perspectivePersonId?: string;
+  targetPersonIds: string[];
+  contextPersonIds: string[];
+  excludedPersonIds: string[];
+  createdAt: ISODateTimeString;
+  updatedAt: ISODateTimeString;
+};
+```
+
+功能：表示本次分析目的与角色；不改变 PersonEntity 永久身份。
+
+### 8.7 EvidenceWindow
+
+```ts
+export type EvidenceWindow = {
+  id: string;
+  workspaceId: string;
+  sourceDocumentId: string;
+  policyVersion: string;
+  messageIds: string[];
+  participantPersonIds: string[];
+  unresolvedSpeakerLabels: string[];
+  startTimestamp: ISODateTimeString;
+  endTimestamp: ISODateTimeString;
+  buildReason: "reply_thread" | "time_gap" | "speaker_change" | "max_messages" | "max_tokens" | "overlap";
+  overlapGroupId?: string;
+  createdAt: ISODateTimeString;
+};
+```
+
+功能：局部上下文容器，不是语义事件真相。
+
+### 8.8 CandidateObservation
+
+```ts
+export type CandidateEvidencePointer = {
+  messageId: string;
+  quote: string;
+};
+
+export type CandidateObservation = {
+  claim: string;
+  evidence: CandidateEvidencePointer[];
+  counterEvidence?: CandidateEvidencePointer[];
+  scopeHints?: {
+    topicLabel?: string;
+    counterpartSpeakerLabels?: string[];
+    situationLabel?: string;
+  };
+};
+```
+
+禁止字段：`id`、`workspaceId`、`subjectPersonId`、`domain`、`dimension`、`windowId`、`sourceDocumentId`、`confidence`、`stability`、`timeScope`、`status`、`createdAt`。
+
+### 8.9 CoreWindowOutput / DialogueWindowOutput / DecisionWindowOutput / RelationshipWindowOutput / TopicWindowOutput
+
+```ts
+export type ExtractionStatus = "ok" | "no_signal" | "not_applicable" | "needs_cross_window_support" | "insufficient_context";
+
+export type CoreWindowOutput = {
+  status: ExtractionStatus;
+  identityFactCandidates?: Partial<Record<IdentityFactField, CandidateObservation[]>>;
+  valueObservations?: Partial<Record<CoreValueKey, CandidateObservation[]>>;
+  missingContext?: string[];
+};
+
+export type DialogueWindowOutput = {
+  status: ExtractionStatus;
+  dialoguePatterns?: Partial<Record<DialogueDimension, CandidateObservation[]>>;
+  missingContext?: string[];
+};
+
+export type DecisionWindowOutput = {
+  status: ExtractionStatus;
+  decisionPatterns?: Partial<Record<DecisionDimension, CandidateObservation[]>>;
+  missingContext?: string[];
+};
+
+export type RelationshipWindowOutput = {
+  status: ExtractionStatus;
+  relationshipPatterns?: Partial<Record<RelationshipDimension, CandidateObservation[]>>;
+  missingContext?: string[];
+};
+
+export type TopicWindowOutput = {
+  status: ExtractionStatus;
+  topicPatterns?: Partial<Record<TopicMemoryDimension, CandidateObservation[]>>;
+  originalTopicLabels?: string[];
+  missingContext?: string[];
+};
+```
+
+功能：各领域 extractor 的 provider output wrapper；领域 key 由 schema path 表示。
+
+### 8.10 EvidenceRef
+
+```ts
+export type EvidenceRef = {
+  id: string;
+  workspaceId: string;
+  sourceDocumentId: string;
+  canonicalMessageId: string;
+  sourceMessageId: string;
+  speakerPersonId?: string;
+  quote: string;
+  sourceSpan: {
+    startOffset: number;
+    endOffset: number;
+    lineStart?: number;
+    lineEnd?: number;
+  };
+  timestamp: ISODateTimeString;
+  quoteMatchStatus: "exact" | "normalized" | "failed";
+  dedupeKey: string;
+};
+```
+
+功能：已验证的 quote 引用，连接 ObservationRecord / IdentityFact / Evidence Drawer 到 canonical message 和 source span。
+
+### 8.11 ObservationRecord
+
+```ts
+export type ObservationScope = {
+  relationshipPersonId?: string;
+  topicId?: string;
+  situationLabel?: string;
+};
+
+export type ObservationRecord = {
+  id: string;
+  workspaceId: string;
+  personId: string;
+  sourceDocumentId: string;
+  evidenceWindowId: string;
+  domain: PersonaDomain;
+  patternKey: PersonaPatternKey;
+  claim: string;
+  evidenceRefIds: string[];
+  counterEvidenceRefIds: string[];
+  scope?: ObservationScope;
+  firstObservedAt: ISODateTimeString;
+  lastObservedAt: ISODateTimeString;
+  validationStatus: "validated" | "rejected";
+  rejectionReason?: string;
+  createdAt: ISODateTimeString;
+};
+```
+
+功能：服务端验证后的不可变观察；provider 不直接生成。
+
+### 8.12 PersonEvidenceIndex
+
+```ts
+export type EvidenceRole = "support" | "counter" | "speaker" | "participant" | "mentioned" | "third_party_report";
+
+export type PersonEvidenceIndex = {
+  id: string;
+  workspaceId: string;
+  personId: string;
+  evidenceRefId: string;
+  observationRecordId?: string;
+  evidenceWindowId: string;
+  domain?: PersonaDomain;
+  patternKey?: PersonaPatternKey;
+  scope?: ObservationScope;
+  evidenceRole: EvidenceRole;
+  dedupeKey: string;
+  bindingStatus: "confirmed" | "unknown" | "ignored";
+  createdAt: ISODateTimeString;
+};
+```
+
+功能：横向索引 person、domain、patternKey、scope、evidence role、window、dedupe group。
+
+### 8.13 EvidenceSupportSummary
+
+```ts
+export type EvidenceSupportSummary = {
+  distinctEvidenceCount: number;
+  sourceDocumentCount: number;
+  supportMessageCount: number;
+  counterEvidenceCount: number;
+  firstObservedAt: ISODateTimeString;
+  lastObservedAt: ISODateTimeString;
+};
+```
+
+功能：系统计算的证据摘要，替代 LLM 自报 confidence。数字只能由系统从 EvidenceRef / ObservationRecord / manifest 计算。
+
+### 8.14 IdentityFact
+
+```ts
+export type IdentityFactField = "display_name" | "alias" | "role" | "organization" | "known_context";
+
+export type IdentityAssertionKind =
+  | "explicit_self_statement"
+  | "explicit_user_correction"
+  | "explicit_binding_statement"
+  | "explicit_other_statement"
+  | "speaker_label_candidate";
+
+export type IdentityFact = {
+  id: string;
+  workspaceId: string;
+  personId: string;
+  snapshotId: string;
+  field: IdentityFactField;
+  value: string;
+  assertionKind: IdentityAssertionKind;
+  assertionEvidenceRefIds: string[];
+  confirmationEvidenceRefIds: string[];
+  rejectedByEvidenceRefIds?: string[];
+  status: "candidate" | "confirmed" | "rejected" | "disabled";
+  createdByCommitId: string;
+  createdAt: ISODateTimeString;
+};
+```
+
+功能：conversation-backed 身份事实或候选事实。事实来源只能是 EvidenceRef；用户确认、纠错、binding statement 都必须先进入 canonical conversation。
+
+### 8.15 CoreValueKey
+
+```ts
+export type CoreValueKey =
+  | "core_motivation"
+  | "value_priority"
+  | "tradeoff_preference"
+  | "responsibility_boundary"
+  | "truth_integrity_norm"
+  | "relationship_norm"
+  | "growth_learning_norm"
+  | "risk_safety_norm"
+  | "resource_time_norm";
+```
+
+功能：CoreProfile 价值系统的固定 taxonomy；不是 MBTI、Big Five 或 Agentopia traits。
+
+### 8.16 CoreValuePattern
+
+```ts
+export type PatternLifecycle = "candidate" | "active" | "mixed" | "needs_more_evidence" | "disabled";
+
+export type CoreValuePattern = {
+  id: string;
+  workspaceId: string;
+  personId: string;
+  snapshotId: string;
+  valueKey: CoreValueKey;
+  statement: string;
+  behavioralImplications: string[];
+  tradeoff?: {
+    preferredSide: string;
+    deprioritizedSide?: string;
+    situation: string;
+  };
+  motivation?: string;
+  scope?: ObservationScope;
+  limits: string[];
+  supportingObservationIds: string[];
+  counterObservationIds: string[];
+  evidenceSummary: EvidenceSupportSummary;
+  lifecycle: PatternLifecycle;
+  createdAt: ISODateTimeString;
+};
+```
+
+功能：CoreProfile 中 evidence-backed 核心价值、动机、取舍、边界和 limits 的结构化 pattern。
+
+### 8.17 CoreProfile
+
+```ts
+export type CoreProfile = {
+  id: string;
+  workspaceId: string;
+  personId: string;
+  snapshotId: string;
+  identityFacts: IdentityFact[];
+  valueSystem: Partial<Record<CoreValueKey, CoreValuePattern[]>>;
+  generatedAt: ISODateTimeString;
+};
+```
+
+`generatedAt` 表示 read model 被系统组装出来的时间，不表示原始消息发生时间。CoreProfile 不保存外貌、健康、收入、资产、skills/talents 数值、fulfillment/vitality、MBTI、Big Five 或 Agentopia traits 分数。
+
+### 8.18 AggregatedPersonaPattern
+
+```ts
+export type AggregatedPersonaPattern = {
+  id: string;
+  workspaceId: string;
+  personId: string;
+  snapshotId: string;
+  patternKey: PersonaPatternKey;
+  summary: string;
+  observationIds: string[];
+  scope?: ObservationScope;
+  evidenceSummary: EvidenceSupportSummary;
+  lifecycle: PatternLifecycle;
+  createdAt: ISODateTimeString;
+};
+```
+
+功能：非 Core domain 的跨窗口聚合结果，用于 Dialogue / Decision / Relationship / Topic。
+
+### 8.19 PersonaPatternKey
+
+```ts
+export type PersonaDomain = "core" | "dialogue" | "decision" | "relationship" | "topic";
+
+export type PersonaPatternKey =
+  | { domain: "core"; key: CoreValueKey }
+  | { domain: "dialogue"; key: DialogueDimension }
+  | { domain: "decision"; key: DecisionDimension }
+  | { domain: "relationship"; key: RelationshipDimension }
+  | { domain: "topic"; key: TopicMemoryDimension };
+```
+
+功能：领域与固定 key 的 discriminated union；替代自由字符串 dimension。
+
+### 8.20 DialogueProfile
+
+```ts
+export type DialogueDimension =
+  | "directness"
+  | "hedging"
+  | "warmth"
+  | "supportiveness"
+  | "boundary"
+  | "initiative"
+  | "conflict_style"
+  | "repair_style"
+  | "evidence_orientation"
+  | "emotional_disclosure"
+  | "memory_usage";
+
+export type DialogueProfile = {
+  personId: string;
+  snapshotId: string;
+  patterns: Record<DialogueDimension, AggregatedPersonaPattern[]>;
+  generatedAt: ISODateTimeString;
+};
+```
+
+功能：表达方式、语气、边界、修复、证据倾向等对话模式 read model。
+
+### 8.21 DecisionProfile
+
+```ts
+export type DecisionDimension =
+  | "problem_framing"
+  | "decision_criteria"
+  | "evidence_threshold"
+  | "risk_handling"
+  | "uncertainty_handling"
+  | "tradeoff_style"
+  | "responsibility_boundary"
+  | "time_horizon"
+  | "stakeholder_consideration"
+  | "action_orientation";
+
+export type DecisionProfile = {
+  personId: string;
+  snapshotId: string;
+  patterns: Record<DecisionDimension, AggregatedPersonaPattern[]>;
+  generatedAt: ISODateTimeString;
+};
+```
+
+功能：问题框架、判断标准、证据阈值、风险、取舍、责任边界等判断模式 read model。
+
+### 8.22 RelationshipMemory
+
+```ts
+export type RelationshipDimension =
+  | "attitude"
+  | "trust"
+  | "closeness"
+  | "role_expectation"
+  | "interaction_pattern"
+  | "conflict_repair"
+  | "stage_change";
+
+export type RelationshipMemory = {
+  ownerPersonId: string;
+  counterpartPersonId: string;
+  snapshotId: string;
+  patterns: Record<RelationshipDimension, AggregatedPersonaPattern[]>;
+  generatedAt: ISODateTimeString;
+};
+```
+
+功能：ownerPersonId -> counterpartPersonId 的有向关系记忆。A->B 与 B->A 可不同。
+
+### 8.23 TopicMemory
+
+```ts
+export type TopicMemoryDimension =
+  | "stance"
+  | "preference"
+  | "recurring_concern"
+  | "risk_boundary"
+  | "relevant_experience";
+
+export type TopicMemory = {
+  personId: string;
+  snapshotId: string;
+  topicId: string;
+  normalizedTopic: string;
+  originalTopicLabels: string[];
+  patterns: Record<TopicMemoryDimension, AggregatedPersonaPattern[]>;
+  generatedAt: ISODateTimeString;
+};
+```
+
+功能：personId + normalizedTopic 下的主题记忆。
+
+### 8.24 EvidenceGap
+
+```ts
+export type EvidenceGap = {
+  id: string;
+  workspaceId: string;
+  personId?: string;
+  snapshotId?: string;
+  answerTraceId?: string;
+  gapType: "no_relevant_observation" | "conflicting_evidence" | "insufficient_context" | "needs_cross_window_support" | "missing_recent_information";
+  description: string;
+  relatedPatternKeys?: PersonaPatternKey[];
+  createdAt: ISODateTimeString;
+};
+```
+
+功能：记录当前 snapshot / answer 中证据不足、冲突、上下文缺失或缺少跨窗口支持的边界。
+
+### 8.25 PersonaSnapshot
+
+```ts
+export type PersonaSnapshot = {
+  id: string;
+  workspaceId: string;
+  commitId: string;
+  personId: string;
+  coreProfile: CoreProfile;
+  dialogueProfile: DialogueProfile;
+  decisionProfile: DecisionProfile;
+  relationshipMemories: RelationshipMemory[];
+  topicMemories: TopicMemory[];
+  evidenceGaps: EvidenceGap[];
+  dynamicContext?: [];
+  generatedAt: ISODateTimeString;
+};
+```
+
+功能：某 commit 下某 person 的完整逻辑镜像。P0 dynamicContext 为空。
+
+### 8.26 PersonaRepositoryCommit
+
+```ts
+export type SourceManifest = {
+  sourceDocumentIds: string[];
+  sourceHashes: string[];
+};
+
+export type PipelineManifest = {
+  parserVersion: string;
+  windowPolicyVersion: string;
+  extractorSchemaVersions: Record<PersonaDomain, string>;
+  aggregationPolicyVersion: string;
+  providerModelRef?: string;
+};
+
+export type PersonaSnapshotRef = {
+  personId: string;
+  snapshotId: string;
+};
+
+export type SnapshotChangeSummary = {
+  changedPersonIds: string[];
+  addedPatternCount: number;
+  disabledPatternCount: number;
+  changedIdentityFactCount: number;
+  evidenceGapCount: number;
+};
+
+export type PersonaRepositoryCommit = {
+  id: string;
+  workspaceId: string;
+  commitNumber: number;
+  commitHash: string;
+  parentCommitId?: string;
+  trigger: "source_merge" | "user_correction" | "pattern_disable" | "restore" | "no_change";
+  sourceManifest: SourceManifest;
+  pipelineManifest: PipelineManifest;
+  affectedPersonIds: string[];
+  snapshotRefs: PersonaSnapshotRef[];
+  changeSummary: SnapshotChangeSummary;
+  createdAt: ISODateTimeString;
+};
+```
+
+功能：workspace 级不可变 commit，记录 trigger、sourceManifest、pipelineManifest、snapshotRefs 和 changeSummary。
+
+### 8.27 PersonaHead
+
+```ts
+export type PersonaHead = {
+  workspaceId: string;
+  activeCommitId?: string;
+  activeCommitNumber?: number;
+  updatedAt: ISODateTimeString;
+};
+```
+
+功能：workspace 当前 active commit 指针。只有 commit 原子完成后移动。
+
+### 8.28 PersonaDocument
+
+```ts
+export type PersonaDocument = {
+  workspaceId: string;
+  personId: string;
+  personaCommitId: string;
+  commitNumber: number;
+  coreProfile: CoreProfile;
+  dialogueProfile: DialogueProfile;
+  decisionProfile: DecisionProfile;
+  relationshipMemories: RelationshipMemory[];
+  topicMemories: TopicMemory[];
+  evidenceGaps: EvidenceGap[];
+  dynamicContext?: [];
+  generatedAt: ISODateTimeString;
+};
+```
+
+功能：面向 UI / Answer / Export 的五域 read model，按 personId + personaCommitId 组装。
+
+### 8.29 PersonaAnswer / AnswerTrace
+
+```ts
+export type PersonaAnswerMode = "direct" | "applied" | "bounded" | "no_answer";
+
+export type AnswerTrace = {
+  id: string;
+  workspaceId: string;
+  personaCommitId: string;
+  lensId?: string;
+  retrievedPatternIds: string[];
+  retrievedEvidenceRefIds: string[];
+  evidenceGapIds: string[];
+  boundaryNotes: string[];
+  createdAt: ISODateTimeString;
+};
+
+export type PersonaAnswer = {
+  id: string;
+  workspaceId: string;
+  personId: string;
+  personaCommitId: string;
+  question: string;
+  answer: string;
+  mode: PersonaAnswerMode;
+  traceId: string;
+  generatedAt: ISODateTimeString;
+};
+```
+
+功能：保存基于指定 Persona commit 的回答、retrieval context、answer mode、evidence gaps 和 trace。普通 answer query 默认不写长期记忆。
+
+### 8.30 NumericContentGuardPolicy
+
+```ts
+export type NumericContentGuardPolicy = {
+  forbidModelGeneratedNumbersIn:
+    | "candidate_claim"
+    | "pattern_statement"
+    | "pattern_summary"
+    | "behavioral_implications"
+    | "answer_text";
+  allowedNumbers:
+    | "numbers_verbatim_in_quote"
+    | "system_computed_evidence_counts"
+    | "system_computed_timestamps"
+    | "commit_number"
+    | "source_span"
+    | "token_cost_metrics";
+};
+```
+
+功能：规定哪些自然语言字段禁止模型生成数字、频率、长期/近期判断，以及哪些系统计算数字允许出现。
+
+---
+
+## 9. Provider 输出合同
+
+### 9.1 通用约束
+
+- provider 输出必须使用领域专属 JSON Schema，且 `additionalProperties: false`。
+- CandidateObservation 只允许 `claim`、`evidence`、`counterEvidence`、`scopeHints`。
+- provider 不得输出 `confidence`、`stability`、`timeScope`、自由 `dimension`、`subjectPersonId`、`status`、模型生成 id。
+- provider 不得引用 window 外 message。
+- provider 不得编造 message id 或改写 quote。
+- provider 不得根据语言风格推断姓名、性别、年龄、职业、组织等身份事实。
+- provider 不得把关系中的表现直接写成全局人格。
+- provider 不得把主题立场直接写成全局价值。
+
+### 9.2 Numeric Content Guard
+
+拒绝样例：
+
+```text
+他 80% 情况下会优先证据。
+他长期稳定地重视边界。
+他经常选择关系修复。
+可信度很高。
+几乎总是会拒绝风险。
+```
+
+允许样例：
+
+```text
+用户原话：“预算 500 以内。”
+系统统计：“3 个独立证据组，2 份 source document。”
+commitNumber: 12。
+firstObservedAt / lastObservedAt。
+```
+
+---
+
+## 10. CoreProfile v8 规则
+
+### 10.1 CoreProfile 组成
+
+CoreProfile 只包含：
+
+```ts
+identityFacts: IdentityFact[];
+valueSystem: Partial<Record<CoreValueKey, CoreValuePattern[]>>;
+```
+
+### 10.2 IdentityFact 规则
+
+- IdentityFact 的事实来源只能是 EvidenceRef。
+- 用户确认、用户纠错、binding statement 都必须先进入 canonical conversation。
+- speaker label 只能生成 candidate，不能自动 confirmed。
+- source metadata 不能直接成为 identity source。
+- 不允许 `source: { type: "user_confirmed" }` 这种混合 source union。
+- 不允许根据语言风格推断身份事实。
+
+### 10.3 CoreValuePattern 激活策略
+
+```ts
+export type CoreValueActivationPolicy = {
+  minDistinctEvidenceCount: 2;
+  minSourceDocumentCount?: 1;
+  requireCrossContextForGlobal: boolean;
+  allowSingleSourceIfMultipleIndependentWindows: boolean;
+  requireNoUnresolvedCounterEvidenceForActive: boolean;
+};
+```
+
+规则：
+
+1. 单个 Evidence Window 只能产生 `valueObservations`，不能直接产生 active `CoreValuePattern`。
+2. 至少两个独立证据组才能进入 `valueSystem`。
+3. 如果证据只来自单一主题、单一关系或单一场景，必须写入 `scope`，不得全局化。
+4. 有反向证据时 lifecycle 为 `mixed` 或 `needs_more_evidence`。
+5. 价值总结只能基于 validated observations，不得自行补充长期性、频率或强确定性判断。
+6. 没有明确 tradeoff 时不得编造 tradeoff。
+7. 没有明确 motivation 时不得编造 motivation。
+8. `limits` 必填，至少说明适用边界或证据不足边界。
+
+---
+
+## 11. 模块行为总结
+
+### 11.1 Ingestion 模块
+
+职责：把任何可进入长期记忆的用户输入变成 canonical conversation evidence，而不是直接更新 Persona。
+
+输入：飞书 `.txt`、标准 JSONL、身份绑定说明、用户纠错、用户补充说明。
+
+行为：
+
+- 飞书 `.txt` 转换为 canonical JSONL。
+- JSONL 每行通过 schema validation。
+- 每条 message 必须有 `message_id`、`timestamp`、`speaker`、`text`、`reply_to`。
+- 用户纠错写成 canonical message，不走 out-of-band patch。
+- 生成 SourceDocument、CanonicalTimelineMessage、source speaker 派生信息、Import Quality Report。
+- 可生成 identity candidate，但不能直接 confirmed。
+- 不生成 CoreValuePattern，不生成 AggregatedPersonaPattern，不移动 PersonaHead。
+
+### 11.2 Reflection 模块
+
+职责：在 Evidence Window 中产生局部候选观察，不直接写长期 Persona。
+
+行为：
+
+- EvidenceWindowBuilder 基于 reply graph、时间间隔、参与者变化、消息数和 token 数构建窗口。
+- Orchestrator 按 Analysis Lens 和五域 schema 调用 extractor。
+- Core Extractor 输出 `identityFactCandidates` 与 `valueObservations`。
+- Dialogue / Decision / Relationship / Topic Extractor 输出各自 schema path 下的 CandidateObservation。
+- 每个 observation 必须引用 messageId 和 quote。
+- 没有信号返回 `no_signal`。
+- 上下文不足返回 `insufficient_context`。
+- 单窗口只能说“在这个窗口中观察到”，不能说“这个人长期就是”。
+- 不返回 confidence、stability、timeScope。
+- 不在字符串里生成非原文数字、频率、长期/近期判断。
+- 不创建 commit。
+
+### 11.3 Critic 模块
+
+职责：在任何内容进入正式 memory 之前拦截 unsupported、overgeneralized、wrong-source、wrong-bucket 和 numeric hallucination。
+
+Critic 类型：
+
+1. Schema Critic：拒绝未知字段、自由 dimension、confidence / stability / timeScope、模型生成 id / status / subjectPersonId。
+2. Evidence Critic：验证 messageId、quote、window membership、source span 和 dedupe group。
+3. Identity Critic：确保 IdentityFact 的 assertion / confirmation 都来自 EvidenceRef。
+4. CoreValue Critic：阻止单窗口激活 CoreValuePattern，保留 scope、limits、counter evidence。
+5. Numeric Content Critic：拒绝 claim / statement / summary / answer 中的非原文数字、频率或伪稳定性表达。
+6. Domain Boundary Critic：阻止关系表现全局化、主题立场全局化、第三方评价污染被评价者 CoreProfile。
+7. Answer Critic：要求回答 pin `personaCommitId`，不得把 lifecycle 翻译成概率；证据不足时输出 bounded 或 no_answer。
+
+### 11.4 Storage 模块
+
+职责：只保存通过 Critic 的证据、观察、模式和不可变快照。
+
+行为：
+
+- 保存 raw source hash、canonical messages、source spans。
+- 保存 provider raw output，但标记为候选，不等于事实。
+- 通过 quote validation 后创建 EvidenceRef。
+- 通过 evidence validation 后创建 ObservationRecord。
+- 写 PersonEvidenceIndex。
+- Core domain 聚合为 CoreValuePattern。
+- 非 Core domain 聚合为 AggregatedPersonaPattern。
+- IdentityFact 只从 EvidenceRef 生成或确认。
+- 每次 source merge / correction / restore 都生成 PersonaRepositoryCommit。
+- PersonaSnapshot 是逻辑完整镜像，历史不可修改。
+- PersonaHead 只在 commit 原子完成后移动。
+- 用户纠错不会改历史对象，只会生成新 commit，并影响新 snapshot 的 active view。
+- 普通 answer query 默认不更新长期记忆；只有用户明确作为纠错或补充材料提交时，才进入 ingestion -> reflection -> critic -> storage。
+
+---
+
+## 12. 产品质量指标
+
+| 指标 | 目标 | 说明 |
+|---|---:|---|
+| Import Success Rate | >= 95% | 合法 JSONL / 可解析飞书文件成功进入 staged 状态。 |
+| JSONL Schema Pass Rate | 100% for accepted files | 被 accepted 的 JSONL 每行通过 schema validation。 |
+| Binding Completion Rate | >= 95% for target speakers | 进入 extraction 的目标 speaker 必须已绑定或显式 unknown/ignore。 |
+| Provider Schema Compliance | 100% for persisted outputs | 未通过 schema 的 provider output 不得进入 ObservationRecord。 |
+| Forbidden Field Rejection | 100% | 出现 confidence / stability / free dimension 等字段必须拒绝。 |
+| Numeric Guard Compliance | 100% on contract fixtures | 模型生成伪数字、频率、长期/近期判断必须被拒绝。 |
+| Evidence Quote Precision | >= 99% | EvidenceRef quote 可匹配 canonical message。 |
+| Bucket Accuracy | tracked by fixtures | 领域分类按固定 schema path 回归评估。 |
+| Duplicate Evidence Inflation | 0 known violations | 重叠窗口同一 source span 不重复计为独立证据。 |
+| Identity Evidence Compliance | 100% | IdentityFact assertion / confirmation 都有 EvidenceRef。 |
+| CoreValue Activation Precision | tracked by fixtures | 单窗口或单场景证据不得激活全局 CoreValue。 |
+| Commit Atomicity Failure | 0 | snapshot build 失败不得移动 PersonaHead。 |
+| Commit Reproducibility | deterministic fixtures pass | 同一输入和 pipeline manifest 产生一致 commit hash。 |
+| Answer Commit Coverage | 100% | 每个 Persona-grounded Answer 必须 pin personaCommitId。 |
+| Unsupported Answer Claim Rate | 0 on audit fixtures | 回答不得使用没有 Persona evidence 支持的强断言。 |
+| Answer Boundedness Rate | tracked | 证据不足时必须 bounded / no_answer。 |
+
+---
+
+## 13. Roadmap
+
+| Phase | 模块 | 交付结果 | Gate |
+|---|---|---|---|
+| Phase 0 | Contracts freeze | 30 个 P0 DTO、Provider schemas、Numeric Guard、IdentityPolicy 定稿。 | contract tests pass。 |
+| Phase 1 | Import & Canonical Timeline | 飞书 adapter、JSONL validator、SourceDocument、CanonicalTimelineMessage、Import Quality UI。 | import metrics pass。 |
+| Phase 2 | Person Registry & Lens | PersonEntity、SpeakerPersonBinding、AnalysisLens、binding UI。 | unconfirmed speaker block pass。 |
+| Phase 3 | Evidence Window & Extraction | EvidenceWindowBuilder、五域 provider output、raw output audit。 | schema compliance pass。 |
+| Phase 4 | Critic & Evidence Validation | Schema/Evidence/Numeric/Identity/Domain Critic、EvidenceRef、ObservationRecord。 | quote precision gate。 |
+| Phase 5 | Aggregation & CoreProfile v8 | CoreValuePattern、IdentityFact、AggregatedPersonaPattern、EvidenceSupportSummary。 | core activation fixtures pass。 |
+| Phase 6 | Snapshot Commit | PersonaSnapshot、PersonaRepositoryCommit、PersonaHead、restore commit。 | atomicity and reproducibility pass。 |
+| Phase 7 | PersonaDocument & UI | Persona Profile、Evidence Drawer、Version History。 | read reproducibility pass。 |
+| Phase 8 | Persona-grounded Answer | Answer Retrieval、AnswerTrace、Answer Critic、bounded/no_answer policy。 | answer commit coverage 100%。 |
+| Phase 9 | `/test` Audit & Eval | import/window/provider/validation/aggregation/commit/answer trace audit。 | audit fixtures pass。 |
+| Phase 10 | P0 hardening | cost/latency/token metrics、export、workspace purge、retention policy。 | release candidate。 |
+| P1-A | Semantic Episode | 多窗口派生事件。 | P0 ObservationRecord stable。 |
+| P1-B | DynamicContext | 近期状态只影响当前回答。 | Answer boundary stable。 |
+| P1-C | DerivedPersonalityView | MBTI / Agentopia traits 实验派生视图。 | Five-domain coverage sufficient。 |
+| P1-D | Selective Source Replay | 中间 source 排除与重放。 | Commit manifest mature。 |
+| P1-E | Time-split Eval | 前段构建 Persona、后段评估 judgment transfer。 | Stable eval dataset。 |
+
+---
+
+## 14. 技术栈
+
+P0 不扩张技术栈：
+
+```text
+Node.js >=25
+pnpm 10.14.0
+Docker / Docker Compose
+PostgreSQL
+Redis
+TEXT_BASE_URL
+TEXT_ENDPOINT_ID
+TEXT_API_KEY
+```
+
+P0 不新增：vector DB、graph DB、simulation engine、complex compliance subsystem、RL / reward training pipeline、separate environment model service。
+
+---
+
+## 15. 建议目录结构
+
+```text
+apps/api/
+  routes/import.ts
+  routes/person-registry.ts
+  routes/speaker-bindings.ts
+  routes/analysis-lenses.ts
+  routes/evidence-windows.ts
+  routes/window-extractions.ts
+  routes/observation-validation.ts
+  routes/evidence-index.ts
+  routes/core-profile.ts
+  routes/dialogue-profile.ts
+  routes/decision-profile.ts
+  routes/relationship-memory.ts
+  routes/topic-memory.ts
+  routes/persona-corrections.ts
+  routes/workspace-purge.ts
+  routes/persona-commits.ts
+  routes/persona-snapshots.ts
+  routes/persona-head.ts
+  routes/persona-document.ts
+  routes/persona-answer.ts
+  routes/persona-eval.ts
+
+apps/web/
+  workspace/import/
+  workspace/import-quality/
+  workspace/person-registry/
+  workspace/speaker-binding/
+  workspace/analysis-lens/
+  workspace/persona-profile/
+  workspace/persona-versions/
+  workspace/persona-answer/
+  test/evidence-window-audit/
+  test/observation-audit/
+  test/persona-commit-audit/
+  test/persona-audit/
+
+apps/worker/
+  jobs/import-normalization.ts
+  jobs/evidence-window-build.ts
+  jobs/window-extraction-orchestration.ts
+  jobs/core-profile-window-extraction.ts
+  jobs/dialogue-profile-window-extraction.ts
+  jobs/decision-profile-window-extraction.ts
+  jobs/relationship-memory-window-extraction.ts
+  jobs/topic-memory-window-extraction.ts
+  jobs/observation-validation.ts
+  jobs/person-evidence-indexing.ts
+  jobs/cross-window-aggregation.ts
+  jobs/core-value-aggregation.ts
+  jobs/persona-snapshot-build.ts
+  jobs/persona-commit.ts
+  jobs/persona-document-build.ts
+  jobs/evaluation.ts
+
+packages/ai/
+  prompts/core-profile-window-extraction.ts
+  prompts/core-value-summary.ts
+  prompts/dialogue-profile-window-extraction.ts
+  prompts/decision-profile-window-extraction.ts
+  prompts/relationship-memory-window-extraction.ts
+  prompts/topic-memory-window-extraction.ts
+  prompts/persona-grounded-answer.ts
+  prompts/correction-guidance.ts
+  schemas/core-window-output.ts
+  schemas/dialogue-window-output.ts
+  schemas/decision-window-output.ts
+  schemas/relationship-window-output.ts
+  schemas/topic-window-output.ts
+  fixtures/candidate-observations/
+  fixtures/evidence-validation/
+  fixtures/snapshot-commits/
+
+packages/contracts/
+  source-document.ts
+  canonical-message.ts
+  person-entity.ts
+  speaker-person-binding.ts
+  analysis-lens.ts
+  evidence-window.ts
+  candidate-observation.ts
+  provider-window-output.ts
+  evidence-ref.ts
+  observation-record.ts
+  person-evidence-index.ts
+  evidence-support-summary.ts
+  identity-fact.ts
+  core-value-key.ts
+  core-value-pattern.ts
+  core-profile.ts
+  aggregated-persona-pattern.ts
+  persona-pattern-key.ts
+  dialogue-profile.ts
+  decision-profile.ts
+  relationship-memory.ts
+  topic-memory.ts
+  evidence-gap.ts
+  persona-snapshot.ts
+  persona-repository-commit.ts
+  persona-head.ts
+  persona-document.ts
+  persona-answer.ts
+  numeric-content-guard.ts
+
+packages/persona-core/
+  identity-policy/
+  core-profile-policy/
+  observation-validation/
+  aggregation-policy/
+  commit-policy/
+  answer-policy/
+```
+
+P1-only modules should live under explicit `p1/` or `experimental/` paths so P0 build/test does not treat them as required deliverables.
+
+---
+
+## 16. 验收标准
+
+### 16.1 输入与规范化
+
+- JSONL 每一行必须通过 schema validation。
+- 飞书 `.txt` 必须先转换为 canonical JSONL。
+- 每条消息必须包含 `message_id`、`timestamp`、`speaker`、`text`、`reply_to`。
+- `message_id` 在同一 source document 内唯一，并在重复导入时保持稳定。
+- parser 不得依据语义猜测回复关系；无法确定时写入空数组并产生 warning。
+- 下游模块只能消费 canonical timeline。
+
+### 16.2 Person Registry、身份绑定与 Analysis Lens
+
+- 同一人物在不同文档中可以通过用户确认绑定到同一 PersonEntity。
+- 绑定支持已有 Person、新建 Person、unknown、ignore。
+- alias suggestion 只作为建议；P0 禁止自动 merge。
+- 未确认绑定的 source speaker 不得写入正式 Persona memory。
+- perspective、target、context、excluded 仅为当前 Lens 角色。
+- 记忆归属只按 personId。
+
+### 16.3 CandidateObservation 合同
+
+- provider 输出必须使用领域专属 JSON Schema。
+- CandidateObservation 允许的核心字段仅包括 claim、evidence、counterEvidence、scopeHints。
+- Schema 必须拒绝 confidence、stability、timeScope、dimension、subjectPersonId、status、模型生成 id。
+- 每个 evidence item 必须包含输入中存在的 messageId 和精确 quote。
+- quote 必须可以在对应 canonical message 中精确或经规定空白规范化后匹配。
+- CandidateObservation 不得引用窗口外 message。
+- 没有信号时返回 `no_signal`，不得生成占位 claim。
+- 上下文不足时返回 `insufficient_context`。
+
+### 16.4 IdentityFact
+
+- IdentityFact 的 assertionEvidenceRefIds 必填。
+- 用户确认必须进入 confirmationEvidenceRefIds。
+- 用户纠错必须先写成 CanonicalInputMessage，再通过 EvidenceRef 进入 IdentityFact。
+- 不存在 `source: user_confirmed`、`source: source_metadata`、`source: explicit_self_statement`。
+- speaker label candidate 不得自动 confirmed。
+
+### 16.5 CoreProfile
+
+- CoreProfile = IdentityFact + CoreValuePattern。
+- CoreValuePattern 至少需要多个独立证据组。
+- 单关系、单主题、单场景证据必须保留 scope。
+- 有反向证据时不得 active，除非 policy 明确允许并保留 counter evidence。
+- CoreProfile 不保存外貌、健康、收入、资产、skills/talents 数值、fulfillment/vitality、MBTI、Big Five、Agentopia traits 分数。
+
+### 16.6 Aggregation 与 lifecycle
+
+- 聚合前必须按 dedupeKey 去重。
+- EvidenceSupportSummary 只由系统计算。
+- provider 不直接输出 lifecycle。
+- `active` 表示当前 snapshot 可被产品使用，不表示心理学稳定真相。
+- `mixed` 必须保留支持和反向观察。
+- 新证据生成下一 snapshot，不覆盖父 snapshot。
+
+### 16.7 Snapshot Commit
+
+- 每次 source merge / user_correction / pattern_disable / restore / no_change 均可创建 commit。
+- Commit 创建和 PersonaHead 更新必须在同一原子事务。
+- 任一人物 snapshot 失败时不得移动 head。
+- 历史 commit、snapshot、ObservationRecord 和 EvidenceRef 不得原地修改。
+- 恢复旧版本时创建新的 restore commit。
+- P0 只保持单一线性 head，不支持 branch、rebase、cherry-pick 或 history rewrite。
+
+### 16.8 Answer
+
+- Answer 必须 pin personaCommitId。
+- Answer 不得把 lifecycle 翻译成概率。
+- Answer 不得直接消费 CandidateObservation。
+- 证据不足时输出 bounded 或 no_answer。
+- transfer inference 必须写 boundary。
+- 普通 answer query 默认不更新长期记忆。
+
+---
+
+## 17. 测试清单
+
+### Contract Tests
+
+1. Provider 输出 confidence / stability / timeScope -> reject。
+2. Provider 输出自由 dimension -> reject。
+3. CandidateObservation.claim 包含非 quote 来源的“80% / 三次 / 长期稳定 / 经常 / 总是” -> reject。
+4. Quote mismatch -> reject，不创建 EvidenceRef。
+5. Window 外 message 引用 -> reject。
+6. IdentityFact 没有 EvidenceRef -> reject。
+7. source metadata 直接 confirmed identity -> reject。
+8. CoreValuePattern 单窗口 active -> reject。
+9. Answer 无 personaCommitId -> reject。
+10. Answer 把 lifecycle 翻译成可信度概率 -> reject。
+
+### Integration Tests
+
+1. 导入 -> binding -> lens -> window -> extraction -> validation -> aggregation -> commit -> PersonaDocument。
+2. 用户纠错作为 canonical conversation message 进入 pipeline，并生成 correction commit。
+3. Restore 旧 commit 生成新的 restore commit，历史 commit 不变。
+4. 同一 source span 在重叠窗口中只计一个 distinct evidence。
+5. P0 dynamicContext 为空，不影响 PersonaDocument generation。
+
+### Audit Tests
+
+1. `/test` 可展示 raw provider output、schema parse、forbidden field check。
+2. Evidence Drawer 可追溯到 ObservationRecord、EvidenceRef、source span、quote。
+3. Commit audit 可展示 parentCommitId、commitHash、sourceManifest、pipelineManifest、snapshotRefs。
+4. Answer trace 可复现检索到的 pattern、evidence 和 EvidenceGap。
+
+---
+
+## 18. 最终产品行为总结
+
+用户输入先被 Ingestion 变成 canonical conversation evidence；Reflection 只在局部窗口中提出候选观察；Critic 负责 schema、evidence、numeric、identity 和 domain boundary 校验；Storage 只把通过校验的内容写成 EvidenceRef、ObservationRecord、CoreValuePattern / AggregatedPersonaPattern，并通过不可变 Snapshot Commit 更新当前 Persona。
+
+v8 的交付边界可以概括为：**P0 做 evidence-grounded persona memory，不做 numeric persona scoring，不做 life simulation，不做任意历史 rewrite；CoreProfile 保持窄而语义明确，所有数字都来自原文 quote 或系统可复算统计。**

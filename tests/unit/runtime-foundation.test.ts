@@ -1,42 +1,24 @@
-import { Hono } from "hono";
-import { z } from "zod";
-import { describe, expect, test } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { parseJson } from "../../apps/api/src/middleware/validation.js";
+import { createId, jobQueueNames } from "@persona-agent/contracts";
+import { getRestartContext } from "../../apps/api/src/app.js";
 import { listRegisteredQueues } from "../../apps/worker/src/queues.js";
 
-describe("runtime foundation", () => {
-  test("worker queue registry exposes the P0 durable job queues", () => {
-    expect(listRegisteredQueues()).toEqual([
-      "timeline-normalization",
-      "attitude-card-extraction",
-      "transfer-answer-generation",
-      "memory-document-write"
-    ]);
+describe("v8 runtime foundation", () => {
+  it("exposes the v8 restart context", () => {
+    expect(getRestartContext()).toMatchObject({
+      status: "v8-phase-0",
+      currentPrd: "PRD.md",
+      activeSpec: null,
+      nextSpec: "specs/003-evidence-grounded-persona-memory"
+    });
   });
 
-  test("API validation uses the shared recoverable error contract", async () => {
-    const app = new Hono();
-    app.post("/payload", async (c) => {
-      const parsed = await parseJson(c, z.object({ displayName: z.string().min(1) }));
-      if (!parsed.ok) {
-        return parsed.response;
-      }
-      return c.json(parsed.data);
-    });
+  it("keeps worker queues aligned with contract queues", () => {
+    expect(listRegisteredQueues()).toEqual([...jobQueueNames]);
+  });
 
-    const response = await app.request("/payload", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({})
-    });
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({
-      error: {
-        code: "invalid_request",
-        recoverability: "revise_input"
-      }
-    });
+  it("creates prefixed request ids", () => {
+    expect(createId("req")).toMatch(/^req_[A-Za-z0-9-]+$/);
   });
 });

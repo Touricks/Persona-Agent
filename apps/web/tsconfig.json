@@ -14,26 +14,13 @@
     "allowJs": true
   },
   "include": [
-    "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
+    "next-env.d.ts",
     ".next/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"
   ],
-  "references": [
-    {
-      "path": "../../packages/contracts"
-    },
-    {
-      "path": "../../packages/ai"
-    },
-    {
-      "path": "../../packages/persona-core"
-    },
-    {
-      "path": "../../packages/ui"
-    }
-  ]
+  "references": []
 }

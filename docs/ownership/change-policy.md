@@ -1,55 +1,32 @@
 # Change Policy
 
-Status: draft
+Status: active
 Owner: Project team
-Last Updated: 2026-06-20
+Last Updated: 2026-06-26
 Applies To: `person-agent`
 Depends On: `team-ownership.md`
-Blocks: implementation coordination
-Decision State: proposed
-
-Use this policy for MVP work across `apps/`, `packages/`, and `docs/`.
-
-## Change Types
-
-| Change Type                       | Default Owner | Required Before Implementation                                       |
-| --------------------------------- | ------------- | -------------------------------------------------------------------- |
-| UI workflow change                | A             | Check MUI governance and state-machine impact.                       |
-| API route or DTO change           | B             | Update `packages/contracts` first.                                   |
-| Database schema change            | B             | Update data boundary and migration plan.                             |
-| Parser or extraction change       | C             | Update AI boundary and eval fixture expectation.                     |
-| Answer-mode change                | C             | Update contracts and state-machine notes.                            |
-| Memory Document or indexer change | B/C           | Update persistence, AI boundary, contracts, and `/test` audit rules. |
-| Cache or queue change             | B             | Confirm it does not become source of truth.                          |
-| Demo fixture or eval change       | C             | Record expected answer behavior.                                     |
+Decision State: accepted
 
 ## Order Of Work
 
-For cross-boundary features, use this order:
+For cross-boundary v8 features:
 
-1. Update the relevant doc under `docs/`.
-2. Update or add `packages/contracts` schemas.
-3. Update `packages/db` or `packages/persona-core` as needed.
-4. Update `apps/api` and `apps/worker` orchestration.
-5. Update `apps/web` and `packages/ui`.
-6. Add the smallest useful tests.
+1. Update `PRD.md` or `docs/prd/Appendix_v8.md` only when product intent changes.
+2. Generate or update the active Spec Kit package.
+3. Freeze `packages/contracts` shapes before API, worker, DB, or UI code uses them.
+4. Add deterministic policy in `packages/persona-core`.
+5. Add persistence in `packages/db`.
+6. Add API/worker orchestration.
+7. Add MUI UI surfaces and audit views.
+8. Add contract, integration, browser, or eval checks appropriate to the slice.
 
 ## Contract Rule
 
-If two owners need the same shape, it belongs in `packages/contracts`.
+If two runtimes need the same shape, it belongs in `packages/contracts`. Runtime
+code must not invent parallel DTOs for shared v8 concepts.
 
-Examples:
+## Runtime Rule
 
-- Workflow status enum.
-- Answer mode enum.
-- Upload/parse error DTO.
-- Attitude-card review status.
-- Evidence citation view model.
-- Feedback event and correction guidance DTOs.
-- Memory Document, Memory Entry, Memory Patch, and MemoryIndexer DTOs.
-
-## Cache Rule
-
-Cache may improve performance or queue behavior, but P0 product truth lives in
-Postgres. A cached value must be reconstructable from Postgres, source documents,
-or deterministic processing of those records.
+Postgres is the durable source of truth for P0. Redis and queues support runtime
+execution only. Vector, graph, simulation, and external memory runtimes remain
+outside P0 unless a later spec explicitly reopens them.

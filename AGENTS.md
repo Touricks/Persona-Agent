@@ -59,7 +59,8 @@ provider-backed E2E tests must skip or fail with an explicit
 provider-unavailable reason.
 
 <!-- SPECKIT START -->
-For additional context about technologies to be used, project structure,
-shell commands, and other important information, read the current plan
-at specs/002-ai-input-management/plan.md
+There is no active Spec Kit implementation plan after the v0_0626 cleanup.
+Start planning from `PRD.md` and `docs/prd/Appendix_v8.md`, then create the next
+feature package at `specs/003-evidence-grounded-persona-memory/` before
+implementation.
 <!-- SPECKIT END -->

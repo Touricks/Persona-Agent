@@ -1,69 +1,34 @@
 # Frontend UI Governance
 
-Status: draft
+Status: active
 Owner: Frontend/Product Owner
-Last Updated: 2026-06-20
+Last Updated: 2026-06-26
 Applies To: `apps/web`, `packages/ui`
-Depends On: `../../PRD.md`, `../contracts/state-machine.md`
-Blocks: frontend MVP implementation
-Decision State: proposed
+Depends On: `../../PRD.md`
+Decision State: accepted
 
-The frontend owns the visible Judgment Transfer Console. It should make the product
-feel like evidence review and judgment transfer, not a generic chatbox.
+The frontend should expose v8 persona memory workflows as evidence review and
+audit tools, not as a generic chat or report generator.
 
-## Required Workflow Surfaces
+## Required Standard
 
-- Workspace setup.
-- Source upload.
-- Timeline preview.
-- Speaker binding.
-- Attitude-card review.
-- Transfer question entry.
-- Transfer answer with answer mode.
-- Evidence panel.
-- Correction entry.
-- `/test` correction guidance manager.
-- `/test` Memory Document audit and replay-check view.
+New or materially changed form surfaces must use Material UI components for
+inputs, selects, menus, buttons, loading states, error states, drawers, dialogs,
+tables, and chips.
 
-## MUI Rule
+Workflows that transfer, reorder, or compare items must use MUI-compatible
+drag-and-drop or keyboard-accessible alternatives.
 
-New or materially changed form surfaces must use Material UI components for:
+## v8 Surface Direction
 
-- Inputs.
-- Selects and menus.
-- Buttons.
-- Loading states.
-- Error states.
-- Drag-and-drop or transfer/reorder/compare interactions.
+The next UI surfaces should be rebuilt around:
 
-## UI Ownership Boundary
+- Import quality review.
+- Person registry and speaker-to-person binding.
+- Analysis lens selection.
+- Evidence window audit.
+- Observation validation audit.
+- Persona profile, evidence drawer, version history, and answer trace.
 
-Use `apps/web` for:
-
-- Next.js routes.
-- Page composition.
-- Data fetching.
-- Workflow navigation.
-
-Use `packages/ui` for:
-
-- Reusable MUI components.
-- Evidence/citation display primitives.
-- Card review primitives.
-- Correction controls.
-- Memory Document audit primitives.
-
-Do not encode workflow truth as local-only UI booleans. Workflow gates should come
-from `packages/contracts` statuses.
-
-## User Frontend Vs Test Frontend
-
-The standard user frontend should expose only the guided workflow: learned pattern
-summary, transfer answer, evidence boundaries, and dislike feedback. Full
-attitude-card audit, correction-guidance management, Memory Document versions,
-Memory Entry source links, patch validation failures, and replay checks belong in
-`/test`.
-
-Memory Document audit surfaces must use MUI tables, status chips, dialogs,
-selectors, alerts, and loading states. Revoked or superseded entries must be
-visibly excluded from future answer influence.
+No removed v0 workflow should be reintroduced unless a later spec explicitly
+places it under P1/P2 or an experimental path.

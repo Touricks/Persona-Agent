@@ -4,21 +4,18 @@ export type EntityIdPrefix =
   | "ws"
   | "src"
   | "msg"
+  | "person"
   | "bind"
-  | "ev"
-  | "card"
-  | "q"
-  | "ans"
-  | "fb"
-  | "corr"
-  | "memdoc"
-  | "memver"
-  | "mem"
-  | "mempatch"
-  | "prun"
-  | "psig"
+  | "lens"
+  | "win"
+  | "evref"
+  | "obs"
+  | "idx"
   | "gap"
-  | "job"
+  | "snap"
+  | "commit"
+  | "head"
+  | "ans"
   | "req";
 
 export type BrandedId<Prefix extends string> = `${Prefix}_${string}`;
@@ -40,20 +37,17 @@ export function createId<Prefix extends EntityIdPrefix>(prefix: Prefix): Branded
 
 export const workspaceIdSchema = brandedIdSchema("ws");
 export const sourceDocumentIdSchema = brandedIdSchema("src");
-export const timelineMessageIdSchema = brandedIdSchema("msg");
+export const messageIdSchema = brandedIdSchema("msg");
+export const personIdSchema = brandedIdSchema("person");
 export const speakerBindingIdSchema = brandedIdSchema("bind");
-export const evidenceSpanIdSchema = brandedIdSchema("ev");
-export const attitudeCardIdSchema = brandedIdSchema("card");
-export const transferQuestionIdSchema = brandedIdSchema("q");
-export const transferAnswerIdSchema = brandedIdSchema("ans");
-export const feedbackEventIdSchema = brandedIdSchema("fb");
-export const correctionGuidanceIdSchema = brandedIdSchema("corr");
-export const memoryDocumentIdSchema = brandedIdSchema("memdoc");
-export const memoryDocumentVersionIdSchema = brandedIdSchema("memver");
-export const memoryEntryIdSchema = brandedIdSchema("mem");
-export const memoryPatchApplicationIdSchema = brandedIdSchema("mempatch");
-export const personalityExtractionRunIdSchema = brandedIdSchema("prun");
-export const personalitySignalIdSchema = brandedIdSchema("psig");
+export const analysisLensIdSchema = brandedIdSchema("lens");
+export const evidenceWindowIdSchema = brandedIdSchema("win");
+export const evidenceRefIdSchema = brandedIdSchema("evref");
+export const observationRecordIdSchema = brandedIdSchema("obs");
+export const personEvidenceIndexIdSchema = brandedIdSchema("idx");
 export const evidenceGapIdSchema = brandedIdSchema("gap");
-export const jobIdSchema = brandedIdSchema("job");
+export const personaSnapshotIdSchema = brandedIdSchema("snap");
+export const personaRepositoryCommitIdSchema = brandedIdSchema("commit");
+export const personaHeadIdSchema = brandedIdSchema("head");
+export const personaAnswerIdSchema = brandedIdSchema("ans");
 export const requestIdSchema = brandedIdSchema("req");

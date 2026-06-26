@@ -1,42 +1,61 @@
-import Link from "next/link";
-import { Button } from "@mui/material";
+import { Box, Chip, Container, Divider, Paper, Stack, Typography } from "@mui/material";
+
+const contractSurface = [
+  "SourceDocument",
+  "CanonicalInputMessage",
+  "PersonEntity",
+  "AnalysisLens",
+  "EvidenceWindow",
+  "CandidateObservation",
+  "EvidenceRef",
+  "ObservationRecord",
+  "PersonaSnapshot",
+  "PersonaRepositoryCommit",
+  "PersonaDocument"
+];
 
 export default function HomePage() {
   return (
-    <main className="page">
-      <section className="hero">
-        <p className="eyebrow">Restart draft</p>
-        <h1>Persona Agent</h1>
-        <p className="lede">
-          上传真实对话，绑定说话人，审查态度卡片，再把学习对象的判断方式迁移到当前问题。
-        </p>
-        <Button LinkComponent={Link} href="/workspaces/new" sx={{ mt: 3 }} variant="contained">
-          Open workspace
-        </Button>
-      </section>
+    <Container component="main" maxWidth="lg" sx={{ py: { xs: 4, md: 7 } }}>
+      <Stack spacing={4}>
+        <Box>
+          <Typography color="text.secondary" gutterBottom sx={{ fontWeight: 700 }} variant="overline">
+            v8 Phase 0
+          </Typography>
+          <Typography component="h1" sx={{ maxWidth: "820px" }} variant="h2">
+            Persona Agent
+          </Typography>
+          <Typography color="text.secondary" sx={{ mt: 2, maxWidth: "860px" }} variant="h5">
+            Evidence-grounded persona memory built from canonical conversation evidence, local observations,
+            validation, and immutable snapshot commits.
+          </Typography>
+        </Box>
 
-      <section className="workflow" aria-label="MVP workflow">
-        {[
-          "上传对话",
-          "绑定说话人",
-          "审查态度卡片",
-          "提出新问题",
-          "查看证据边界"
-        ].map((step, index) => (
-          <article className="workflow-step" key={step}>
-            <span>{index + 1}</span>
-            <h2>{step}</h2>
-          </article>
-        ))}
-      </section>
+        <Paper sx={{ borderRadius: 1, p: { xs: 2.5, md: 3 } }} variant="outlined">
+          <Stack divider={<Divider flexItem />} spacing={3}>
+            <Box>
+              <Typography component="h2" variant="h6">
+                Active Source
+              </Typography>
+              <Typography color="text.secondary" sx={{ mt: 1 }}>
+                The current product source is PRD.md, with docs/prd/Appendix_v8.md as the planning and DTO
+                consumption appendix. The next Spec Kit package should start at specs/003-evidence-grounded-persona-memory.
+              </Typography>
+            </Box>
 
-      <section className="panel">
-        <h2>当前工程状态</h2>
-        <p>
-          旧 Spec Kit 产物和旧业务实现已移除。下一步应基于 <code>PRD.md</code>{" "}
-          重新生成规格、合同和第一条可演示的 Judgment Transfer Console 链路。
-        </p>
-      </section>
-    </main>
+            <Box>
+              <Typography component="h2" variant="h6">
+                Contract Surface
+              </Typography>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1.5 }}>
+                {contractSurface.map((name) => (
+                  <Chip key={name} label={name} size="small" />
+                ))}
+              </Box>
+            </Box>
+          </Stack>
+        </Paper>
+      </Stack>
+    </Container>
   );
 }

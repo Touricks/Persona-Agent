@@ -1,70 +1,27 @@
 # Persona Agent Project Docs
 
-Status: draft
+Status: active
 Owner: Project team
-Last Updated: 2026-06-20
+Last Updated: 2026-06-26
 Applies To: `person-agent`
 Depends On: `../PRD.md`
-Blocks: MVP implementation planning
-Decision State: proposed
+Decision State: accepted
 
-`PRD.md` is the current product source of truth. These docs define the working
-architecture for the three-person MVP team and the folder ownership model for the
-TypeScript Spec Kit implementation.
+`PRD.md` is the product source of truth for the v8 restart. The only active
+appendix is `docs/prd/Appendix_v8.md`.
 
 ## Current Doc Map
 
-- `ownership/team-ownership.md`: role owners, folder ownership, review rules.
-- `ownership/change-policy.md`: how cross-boundary changes are proposed and reviewed.
-- `architecture/module-map.md`: PRD modules mapped to `apps/` and `packages/`.
-- `architecture/runtime-flow.md`: first-pass runtime sequence for the MVP demo.
-- `contracts/state-machine.md`: workflow status contract shared by web, API, and worker.
-- `data/persistence-boundary.md`: Postgres, cache, and future retrieval-store boundaries.
-- `frontend/ui-governance.md`: MUI workflow and frontend ownership rules.
-- `ai/retrieval-eval-boundary.md`: parser, extraction, answer policy, and eval ownership.
-- `eval/demo-eval-plan.md`: demo fixtures and transfer-question audit plan.
-- `decisions/ADR-0001-monorepo-ownership.md`: first architectural decision record.
-- `decisions/ADR-0002-memory-document-boundary.md`: P0 Memory Document and future indexer boundary.
+- `docs/prd/Persona_Agent_PRD_v8_Fixed.md`: archived copy of the v8 PRD text now mirrored into `PRD.md`.
+- `docs/prd/Appendix_v8.md`: quality metrics, roadmap, and DTO consumption matrix.
+- `docs/frontend/ui-governance.md`: MUI interaction rules for the next web surfaces.
+- `docs/ownership/team-ownership.md`: owner boundaries for the retained monorepo shell.
+- `docs/ownership/change-policy.md`: order of work for v8 contract-first changes.
+- `docs/decisions/ADR-0001-monorepo-ownership.md`: accepted monorepo ownership decision.
 
-## Engineering Folder Model
+## Current Implementation State
 
-`apps/` contains deployable runtime entrypoints:
-
-- `apps/web`: Next.js Judgment Transfer Console.
-- `apps/api`: Hono API and workflow orchestration.
-- `apps/worker`: async parsing, extraction, retrieval, memory writing, and evaluation jobs.
-
-`packages/` contains reusable boundaries shared by apps:
-
-- `packages/contracts`: Zod schemas, DTOs, workflow statuses, answer modes.
-- `packages/db`: Drizzle schema, migrations, database client, repositories.
-- `packages/persona-core`: parser, evidence, attitude-card, retrieval, memory, and answer policy.
-- `packages/ui`: reusable MUI components and workflow UI primitives.
-
-Dependency direction should stay one-way:
-
-```text
-apps/* -> packages/*
-packages/* -> never import from apps/*
-```
-
-## P0 Boundary
-
-P0 is a Judgment Transfer Console:
-
-```text
-upload conversation
--> speaker-neutral timeline
--> role binding
--> attitude-card review
--> transfer answer with evidence boundaries
--> correction guidance
--> memory document update
-```
-
-Postgres is the source of truth for P0. Cache and queue infrastructure may support
-runtime behavior, but cache is not a product fact source. Qdrant, Neo4j, GraphRAG,
-and Python evidence-memory services are P1/P2 unless the MVP loop is already stable.
-The P0 long-term memory layer is a Postgres-backed, LLM-written Memory Document
-with schema-validated patches, source-linked entries, and a no-op MemoryIndexer
-interface reserved for future vector or graph adapters.
+The repository is intentionally reduced to a v8 Phase 0 shell. The next product
+work should create `specs/003-evidence-grounded-persona-memory/` from `PRD.md`
+and start with contract freeze, numeric guard policy, and snapshot commit
+semantics before rebuilding feature workflows.
