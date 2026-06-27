@@ -19,7 +19,7 @@ export const evidenceWindowBuildReasons = [
 ] as const;
 export const observationDomains = ["core", "dialogue", "decision", "relationship", "topic"] as const;
 export const observationRoles = ["supporting", "counter", "context"] as const;
-export const patternLifecycleValues = ["active", "mixed", "needs_more_evidence", "disabled"] as const;
+export const patternLifecycleValues = ["candidate", "active", "mixed", "needs_more_evidence", "disabled"] as const;
 export const commitTriggers = ["source_merge", "user_correction", "pattern_disable", "restore", "no_change"] as const;
 export const answerModes = ["direct", "applied", "bounded", "no_answer"] as const;
 export const jobQueueNames = [

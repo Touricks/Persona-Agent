@@ -1,0 +1,116 @@
+import type { Context, Hono } from "hono";
+import { apiErrorResponseSchema, personaAnswerRequestSchema, personaAnswerResponseSchema } from "@persona-agent/contracts";
+import {
+  buildPersonaAnswerProviderTrace,
+  buildPersonaGroundedAnswerRequest,
+  createResponsesProviderClient,
+  parsePersonaGroundedAnswerOutput,
+  runPersonaGroundedAnswerProvider
+} from "@persona-agent/ai";
+import { buildPersonaAnswerRecords, retrievePersonaAnswerEvidence } from "@persona-agent/persona-core";
+
+import { readApiEnv } from "../env.js";
+import { parseJson } from "../middleware/validation.js";
+import { createProviderConfigFromApiEnv, getProviderEnvironmentProfile } from "../provider.js";
+
+const defaultAnswerPolicyVersion = "answer-policy-v1";
+
+export function mountPersonaAnswerRoutes(app: Hono): void {
+  app.post("/api/workspaces/:workspaceId/persona-answers", async (c) => {
+    const parsed = await parseJson(c, personaAnswerRequestSchema);
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+
+    const generatedAt = new Date().toISOString();
+    const policyVersion = parsed.data.policyVersion ?? defaultAnswerPolicyVersion;
+    const retrieval = retrievePersonaAnswerEvidence({
+      personaDocument: parsed.data.personaDocument,
+      question: parsed.data.question
+    });
+    const initialRecords = buildPersonaAnswerRecords({
+      personaDocument: parsed.data.personaDocument,
+      question: parsed.data.question,
+      answer: "No answer is available from the selected commit because no evidence was retrieved.",
+      ...(parsed.data.requestedMode ? { requestedMode: parsed.data.requestedMode } : {}),
+      retrieval,
+      policyVersion,
+      generatedAt
+    });
+
+    if (initialRecords.answer.mode === "no_answer") {
+      return c.json(
+        personaAnswerResponseSchema.parse({
+          data: {
+            answer: initialRecords.answer,
+            trace: initialRecords.trace
+          }
+        })
+      );
+    }
+
+    const env = readApiEnv();
+    const providerConfig = createProviderConfigFromApiEnv(env);
+    if (!providerConfig) {
+      const profile = getProviderEnvironmentProfile(env);
+      return providerUnavailable(c, profile.reason ?? "missing provider configuration");
+    }
+
+    const client = createResponsesProviderClient({
+      baseUrl: providerConfig.profile.endpoint,
+      endpointId: providerConfig.profile.model,
+      apiKey: providerConfig.apiKey
+    });
+    const providerRequest = buildPersonaGroundedAnswerRequest({
+      personaDocument: parsed.data.personaDocument,
+      question: parsed.data.question,
+      mode: initialRecords.answer.mode,
+      retrievedPatternIds: initialRecords.trace.retrievedPatternIds,
+      retrievedEvidenceRefIds: initialRecords.trace.retrievedEvidenceRefIds,
+      evidenceGapIds: initialRecords.trace.evidenceGapIds,
+      boundaryNotes: initialRecords.trace.boundaryNotes,
+      schemaName: "persona_answer_output_v1"
+    });
+    const providerResult = await runPersonaGroundedAnswerProvider({ client, request: providerRequest });
+    const providerOutput = parsePersonaGroundedAnswerOutput(providerResult.outputText);
+    const finalRecords = buildPersonaAnswerRecords({
+      personaDocument: parsed.data.personaDocument,
+      question: parsed.data.question,
+      answer: providerOutput.answer,
+      requestedMode: initialRecords.answer.mode,
+      retrieval,
+      policyVersion,
+      generatedAt
+    });
+    const providerTrace = buildPersonaAnswerProviderTrace({
+      workspaceId: c.req.param("workspaceId"),
+      providerTraceId: `trace_answer-${providerResult.requestId}`,
+      response: providerResult,
+      createdAt: generatedAt
+    });
+
+    return c.json(
+      personaAnswerResponseSchema.parse({
+        data: {
+          answer: finalRecords.answer,
+          trace: finalRecords.trace,
+          providerTrace
+        }
+      })
+    );
+  });
+}
+
+function providerUnavailable(c: Context, reason: string) {
+  return c.json(
+    apiErrorResponseSchema.parse({
+      error: {
+        code: "provider_failed",
+        message: `Provider unavailable: ${reason}`,
+        recoverability: "retry_after_policy_fix",
+        details: []
+      }
+    }),
+    503
+  );
+}

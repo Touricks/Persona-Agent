@@ -1,0 +1,72 @@
+{
+  "window": {
+    "id": "win_20260610_0001",
+    "messageIds": [
+      "msg_20260610_0001",
+      "msg_20260610_0002",
+      "msg_20260610_0003"
+    ],
+    "policyVersion": "window-policy-v1"
+  },
+  "canonicalMessages": [
+    {
+      "id": "msg_20260610_0001",
+      "sourceDocumentId": "src_feishu_20260610",
+      "sourceSpeakerLabel": "说话人 1",
+      "timestamp": "2026-06-10T13:59:08+08:00",
+      "text": "哈喽，面试官下午好。",
+      "sourceSpan": {
+        "start": 50,
+        "end": 63
+      }
+    },
+    {
+      "id": "msg_20260610_0002",
+      "sourceDocumentId": "src_feishu_20260610",
+      "sourceSpeakerLabel": "说话人 2",
+      "timestamp": "2026-06-10T13:59:10+08:00",
+      "text": "诶，你好，孟凡石同学。",
+      "sourceSpan": {
+        "start": 66,
+        "end": 79
+      }
+    },
+    {
+      "id": "msg_20260610_0003",
+      "sourceDocumentId": "src_feishu_20260610",
+      "sourceSpeakerLabel": "说话人 2",
+      "timestamp": "2026-06-10T14:03:47+08:00",
+      "text": "这是一个 20 分钟的编程小作业，你可以用自己电脑上的任何工具。",
+      "sourceSpan": {
+        "start": 82,
+        "end": 119
+      }
+    }
+  ],
+  "cases": [
+    {
+      "name": "valid quote",
+      "messageId": "msg_20260610_0003",
+      "quote": "20 分钟的编程小作业",
+      "expected": "accepted"
+    },
+    {
+      "name": "mismatched quote",
+      "messageId": "msg_20260610_0003",
+      "quote": "30 分钟的编程小作业",
+      "expected": "rejected: quote_mismatch"
+    },
+    {
+      "name": "missing message",
+      "messageId": "msg_missing",
+      "quote": "不存在的消息",
+      "expected": "rejected: missing_message"
+    },
+    {
+      "name": "outside window",
+      "messageId": "msg_20260610_9999",
+      "quote": "窗口外消息",
+      "expected": "rejected: outside_window"
+    }
+  ]
+}

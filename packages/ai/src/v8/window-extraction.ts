@@ -1,0 +1,224 @@
+import {
+  coreWindowOutputSchema,
+  decisionWindowOutputSchema,
+  dialogueWindowOutputSchema,
+  relationshipWindowOutputSchema,
+  topicWindowOutputSchema,
+  type CanonicalTimelineMessage,
+  type EvidenceWindow,
+  type PersonaDomain
+} from "@persona-agent/contracts";
+import type { ResponsesJsonRequest } from "./provider.js";
+
+export interface BuildWindowExtractionRequestInput {
+  domain: PersonaDomain;
+  schemaName: string;
+  evidenceWindow: EvidenceWindow;
+  timelineMessages: CanonicalTimelineMessage[];
+  targetPersonId: string;
+}
+
+export interface ParseWindowExtractionOutputInput {
+  domain: PersonaDomain;
+  outputText: string;
+}
+
+export function buildWindowExtractionRequest(input: BuildWindowExtractionRequestInput): ResponsesJsonRequest {
+  const messages = input.timelineMessages
+    .filter((message) => input.evidenceWindow.messageIds.includes(message.id))
+    .sort((left, right) => left.orderIndex - right.orderIndex)
+    .map((message) => ({
+      id: message.id,
+      speaker: message.sourceSpeakerLabel,
+      timestamp: message.timestamp,
+      text: message.text
+    }));
+
+  return {
+    schemaName: input.schemaName,
+    jsonSchema: jsonSchemaForDomain(input.domain),
+    temperature: 0,
+    instructions:
+      "Extract only local, quote-backed CandidateObservations for the requested fixed schema path. Return JSON only.",
+    inputText: JSON.stringify({
+      domain: input.domain,
+      targetPersonId: input.targetPersonId,
+      evidenceWindow: {
+        id: input.evidenceWindow.id,
+        messageIds: input.evidenceWindow.messageIds,
+        policyVersion: input.evidenceWindow.policyVersion
+      },
+      messages
+    })
+  };
+}
+
+export function parseWindowExtractionOutput(input: ParseWindowExtractionOutputInput) {
+  const parsed = JSON.parse(input.outputText) as unknown;
+  switch (input.domain) {
+    case "core":
+      return coreWindowOutputSchema.parse(parsed);
+    case "dialogue":
+      return dialogueWindowOutputSchema.parse(parsed);
+    case "decision":
+      return decisionWindowOutputSchema.parse(parsed);
+    case "relationship":
+      return relationshipWindowOutputSchema.parse(parsed);
+    case "topic":
+      return topicWindowOutputSchema.parse(parsed);
+  }
+}
+
+function jsonSchemaForDomain(domain: PersonaDomain): Record<string, unknown> {
+  const status = {
+    type: "string",
+    enum: ["ok", "no_signal", "not_applicable", "needs_cross_window_support", "insufficient_context"]
+  };
+  const common = {
+    type: "object",
+    properties: {
+      status,
+      missingContext: {
+        type: "array",
+        items: { type: "string" }
+      }
+    },
+    required: ["status"],
+    additionalProperties: false
+  };
+
+  if (domain === "core") {
+    return withDomainProperties(common, {
+      identityFactCandidates: observationMap(["display_name", "alias", "role", "organization", "known_context"]),
+      valueObservations: observationMap([
+        "core_motivation",
+        "value_priority",
+        "tradeoff_preference",
+        "responsibility_boundary",
+        "truth_integrity_norm",
+        "relationship_norm",
+        "growth_learning_norm",
+        "risk_safety_norm",
+        "resource_time_norm"
+      ])
+    });
+  }
+  if (domain === "dialogue") {
+    return withDomainProperties(common, {
+      dialoguePatterns: observationMap([
+        "directness",
+        "hedging",
+        "warmth",
+        "supportiveness",
+        "boundary",
+        "initiative",
+        "conflict_style",
+        "repair_style",
+        "evidence_orientation",
+        "emotional_disclosure",
+        "memory_usage"
+      ])
+    });
+  }
+  if (domain === "decision") {
+    return withDomainProperties(common, {
+      decisionPatterns: observationMap([
+        "problem_framing",
+        "decision_criteria",
+        "evidence_threshold",
+        "risk_handling",
+        "uncertainty_handling",
+        "tradeoff_style",
+        "responsibility_boundary",
+        "time_horizon",
+        "stakeholder_consideration",
+        "action_orientation"
+      ])
+    });
+  }
+  if (domain === "relationship") {
+    return withDomainProperties(common, {
+      relationshipPatterns: observationMap([
+        "attitude",
+        "trust",
+        "closeness",
+        "role_expectation",
+        "interaction_pattern",
+        "conflict_repair",
+        "stage_change"
+      ])
+    });
+  }
+  return withDomainProperties(common, {
+    topicPatterns: observationMap(["stance", "preference", "recurring_concern", "risk_boundary", "relevant_experience"]),
+    originalTopicLabels: {
+      type: "array",
+      items: { type: "string" }
+    }
+  });
+}
+
+function withDomainProperties(
+  base: Record<string, unknown> & { properties: Record<string, unknown> },
+  properties: Record<string, unknown>
+): Record<string, unknown> {
+  return {
+    ...base,
+    properties: {
+      ...base.properties,
+      ...properties
+    }
+  };
+}
+
+function observationMap(keys: string[]): Record<string, unknown> {
+  return {
+    type: "object",
+    properties: Object.fromEntries(keys.map((key) => [key, { type: "array", items: candidateObservationSchema() }])),
+    additionalProperties: false
+  };
+}
+
+function candidateObservationSchema(): Record<string, unknown> {
+  return {
+    type: "object",
+    properties: {
+      claim: { type: "string" },
+      evidence: {
+        type: "array",
+        items: evidencePointerSchema(),
+        minItems: 1
+      },
+      counterEvidence: {
+        type: "array",
+        items: evidencePointerSchema()
+      },
+      scopeHints: {
+        type: "object",
+        properties: {
+          topicLabel: { type: "string" },
+          counterpartSpeakerLabels: {
+            type: "array",
+            items: { type: "string" }
+          },
+          situationLabel: { type: "string" }
+        },
+        additionalProperties: false
+      }
+    },
+    required: ["claim", "evidence"],
+    additionalProperties: false
+  };
+}
+
+function evidencePointerSchema(): Record<string, unknown> {
+  return {
+    type: "object",
+    properties: {
+      messageId: { type: "string" },
+      quote: { type: "string" }
+    },
+    required: ["messageId", "quote"],
+    additionalProperties: false
+  };
+}

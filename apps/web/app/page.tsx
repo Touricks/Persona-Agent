@@ -9,9 +9,13 @@ const contractSurface = [
   "CandidateObservation",
   "EvidenceRef",
   "ObservationRecord",
+  "PersonEvidenceIndex",
+  "EvidenceGap",
   "PersonaSnapshot",
   "PersonaRepositoryCommit",
-  "PersonaDocument"
+  "PersonaDocument",
+  "PersonaAnswer",
+  "AnswerTrace"
 ];
 
 export default function HomePage() {

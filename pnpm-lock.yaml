@@ -29,9 +29,6 @@ importers:
       hono:
         specifier: ^4.9.0
         version: 4.12.25
-      nanoid:
-        specifier: ^5.1.5
-        version: 5.1.11
       next:
         specifier: ^15.4.0
         version: 15.5.19(@playwright/test@1.61.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -102,6 +99,9 @@ importers:
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@persona-agent/persona-core':
+        specifier: workspace:*
+        version: link:../../packages/persona-core
 
   apps/web:
     dependencies:
@@ -114,15 +114,30 @@ importers:
       '@mui/material':
         specifier: ^9.1.1
         version: 9.1.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-
-  apps/worker:
-    dependencies:
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@persona-agent/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+
+  apps/worker:
+    dependencies:
+      '@persona-agent/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
+      '@persona-agent/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@persona-agent/persona-core':
+        specifier: workspace:*
+        version: link:../../packages/persona-core
 
   packages/ai:
     dependencies:
+      '@persona-agent/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       zod:
         specifier: ^4.0.0
         version: 4.4.3
@@ -131,9 +146,23 @@ importers:
 
   packages/db: {}
 
-  packages/persona-core: {}
+  packages/persona-core:
+    dependencies:
+      '@persona-agent/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
-  packages/ui: {}
+  packages/ui:
+    dependencies:
+      '@mui/material':
+        specifier: ^9.1.1
+        version: 9.1.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@persona-agent/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      react:
+        specifier: ^19.1.0
+        version: 19.2.7
 
 packages:
 
@@ -2708,11 +2737,6 @@ packages:
   nanoid@3.3.12:
     resolution: {integrity: sha512-ZB9RH/39qpq5Vu6Y+NmUaFhQR6pp+M2Xt76XBnEwDaGcVAqhlvxrl3B2bKS5D3NH3QR76v3aSrKaF/Kiy7lEtQ==}
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
-    hasBin: true
-
-  nanoid@5.1.11:
-    resolution: {integrity: sha512-v+KEsUv2ps74PaSKv0gHTxTCgMXOIfBEbaqa6w6ISIGC7ZsvHN4N9oJ8d4cmf0n5oTzQz2SLmThbQWhjd/8eKg==}
-    engines: {node: ^18 || >=20}
     hasBin: true
 
   napi-postinstall@0.3.4:
@@ -5846,8 +5870,6 @@ snapshots:
       msgpackr-extract: 3.0.4
 
   nanoid@3.3.12: {}
-
-  nanoid@5.1.11: {}
 
   napi-postinstall@0.3.4: {}
 

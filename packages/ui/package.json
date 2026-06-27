@@ -4,8 +4,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./*": "./src/*"
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@mui/material": "^9.1.1",
+    "@persona-agent/contracts": "workspace:*",
+    "react": "^19.1.0"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

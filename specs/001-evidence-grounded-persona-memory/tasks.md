@@ -24,17 +24,17 @@ implemented and validated as an independently testable increment.
 **Purpose**: Prepare shared references, fixtures, scripts, and validation
 surface before implementation tasks begin.
 
-- [ ] T001 Read `docs/prd/PRD_v8.md` and `docs/prd/Appendix_v8.md` and record scoped implementation notes in `specs/001-evidence-grounded-persona-memory/implementation-notes.md`
-- [ ] T002 [P] Read `docs/reference/input_example/feishu_input.txt` and record parser constraints in `specs/001-evidence-grounded-persona-memory/reference-notes.md`
-- [ ] T003 [P] Read `docs/reference/responseAPI_example/POST.md`, `docs/reference/responseAPI_example/GET.md`, `docs/reference/responseAPI_example/DELETE.md`, `docs/reference/responseAPI_example/json_schema/post.md`, and `docs/reference/responseAPI_example/json_schema/return.md` and record provider constraints in `specs/001-evidence-grounded-persona-memory/provider-notes.md`
-- [ ] T004 Create shared v8 fixture guide in `tests/fixtures/v8/README.md`
-- [ ] T005 [P] Create Feishu import fixture in `tests/fixtures/v8/import/feishu-reference.txt`
-- [ ] T006 [P] Create accepted JSONL import fixture in `tests/fixtures/v8/import/canonical-input.accepted.jsonl`
-- [ ] T007 [P] Create rejected JSONL import fixture in `tests/fixtures/v8/import/canonical-input.rejected.jsonl`
-- [ ] T008 [P] Create provider forbidden-field fixture in `tests/fixtures/v8/provider/forbidden-fields.json`
-- [ ] T009 [P] Create evidence validation fixture in `tests/fixtures/v8/evidence/quote-validation.json`
-- [ ] T010 [P] Create commit and answer fixture seed in `tests/fixtures/v8/persona/commit-answer-seed.json`
-- [ ] T011 Add provider health and phase validation scripts to `package.json`
+- [x] T001 Read `docs/prd/PRD_v8.md` and `docs/prd/Appendix_v8.md` and record scoped implementation notes in `specs/001-evidence-grounded-persona-memory/implementation-notes.md`
+- [x] T002 [P] Read `docs/reference/input_example/feishu_input.txt` and record parser constraints in `specs/001-evidence-grounded-persona-memory/reference-notes.md`
+- [x] T003 [P] Read `docs/reference/responseAPI_example/POST.md`, `docs/reference/responseAPI_example/GET.md`, `docs/reference/responseAPI_example/DELETE.md`, `docs/reference/responseAPI_example/json_schema/post.md`, and `docs/reference/responseAPI_example/json_schema/return.md` and record provider constraints in `specs/001-evidence-grounded-persona-memory/provider-notes.md`
+- [x] T004 Create shared v8 fixture guide in `tests/fixtures/v8/README.md`
+- [x] T005 [P] Create Feishu import fixture in `tests/fixtures/v8/import/feishu-reference.txt`
+- [x] T006 [P] Create accepted JSONL import fixture in `tests/fixtures/v8/import/canonical-input.accepted.jsonl`
+- [x] T007 [P] Create rejected JSONL import fixture in `tests/fixtures/v8/import/canonical-input.rejected.jsonl`
+- [x] T008 [P] Create provider forbidden-field fixture in `tests/fixtures/v8/provider/forbidden-fields.json`
+- [x] T009 [P] Create evidence validation fixture in `tests/fixtures/v8/evidence/quote-validation.json`
+- [x] T010 [P] Create commit and answer fixture seed in `tests/fixtures/v8/persona/commit-answer-seed.json`
+- [x] T011 Add provider health and phase validation scripts to `package.json`
 
 ---
 
@@ -46,21 +46,21 @@ implementation starts.
 **Critical**: Do not start provider-backed implementation tasks until T012 has
 passed against the active environment or the user has explicitly changed scope.
 
-- [ ] T012 Create external provider availability checker in `scripts/check-provider-health.mjs`
-- [ ] T013 Add environment schema and provider availability result types in `packages/contracts/src/v8/env.ts`
-- [ ] T014 [P] Add shared API envelope and boundary response schemas in `packages/contracts/src/v8/api.ts`
-- [ ] T015 [P] Add shared error code schemas in `packages/contracts/src/v8/errors.ts`
-- [ ] T016 [P] Add job queue name and payload schemas in `packages/contracts/src/v8/jobs.ts`
-- [ ] T017 Add v8 contract exports in `packages/contracts/src/index.ts`
-- [ ] T018 Create v8 database schema barrel in `packages/db/src/schema/index.ts`
-- [ ] T019 Create repository interface barrel in `packages/db/src/repositories/index.ts`
-- [ ] T020 Create workspace schema and repository interface in `packages/db/src/schema/workspaces.ts`
-- [ ] T021 Mount v8 route registry in `apps/api/src/routes/index.ts`
-- [ ] T022 Update API app route mounting in `apps/api/src/app.ts`
-- [ ] T023 Update worker queue registry to consume `packages/contracts/src/v8/jobs.ts` in `apps/worker/src/queues.ts`
-- [ ] T024 Add shared test helpers for API, DB, worker, and fixtures in `tests/helpers/v8.ts`
-- [ ] T025 Run provider availability checker from `scripts/check-provider-health.mjs` and record pass/fail in `specs/001-evidence-grounded-persona-memory/implementation-notes.md`
-- [ ] T026 Update foundational module inventories in `packages/contracts/README.md`, `packages/db/README.md`, `apps/api/README.md`, and `apps/worker/README.md`
+- [x] T012 Create external provider availability checker in `scripts/check-provider-health.mjs`
+- [x] T013 Add environment schema and provider availability result types in `packages/contracts/src/v8/env.ts`
+- [x] T014 [P] Add shared API envelope and boundary response schemas in `packages/contracts/src/v8/api.ts`
+- [x] T015 [P] Add shared error code schemas in `packages/contracts/src/v8/errors.ts`
+- [x] T016 [P] Add job queue name and payload schemas in `packages/contracts/src/v8/jobs.ts`
+- [x] T017 Add v8 contract exports in `packages/contracts/src/index.ts`
+- [x] T018 Create v8 database schema barrel in `packages/db/src/schema/index.ts`
+- [x] T019 Create repository interface barrel in `packages/db/src/repositories/index.ts`
+- [x] T020 Create workspace schema and repository interface in `packages/db/src/schema/workspaces.ts`
+- [x] T021 Mount v8 route registry in `apps/api/src/routes/index.ts`
+- [x] T022 Update API app route mounting in `apps/api/src/app.ts`
+- [x] T023 Update worker queue registry to consume `packages/contracts/src/v8/jobs.ts` in `apps/worker/src/queues.ts`
+- [x] T024 Add shared test helpers for API, DB, worker, and fixtures in `tests/helpers/v8.ts`
+- [x] T025 Run provider availability checker from `scripts/check-provider-health.mjs` and record pass/fail in `specs/001-evidence-grounded-persona-memory/implementation-notes.md`
+- [x] T026 Update foundational module inventories in `packages/contracts/README.md`, `packages/db/README.md`, `apps/api/README.md`, and `apps/worker/README.md`
 
 **Checkpoint**: Foundational contracts, route registry, queue registry, provider
 gate, and fixture helpers are ready. User story implementation may begin.
@@ -78,26 +78,26 @@ and unsupported numeric claims are rejected.
 
 ### Tests for User Story 1
 
-- [ ] T027 [P] [US1] Add ISO date and source contract tests in `tests/contract/v8-source.contract.test.ts`
-- [ ] T028 [P] [US1] Add identity and binding policy contract tests in `tests/contract/v8-identity.contract.test.ts`
-- [ ] T029 [P] [US1] Add provider schema rejection tests in `tests/contract/v8-provider.contract.test.ts`
-- [ ] T030 [P] [US1] Add numeric content guard tests in `tests/unit/v8-numeric-guard.test.ts`
-- [ ] T031 [P] [US1] Add snapshot commit boundary tests in `tests/contract/v8-snapshot-commit.contract.test.ts`
+- [x] T027 [P] [US1] Add ISO date and source contract tests in `tests/contract/v8-source.contract.test.ts`
+- [x] T028 [P] [US1] Add identity and binding policy contract tests in `tests/contract/v8-identity.contract.test.ts`
+- [x] T029 [P] [US1] Add provider schema rejection tests in `tests/contract/v8-provider.contract.test.ts`
+- [x] T030 [P] [US1] Add numeric content guard tests in `tests/unit/v8-numeric-guard.test.ts`
+- [x] T031 [P] [US1] Add snapshot commit boundary tests in `tests/contract/v8-snapshot-commit.contract.test.ts`
 
 ### Implementation for User Story 1
 
-- [ ] T032 [P] [US1] Implement `ISODateTimeString`, `SourceDocument`, `CanonicalInputMessage`, and `CanonicalTimelineMessage` schemas in `packages/contracts/src/v8/source.ts`
-- [ ] T033 [P] [US1] Implement `PersonEntity`, `SpeakerPersonBinding`, and `AnalysisLens` schemas in `packages/contracts/src/v8/identity.ts`
-- [ ] T034 [P] [US1] Implement `EvidenceWindow`, `CandidateObservation`, `EvidenceRef`, `ObservationRecord`, and `PersonEvidenceIndex` schemas in `packages/contracts/src/v8/evidence.ts`
-- [ ] T035 [P] [US1] Implement five-domain persona, snapshot, document, commit, head, answer, and gap schemas in `packages/contracts/src/v8/persona.ts`
-- [ ] T036 [P] [US1] Implement provider fixed-domain output schemas and forbidden-field rejection in `packages/contracts/src/v8/provider.ts`
-- [ ] T037 [P] [US1] Implement snapshot commit trigger and P0 boundary response schemas in `packages/contracts/src/v8/versioning.ts`
-- [ ] T038 [US1] Implement numeric content guard policy in `packages/persona-core/src/policies/numeric-content-guard.ts`
-- [ ] T039 [US1] Implement identity confirmation policy in `packages/persona-core/src/policies/identity-policy.ts`
-- [ ] T040 [US1] Export v8 policies from `packages/persona-core/src/index.ts`
-- [ ] T041 [US1] Replace legacy contract exports with v8-only exports in `packages/contracts/src/index.ts`
-- [ ] T042 [US1] Update existing contract tests to use v8 schemas in `tests/unit/v8-contracts.test.ts`
-- [ ] T043 [US1] Update module inventories for contract and core changes in `packages/contracts/README.md` and `packages/persona-core/README.md`
+- [x] T032 [P] [US1] Implement `ISODateTimeString`, `SourceDocument`, `CanonicalInputMessage`, and `CanonicalTimelineMessage` schemas in `packages/contracts/src/v8/source.ts`
+- [x] T033 [P] [US1] Implement `PersonEntity`, `SpeakerPersonBinding`, and `AnalysisLens` schemas in `packages/contracts/src/v8/identity.ts`
+- [x] T034 [P] [US1] Implement `EvidenceWindow`, `CandidateObservation`, `EvidenceRef`, `ObservationRecord`, and `PersonEvidenceIndex` schemas in `packages/contracts/src/v8/evidence.ts`
+- [x] T035 [P] [US1] Implement five-domain persona, snapshot, document, commit, head, answer, and gap schemas in `packages/contracts/src/v8/persona.ts`
+- [x] T036 [P] [US1] Implement provider fixed-domain output schemas and forbidden-field rejection in `packages/contracts/src/v8/provider.ts`
+- [x] T037 [P] [US1] Implement snapshot commit trigger and P0 boundary response schemas in `packages/contracts/src/v8/versioning.ts`
+- [x] T038 [US1] Implement numeric content guard policy in `packages/persona-core/src/policies/numeric-content-guard.ts`
+- [x] T039 [US1] Implement identity confirmation policy in `packages/persona-core/src/policies/identity-policy.ts`
+- [x] T040 [US1] Export v8 policies from `packages/persona-core/src/index.ts`
+- [x] T041 [US1] Replace legacy contract exports with v8-only exports in `packages/contracts/src/index.ts`
+- [x] T042 [US1] Update existing contract tests to use v8 schemas in `tests/unit/v8-contracts.test.ts`
+- [x] T043 [US1] Update module inventories for contract and core changes in `packages/contracts/README.md` and `packages/persona-core/README.md`
 
 **Checkpoint**: User Story 1 is complete when contract tests reject unsupported
 fields and all downstream modules import only v8 contracts.
@@ -116,35 +116,35 @@ unconfirmed speakers are blocked from extraction.
 
 ### Tests for User Story 2
 
-- [ ] T044 [P] [US2] Add Feishu parser fixture tests in `tests/unit/import-feishu-parser.test.ts`
-- [ ] T045 [P] [US2] Add JSONL canonical input parser tests in `tests/unit/import-jsonl-parser.test.ts`
-- [ ] T046 [P] [US2] Add stable message id tests in `tests/unit/canonical-timeline-ids.test.ts`
-- [ ] T047 [P] [US2] Add speaker binding and unconfirmed speaker block tests in `tests/unit/speaker-binding-policy.test.ts`
-- [ ] T048 [P] [US2] Add import API contract tests in `tests/contract/import-api.contract.test.ts`
-- [ ] T049 [P] [US2] Add binding, people, lens, and correction API contract tests in `tests/contract/identity-api.contract.test.ts`
-- [ ] T050 [P] [US2] Add import and binding flow integration test in `tests/integration/import-binding-flow.test.ts`
-- [ ] T051 [P] [US2] Add Import Quality UI Playwright test in `tests/e2e/import-quality.spec.ts`
-- [ ] T052 [P] [US2] Add Binding and Analysis Lens UI Playwright test in `tests/e2e/binding-lens.spec.ts`
+- [x] T044 [P] [US2] Add Feishu parser fixture tests in `tests/unit/import-feishu-parser.test.ts`
+- [x] T045 [P] [US2] Add JSONL canonical input parser tests in `tests/unit/import-jsonl-parser.test.ts`
+- [x] T046 [P] [US2] Add stable message id tests in `tests/unit/canonical-timeline-ids.test.ts`
+- [x] T047 [P] [US2] Add speaker binding and unconfirmed speaker block tests in `tests/unit/speaker-binding-policy.test.ts`
+- [x] T048 [P] [US2] Add import API contract tests in `tests/contract/import-api.contract.test.ts`
+- [x] T049 [P] [US2] Add binding, people, lens, and correction API contract tests in `tests/contract/identity-api.contract.test.ts`
+- [x] T050 [P] [US2] Add import and binding flow integration test in `tests/integration/import-binding-flow.test.ts`
+- [x] T051 [P] [US2] Add Import Quality UI Playwright test in `tests/e2e/import-quality.spec.ts`
+- [x] T052 [P] [US2] Add Binding and Analysis Lens UI Playwright test in `tests/e2e/binding-lens.spec.ts`
 
 ### Implementation for User Story 2
 
-- [ ] T053 [P] [US2] Implement source, canonical message, and import quality tables in `packages/db/src/schema/import.ts`
-- [ ] T054 [P] [US2] Implement people, speaker binding, analysis lens, and correction tables in `packages/db/src/schema/identity.ts`
-- [ ] T055 [US2] Implement import repositories in `packages/db/src/repositories/import-repository.ts`
-- [ ] T056 [US2] Implement identity repositories in `packages/db/src/repositories/identity-repository.ts`
-- [ ] T057 [US2] Implement Feishu text parser using `docs/reference/input_example/feishu_input.txt` constraints in `packages/persona-core/src/import/feishu-parser.ts`
-- [ ] T058 [US2] Implement JSONL canonical input parser in `packages/persona-core/src/import/jsonl-parser.ts`
-- [ ] T059 [US2] Implement deterministic canonical timeline builder in `packages/persona-core/src/import/timeline-builder.ts`
-- [ ] T060 [US2] Implement import quality report builder in `packages/persona-core/src/import/import-quality.ts`
-- [ ] T061 [US2] Implement speaker binding policy and correction-as-message conversion in `packages/persona-core/src/identity/binding-policy.ts`
-- [ ] T062 [US2] Implement source import API routes in `apps/api/src/routes/sources.ts`
-- [ ] T063 [US2] Implement people, speaker binding, analysis lens, and correction API routes in `apps/api/src/routes/identity.ts`
-- [ ] T064 [US2] Implement import normalization job in `apps/worker/src/jobs/import-normalization.ts`
-- [ ] T065 [US2] Add import queue wiring in `apps/worker/src/worker.ts`
-- [ ] T066 [US2] Implement Import Quality page with MUI upload, table, warnings, loading, empty, failed, and discarded states in `apps/web/app/import/page.tsx`
-- [ ] T067 [US2] Implement Speaker Binding and Analysis Lens page with MUI forms, menus, validation, and error states in `apps/web/app/bindings/page.tsx`
-- [ ] T068 [US2] Add shared MUI import and binding components in `packages/ui/src/v8/import-binding.tsx`
-- [ ] T069 [US2] Update module inventories for import and binding work in `apps/api/README.md`, `apps/worker/README.md`, `apps/web/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
+- [x] T053 [P] [US2] Implement source, canonical message, and import quality tables in `packages/db/src/schema/import.ts`
+- [x] T054 [P] [US2] Implement people, speaker binding, analysis lens, and correction tables in `packages/db/src/schema/identity.ts`
+- [x] T055 [US2] Implement import repositories in `packages/db/src/repositories/import-repository.ts`
+- [x] T056 [US2] Implement identity repositories in `packages/db/src/repositories/identity-repository.ts`
+- [x] T057 [US2] Implement Feishu text parser using `docs/reference/input_example/feishu_input.txt` constraints in `packages/persona-core/src/import/feishu-parser.ts`
+- [x] T058 [US2] Implement JSONL canonical input parser in `packages/persona-core/src/import/jsonl-parser.ts`
+- [x] T059 [US2] Implement deterministic canonical timeline builder in `packages/persona-core/src/import/timeline-builder.ts`
+- [x] T060 [US2] Implement import quality report builder in `packages/persona-core/src/import/import-quality.ts`
+- [x] T061 [US2] Implement speaker binding policy and correction-as-message conversion in `packages/persona-core/src/identity/binding-policy.ts`
+- [x] T062 [US2] Implement source import API routes in `apps/api/src/routes/sources.ts`
+- [x] T063 [US2] Implement people, speaker binding, analysis lens, and correction API routes in `apps/api/src/routes/identity.ts`
+- [x] T064 [US2] Implement import normalization job in `apps/worker/src/jobs/import-normalization.ts`
+- [x] T065 [US2] Add import queue wiring in `apps/worker/src/worker.ts`
+- [x] T066 [US2] Implement Import Quality page with MUI upload, table, warnings, loading, empty, failed, and discarded states in `apps/web/app/import/page.tsx`
+- [x] T067 [US2] Implement Speaker Binding and Analysis Lens page with MUI forms, menus, validation, and error states in `apps/web/app/bindings/page.tsx`
+- [x] T068 [US2] Add shared MUI import and binding components in `packages/ui/src/v8/import-binding.tsx`
+- [x] T069 [US2] Update module inventories for import and binding work in `apps/api/README.md`, `apps/worker/README.md`, `apps/web/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
 
 **Checkpoint**: User Story 2 is complete when the import and binding fixtures
 pass, unconfirmed speakers are blocked, and UI surfaces expose MUI states.
@@ -163,48 +163,48 @@ and aggregation into scoped patterns.
 
 ### Tests for User Story 3
 
-- [ ] T070 [P] [US3] Add deterministic EvidenceWindow tests in `tests/unit/evidence-window-builder.test.ts`
-- [ ] T071 [P] [US3] Add provider output schema tests for all domains in `tests/contract/provider-output.contract.test.ts`
-- [ ] T072 [P] [US3] Add provider trace storage tests in `tests/integration/provider-trace.test.ts`
-- [ ] T073 [P] [US3] Add quote validation and window membership tests in `tests/unit/evidence-validation.test.ts`
-- [ ] T074 [P] [US3] Add ObservationRecord and PersonEvidenceIndex integration tests in `tests/integration/evidence-records.test.ts`
-- [ ] T075 [P] [US3] Add dedupe and EvidenceSupportSummary tests in `tests/unit/evidence-dedupe.test.ts`
-- [ ] T076 [P] [US3] Add CoreProfile activation policy tests in `tests/unit/core-profile-aggregation.test.ts`
-- [ ] T077 [P] [US3] Add DialogueProfile and DecisionProfile boundary tests in `tests/unit/dialogue-decision-aggregation.test.ts`
-- [ ] T078 [P] [US3] Add RelationshipMemory direction and contamination tests in `tests/unit/relationship-aggregation.test.ts`
-- [ ] T079 [P] [US3] Add TopicMemory scope boundary tests in `tests/unit/topic-aggregation.test.ts`
-- [ ] T080 [P] [US3] Add evidence audit API contract tests in `tests/contract/evidence-api.contract.test.ts`
-- [ ] T081 [P] [US3] Add evidence audit UI Playwright test in `tests/e2e/evidence-audit.spec.ts`
+- [x] T070 [P] [US3] Add deterministic EvidenceWindow tests in `tests/unit/evidence-window-builder.test.ts`
+- [x] T071 [P] [US3] Add provider output schema tests for all domains in `tests/contract/provider-output.contract.test.ts`
+- [x] T072 [P] [US3] Add provider trace storage tests in `tests/integration/provider-trace.test.ts`
+- [x] T073 [P] [US3] Add quote validation and window membership tests in `tests/unit/evidence-validation.test.ts`
+- [x] T074 [P] [US3] Add ObservationRecord and PersonEvidenceIndex integration tests in `tests/integration/evidence-records.test.ts`
+- [x] T075 [P] [US3] Add dedupe and EvidenceSupportSummary tests in `tests/unit/evidence-dedupe.test.ts`
+- [x] T076 [P] [US3] Add CoreProfile activation policy tests in `tests/unit/core-profile-aggregation.test.ts`
+- [x] T077 [P] [US3] Add DialogueProfile and DecisionProfile boundary tests in `tests/unit/dialogue-decision-aggregation.test.ts`
+- [x] T078 [P] [US3] Add RelationshipMemory direction and contamination tests in `tests/unit/relationship-aggregation.test.ts`
+- [x] T079 [P] [US3] Add TopicMemory scope boundary tests in `tests/unit/topic-aggregation.test.ts`
+- [x] T080 [P] [US3] Add evidence audit API contract tests in `tests/contract/evidence-api.contract.test.ts`
+- [x] T081 [P] [US3] Add evidence audit UI Playwright test in `tests/e2e/evidence-audit.spec.ts`
 
 ### Implementation for User Story 3
 
-- [ ] T082 [US3] Run provider availability checker from `scripts/check-provider-health.mjs` before editing provider-backed files in `packages/ai/src/v8/provider.ts`
-- [ ] T083 [P] [US3] Implement EvidenceWindow, provider trace, EvidenceRef, ObservationRecord, and PersonEvidenceIndex tables in `packages/db/src/schema/evidence.ts`
-- [ ] T084 [US3] Implement evidence repositories in `packages/db/src/repositories/evidence-repository.ts`
-- [ ] T085 [P] [US3] Implement deterministic window builder in `packages/persona-core/src/evidence/window-builder.ts`
-- [ ] T086 [P] [US3] Implement quote validator and source span checker in `packages/persona-core/src/evidence/quote-validator.ts`
-- [ ] T087 [P] [US3] Implement ObservationRecord validator in `packages/persona-core/src/evidence/observation-validator.ts`
-- [ ] T088 [P] [US3] Implement PersonEvidenceIndex and dedupe policy in `packages/persona-core/src/evidence/person-evidence-index.ts`
-- [ ] T089 [P] [US3] Implement EvidenceSupportSummary calculator in `packages/persona-core/src/evidence/support-summary.ts`
-- [ ] T090 [US3] Implement provider client wrapper using `docs/reference/responseAPI_example/POST.md` constraints in `packages/ai/src/v8/provider.ts`
-- [ ] T091 [US3] Implement provider prompt templates and output parsers in `packages/ai/src/v8/window-extraction.ts`
-- [ ] T092 [US3] Implement provider trace redaction in `packages/ai/src/v8/provider-trace.ts`
-- [ ] T093 [US3] Implement evidence window build API route in `apps/api/src/routes/evidence-windows.ts`
-- [ ] T094 [US3] Implement window extraction and provider trace API routes in `apps/api/src/routes/window-extractions.ts`
-- [ ] T095 [US3] Implement observation validation API route in `apps/api/src/routes/observations.ts`
-- [ ] T096 [US3] Implement evidence window build worker job in `apps/worker/src/jobs/evidence-window-build.ts`
-- [ ] T097 [US3] Implement window extraction orchestration worker job in `apps/worker/src/jobs/window-extraction-orchestration.ts`
-- [ ] T098 [US3] Implement observation validation worker job in `apps/worker/src/jobs/observation-validation.ts`
-- [ ] T099 [US3] Implement person evidence indexing worker job in `apps/worker/src/jobs/person-evidence-indexing.ts`
-- [ ] T100 [P] [US3] Implement CoreProfile aggregation policy in `packages/persona-core/src/aggregation/core-profile.ts`
-- [ ] T101 [P] [US3] Implement DialogueProfile aggregation policy in `packages/persona-core/src/aggregation/dialogue-profile.ts`
-- [ ] T102 [P] [US3] Implement DecisionProfile aggregation policy in `packages/persona-core/src/aggregation/decision-profile.ts`
-- [ ] T103 [P] [US3] Implement RelationshipMemory aggregation policy in `packages/persona-core/src/aggregation/relationship-memory.ts`
-- [ ] T104 [P] [US3] Implement TopicMemory aggregation policy in `packages/persona-core/src/aggregation/topic-memory.ts`
-- [ ] T105 [US3] Implement cross-window aggregation worker job in `apps/worker/src/jobs/cross-window-aggregation.ts`
-- [ ] T106 [US3] Implement evidence audit page with MUI tables, drawers, rejection states, and raw output panels in `apps/web/app/test/evidence/page.tsx`
-- [ ] T107 [US3] Add shared evidence audit UI components in `packages/ui/src/v8/evidence-audit.tsx`
-- [ ] T108 [US3] Update module inventories for evidence and aggregation work in `apps/api/README.md`, `apps/worker/README.md`, `apps/web/README.md`, `packages/ai/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
+- [x] T082 [US3] Run provider availability checker from `scripts/check-provider-health.mjs` before editing provider-backed files in `packages/ai/src/v8/provider.ts`
+- [x] T083 [P] [US3] Implement EvidenceWindow, provider trace, EvidenceRef, ObservationRecord, and PersonEvidenceIndex tables in `packages/db/src/schema/evidence.ts`
+- [x] T084 [US3] Implement evidence repositories in `packages/db/src/repositories/evidence-repository.ts`
+- [x] T085 [P] [US3] Implement deterministic window builder in `packages/persona-core/src/evidence/window-builder.ts`
+- [x] T086 [P] [US3] Implement quote validator and source span checker in `packages/persona-core/src/evidence/quote-validator.ts`
+- [x] T087 [P] [US3] Implement ObservationRecord validator in `packages/persona-core/src/evidence/observation-validator.ts`
+- [x] T088 [P] [US3] Implement PersonEvidenceIndex and dedupe policy in `packages/persona-core/src/evidence/person-evidence-index.ts`
+- [x] T089 [P] [US3] Implement EvidenceSupportSummary calculator in `packages/persona-core/src/evidence/support-summary.ts`
+- [x] T090 [US3] Implement provider client wrapper using `docs/reference/responseAPI_example/POST.md` constraints in `packages/ai/src/v8/provider.ts`
+- [x] T091 [US3] Implement provider prompt templates and output parsers in `packages/ai/src/v8/window-extraction.ts`
+- [x] T092 [US3] Implement provider trace redaction in `packages/ai/src/v8/provider-trace.ts`
+- [x] T093 [US3] Implement evidence window build API route in `apps/api/src/routes/evidence-windows.ts`
+- [x] T094 [US3] Implement window extraction and provider trace API routes in `apps/api/src/routes/window-extractions.ts`
+- [x] T095 [US3] Implement observation validation API route in `apps/api/src/routes/observations.ts`
+- [x] T096 [US3] Implement evidence window build worker job in `apps/worker/src/jobs/evidence-window-build.ts`
+- [x] T097 [US3] Implement window extraction orchestration worker job in `apps/worker/src/jobs/window-extraction-orchestration.ts`
+- [x] T098 [US3] Implement observation validation worker job in `apps/worker/src/jobs/observation-validation.ts`
+- [x] T099 [US3] Implement person evidence indexing worker job in `apps/worker/src/jobs/person-evidence-indexing.ts`
+- [x] T100 [P] [US3] Implement CoreProfile aggregation policy in `packages/persona-core/src/aggregation/core-profile.ts`
+- [x] T101 [P] [US3] Implement DialogueProfile aggregation policy in `packages/persona-core/src/aggregation/dialogue-profile.ts`
+- [x] T102 [P] [US3] Implement DecisionProfile aggregation policy in `packages/persona-core/src/aggregation/decision-profile.ts`
+- [x] T103 [P] [US3] Implement RelationshipMemory aggregation policy in `packages/persona-core/src/aggregation/relationship-memory.ts`
+- [x] T104 [P] [US3] Implement TopicMemory aggregation policy in `packages/persona-core/src/aggregation/topic-memory.ts`
+- [x] T105 [US3] Implement cross-window aggregation worker job in `apps/worker/src/jobs/cross-window-aggregation.ts`
+- [x] T106 [US3] Implement evidence audit page with MUI tables, drawers, rejection states, and raw output panels in `apps/web/app/test/evidence/page.tsx`
+- [x] T107 [US3] Add shared evidence audit UI components in `packages/ui/src/v8/evidence-audit.tsx`
+- [x] T108 [US3] Update module inventories for evidence and aggregation work in `apps/api/README.md`, `apps/worker/README.md`, `apps/web/README.md`, `packages/ai/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
 
 **Checkpoint**: User Story 3 is complete when invalid provider output cannot
 create EvidenceRefs, evidence dedupe is reproducible, and aggregation respects
@@ -223,36 +223,36 @@ correction, and verify a new commit is created without mutating history.
 
 ### Tests for User Story 4
 
-- [ ] T109 [P] [US4] Add commit atomicity and PersonaHead tests in `tests/integration/persona-commit-atomicity.test.ts`
-- [ ] T110 [P] [US4] Add restore commit tests in `tests/integration/persona-restore.test.ts`
-- [ ] T111 [P] [US4] Add PersonaDocument read reproducibility tests in `tests/integration/persona-document-read.test.ts`
-- [ ] T112 [P] [US4] Add correction creates new commit tests in `tests/integration/persona-correction-commit.test.ts`
-- [ ] T113 [P] [US4] Add lifecycle-not-probability render tests in `tests/unit/lifecycle-display-policy.test.ts`
-- [ ] T114 [P] [US4] Add Persona Profile and Evidence Drawer Playwright test in `tests/e2e/persona-profile-evidence.spec.ts`
-- [ ] T115 [P] [US4] Add Version History and Restore Playwright test in `tests/e2e/version-history.spec.ts`
-- [ ] T116 [P] [US4] Add `/test` audit view Playwright test in `tests/e2e/test-audit.spec.ts`
+- [x] T109 [P] [US4] Add commit atomicity and PersonaHead tests in `tests/integration/persona-commit-atomicity.test.ts`
+- [x] T110 [P] [US4] Add restore commit tests in `tests/integration/persona-restore.test.ts`
+- [x] T111 [P] [US4] Add PersonaDocument read reproducibility tests in `tests/integration/persona-document-read.test.ts`
+- [x] T112 [P] [US4] Add correction creates new commit tests in `tests/integration/persona-correction-commit.test.ts`
+- [x] T113 [P] [US4] Add lifecycle-not-probability render tests in `tests/unit/lifecycle-display-policy.test.ts`
+- [x] T114 [P] [US4] Add Persona Profile and Evidence Drawer Playwright test in `tests/e2e/persona-profile-evidence.spec.ts`
+- [x] T115 [P] [US4] Add Version History and Restore Playwright test in `tests/e2e/version-history.spec.ts`
+- [x] T116 [P] [US4] Add `/test` audit view Playwright test in `tests/e2e/test-audit.spec.ts`
 
 ### Implementation for User Story 4
 
-- [ ] T117 [P] [US4] Implement commit, snapshot, head, PersonaDocument, and audit tables in `packages/db/src/schema/persona.ts`
-- [ ] T118 [US4] Implement persona version repositories in `packages/db/src/repositories/persona-repository.ts`
-- [ ] T119 [P] [US4] Implement snapshot builder in `packages/persona-core/src/snapshot/snapshot-builder.ts`
-- [ ] T120 [P] [US4] Implement PersonaDocument assembler in `packages/persona-core/src/snapshot/persona-document.ts`
-- [ ] T121 [P] [US4] Implement commit manifest and hash builder in `packages/persona-core/src/versioning/commit-manifest.ts`
-- [ ] T122 [US4] Implement atomic commit service in `packages/persona-core/src/versioning/commit-service.ts`
-- [ ] T123 [US4] Implement restore commit service in `packages/persona-core/src/versioning/restore-service.ts`
-- [ ] T124 [US4] Implement lifecycle display policy in `packages/persona-core/src/policies/lifecycle-display-policy.ts`
-- [ ] T125 [US4] Implement persona commit, head, history, restore, and document API routes in `apps/api/src/routes/persona.ts`
-- [ ] T126 [US4] Implement import, binding, evidence, and commit audit API routes in `apps/api/src/routes/audit.ts`
-- [ ] T127 [US4] Implement persona snapshot build worker job in `apps/worker/src/jobs/persona-snapshot-build.ts`
-- [ ] T128 [US4] Implement PersonaDocument build worker job in `apps/worker/src/jobs/persona-document-build.ts`
-- [ ] T129 [US4] Implement Persona Profile page with MUI tabs, chips, tables, empty states, and lifecycle-safe copy in `apps/web/app/persona/[personId]/page.tsx`
-- [ ] T130 [US4] Implement Evidence Drawer path Pattern -> ObservationRecord -> EvidenceRef -> EvidenceWindow -> source span -> quote in `apps/web/app/persona/[personId]/evidence-drawer.tsx`
-- [ ] T131 [US4] Implement Version History and Restore UI with MUI dialog and loading/error states in `apps/web/app/persona/[personId]/versions.tsx`
-- [ ] T132 [US4] Implement Correction UI that stores corrections as canonical messages in `apps/web/app/persona/[personId]/corrections.tsx`
-- [ ] T133 [US4] Implement `/test` audit navigation and panels in `apps/web/app/test/page.tsx`
-- [ ] T134 [US4] Add shared persona read-model UI components in `packages/ui/src/v8/persona-profile.tsx`
-- [ ] T135 [US4] Update module inventories for commit, document, audit, and UI work in `apps/api/README.md`, `apps/worker/README.md`, `apps/web/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
+- [x] T117 [P] [US4] Implement commit, snapshot, head, PersonaDocument, and audit tables in `packages/db/src/schema/persona.ts`
+- [x] T118 [US4] Implement persona version repositories in `packages/db/src/repositories/persona-repository.ts`
+- [x] T119 [P] [US4] Implement snapshot builder in `packages/persona-core/src/snapshot/snapshot-builder.ts`
+- [x] T120 [P] [US4] Implement PersonaDocument assembler in `packages/persona-core/src/snapshot/persona-document.ts`
+- [x] T121 [P] [US4] Implement commit manifest and hash builder in `packages/persona-core/src/versioning/commit-manifest.ts`
+- [x] T122 [US4] Implement atomic commit service in `packages/persona-core/src/versioning/commit-service.ts`
+- [x] T123 [US4] Implement restore commit service in `packages/persona-core/src/versioning/restore-service.ts`
+- [x] T124 [US4] Implement lifecycle display policy in `packages/persona-core/src/policies/lifecycle-display-policy.ts`
+- [x] T125 [US4] Implement persona commit, head, history, restore, and document API routes in `apps/api/src/routes/persona.ts`
+- [x] T126 [US4] Implement import, binding, evidence, and commit audit API routes in `apps/api/src/routes/audit.ts`
+- [x] T127 [US4] Implement persona snapshot build worker job in `apps/worker/src/jobs/persona-snapshot-build.ts`
+- [x] T128 [US4] Implement PersonaDocument build worker job in `apps/worker/src/jobs/persona-document-build.ts`
+- [x] T129 [US4] Implement Persona Profile page with MUI tabs, chips, tables, empty states, and lifecycle-safe copy in `apps/web/app/persona/[personId]/page.tsx`
+- [x] T130 [US4] Implement Evidence Drawer path Pattern -> ObservationRecord -> EvidenceRef -> EvidenceWindow -> source span -> quote in `apps/web/app/persona/[personId]/evidence-drawer.tsx`
+- [x] T131 [US4] Implement Version History and Restore UI with MUI dialog and loading/error states in `apps/web/app/persona/[personId]/versions.tsx`
+- [x] T132 [US4] Implement Correction UI that stores corrections as canonical messages in `apps/web/app/persona/[personId]/corrections.tsx`
+- [x] T133 [US4] Implement `/test` audit navigation and panels in `apps/web/app/test/page.tsx`
+- [x] T134 [US4] Add shared persona read-model UI components in `packages/ui/src/v8/persona-profile.tsx`
+- [x] T135 [US4] Update module inventories for commit, document, audit, and UI work in `apps/api/README.md`, `apps/worker/README.md`, `apps/web/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
 
 **Checkpoint**: User Story 4 is complete when snapshot commits are immutable,
 PersonaDocument reads are reproducible by commit id, and UI evidence traces
@@ -271,25 +271,25 @@ remain reproducible.
 
 ### Tests for User Story 5
 
-- [ ] T136 [P] [US5] Add PersonaAnswer and AnswerTrace contract tests in `tests/contract/persona-answer.contract.test.ts`
-- [ ] T137 [P] [US5] Add answer policy unit tests for direct, applied, bounded, and no_answer modes in `tests/unit/persona-answer-policy.test.ts`
-- [ ] T138 [P] [US5] Add answer reproducibility integration tests in `tests/integration/persona-answer-reproducibility.test.ts`
-- [ ] T139 [P] [US5] Add P0 boundary response API contract tests in `tests/contract/p0-boundary-response.contract.test.ts`
-- [ ] T140 [P] [US5] Add persona answer UI Playwright test in `tests/e2e/persona-answer.spec.ts`
+- [x] T136 [P] [US5] Add PersonaAnswer and AnswerTrace contract tests in `tests/contract/persona-answer.contract.test.ts`
+- [x] T137 [P] [US5] Add answer policy unit tests for direct, applied, bounded, and no_answer modes in `tests/unit/persona-answer-policy.test.ts`
+- [x] T138 [P] [US5] Add answer reproducibility integration tests in `tests/integration/persona-answer-reproducibility.test.ts`
+- [x] T139 [P] [US5] Add P0 boundary response API contract tests in `tests/contract/p0-boundary-response.contract.test.ts`
+- [x] T140 [P] [US5] Add persona answer UI Playwright test in `tests/e2e/persona-answer.spec.ts`
 
 ### Implementation for User Story 5
 
-- [ ] T141 [P] [US5] Implement PersonaAnswer, AnswerTrace, and EvidenceGap tables in `packages/db/src/schema/answers.ts`
-- [ ] T142 [US5] Implement answer repositories in `packages/db/src/repositories/answer-repository.ts`
-- [ ] T143 [P] [US5] Implement evidence retrieval for answer context in `packages/persona-core/src/answer/evidence-retrieval.ts`
-- [ ] T144 [P] [US5] Implement answer mode policy in `packages/persona-core/src/answer/answer-policy.ts`
-- [ ] T145 [US5] Run provider availability checker from `scripts/check-provider-health.mjs` before editing provider-backed answer code in `packages/ai/src/v8/persona-answer.ts`
-- [ ] T146 [US5] Implement persona-grounded answer provider call and trace redaction in `packages/ai/src/v8/persona-answer.ts`
-- [ ] T147 [US5] Implement persona answer API routes and P0 boundary responses in `apps/api/src/routes/persona-answers.ts`
-- [ ] T148 [US5] Implement evaluation worker job for answer commit coverage in `apps/worker/src/jobs/evaluation.ts`
-- [ ] T149 [US5] Implement Persona Answer page with MUI question input, commit selector, answer mode badge, evidence gaps, and trace panel in `apps/web/app/persona/[personId]/answer/page.tsx`
-- [ ] T150 [US5] Add shared answer UI components in `packages/ui/src/v8/persona-answer.tsx`
-- [ ] T151 [US5] Update module inventories for answer work in `apps/api/README.md`, `apps/worker/README.md`, `apps/web/README.md`, `packages/ai/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
+- [x] T141 [P] [US5] Implement PersonaAnswer, AnswerTrace, and EvidenceGap tables in `packages/db/src/schema/answers.ts`
+- [x] T142 [US5] Implement answer repositories in `packages/db/src/repositories/answer-repository.ts`
+- [x] T143 [P] [US5] Implement evidence retrieval for answer context in `packages/persona-core/src/answer/evidence-retrieval.ts`
+- [x] T144 [P] [US5] Implement answer mode policy in `packages/persona-core/src/answer/answer-policy.ts`
+- [x] T145 [US5] Run provider availability checker from `scripts/check-provider-health.mjs` before editing provider-backed answer code in `packages/ai/src/v8/persona-answer.ts`
+- [x] T146 [US5] Implement persona-grounded answer provider call and trace redaction in `packages/ai/src/v8/persona-answer.ts`
+- [x] T147 [US5] Implement persona answer API routes and P0 boundary responses in `apps/api/src/routes/persona-answers.ts`
+- [x] T148 [US5] Implement evaluation worker job for answer commit coverage in `apps/worker/src/jobs/evaluation.ts`
+- [x] T149 [US5] Implement Persona Answer page with MUI question input, commit selector, answer mode badge, evidence gaps, and trace panel in `apps/web/app/persona/[personId]/answer/page.tsx`
+- [x] T150 [US5] Add shared answer UI components in `packages/ui/src/v8/persona-answer.tsx`
+- [x] T151 [US5] Update module inventories for answer work in `apps/api/README.md`, `apps/worker/README.md`, `apps/web/README.md`, `packages/ai/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
 
 **Checkpoint**: User Story 5 is complete when every saved answer pins a commit,
 bounded/no_answer modes are first-class results, and old answer traces remain
@@ -301,15 +301,18 @@ readable after head moves.
 
 **Purpose**: Final validation, cleanup, docs alignment, and release readiness.
 
-- [ ] T152 [P] Run `pnpm lint` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/quickstart.md`
-- [ ] T153 [P] Run `pnpm typecheck` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/quickstart.md`
-- [ ] T154 [P] Run `pnpm test` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/quickstart.md`
-- [ ] T155 [P] Run `pnpm test:e2e` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/quickstart.md`
-- [ ] T156 Search for legacy product terms and remove unsupported runtime references in `apps/api/src/app.ts`, `apps/web/app/page.tsx`, `packages/contracts/src/index.ts`, and `tests/README.md`
-- [ ] T157 Remove unused dependencies, exports, and path aliases after cleanup in `package.json`, `pnpm-workspace.yaml`, and `tsconfig.base.json`
-- [ ] T158 Verify module inventories in `apps/api/README.md`, `apps/web/README.md`, `apps/worker/README.md`, `packages/ai/README.md`, `packages/contracts/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
-- [ ] T159 Update roadmap completion notes and accepted exceptions in `specs/001-evidence-grounded-persona-memory/quickstart.md`
-- [ ] T160 Run final `git diff --check` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/tasks.md`
+- [x] T152 [P] Run `pnpm lint` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/quickstart.md`
+- [x] T153 [P] Run `pnpm typecheck` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/quickstart.md`
+- [x] T154 [P] Run `pnpm test` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/quickstart.md`
+- [x] T155 [P] Run `pnpm test:e2e` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/quickstart.md`
+- [x] T156 Search for legacy product terms and remove unsupported runtime references in `apps/api/src/app.ts`, `apps/web/app/page.tsx`, `packages/contracts/src/index.ts`, and `tests/README.md`
+- [x] T157 Remove unused dependencies, exports, and path aliases after cleanup in `package.json`, `pnpm-workspace.yaml`, and `tsconfig.base.json`
+- [x] T158 Verify module inventories in `apps/api/README.md`, `apps/web/README.md`, `apps/worker/README.md`, `packages/ai/README.md`, `packages/contracts/README.md`, `packages/db/README.md`, `packages/persona-core/README.md`, and `packages/ui/README.md`
+- [x] T159 Update roadmap completion notes and accepted exceptions in `specs/001-evidence-grounded-persona-memory/quickstart.md`
+- [x] T160 Run final `git diff --check` and record any required follow-up in `specs/001-evidence-grounded-persona-memory/tasks.md`
+
+Phase 8 validation note, 2026-06-27: final `git diff --check` passed; no
+whitespace follow-up is required.
 
 ---
 

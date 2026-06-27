@@ -16,6 +16,7 @@ export type EntityIdPrefix =
   | "commit"
   | "head"
   | "ans"
+  | "trace"
   | "req";
 
 export type BrandedId<Prefix extends string> = `${Prefix}_${string}`;
@@ -50,4 +51,5 @@ export const personaSnapshotIdSchema = brandedIdSchema("snap");
 export const personaRepositoryCommitIdSchema = brandedIdSchema("commit");
 export const personaHeadIdSchema = brandedIdSchema("head");
 export const personaAnswerIdSchema = brandedIdSchema("ans");
+export const answerTraceIdSchema = brandedIdSchema("trace");
 export const requestIdSchema = brandedIdSchema("req");

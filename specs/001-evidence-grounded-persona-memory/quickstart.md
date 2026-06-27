@@ -158,3 +158,70 @@ updated file inventory, business logic, dependencies, and consumers.
 - [contracts/job-contracts.md](./contracts/job-contracts.md)
 - [contracts/provider-contracts.md](./contracts/provider-contracts.md)
 - [contracts/ui-contracts.md](./contracts/ui-contracts.md)
+
+## 8. Phase 8 Completion Notes
+
+Date: 2026-06-27
+
+Validated commands:
+
+```bash
+pnpm check:provider
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:e2e
+git diff --check
+```
+
+Observed outcome:
+
+- Provider availability returned `provider-healthy`.
+- `pnpm lint` passed.
+- `pnpm typecheck` passed.
+- `pnpm test` passed with 45 files / 69 tests.
+- `pnpm test:e2e` passed with 7 Chromium tests.
+- `git diff --check` passed.
+
+Source scans:
+
+```bash
+rg -n "todo|fixme|stub|placeholder|mock|fake|dummy" apps packages -g '*.ts' -g '*.tsx' -i
+rg -n "docs/prd|docs/|specs/001" apps packages -g '*.ts' -g '*.tsx'
+rg -n "ideal_role|attitude card|MBTI|OCEAN|Memory Document|Judgment Transfer" . -g '!docs/self-use/**' -g '!node_modules/**' -g '!test-results/**'
+rg -n "@persona-agent/(contracts|ai|db|persona-core|ui)/" . -g '*.ts' -g '*.tsx' -g '!node_modules/**' -g '!test-results/**'
+```
+
+Observed outcome:
+
+- No TODO/FIXME/stub/placeholder/mock/fake/dummy token remains in TypeScript
+  implementation files under `apps/` or `packages/`.
+- Direct docs/spec references in TypeScript implementation are absent except
+  the Next.js generated `apps/web/next-env.d.ts` documentation comment.
+- Legacy product terms only remain in PRD/Appendix non-goal or P1 experimental
+  text and earlier phase notes; runtime source files are clean.
+- No package subpath imports remain, so package `./*` exports and
+  `@persona-agent/*/*` path aliases were removed.
+
+Configuration cleanup:
+
+- Removed the direct unused `nanoid` dependency from the root manifest and
+  regenerated `pnpm-lock.yaml`.
+- Kept Drizzle/Postgres and Redis/BullMQ stack packages because
+  `plan.md`, `spec.md`, and `PRD_v8.md` still define them as the P0 runtime
+  stack. Current persistence and queue runtime wiring remains an explicit P0
+  boundary, not a code TODO.
+- Module inventories were verified for:
+  `apps/api`, `apps/web`, `apps/worker`, `packages/ai`, `packages/contracts`,
+  `packages/db`, `packages/persona-core`, and `packages/ui`.
+
+Accepted release-hardening boundaries:
+
+- Runtime DB transaction wiring for repository interfaces is not complete in
+  this task set. The current implementation provides Drizzle schemas and
+  repository boundaries with DTO-driven API behavior.
+- BullMQ Redis consumers are not started in the current worker shell. Worker job
+  functions are implemented and tested through public job inputs.
+- Full five-domain semantic answer retrieval is not complete; Phase 7 implements
+  a conservative commit-pinned answer boundary and records the remaining
+  retrieval hardening in `phase7-us5-alignment-review.md`.

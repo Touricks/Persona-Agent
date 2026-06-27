@@ -10,6 +10,8 @@
     "dev": "pnpm --parallel --filter @persona-agent/api --filter @persona-agent/worker --filter @persona-agent/web dev",
     "lint": "eslint .",
     "format": "prettier --write .",
+    "check:provider": "node scripts/check-provider-health.mjs",
+    "validate:phase1": "node scripts/validate-phase1-artifacts.mjs",
     "typecheck": "tsc -b",
     "test": "vitest run --passWithNoTests",
     "test:e2e": "playwright test --pass-with-no-tests"
@@ -22,7 +24,6 @@
     "bullmq": "^5.58.0",
     "drizzle-orm": "^0.44.0",
     "hono": "^4.9.0",
-    "nanoid": "^5.1.5",
     "next": "^15.4.0",
     "pg": "^8.16.0",
     "pino": "^9.9.0",

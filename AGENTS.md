@@ -77,3 +77,25 @@ For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
 at specs/001-evidence-grounded-persona-memory/plan.md
 <!-- SPECKIT END -->
+
+## User Preference
+Alignment gate:
+- After finishing Phase 1, Phase 2, and US1, review the implemented behavior against docs/prd/PRD_v8.md and docs/prd/Appendix_v8.md.
+- If behavior, naming, DTO semantics, evidence boundaries, or provider constraints drift from the PRD, fix the implementation before continuing.
+
+No TODO gate:
+- No TODO/FIXME/stub/placeholder implementation may remain in apps/* or packages/* source files.
+- If something is intentionally deferred, represent it as an explicit P0 boundary response or document it in specs/001-evidence-grounded-persona-memory/quickstart.md, not as TODO in code.
+
+No mock final-chain gate:
+- Final runtime UX/API/worker chain must not depend on hardcoded mock data, fake services, or in-memory happy-path shortcuts.
+- Tests may mock only true system boundaries: external provider, time/randomness, filesystem when unavoidable.
+- Do not mock internal modules, repositories, persona-core policies, API route handlers, or worker jobs.
+- If external provider configuration is missing or unhealthy, pause provider-backed implementation and ask for user assistance instead of substituting mock responses.
+
+Validation required before reporting done:
+- Run provider availability check if the implemented slice touches provider-backed behavior.
+- Run rg scans for TODO/FIXME/stub/placeholder/mock/fake/dummy in implementation files and explain any allowed test-only boundary mocks.
+- Run pnpm typecheck, pnpm test, pnpm lint, and git diff --check.
+- Update README.md for every changed direct module under apps/* or packages/*.
+- Report completed task IDs, failing tests added first, final validations, and remaining unchecked tasks.

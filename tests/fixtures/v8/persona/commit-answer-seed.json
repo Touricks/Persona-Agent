@@ -1,0 +1,61 @@
+{
+  "workspaceId": "wrk_phase1_fixture",
+  "personId": "per_speaker_1",
+  "sourceManifest": {
+    "sourceDocumentIds": [
+      "src_feishu_20260610"
+    ],
+    "hash": "source_manifest_phase1"
+  },
+  "pipelineManifest": {
+    "version": "p0-phase1-fixture",
+    "contracts": [
+      "ObservationRecord",
+      "PersonaRepositoryCommit",
+      "PersonaDocument",
+      "PersonaAnswer"
+    ]
+  },
+  "observationRecords": [
+    {
+      "id": "obs_phase1_0001",
+      "personId": "per_speaker_1",
+      "domain": "decision",
+      "patternKey": "problem_framing",
+      "claim": "The speaker frames implementation work by first clarifying product and architecture constraints.",
+      "evidenceRefIds": [
+        "evref_phase1_0001"
+      ],
+      "counterEvidenceRefIds": [],
+      "validationStatus": "accepted"
+    }
+  ],
+  "evidenceRefs": [
+    {
+      "id": "evref_phase1_0001",
+      "messageId": "msg_20260610_0003",
+      "quote": "整理项目架构",
+      "dedupeKey": "src_feishu_20260610:82:119"
+    }
+  ],
+  "personaRepositoryCommit": {
+    "id": "commit_phase1_0001",
+    "commitNumber": 1,
+    "trigger": "source_merge",
+    "parentCommitId": null
+  },
+  "personaDocument": {
+    "workspaceId": "wrk_phase1_fixture",
+    "personId": "per_speaker_1",
+    "personaCommitId": "commit_phase1_0001"
+  },
+  "answerTraceExpectation": {
+    "personaCommitId": "commit_phase1_0001",
+    "allowedModes": [
+      "direct",
+      "applied",
+      "bounded",
+      "no_answer"
+    ]
+  }
+}

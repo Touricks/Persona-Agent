@@ -3,6 +3,15 @@ import { cors } from "hono/cors";
 
 import { errorMiddleware, errorResponse } from "./middleware/errors.js";
 import { requestLogging } from "./middleware/logging.js";
+import { mountAuditRoutes } from "./routes/audit.js";
+import { mountEvidenceWindowRoutes } from "./routes/evidence-windows.js";
+import { mountIdentityRoutes } from "./routes/identity.js";
+import { mountV8RouteRegistry } from "./routes/index.js";
+import { mountObservationRoutes } from "./routes/observations.js";
+import { mountPersonaAnswerRoutes } from "./routes/persona-answers.js";
+import { mountPersonaRoutes } from "./routes/persona.js";
+import { mountSourceRoutes } from "./routes/sources.js";
+import { mountWindowExtractionRoutes } from "./routes/window-extractions.js";
 
 export interface RestartContext {
   product: "Persona Agent";
@@ -26,10 +35,13 @@ export function getRestartContext(): RestartContext {
       "EvidenceRef",
       "ObservationRecord",
       "PersonEvidenceIndex",
+      "EvidenceGap",
       "PersonaSnapshot",
       "PersonaRepositoryCommit",
       "PersonaHead",
       "PersonaDocument",
+      "PersonaAnswer",
+      "AnswerTrace",
       "NumericContentGuardPolicy"
     ]
   };
@@ -39,6 +51,15 @@ export function mountApiRoutes(app: Hono): void {
   app.get("/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
   app.get("/api/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
   app.get("/v1/restart-context", (c) => c.json(getRestartContext()));
+  mountV8RouteRegistry(app);
+  mountSourceRoutes(app);
+  mountIdentityRoutes(app);
+  mountEvidenceWindowRoutes(app);
+  mountWindowExtractionRoutes(app);
+  mountObservationRoutes(app);
+  mountPersonaRoutes(app);
+  mountPersonaAnswerRoutes(app);
+  mountAuditRoutes(app);
 }
 
 export function createApp() {

@@ -9,6 +9,8 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@persona-agent/contracts": "workspace:*"
+    "@persona-agent/ai": "workspace:*",
+    "@persona-agent/contracts": "workspace:*",
+    "@persona-agent/persona-core": "workspace:*"
   }
 }

@@ -14,16 +14,11 @@
     "exactOptionalPropertyTypes": true,
     "baseUrl": ".",
     "paths": {
-      "@persona-agent/contracts": ["packages/contracts/src/index.ts"],
-      "@persona-agent/contracts/*": ["packages/contracts/src/*"],
       "@persona-agent/ai": ["packages/ai/src/index.ts"],
-      "@persona-agent/ai/*": ["packages/ai/src/*"],
+      "@persona-agent/contracts": ["packages/contracts/src/index.ts"],
       "@persona-agent/db": ["packages/db/src/index.ts"],
-      "@persona-agent/db/*": ["packages/db/src/*"],
       "@persona-agent/persona-core": ["packages/persona-core/src/index.ts"],
-      "@persona-agent/persona-core/*": ["packages/persona-core/src/*"],
-      "@persona-agent/ui": ["packages/ui/src/index.ts"],
-      "@persona-agent/ui/*": ["packages/ui/src/*"]
+      "@persona-agent/ui": ["packages/ui/src/index.ts"]
     }
   }
 }
