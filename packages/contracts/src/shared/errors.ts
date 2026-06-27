@@ -4,6 +4,7 @@ export const errorCodes = [
   "invalid_request",
   "internal_error",
   "not_found",
+  "dependency_unavailable",
   "provider_failed",
   "schema_validation_failed",
   "evidence_validation_failed",
@@ -14,6 +15,7 @@ export const errorCodes = [
 export const recoverabilityValues = [
   "revise_input",
   "retry_later",
+  "retry",
   "retry_after_policy_fix",
   "retry_after_schema_fix",
   "inspect_audit_trace",

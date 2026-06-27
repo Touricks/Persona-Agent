@@ -99,6 +99,9 @@ importers:
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@persona-agent/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@persona-agent/persona-core':
         specifier: workspace:*
         version: link:../../packages/persona-core
@@ -120,6 +123,15 @@ importers:
       '@persona-agent/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      next:
+        specifier: ^15.4.0
+        version: 15.5.19(@playwright/test@1.61.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      react:
+        specifier: ^19.1.0
+        version: 19.2.7
+      react-dom:
+        specifier: ^19.1.0
+        version: 19.2.7(react@19.2.7)
 
   apps/worker:
     dependencies:
@@ -144,7 +156,18 @@ importers:
 
   packages/contracts: {}
 
-  packages/db: {}
+  packages/db:
+    dependencies:
+      drizzle-orm:
+        specifier: ^0.44.0
+        version: 0.44.7(@types/pg@8.20.0)(pg@8.21.0)
+      pg:
+        specifier: ^8.16.0
+        version: 8.21.0
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.15.0
+        version: 8.20.0
 
   packages/persona-core:
     dependencies:

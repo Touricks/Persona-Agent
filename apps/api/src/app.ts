@@ -11,6 +11,7 @@ import { mountObservationRoutes } from "./routes/observations.js";
 import { mountPersonaAnswerRoutes } from "./routes/persona-answers.js";
 import { mountPersonaRoutes } from "./routes/persona.js";
 import { mountSourceRoutes } from "./routes/sources.js";
+import type { SourceRouteOptions } from "./routes/sources.js";
 import { mountWindowExtractionRoutes } from "./routes/window-extractions.js";
 
 export interface RestartContext {
@@ -47,12 +48,14 @@ export function getRestartContext(): RestartContext {
   };
 }
 
-export function mountApiRoutes(app: Hono): void {
+export type ApiAppOptions = SourceRouteOptions;
+
+export function mountApiRoutes(app: Hono, options: ApiAppOptions = {}): void {
   app.get("/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
   app.get("/api/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
   app.get("/v1/restart-context", (c) => c.json(getRestartContext()));
   mountV8RouteRegistry(app);
-  mountSourceRoutes(app);
+  mountSourceRoutes(app, options);
   mountIdentityRoutes(app);
   mountEvidenceWindowRoutes(app);
   mountWindowExtractionRoutes(app);
@@ -62,7 +65,7 @@ export function mountApiRoutes(app: Hono): void {
   mountAuditRoutes(app);
 }
 
-export function createApp() {
+export function createApp(options: ApiAppOptions = {}) {
   const app = new Hono();
   app.use(
     "*",
@@ -75,6 +78,6 @@ export function createApp() {
   app.onError((error, c) => errorResponse(c, error));
   app.use("*", errorMiddleware);
   app.use("*", requestLogging);
-  mountApiRoutes(app);
+  mountApiRoutes(app, options);
   return app;
 }

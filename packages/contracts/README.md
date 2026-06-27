@@ -17,7 +17,7 @@ apps or other packages depend on them.
 | --- | --- | --- | --- |
 | `package.json` | Defines package export map and typecheck script. | None beyond root install | Workspace package resolution |
 | `src/index.ts` | Public barrel for shared contracts and v8 Phase 0 modules. | Shared contracts, v8 contracts | `apps/api`, `apps/worker`, tests, future web/core/db code |
-| `src/shared/errors.ts` | Defines shared API error codes, recoverability values, and error response schemas. | `zod` | API error and validation middleware |
+| `src/shared/errors.ts` | Defines shared API error codes, including `dependency_unavailable`, recoverability values including `retry`, and error response schemas. | `zod` | API error and validation middleware |
 | `src/shared/ids.ts` | Defines branded ID prefixes including answer and trace ids, schemas, and UUID-based ID creation. | `zod`, Web Crypto | API logging, contracts, tests |
 | `src/shared/statuses.ts` | Defines import, parse, merge, binding, lens, message, window, observation, lifecycle, commit, answer, and queue enums. | `zod` | Contracts, worker queue registration, tests |
 | `src/v8/api.ts` | Defines shared API success envelopes, P0 boundary responses, and route registry response contracts. | `zod`, shared IDs | API route registry, tests |

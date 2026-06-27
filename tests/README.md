@@ -2,8 +2,9 @@
 
 The current test suite protects the v8 roadmap implementation through Phase 8
 planning gates. It covers contracts, deterministic domain policies, API
-boundaries, worker jobs, shared UI panels, and browser flows while
-`specs/001-evidence-grounded-persona-memory/` tracks the roadmap package.
+boundaries, DB-backed import persistence, worker jobs, shared UI panels, and
+browser flows while `specs/001-evidence-grounded-persona-memory/` tracks the
+roadmap package.
 
 ## Test Areas
 
@@ -45,6 +46,7 @@ boundaries, worker jobs, shared UI panels, and browser flows while
 - `tests/contract/persona-answer.contract.test.ts`: PersonaAnswer and AnswerTrace commit pinning, mode, retrieval ids, evidence gaps, and policy version contracts.
 - `tests/contract/p0-boundary-response.contract.test.ts`: Persona Answer API success envelope and P0 boundary response shape.
 - `tests/integration/import-binding-flow.test.ts`: Source import and binding flow from Feishu text through quality report, suggested bindings, and extraction gate.
+- `tests/integration/db-import-foundation.test.ts`: Postgres ping, core import migration smoke, DB-backed source import persistence/readback, duplicate import idempotency, queue outbox row creation, and unavailable DB error mapping.
 - `tests/integration/evidence-records.test.ts`: CandidateObservation to ObservationRecord, EvidenceRef, and PersonEvidenceIndex flow.
 - `tests/integration/provider-trace.test.ts`: Provider trace redaction and storage-row shape.
 - `tests/integration/persona-commit-atomicity.test.ts`: Atomic commit behavior and PersonaHead stability on snapshot failure.

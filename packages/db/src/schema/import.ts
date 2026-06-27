@@ -6,6 +6,7 @@ export const sourceDocumentTable = pgTable("source_documents", {
   workspaceId: text("workspace_id").notNull(),
   filename: text("filename"),
   importFormat: text("import_format").notNull(),
+  rawText: text("raw_text").notNull(),
   rawTextHash: text("raw_text_hash").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   language: text("language"),

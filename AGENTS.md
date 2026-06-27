@@ -99,3 +99,7 @@ Validation required before reporting done:
 - Run pnpm typecheck, pnpm test, pnpm lint, and git diff --check.
 - Update README.md for every changed direct module under apps/* or packages/*.
 - Report completed task IDs, failing tests added first, final validations, and remaining unchecked tasks.
+
+## Git commit name policy
+- Format: {timestamp}_implementation_{Step}: {summary of current commit}
+- Example: 0627_implementation_Step1: v8 runtime baseline and phase-gated implementation prep

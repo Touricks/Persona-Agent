@@ -15,6 +15,8 @@ and must not be recreated.
 
 - `docs/prd/PRD_v8.md`: active v8 PRD and product source of truth.
 - `docs/prd/Appendix_v8.md`: quality metrics, roadmap, and DTO consumption matrix.
+- `docs/core/`: implementation-facing architecture package for domain,
+  runtime, behavior-level API contracts, security, slices, and tests.
 - `docs/reference/`: Feishu input examples and external API calling references.
 - `docs/frontend/ui-governance.md`: MUI interaction rules for the next web surfaces.
 - `docs/ownership/team-ownership.md`: owner boundaries for the retained monorepo shell.
@@ -24,6 +26,6 @@ and must not be recreated.
 ## Current Implementation State
 
 The repository is intentionally reduced to a v8 Phase 0 shell. The next product
-work should create `specs/001-evidence-grounded-persona-memory/` from
-`docs/prd/PRD_v8.md` and start with contract freeze, numeric guard policy, and
-snapshot commit semantics before rebuilding feature workflows.
+work should use `docs/core/contracts/contract_mapping_v1.md` as the
+behavior-level API contract before generating OpenAPI, then start database import
+from `docs/core/implementation/slices/db_import_foundation_slice_v1.md`.

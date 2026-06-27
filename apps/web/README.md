@@ -17,7 +17,7 @@ workflow, and `/test` audit metadata view.
 
 | File | Business Logic | Dependencies | Consumers |
 | --- | --- | --- | --- |
-| `package.json` | Defines web package scripts and frontend/workspace dependencies. | Next.js, React, MUI, Emotion, `@persona-agent/contracts`, `@persona-agent/ui` | Root `pnpm dev`, web build/typecheck |
+| `package.json` | Defines web package scripts and direct frontend/workspace dependencies, including Next.js, React, and React DOM at the web package boundary. | Next.js, React, React DOM, MUI, Emotion, `@persona-agent/contracts`, `@persona-agent/ui` | Root `pnpm dev`, web build/typecheck |
 | `app/bindings/page.tsx` | Client-side MUI workflow for creating people, confirming speaker bindings, creating analysis lenses, and saving correction canonical messages through the API. | React, MUI, `@persona-agent/contracts`, `@persona-agent/ui` | Browser users, Playwright binding/lens test |
 | `app/import/page.tsx` | Client-side MUI import workflow for uploading/pasting Feishu or JSONL text, calling the source import API, and displaying ImportQualityReport results and suggested bindings. | React, MUI, `@persona-agent/contracts`, `@persona-agent/ui` | Browser users, Playwright import quality test |
 | `app/layout.tsx` | Root HTML layout and app provider wrapper. | React, `app/providers.tsx`, `app/styles.css` | Next.js app router |
