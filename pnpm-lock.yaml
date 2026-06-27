@@ -159,6 +159,9 @@ importers:
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@persona-agent/provider-surface':
+        specifier: workspace:*
+        version: link:../provider-surface
       zod:
         specifier: ^4.0.0
         version: 4.4.3
@@ -186,6 +189,8 @@ importers:
       '@persona-agent/contracts':
         specifier: workspace:*
         version: link:../contracts
+
+  packages/provider-surface: {}
 
   packages/ui:
     dependencies:

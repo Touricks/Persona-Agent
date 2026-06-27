@@ -38,7 +38,8 @@ roadmap package.
 - `tests/contract/v8-source.contract.test.ts`: ISO timestamp, SourceDocument, CanonicalInputMessage, and CanonicalTimelineMessage source span contracts.
 - `tests/contract/v8-identity.contract.test.ts`: PersonEntity, SpeakerPersonBinding, AnalysisLens, and IdentityFact evidence policy boundaries.
 - `tests/contract/v8-provider.contract.test.ts`: CandidateObservation forbidden-field rejection and fixed-domain provider output schema paths.
-- `tests/contract/provider-output.contract.test.ts`: PRD v8 extraction status set and fixed provider schema paths for all five domains.
+- `tests/contract/provider-output.contract.test.ts`: PRD v8 extraction status set, fixed provider schema paths for all five domains, and contracts-owned Persona-grounded answer provider parser coverage.
+- `tests/contract/provider-surface-registry.contract.test.ts`: Provider surface prompt/schema registry coverage, strict provider-facing JSON schemas, five-part prompt artifacts, prompt compiler isolation, public lookup helpers, and package-boundary checks for `@persona-agent/provider-surface`.
 - `tests/contract/v8-snapshot-commit.contract.test.ts`: PersonaRepositoryCommit manifest, PersonaHead optional active commit, PersonaSnapshot, and PersonaDocument boundaries.
 - `tests/contract/import-api.contract.test.ts`: Source import API contract for Feishu input, canonical timeline, import quality report, and suggested speaker bindings.
 - `tests/contract/identity-api.contract.test.ts`: People, speaker binding, analysis lens, and correction canonical-message API contracts.
@@ -78,3 +79,14 @@ roadmap package.
 
 Add failing behavior tests before rebuilding each v8 slice. Prefer shared
 contract tests before API, worker, DB, or UI code consumes a shape.
+
+## Provider Surface Registry Validation
+
+Run these targeted checks when changing provider prompts, provider-facing JSON
+schemas, registry metadata, or provider request builders:
+
+```bash
+./node_modules/.bin/vitest run tests/contract/provider-surface-registry.contract.test.ts --passWithNoTests
+./node_modules/.bin/vitest run tests/unit/window-extraction-provider.test.ts tests/unit/persona-answer-provider.test.ts --passWithNoTests
+./node_modules/.bin/vitest run tests/contract/provider-output-forbidden-fields.contract.test.ts tests/contract/provider-output.contract.test.ts --passWithNoTests
+```

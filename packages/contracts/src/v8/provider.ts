@@ -188,6 +188,13 @@ export const topicWindowOutputSchema = z
   })
   .strict();
 
+export const personaAnswerProviderOutputSchema = z
+  .object({
+    answer: z.string().min(1),
+    boundaryNotes: z.array(z.string().min(1))
+  })
+  .strict();
+
 export const providerTraceRuntimeStatusSchema = z.enum(["parsed", "rejected", "failed"]);
 export const providerTraceParseStatusSchema = z.enum(["schema_valid", "parse_rejected", "provider_failed"]);
 export const providerTraceAuditStatusSchema = z.enum(["raw_stored", "raw_rejected", "error_only"]);
@@ -219,6 +226,7 @@ export type DialogueWindowOutput = z.infer<typeof dialogueWindowOutputSchema>;
 export type DecisionWindowOutput = z.infer<typeof decisionWindowOutputSchema>;
 export type RelationshipWindowOutput = z.infer<typeof relationshipWindowOutputSchema>;
 export type TopicWindowOutput = z.infer<typeof topicWindowOutputSchema>;
+export type PersonaAnswerProviderOutput = z.infer<typeof personaAnswerProviderOutputSchema>;
 export type ProviderTraceRuntimeStatus = z.infer<typeof providerTraceRuntimeStatusSchema>;
 export type ProviderTraceParseStatus = z.infer<typeof providerTraceParseStatusSchema>;
 export type ProviderTraceAuditStatus = z.infer<typeof providerTraceAuditStatusSchema>;

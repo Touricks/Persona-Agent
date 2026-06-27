@@ -14,6 +14,7 @@ export default [
       "**/test-results/**",
       ".next/**",
       "**/.next/**",
+      "*.min.js",
       "**/src/**/*.js",
       "**/src/**/*.d.ts",
       "**/next-env.d.ts"

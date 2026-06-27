@@ -13,6 +13,9 @@ export default defineConfig({
       "@persona-agent/ai": fileURLToPath(new URL("./packages/ai/src/index.ts", import.meta.url)),
       "@persona-agent/db": fileURLToPath(new URL("./packages/db/src/index.ts", import.meta.url)),
       "@persona-agent/persona-core": fileURLToPath(new URL("./packages/persona-core/src/index.ts", import.meta.url)),
+      "@persona-agent/provider-surface": fileURLToPath(
+        new URL("./packages/provider-surface/src/index.ts", import.meta.url)
+      ),
       "@persona-agent/ui": fileURLToPath(new URL("./packages/ui/src/index.ts", import.meta.url))
     }
   },

@@ -1,17 +1,17 @@
-import { z } from "zod";
-
-import type { AnswerMode, PersonaDocument } from "@persona-agent/contracts";
+import {
+  personaAnswerProviderOutputSchema,
+  type AnswerMode,
+  type PersonaAnswerProviderOutput,
+  type PersonaDocument
+} from "@persona-agent/contracts";
+import {
+  compileProviderPromptInstructions,
+  getPersonaGroundedAnswerSurface,
+  providerJsonSchemas,
+  providerPromptTemplates
+} from "@persona-agent/provider-surface";
 import { buildProviderTraceRecord, type ProviderTraceRecord } from "./provider-trace.js";
 import type { ResponsesJsonRequest, ResponsesJsonResult, ResponsesProviderClient } from "./provider.js";
-
-export const personaAnswerProviderOutputSchema = z
-  .object({
-    answer: z.string().min(1),
-    boundaryNotes: z.array(z.string().min(1))
-  })
-  .strict();
-
-export type PersonaAnswerProviderOutput = z.infer<typeof personaAnswerProviderOutputSchema>;
 
 export interface BuildPersonaGroundedAnswerRequestInput {
   personaDocument: PersonaDocument;
@@ -37,23 +37,20 @@ export interface BuildPersonaAnswerProviderTraceInput {
 }
 
 export function buildPersonaGroundedAnswerRequest(input: BuildPersonaGroundedAnswerRequestInput): ResponsesJsonRequest {
+  const surface = getPersonaGroundedAnswerSurface();
+  const prompt = providerPromptTemplates[surface.promptTemplateId];
+  const schema = providerJsonSchemas[surface.jsonSchemaId];
+  if (!prompt) {
+    throw new Error(`Provider prompt template is not registered: ${surface.promptTemplateId}`);
+  }
+  if (!schema) {
+    throw new Error(`Provider JSON schema is not registered: ${surface.jsonSchemaId}`);
+  }
   return {
-    schemaName: input.schemaName,
-    jsonSchema: {
-      type: "object",
-      properties: {
-        answer: { type: "string" },
-        boundaryNotes: {
-          type: "array",
-          items: { type: "string" }
-        }
-      },
-      required: ["answer", "boundaryNotes"],
-      additionalProperties: false
-    },
+    schemaName: surface.schemaName,
+    jsonSchema: schema.jsonSchema,
     temperature: 0,
-    instructions:
-      "Answer only from the selected persona commit, retrieved evidence refs, and boundary notes. Return JSON only.",
+    instructions: compileProviderPromptInstructions(prompt),
     inputText: JSON.stringify({
       personaCommitId: input.personaDocument.personaCommitId,
       personId: input.personaDocument.personId,

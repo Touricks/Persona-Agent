@@ -75,7 +75,7 @@ reporting that the server is running.
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/004-persona-commit/plan.md
+at specs/005-provider-surface-registry/plan.md
 <!-- SPECKIT END -->
 
 ## User Preference

@@ -4,6 +4,7 @@ import {
   coreWindowOutputSchema,
   decisionWindowOutputSchema,
   dialogueWindowOutputSchema,
+  personaAnswerProviderOutputSchema,
   relationshipWindowOutputSchema,
   topicWindowOutputSchema
 } from "@persona-agent/contracts";
@@ -43,5 +44,17 @@ describe("provider output forbidden fields", () => {
         freeDimension: []
       })
     ).toThrow();
+  });
+
+  it("rejects provider-owned fields in Persona-grounded answer output", () => {
+    for (const field of ["confidence", "stability", "timeScope", "subjectPersonId", "status", "id"]) {
+      expect(() =>
+        personaAnswerProviderOutputSchema.parse({
+          answer: "Answer from commit evidence.",
+          boundaryNotes: ["Bounded answer."],
+          [field]: "not allowed"
+        })
+      ).toThrow();
+    }
   });
 });

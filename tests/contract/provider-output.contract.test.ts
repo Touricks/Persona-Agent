@@ -5,6 +5,7 @@ import {
   coreWindowOutputSchema,
   decisionWindowOutputSchema,
   dialogueWindowOutputSchema,
+  personaAnswerProviderOutputSchema,
   relationshipWindowOutputSchema,
   topicWindowOutputSchema
 } from "@persona-agent/contracts";
@@ -116,6 +117,25 @@ describe("Provider output contracts", () => {
         decisionPatterns: {
           unsupported_key: [candidate]
         }
+      }).success
+    ).toBe(false);
+  });
+
+  it("exports strict Persona-grounded answer provider output parser from contracts", () => {
+    expect(
+      personaAnswerProviderOutputSchema.parse({
+        answer: "Use only the selected commit evidence.",
+        boundaryNotes: ["Scoped to the selected persona commit."]
+      })
+    ).toMatchObject({
+      answer: "Use only the selected commit evidence."
+    });
+
+    expect(
+      personaAnswerProviderOutputSchema.safeParse({
+        answer: "Unsupported extra fields are rejected.",
+        boundaryNotes: [],
+        confidence: 0.8
       }).success
     ).toBe(false);
   });

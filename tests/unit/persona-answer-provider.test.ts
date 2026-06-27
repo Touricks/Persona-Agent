@@ -7,11 +7,20 @@ import {
   runPersonaGroundedAnswerProvider
 } from "@persona-agent/ai";
 import type { PersonaDocument } from "@persona-agent/contracts";
+import {
+  compileProviderPromptInstructions,
+  getPersonaGroundedAnswerSurface,
+  providerJsonSchemas,
+  providerPromptTemplates
+} from "@persona-agent/provider-surface";
 
 const generatedAt = "2026-06-27T07:30:00.000Z";
 
 describe("persona grounded answer provider", () => {
   it("builds commit-pinned request, parses strict output, and redacts provider trace", async () => {
+    const surface = getPersonaGroundedAnswerSurface();
+    const prompt = providerPromptTemplates[surface.promptTemplateId];
+    const schema = providerJsonSchemas[surface.jsonSchemaId];
     const request = buildPersonaGroundedAnswerRequest({
       personaDocument: personaDocument(),
       question: "How should I use this decision preference?",
@@ -20,12 +29,17 @@ describe("persona grounded answer provider", () => {
       retrievedEvidenceRefIds: ["evref_answer"],
       evidenceGapIds: [],
       boundaryNotes: ["Use only selected commit evidence."],
-      schemaName: "persona_answer_output_v1"
+      schemaName: "caller_schema_name_should_not_win"
     });
 
     expect(request.inputText).toContain("commit_answer");
     expect(request.inputText).toContain("evref_answer");
-    expect(request.instructions).toContain("Return JSON only");
+    expect(request.instructions).toBe(compileProviderPromptInstructions(prompt));
+    expect(request.instructions).toContain("Dynamic / Retrieved Content");
+    expect(request.instructions).toContain("JSON schema");
+    expect(request.instructions).not.toContain(prompt.maintainer.purpose);
+    expect(request.schemaName).toBe(surface.schemaName);
+    expect(request.jsonSchema).toEqual(schema.jsonSchema);
 
     const result = await runPersonaGroundedAnswerProvider({
       client: {

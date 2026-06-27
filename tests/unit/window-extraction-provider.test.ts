@@ -6,7 +6,13 @@ import {
   safeParseWindowExtractionOutput,
   parseWindowExtractionOutput
 } from "@persona-agent/ai";
-import type { AnalysisLens, CanonicalTimelineMessage, EvidenceWindow } from "@persona-agent/contracts";
+import type { AnalysisLens, CanonicalTimelineMessage, EvidenceWindow, PersonaDomain } from "@persona-agent/contracts";
+import {
+  compileProviderPromptInstructions,
+  getWindowExtractionSurface,
+  providerJsonSchemas,
+  providerPromptTemplates
+} from "@persona-agent/provider-surface";
 
 describe("Window extraction provider", () => {
   it("builds Responses API JSON schema requests and parses output text from response content", async () => {
@@ -95,23 +101,25 @@ describe("Window extraction provider", () => {
   });
 
   it("includes lens, schema version, policy version, and correlation id in provider request text", () => {
+    const surface = getWindowExtractionSurface("dialogue");
     const request = buildWindowExtractionRequest({
       domain: "dialogue",
-      schemaName: "dialogue_window_output_v1",
+      schemaName: "caller_schema_name_should_not_win",
       evidenceWindow: evidenceWindow(),
       timelineMessages: [timelineMessage()],
       analysisLens: analysisLens(),
       targetPersonId: "person_test",
-      schemaVersion: "dialogue_window_output_v1",
+      schemaVersion: "caller_schema_version_should_not_win",
       policyVersion: "provider_policy_v1",
       correlationId: "req_provider"
     });
 
     const body = JSON.parse(request.inputText);
+    expect(request.schemaName).toBe(surface.schemaName);
+    expect(body.schemaVersion).toBe(surface.schemaVersion);
     expect(body).toMatchObject({
       domain: "dialogue",
       targetPersonId: "person_test",
-      schemaVersion: "dialogue_window_output_v1",
       policyVersion: "provider_policy_v1",
       correlationId: "req_provider",
       analysisLens: {
@@ -123,6 +131,36 @@ describe("Window extraction provider", () => {
         policyVersion: "window_policy_v1"
       }
     });
+  });
+
+  it("uses registry prompt and provider JSON schema for every extraction domain", () => {
+    for (const domain of ["core", "dialogue", "decision", "relationship", "topic"] as const satisfies readonly PersonaDomain[]) {
+      const surface = getWindowExtractionSurface(domain);
+      const prompt = providerPromptTemplates[surface.promptTemplateId];
+      const schema = providerJsonSchemas[surface.jsonSchemaId];
+      const request = buildWindowExtractionRequest({
+        domain,
+        schemaName: "caller_schema_name_should_not_win",
+        evidenceWindow: evidenceWindow(),
+        timelineMessages: [timelineMessage()],
+        analysisLens: analysisLens(),
+        targetPersonId: "person_test",
+        schemaVersion: "caller_schema_version_should_not_win",
+        policyVersion: "provider_policy_v1",
+        correlationId: "req_provider"
+      });
+
+      expect(request.instructions).toBe(compileProviderPromptInstructions(prompt));
+      expect(request.instructions).toContain("Dynamic / Retrieved Content");
+      expect(request.instructions).toContain("JSON schema");
+      expect(request.instructions).not.toContain(prompt.maintainer.purpose);
+      expect(request.schemaName).toBe(surface.schemaName);
+      expect(request.jsonSchema).toEqual(schema.jsonSchema);
+      expect(JSON.parse(request.inputText)).toMatchObject({
+        domain,
+        schemaVersion: surface.schemaVersion
+      });
+    }
   });
 
   it("returns stable parse rejection details for malformed JSON", () => {
