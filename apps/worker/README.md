@@ -1,29 +1,29 @@
 # apps/worker
 
-Status: v8 Phase 0 shell
+Status: v8 Phase 0 queue runtime
 Owner: AI/Evidence/Evaluation
 Last Updated: 2026-06-27
 
 ## Purpose
 
-Worker process shell for v8 background queues. Current behavior lists canonical
-queue names, exposes payload schemas, provides a dispatcher abstraction, and
-wires import normalization plus evidence window, extraction orchestration,
-observation validation, evidence indexing, cross-window aggregation, persona
-snapshot build, PersonaDocument build, and answer commit coverage evaluation job
-functions. It does not yet connect to BullMQ or start Redis consumers.
+Worker process for v8 background queues. Current behavior connects to
+Redis/BullMQ, runs queue consumers and QueueEvents, publishes durable
+queue_outbox rows, classifies retry/final failures, shuts down workers and
+queues in order, and persists import-normalization side effects through
+Postgres repositories. Other evidence/persona job functions remain registered
+code boundaries for later slices.
 
 ## Code Inventory
 
 | File | Business Logic | Dependencies | Consumers |
 | --- | --- | --- | --- |
-| `package.json` | Defines worker package scripts and workspace dependencies. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/persona-core` | Root `pnpm dev`, worker startup/typecheck |
-| `src/env.ts` | Reads worker database and Redis connection URLs from environment defaults. | Runtime env | Future worker startup |
-| `src/index.ts` | Worker executable entry that starts the worker. | `src/worker.ts` | `pnpm --filter @persona-agent/worker start` |
+| `package.json` | Defines worker package scripts and workspace dependencies, including BullMQ and DB access for queue-backed jobs. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core`, `bullmq` | Root `pnpm dev`, worker startup/typecheck |
+| `src/env.ts` | Reads worker database and Redis connection URLs from environment defaults. | Runtime env | Worker startup |
+| `src/index.ts` | Worker executable entry that starts the runtime and handles SIGINT/SIGTERM graceful shutdown. | `src/worker.ts` | `pnpm --filter @persona-agent/worker start` |
 | `src/jobs/cross-window-aggregation.ts` | Runs domain-specific aggregation for core, dialogue, decision, relationship, or topic records using persona-core aggregators. | `@persona-agent/contracts`, `@persona-agent/persona-core` | Worker tests, future queue consumer |
 | `src/jobs/evidence-window-build.ts` | Builds EvidenceWindow records from timeline messages, speaker bindings, and queue payload policy version; exposes dependency-injected handler. | `@persona-agent/contracts`, `@persona-agent/persona-core` | `src/worker.ts`, worker tests |
 | `src/jobs/evaluation.ts` | Evaluates answer commit coverage by checking PersonaAnswer records against matching AnswerTrace personaCommitId values. | `@persona-agent/contracts` types | Answer evaluation tests, future evaluation queue |
-| `src/jobs/import-normalization.ts` | Normalizes import job payloads plus loaded raw source text into SourceDocument, canonical messages, timeline, quality report, and speaker binding candidates; exposes a dependency-injected handler for source loading and persistence. | `@persona-agent/contracts`, `@persona-agent/persona-core` | `src/worker.ts`, import normalization tests, future BullMQ consumer |
+| `src/jobs/import-normalization.ts` | Normalizes import job payloads plus loaded raw source text into SourceDocument, canonical messages, timeline, quality report, and speaker binding candidates; exposes repository-backed dependencies for loading source text and saving durable rows idempotently. | `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core` | `src/worker.ts`, import normalization queue tests, BullMQ consumer |
 | `src/jobs/observation-validation.ts` | Validates CandidateObservation evidence into ObservationRecord/EvidenceRef results through persona-core Critic logic. | `@persona-agent/contracts`, `@persona-agent/persona-core` | Worker tests, future queue consumer |
 | `src/jobs/person-evidence-indexing.ts` | Builds PersonEvidenceIndex rows from validated ObservationRecords, EvidenceRefs, and EvidenceWindows. | `@persona-agent/contracts`, `@persona-agent/persona-core` | Worker tests, future queue consumer |
 | `src/jobs/persona-document-build.ts` | Loads an explicit commit/snapshot pair, assembles PersonaDocument through persona-core, and saves it through injected persistence. | `@persona-agent/contracts`, `@persona-agent/persona-core` | `src/worker.ts`, worker tests, future queue consumer |
@@ -31,8 +31,18 @@ functions. It does not yet connect to BullMQ or start Redis consumers.
 | `src/jobs/window-extraction-orchestration.ts` | Builds provider JSON-schema requests for selected windows/persons/domains, parses output, and creates provider trace records through explicit dependencies. | `@persona-agent/ai`, `@persona-agent/contracts` | Worker tests, future queue consumer |
 | `src/observability/logger.ts` | Configures Pino worker logger and job-scoped child logger helper. | `pino` | Future queue handlers |
 | `src/queues.ts` | Exposes registered v8 queue names and payload schemas from shared contracts. | `@persona-agent/contracts` | `src/worker.ts`, tests |
-| `src/worker.ts` | Creates dispatcher, registers default queue behavior, wires available import/evidence/persona handlers, and returns explicit dependency errors for queues not yet backed by runtime persistence. | `src/queues.ts`, job modules | `src/index.ts`, tests |
-| `tsconfig.json` | TypeScript project configuration for worker compilation. | Root TS config | Root `tsc -b` |
+| `src/runtime/errors.ts` | Re-exports queue runtime error types for worker runtime consumers. | `src/runtime/retry-classification.ts` | Runtime tests, future job modules |
+| `src/runtime/job-wrapper.ts` | Wraps BullMQ processors with payload validation and retry/final error classification. | `bullmq`, `@persona-agent/contracts`, local retry classification | Worker registry, retry/final behavior tests |
+| `src/runtime/outbox-publisher.ts` | Publishes pending queue_outbox rows to real BullMQ queues, validates payloads, marks sent/retryable/final outcomes, and preserves deterministic job ids. | `@persona-agent/contracts`, `@persona-agent/db`, local queue registry/retry classification | Outbox publish job handler, integration tests |
+| `src/runtime/queue-events.ts` | Creates QueueEvents for registered queue names with optional test prefixing and close lifecycle. | `bullmq`, `@persona-agent/contracts` | Worker runtime, queue event tests |
+| `src/runtime/queue-registry.ts` | Lazily creates registered BullMQ Queue producers, applies queue-specific default options, enqueues validated payloads, reports queue health, and closes created queues. | `bullmq`, `@persona-agent/contracts` | Outbox publisher, readiness, integration tests |
+| `src/runtime/readiness.ts` | Builds redacted Redis/queue readiness reports without exposing secrets. | `@persona-agent/contracts`, local Redis ping/queue registry | API ready route, worker readiness tests |
+| `src/runtime/redis.ts` | Converts Redis URLs into BullMQ options and performs TCP Redis PING checks. | Node `net`, `bullmq`, `@persona-agent/contracts` | Worker startup, queue registry, API readiness helpers, tests |
+| `src/runtime/retry-classification.ts` | Defines queue runtime errors and maps validation, persistence, provider, queue publish, and dependency failures to retry/final behavior. | `@persona-agent/contracts`, `zod` | Job wrapper, outbox publisher, tests |
+| `src/runtime/shutdown.ts` | Closes workers, QueueEvents, queues, Redis connections, and DB pools in explicit order. | Runtime registry interfaces, DB/Redis close hooks | Worker process, shutdown tests |
+| `src/runtime/worker-registry.ts` | Registers BullMQ Workers for available handlers, validates payloads through the job wrapper, exposes snapshots, and closes workers. | `bullmq`, `@persona-agent/contracts`, local job wrapper | Worker startup, queue integration tests |
+| `src/worker.ts` | Creates DB/runtime dependencies, runs migrations, builds import/outbox repositories, wires BullMQ queues/events/workers, registers import-normalization and outbox-publish handlers, and returns runtime shutdown controls. | `@persona-agent/contracts`, `@persona-agent/db`, runtime modules, job modules | `src/index.ts`, tests |
+| `tsconfig.json` | TypeScript project configuration for worker compilation, including the DB package project reference. | Root TS config, `packages/db` | Root `tsc -b` |
 
 ## Update Rule
 

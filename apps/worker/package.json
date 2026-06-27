@@ -11,6 +11,8 @@
   "dependencies": {
     "@persona-agent/ai": "workspace:*",
     "@persona-agent/contracts": "workspace:*",
-    "@persona-agent/persona-core": "workspace:*"
+    "@persona-agent/db": "workspace:*",
+    "@persona-agent/persona-core": "workspace:*",
+    "bullmq": "^5.58.0"
   }
 }

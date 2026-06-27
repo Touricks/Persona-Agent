@@ -24,6 +24,7 @@ export const commitTriggers = ["source_merge", "user_correction", "pattern_disab
 export const answerModes = ["direct", "applied", "bounded", "no_answer"] as const;
 export const jobQueueNames = [
   "import-normalization",
+  "outbox-publish",
   "evidence-window-build",
   "window-extraction-orchestration",
   "observation-validation",
@@ -31,8 +32,10 @@ export const jobQueueNames = [
   "cross-window-aggregation",
   "persona-snapshot-build",
   "persona-document-build",
+  "persona-answer",
   "evaluation"
 ] as const;
+export const queueOutboxStatuses = ["pending", "publishing", "sent", "failed_retryable", "failed_final"] as const;
 
 export const sourceImportFormatSchema = z.enum(sourceImportFormats);
 export const sourceParseStatusSchema = z.enum(sourceParseStatuses);
@@ -50,6 +53,7 @@ export const patternLifecycleSchema = z.enum(patternLifecycleValues);
 export const commitTriggerSchema = z.enum(commitTriggers);
 export const answerModeSchema = z.enum(answerModes);
 export const jobQueueNameSchema = z.enum(jobQueueNames);
+export const queueOutboxStatusSchema = z.enum(queueOutboxStatuses);
 
 export type SourceImportFormat = z.infer<typeof sourceImportFormatSchema>;
 export type SourceParseStatus = z.infer<typeof sourceParseStatusSchema>;
@@ -64,3 +68,4 @@ export type PatternLifecycle = z.infer<typeof patternLifecycleSchema>;
 export type CommitTrigger = z.infer<typeof commitTriggerSchema>;
 export type AnswerMode = z.infer<typeof answerModeSchema>;
 export type JobQueueName = z.infer<typeof jobQueueNameSchema>;
+export type QueueOutboxStatus = z.infer<typeof queueOutboxStatusSchema>;

@@ -72,9 +72,15 @@ export async function runCoreMigrations(database: DatabaseRuntime): Promise<void
       payload jsonb not null,
       status text not null,
       attempts integer not null default 0,
+      last_error_code text,
+      last_error_message text,
+      published_at timestamptz,
       created_at timestamptz not null,
       updated_at timestamptz not null
     );
   `);
+  await database.pool.query("alter table queue_outbox add column if not exists last_error_code text;");
+  await database.pool.query("alter table queue_outbox add column if not exists last_error_message text;");
+  await database.pool.query("alter table queue_outbox add column if not exists published_at timestamptz;");
   await database.pool.query("create index if not exists queue_outbox_status_created_idx on queue_outbox (status, created_at);");
 }

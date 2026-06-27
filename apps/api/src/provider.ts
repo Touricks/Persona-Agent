@@ -21,6 +21,12 @@ export interface ApiProviderConfig {
   };
 }
 
+export interface QueueReadinessProfile {
+  configured: boolean;
+  redactedUrl: string;
+  recoverability: "none" | "retry";
+}
+
 export function getProviderEnvironmentProfile(env: ApiEnv): ProviderEnvironmentProfile {
   if (!env.textBaseUrl || !env.textEndpointId || !env.textApiKey) {
     const missing = [
@@ -77,4 +83,23 @@ export function createProviderFromApiEnv(env: ApiEnv): LlmProvider {
 export function maybeCreateProviderFromApiEnv(env: ApiEnv): LlmProvider | undefined {
   const config = createProviderConfigFromApiEnv(env);
   return config ? createConfiguredLlmProvider(config) : undefined;
+}
+
+export function getQueueReadinessProfile(env: ApiEnv): QueueReadinessProfile {
+  return {
+    configured: Boolean(env.redisUrl),
+    redactedUrl: redactRedisUrl(env.redisUrl),
+    recoverability: env.redisUrl ? "none" : "retry"
+  };
+}
+
+function redactRedisUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    url.username = "";
+    url.password = "";
+    return url.toString().replace(/\/$/, url.pathname === "/" ? "" : "/");
+  } catch {
+    return "[redacted-redis-url]";
+  }
 }

@@ -5,6 +5,7 @@ export const errorCodes = [
   "internal_error",
   "not_found",
   "dependency_unavailable",
+  "queue_publish_failed",
   "provider_failed",
   "schema_validation_failed",
   "evidence_validation_failed",

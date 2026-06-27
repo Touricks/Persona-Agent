@@ -1,3 +1,12 @@
+import { outboxPublishJobPayloadSchema } from "@persona-agent/contracts";
+import {
+  createDatabase,
+  createPostgresImportRepository,
+  createPostgresQueueOutboxRepository,
+  runCoreMigrations,
+  type DatabaseRuntime
+} from "@persona-agent/db";
+import { readWorkerEnv } from "./env.js";
 import type { PersonaQueueName } from "./queues.js";
 import {
   createEvidenceWindowBuildHandler,
@@ -16,6 +25,13 @@ import {
   type PersonaSnapshotBuildDependencies
 } from "./jobs/persona-snapshot-build.js";
 import { listRegisteredQueues } from "./queues.js";
+import { createImportNormalizationRepositoryDependencies } from "./jobs/import-normalization.js";
+import { createOutboxPublisher, type OutboxPublisher } from "./runtime/outbox-publisher.js";
+import { createQueueEventsRuntime, type QueueEventsRuntime } from "./runtime/queue-events.js";
+import { createQueueRuntimeRegistry, type QueueRuntimeRegistry } from "./runtime/queue-registry.js";
+import { redisConnectionOptions } from "./runtime/redis.js";
+import { shutdownQueueRuntime, type QueueShutdownReport } from "./runtime/shutdown.js";
+import { createWorkerRuntimeRegistry, type WorkerRuntimeRegistry } from "./runtime/worker-registry.js";
 
 export type WorkerJobHandler = (payload: unknown) => Promise<void>;
 export type WorkerJobHandlers = Partial<Record<PersonaQueueName, WorkerJobHandler>>;
@@ -25,6 +41,15 @@ export interface WorkerRuntimeDependencies {
   importNormalization?: ImportNormalizationDependencies;
   personaSnapshotBuild?: PersonaSnapshotBuildDependencies;
   personaDocumentBuild?: PersonaDocumentBuildDependencies;
+}
+
+export interface StartedWorkerRuntime {
+  database: DatabaseRuntime;
+  queueRegistry: QueueRuntimeRegistry;
+  workerRegistry: WorkerRuntimeRegistry;
+  queueEvents: QueueEventsRuntime;
+  outboxPublisher: OutboxPublisher;
+  shutdown(): Promise<QueueShutdownReport>;
 }
 
 export function createDefaultWorkerHandlers(dependencies: WorkerRuntimeDependencies = {}): WorkerJobHandlers {
@@ -62,9 +87,53 @@ export function createWorkerDispatcher(handlers: WorkerJobHandlers = createDefau
   };
 }
 
-export function startWorker(): void {
+export async function startWorker(): Promise<StartedWorkerRuntime> {
+  const env = readWorkerEnv();
+  const database = createDatabase({ connectionString: env.databaseUrl });
+  await runCoreMigrations(database);
+
+  const connection = redisConnectionOptions(env.redisUrl);
+  const importRepository = createPostgresImportRepository(database);
+  const queueOutboxRepository = createPostgresQueueOutboxRepository(database);
+  const queueRegistry = createQueueRuntimeRegistry({ connection });
+  const outboxPublisher = createOutboxPublisher({
+    repository: queueOutboxRepository,
+    queueRegistry
+  });
+  const importNormalization = createImportNormalizationRepositoryDependencies({
+    importRepository,
+    now: () => new Date().toISOString()
+  });
+  const workerRegistry = createWorkerRuntimeRegistry({
+    connection,
+    queueNames: ["import-normalization", "outbox-publish"],
+    handlers: {
+      "import-normalization": createImportNormalizationHandler(importNormalization),
+      "outbox-publish": async (payload) => {
+        const parsed = outboxPublishJobPayloadSchema.parse(payload);
+        await outboxPublisher.publishOne(parsed.outboxId);
+      }
+    }
+  });
+  const queueEvents = createQueueEventsRuntime({ connection, queueNames: ["import-normalization", "outbox-publish"] });
   const queues = listRegisteredQueues().join(", ");
-  console.log(`Persona Agent v8 Phase 0 worker ready. Registered queues: ${queues}`);
+  console.log(`Persona Agent v8 queue worker ready. Registered queues: ${queues}`);
+
+  return {
+    database,
+    queueRegistry,
+    workerRegistry,
+    queueEvents,
+    outboxPublisher,
+    shutdown() {
+      return shutdownQueueRuntime({
+        workers: workerRegistry,
+        queueEvents,
+        queues: queueRegistry,
+        db: database
+      });
+    }
+  };
 }
 
 function missingDependenciesHandler(queueName: PersonaQueueName): WorkerJobHandler {

@@ -8,8 +8,9 @@ Last Updated: 2026-06-27
 
 Shared TypeScript and Zod contract surface for v8 Phase 0 through Phase 7. This
 package owns canonical DTO schemas, ID formats, status enums, error envelopes,
-queue names, answer request/response contracts, and answer trace schemas before
-apps or other packages depend on them.
+queue names, queue payload schemas, deterministic job-id rules, answer
+request/response contracts, and answer trace schemas before apps or other
+packages depend on them.
 
 ## Code Inventory
 
@@ -17,9 +18,9 @@ apps or other packages depend on them.
 | --- | --- | --- | --- |
 | `package.json` | Defines package export map and typecheck script. | None beyond root install | Workspace package resolution |
 | `src/index.ts` | Public barrel for shared contracts and v8 Phase 0 modules. | Shared contracts, v8 contracts | `apps/api`, `apps/worker`, tests, future web/core/db code |
-| `src/shared/errors.ts` | Defines shared API error codes, including `dependency_unavailable`, recoverability values including `retry`, and error response schemas. | `zod` | API error and validation middleware |
+| `src/shared/errors.ts` | Defines shared API error codes, including `dependency_unavailable` and `queue_publish_failed`, recoverability values including `retry`, and error response schemas. | `zod` | API error and validation middleware, queue retry classification |
 | `src/shared/ids.ts` | Defines branded ID prefixes including answer and trace ids, schemas, and UUID-based ID creation. | `zod`, Web Crypto | API logging, contracts, tests |
-| `src/shared/statuses.ts` | Defines import, parse, merge, binding, lens, message, window, observation, lifecycle, commit, answer, and queue enums. | `zod` | Contracts, worker queue registration, tests |
+| `src/shared/statuses.ts` | Defines import, parse, merge, binding, lens, message, window, observation, lifecycle, commit, answer, queue, and queue_outbox status enums. | `zod` | Contracts, worker queue registration, outbox repositories, tests |
 | `src/v8/api.ts` | Defines shared API success envelopes, P0 boundary responses, and route registry response contracts. | `zod`, shared IDs | API route registry, tests |
 | `src/v8/env.ts` | Defines provider environment and provider availability result schemas. | `zod` | Provider checker, API/worker/provider tasks |
 | `src/v8/errors.ts` | Defines v8 foundation error-code schema. | `zod` | API and provider boundary handling |
@@ -28,7 +29,7 @@ apps or other packages depend on them.
 | `src/v8/identity-api.ts` | Defines people, speaker binding, analysis lens, and correction canonical-message request/response contracts. | `zod`, API envelopes, identity/source/shared ID contracts | `apps/api/src/routes/identity.ts`, web binding page, contract tests |
 | `src/v8/identity.ts` | Defines PersonEntity, SpeakerPersonBinding, and AnalysisLens contracts with analysis purpose and perspective/target/context/exclusion person sets. | `zod`, shared IDs/statuses, source timestamp contract | Identity API, binding policy, tests |
 | `src/v8/import.ts` | Defines source import request/response contracts and ImportQualityReport schema. | `zod`, API envelopes, source/timeline and speaker binding contracts | `apps/api/src/routes/sources.ts`, web import page, contract tests |
-| `src/v8/jobs.ts` | Defines P0 queue payload schemas mapped to canonical queue names, including selectable extraction domains for window orchestration. | `zod`, shared IDs/statuses, evidence domain contracts | `apps/worker`, tests, future queue handlers |
+| `src/v8/jobs.ts` | Defines P0 queue payload schemas mapped to canonical queue names, queue definitions, queue-specific retry/retention metadata, outbox publish and answer jobs, and deterministic job-id generation. | `zod`, shared IDs/statuses, evidence domain contracts | `apps/api`, `apps/worker`, tests, queue runtime |
 | `src/v8/persona.ts` | Defines IdentityFact, CoreValuePattern, AggregatedPersonaPattern, five-domain persona profile/read-model shapes, PersonaSnapshot, PersonaRepositoryCommit manifests, PersonaHead, PersonaDocument, PersonaAnswer, AnswerTrace, and NumericContentGuardPolicy. | `zod`, shared IDs/statuses, evidence/provider contracts, source timestamp contract | Aggregators, snapshot/versioning services, persona and answer APIs, tests |
 | `src/v8/persona-answer-api.ts` | Defines Persona-grounded answer request and response contracts with commit-pinned answer, trace, and optional provider trace data. | `zod`, API envelopes, persona/evidence contracts | `apps/api/src/routes/persona-answers.ts`, web answer page, contract tests |
 | `src/v8/persona-api.ts` | Defines persona snapshot seed, commit build, PersonaDocument build, restore, and audit response contracts. | `zod`, shared IDs/statuses, API/persona/source contracts | API persona/audit routes, web persona/audit pages, contract tests |

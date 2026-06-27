@@ -9,6 +9,7 @@
   "references": [
     { "path": "../../packages/ai" },
     { "path": "../../packages/contracts" },
+    { "path": "../../packages/db" },
     { "path": "../../packages/persona-core" }
   ]
 }

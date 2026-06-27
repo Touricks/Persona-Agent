@@ -10,6 +10,9 @@ export const queueOutboxTable = pgTable("queue_outbox", {
   payload: jsonb("payload").notNull(),
   status: text("status").notNull(),
   attempts: integer("attempts").notNull(),
+  lastErrorCode: text("last_error_code"),
+  lastErrorMessage: text("last_error_message"),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull()
 });

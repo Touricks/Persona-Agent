@@ -13,6 +13,8 @@ import { mountPersonaRoutes } from "./routes/persona.js";
 import { mountSourceRoutes } from "./routes/sources.js";
 import type { SourceRouteOptions } from "./routes/sources.js";
 import { mountWindowExtractionRoutes } from "./routes/window-extractions.js";
+import { readApiEnv } from "./env.js";
+import { getQueueReadinessProfile } from "./provider.js";
 
 export interface RestartContext {
   product: "Persona Agent";
@@ -48,11 +50,17 @@ export function getRestartContext(): RestartContext {
   };
 }
 
-export type ApiAppOptions = SourceRouteOptions;
+export interface QueueReadinessOptions {
+  queueReadiness?: () => Promise<unknown> | unknown;
+}
+
+export type ApiAppOptions = SourceRouteOptions & QueueReadinessOptions;
 
 export function mountApiRoutes(app: Hono, options: ApiAppOptions = {}): void {
   app.get("/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
   app.get("/api/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
+  app.get("/ready", async (c) => c.json(options.queueReadiness ? await options.queueReadiness() : defaultReadiness()));
+  app.get("/api/ready", async (c) => c.json(options.queueReadiness ? await options.queueReadiness() : defaultReadiness()));
   app.get("/v1/restart-context", (c) => c.json(getRestartContext()));
   mountV8RouteRegistry(app);
   mountSourceRoutes(app, options);
@@ -63,6 +71,16 @@ export function mountApiRoutes(app: Hono, options: ApiAppOptions = {}): void {
   mountPersonaRoutes(app);
   mountPersonaAnswerRoutes(app);
   mountAuditRoutes(app);
+}
+
+function defaultReadiness() {
+  return {
+    ok: true,
+    status: "v8-phase-0",
+    dependencies: {
+      redis: getQueueReadinessProfile(readApiEnv())
+    }
+  };
 }
 
 export function createApp(options: ApiAppOptions = {}) {

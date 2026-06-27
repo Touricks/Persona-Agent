@@ -47,6 +47,32 @@ export function createPostgresImportRepository(database: DatabaseRuntime): Impor
       return source;
     },
 
+    async saveNormalizedImportRows(input) {
+      const client = await database.pool.connect();
+      try {
+        await client.query("begin");
+        for (const message of input.timelineMessages) {
+          await insertTimelineMessage(client, message);
+        }
+        await insertImportQuality(client, input.importQualityReport);
+        await client.query(
+          `
+            update source_documents
+            set parse_status = $3,
+                merge_status = case when $3 = 'failed' then 'failed' else merge_status end
+            where workspace_id = $1 and id = $2
+          `,
+          [input.workspaceId, input.sourceDocumentId, input.importQualityReport.status]
+        );
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback");
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
     async getSourceDocument(workspaceId, sourceDocumentId) {
       const result = await database.pool.query<SourceDocumentQueryRow>(
         `
@@ -89,7 +115,8 @@ export function createPostgresImportRepository(database: DatabaseRuntime): Impor
     async listOutboxEntries(workspaceId, sourceDocumentId) {
       const result = await database.pool.query<QueueOutboxQueryRow>(
         `
-          select id, workspace_id, source_document_id, queue_name, job_id, payload, status, attempts, created_at, updated_at
+          select id, workspace_id, source_document_id, queue_name, job_id, payload, status, attempts,
+            last_error_code, last_error_message, published_at, created_at, updated_at
           from queue_outbox
           where workspace_id = $1 and source_document_id = $2
           order by created_at asc
@@ -185,9 +212,10 @@ async function insertOutbox(
   await client.query(
     `
       insert into queue_outbox (
-        id, workspace_id, source_document_id, queue_name, job_id, payload, status, attempts, created_at, updated_at
+        id, workspace_id, source_document_id, queue_name, job_id, payload, status, attempts,
+        last_error_code, last_error_message, published_at, created_at, updated_at
       )
-      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
       on conflict (id) do nothing
     `,
     [
@@ -199,6 +227,9 @@ async function insertOutbox(
       JSON.stringify(row.payload),
       row.status,
       row.attempts,
+      row.lastErrorCode ?? null,
+      row.lastErrorMessage ?? null,
+      row.publishedAt ?? null,
       row.createdAt,
       row.updatedAt
     ]
@@ -252,6 +283,9 @@ interface QueueOutboxQueryRow extends QueryResultRow {
   payload: QueueOutboxRow["payload"];
   status: string;
   attempts: number;
+  last_error_code: string | null;
+  last_error_message: string | null;
+  published_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -310,6 +344,9 @@ function mapOutboxRow(row: QueueOutboxQueryRow): QueueOutboxRow {
     payload: row.payload,
     status: row.status,
     attempts: row.attempts,
+    lastErrorCode: row.last_error_code,
+    lastErrorMessage: row.last_error_message,
+    publishedAt: row.published_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
