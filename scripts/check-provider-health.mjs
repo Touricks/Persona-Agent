@@ -31,6 +31,21 @@ function getProviderConfig() {
   };
 }
 
+function buildDiagnostics(config) {
+  return {
+    endpoint: config.baseUrl || null,
+    model: config.endpointId || null,
+    apiKey: config.apiKey ? "[redacted]" : null
+  };
+}
+
+function redactProviderMessage(value) {
+  if (!value) {
+    return undefined;
+  }
+  return value.length > 240 ? `${value.slice(0, 240)}...` : value;
+}
+
 function writeResult(result) {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
@@ -47,6 +62,7 @@ async function main() {
     writeResult({
       status: "provider-unavailable",
       reason: "missing-env",
+      ...buildDiagnostics(config),
       missing
     });
     process.exitCode = 1;
@@ -77,8 +93,9 @@ async function main() {
     writeResult({
       status: "provider-unavailable",
       reason: "http-error",
+      ...buildDiagnostics(config),
       httpStatus: response.status,
-      body: await response.text()
+      redactedError: redactProviderMessage(await response.text())
     });
     process.exitCode = 1;
     return;
@@ -87,15 +104,19 @@ async function main() {
   const body = await response.json();
   writeResult({
     status: "provider-healthy",
+    ...buildDiagnostics(config),
     responseId: typeof body.id === "string" ? body.id : undefined
   });
 }
 
 main().catch((error) => {
+  const config = getProviderConfig();
+  const isTimeout = error instanceof DOMException && error.name === "TimeoutError";
   writeResult({
     status: "provider-unavailable",
-    reason: "request-failed",
-    message: error instanceof Error ? error.message : String(error)
+    reason: isTimeout ? "timeout" : "request-failed",
+    ...buildDiagnostics(config),
+    message: redactProviderMessage(error instanceof Error ? error.message : String(error))
   });
   process.exitCode = 1;
 });

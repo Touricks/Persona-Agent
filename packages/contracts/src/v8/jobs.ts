@@ -237,7 +237,7 @@ export function createDeterministicJobId<QueueName extends JobQueueName>(
     }
     case "observation-validation": {
       const value = parsed as ObservationValidationJobPayload;
-      return `validate:${value.providerTraceId}`;
+      return `validate-${value.providerTraceId}`;
     }
     case "person-evidence-indexing": {
       const value = parsed as PersonEvidenceIndexingJobPayload;

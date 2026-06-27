@@ -30,6 +30,7 @@ export const routeRegistryEntries: RouteRegistryEntry[] = [
   { method: "POST", path: "/api/workspaces/{workspaceId}/evidence-windows/build", phase: "evidence", status: "mounted" },
   { method: "POST", path: "/api/workspaces/{workspaceId}/window-extractions", phase: "evidence", status: "mounted" },
   { method: "POST", path: "/api/workspaces/{workspaceId}/provider-traces", phase: "evidence", status: "mounted" },
+  { method: "GET", path: "/api/workspaces/{workspaceId}/provider-traces", phase: "evidence", status: "mounted" },
   { method: "POST", path: "/api/workspaces/{workspaceId}/observations/validate", phase: "evidence", status: "mounted" },
   {
     method: "POST",

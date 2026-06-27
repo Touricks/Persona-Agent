@@ -14,7 +14,7 @@ import { mountSourceRoutes } from "./routes/sources.js";
 import type { SourceRouteOptions } from "./routes/sources.js";
 import { mountWindowExtractionRoutes } from "./routes/window-extractions.js";
 import { readApiEnv } from "./env.js";
-import { getQueueReadinessProfile } from "./provider.js";
+import { getProviderReadinessProfile, getQueueReadinessProfile } from "./provider.js";
 
 export interface RestartContext {
   product: "Persona Agent";
@@ -74,11 +74,13 @@ export function mountApiRoutes(app: Hono, options: ApiAppOptions = {}): void {
 }
 
 function defaultReadiness() {
+  const env = readApiEnv();
   return {
     ok: true,
     status: "v8-phase-0",
     dependencies: {
-      redis: getQueueReadinessProfile(readApiEnv())
+      redis: getQueueReadinessProfile(env),
+      provider: getProviderReadinessProfile(env)
     }
   };
 }

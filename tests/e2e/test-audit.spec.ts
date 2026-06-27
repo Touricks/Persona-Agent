@@ -9,4 +9,10 @@ test("user can inspect v8 audit routes and contract surface", async ({ page }) =
   await expect(page.getByText("PersonaDocument")).toBeVisible();
   await expect(page.getByRole("cell", { name: "/api/workspaces/{workspaceId}/persona-commits/build" })).toBeVisible();
   await expect(page.getByText("Restore creates a new commit")).toBeVisible();
+  const providerTraceTable = page.getByRole("table", { name: "Provider trace audit" });
+  await expect(providerTraceTable).toBeVisible();
+  await expect(providerTraceTable.getByRole("columnheader", { name: "Parse" })).toBeVisible();
+  await expect(providerTraceTable.getByRole("columnheader", { name: "Raw Audit" })).toBeVisible();
+  await expect(providerTraceTable.getByRole("columnheader", { name: "Reason" })).toBeVisible();
+  await expect(page.getByText("TEXT_API_KEY")).toHaveCount(0);
 });

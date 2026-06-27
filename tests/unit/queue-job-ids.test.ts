@@ -54,6 +54,6 @@ describe("queue deterministic job ids", () => {
         policyVersion: "validation-v1",
         correlationId: "req_jobs"
       })
-    ).toBe("validate:trace_jobs");
+    ).toBe("validate-trace_jobs");
   });
 });

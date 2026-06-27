@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "valueObservations": {
+    "core_motivation": [
+      {
+        "claim": "Evidence first.",
+        "evidence": [
+          {
+            "messageId": "msg_provider_valid",
+            "quote": "Evidence first."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -22,14 +22,21 @@ export const providerTraceTable = pgTable("provider_traces", {
   provider: text("provider").notNull(),
   model: text("model").notNull(),
   requestId: text("request_id").notNull(),
+  providerResponseId: text("provider_response_id"),
   domain: text("domain").notNull(),
   schemaVersion: text("schema_version").notNull(),
+  policyVersion: text("policy_version"),
   evidenceWindowId: text("evidence_window_id").notNull(),
   requestBody: jsonb("request_body").notNull(),
-  rawOutput: jsonb("raw_output").notNull(),
+  rawOutput: jsonb("raw_output"),
   validationStatus: text("validation_status").notNull(),
+  traceStatus: text("trace_status").notNull().default("parsed"),
+  parseStatus: text("parse_status").notNull().default("schema_valid"),
+  rawOutputAuditStatus: text("raw_output_audit_status").notNull().default("raw_stored"),
+  redactedError: jsonb("redacted_error"),
   retryCount: integer("retry_count").notNull().default(0),
   tokenCost: integer("token_cost"),
+  latencyMs: integer("latency_ms"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull()
 });
 

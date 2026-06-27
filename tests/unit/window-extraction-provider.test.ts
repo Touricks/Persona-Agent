@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildWindowExtractionRequest,
   createResponsesProviderClient,
+  safeParseWindowExtractionOutput,
   parseWindowExtractionOutput
 } from "@persona-agent/ai";
-import type { CanonicalTimelineMessage, EvidenceWindow } from "@persona-agent/contracts";
+import type { AnalysisLens, CanonicalTimelineMessage, EvidenceWindow } from "@persona-agent/contracts";
 
 describe("Window extraction provider", () => {
   it("builds Responses API JSON schema requests and parses output text from response content", async () => {
@@ -56,7 +57,11 @@ describe("Window extraction provider", () => {
       schemaName: "core_window_output_v1",
       evidenceWindow: evidenceWindow(),
       timelineMessages: [timelineMessage()],
-      targetPersonId: "person_test"
+      analysisLens: analysisLens(),
+      targetPersonId: "person_test",
+      schemaVersion: "core_window_output_v1",
+      policyVersion: "provider_policy_v1",
+      correlationId: "req_provider"
     });
     const response = await client.createJsonResponse(request);
     const body = JSON.parse(String(captured.init?.body));
@@ -88,7 +93,63 @@ describe("Window extraction provider", () => {
       status: "ok"
     });
   });
+
+  it("includes lens, schema version, policy version, and correlation id in provider request text", () => {
+    const request = buildWindowExtractionRequest({
+      domain: "dialogue",
+      schemaName: "dialogue_window_output_v1",
+      evidenceWindow: evidenceWindow(),
+      timelineMessages: [timelineMessage()],
+      analysisLens: analysisLens(),
+      targetPersonId: "person_test",
+      schemaVersion: "dialogue_window_output_v1",
+      policyVersion: "provider_policy_v1",
+      correlationId: "req_provider"
+    });
+
+    const body = JSON.parse(request.inputText);
+    expect(body).toMatchObject({
+      domain: "dialogue",
+      targetPersonId: "person_test",
+      schemaVersion: "dialogue_window_output_v1",
+      policyVersion: "provider_policy_v1",
+      correlationId: "req_provider",
+      analysisLens: {
+        id: "lens_test",
+        purpose: "learn_self"
+      },
+      evidenceWindow: {
+        id: "win_test",
+        policyVersion: "window_policy_v1"
+      }
+    });
+  });
+
+  it("returns stable parse rejection details for malformed JSON", () => {
+    const result = safeParseWindowExtractionOutput({ domain: "core", outputText: "not json" });
+
+    expect(result).toMatchObject({
+      ok: false,
+      parseStatus: "parse_rejected",
+      rejectionReason: "malformed_json"
+    });
+  });
 });
+
+function analysisLens(): AnalysisLens {
+  return {
+    id: "lens_test",
+    workspaceId: "ws_test",
+    name: "Self lens",
+    purpose: "learn_self",
+    perspectivePersonId: "person_test",
+    targetPersonIds: ["person_test"],
+    contextPersonIds: [],
+    excludedPersonIds: [],
+    createdAt: "2026-06-27T00:00:00.000Z",
+    updatedAt: "2026-06-27T00:00:00.000Z"
+  };
+}
 
 function evidenceWindow(): EvidenceWindow {
   return {

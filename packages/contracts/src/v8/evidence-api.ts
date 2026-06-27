@@ -16,6 +16,10 @@ import {
   coreWindowOutputSchema,
   decisionWindowOutputSchema,
   dialogueWindowOutputSchema,
+  providerFailureStateSchema,
+  providerTraceAuditStatusSchema,
+  providerTraceParseStatusSchema,
+  providerTraceRuntimeStatusSchema,
   relationshipWindowOutputSchema,
   topicWindowOutputSchema
 } from "./provider.js";
@@ -131,8 +135,15 @@ export const providerTraceCreateRequestSchema = z
     requestBody: z.unknown(),
     rawOutput: z.unknown(),
     validationStatus: providerTraceValidationStatusSchema,
+    providerResponseId: z.string().min(1).optional(),
+    traceStatus: providerTraceRuntimeStatusSchema.optional(),
+    parseStatus: providerTraceParseStatusSchema.optional(),
+    rawOutputAuditStatus: providerTraceAuditStatusSchema.optional(),
+    policyVersion: z.string().min(1).optional(),
+    redactedError: providerFailureStateSchema.optional(),
     retryCount: z.number().int().nonnegative().optional(),
-    tokenCost: z.number().int().nonnegative().optional()
+    tokenCost: z.number().int().nonnegative().optional(),
+    latencyMs: z.number().int().nonnegative().optional()
   })
   .strict();
 
@@ -143,14 +154,44 @@ export const providerTraceRecordSchema = z
     provider: z.string().min(1),
     model: z.string().min(1),
     requestId: z.string().min(1),
+    providerResponseId: z.string().min(1).optional(),
     domain: personaDomainSchema,
     schemaVersion: z.string().min(1),
+    policyVersion: z.string().min(1).optional(),
     evidenceWindowId: evidenceWindowIdSchema,
     requestBody: z.unknown(),
     rawOutput: z.unknown(),
     validationStatus: providerTraceValidationStatusSchema,
+    traceStatus: providerTraceRuntimeStatusSchema,
+    parseStatus: providerTraceParseStatusSchema,
+    rawOutputAuditStatus: providerTraceAuditStatusSchema,
+    redactedError: providerFailureStateSchema.optional(),
     retryCount: z.number().int().nonnegative(),
     tokenCost: z.number().int().nonnegative().optional(),
+    latencyMs: z.number().int().nonnegative().optional(),
+    createdAt: z.string().datetime({ offset: true })
+  })
+  .strict();
+
+export const providerTraceAuditSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    workspaceId: z.string().min(1),
+    provider: z.string().min(1),
+    model: z.string().min(1),
+    requestId: z.string().min(1),
+    providerResponseId: z.string().min(1).optional(),
+    domain: personaDomainSchema,
+    schemaVersion: z.string().min(1),
+    policyVersion: z.string().min(1).optional(),
+    evidenceWindowId: evidenceWindowIdSchema,
+    traceStatus: providerTraceRuntimeStatusSchema,
+    parseStatus: providerTraceParseStatusSchema,
+    rawOutputAuditStatus: providerTraceAuditStatusSchema,
+    retryCount: z.number().int().nonnegative(),
+    tokenCost: z.number().int().nonnegative().optional(),
+    latencyMs: z.number().int().nonnegative().optional(),
+    redactedError: providerFailureStateSchema.optional(),
     createdAt: z.string().datetime({ offset: true })
   })
   .strict();
@@ -159,6 +200,14 @@ export const providerTraceCreateResponseSchema = apiSuccessResponseSchema.extend
   data: z
     .object({
       providerTrace: providerTraceRecordSchema
+    })
+    .strict()
+});
+
+export const providerTraceListResponseSchema = apiSuccessResponseSchema.extend({
+  data: z
+    .object({
+      providerTraces: z.array(providerTraceAuditSummarySchema)
     })
     .strict()
 });
@@ -172,3 +221,5 @@ export type ObservationValidationRequest = z.infer<typeof observationValidationR
 export type ObservationValidationResponse = z.infer<typeof observationValidationResponseSchema>;
 export type ProviderTraceCreateRequest = z.infer<typeof providerTraceCreateRequestSchema>;
 export type ProviderTraceCreateResponse = z.infer<typeof providerTraceCreateResponseSchema>;
+export type ProviderTraceAuditSummary = z.infer<typeof providerTraceAuditSummarySchema>;
+export type ProviderTraceListResponse = z.infer<typeof providerTraceListResponseSchema>;

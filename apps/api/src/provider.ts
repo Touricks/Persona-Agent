@@ -27,6 +27,14 @@ export interface QueueReadinessProfile {
   recoverability: "none" | "retry";
 }
 
+export interface ProviderReadinessProfile {
+  status: "provider-healthy" | "provider-unavailable";
+  endpoint: string | null;
+  model: string | null;
+  apiKey: "[redacted]" | null;
+  reason: string | null;
+}
+
 export function getProviderEnvironmentProfile(env: ApiEnv): ProviderEnvironmentProfile {
   if (!env.textBaseUrl || !env.textEndpointId || !env.textApiKey) {
     const missing = [
@@ -90,6 +98,17 @@ export function getQueueReadinessProfile(env: ApiEnv): QueueReadinessProfile {
     configured: Boolean(env.redisUrl),
     redactedUrl: redactRedisUrl(env.redisUrl),
     recoverability: env.redisUrl ? "none" : "retry"
+  };
+}
+
+export function getProviderReadinessProfile(env: ApiEnv): ProviderReadinessProfile {
+  const profile = getProviderEnvironmentProfile(env);
+  return {
+    status: profile.healthStatus === "healthy" ? "provider-healthy" : "provider-unavailable",
+    endpoint: profile.endpoint,
+    model: profile.model,
+    apiKey: profile.hasCredentials ? "[redacted]" : null,
+    reason: profile.reason
   };
 }
 

@@ -1,3 +1,10 @@
+import type {
+  ProviderFailureState,
+  ProviderTraceAuditStatus,
+  ProviderTraceParseStatus,
+  ProviderTraceRuntimeStatus
+} from "@persona-agent/contracts";
+
 export type ProviderTraceValidationStatus = "candidate" | "schema_valid" | "schema_invalid" | "validation_failed";
 
 export interface BuildProviderTraceRecordInput {
@@ -6,14 +13,21 @@ export interface BuildProviderTraceRecordInput {
   provider: string;
   model: string;
   requestId: string;
+  providerResponseId?: string;
   domain: string;
   schemaVersion: string;
+  policyVersion?: string;
   evidenceWindowId: string;
   requestBody: unknown;
   rawOutput: unknown;
   validationStatus: ProviderTraceValidationStatus;
+  traceStatus?: ProviderTraceRuntimeStatus;
+  parseStatus?: ProviderTraceParseStatus;
+  rawOutputAuditStatus?: ProviderTraceAuditStatus;
+  redactedError?: ProviderFailureState;
   retryCount?: number;
   tokenCost?: number;
+  latencyMs?: number;
   createdAt: string;
 }
 
@@ -23,14 +37,21 @@ export interface ProviderTraceRecord {
   provider: string;
   model: string;
   requestId: string;
+  providerResponseId?: string;
   domain: string;
   schemaVersion: string;
+  policyVersion?: string;
   evidenceWindowId: string;
   requestBody: unknown;
   rawOutput: unknown;
   validationStatus: ProviderTraceValidationStatus;
+  traceStatus: ProviderTraceRuntimeStatus;
+  parseStatus: ProviderTraceParseStatus;
+  rawOutputAuditStatus: ProviderTraceAuditStatus;
+  redactedError?: ProviderFailureState;
   retryCount: number;
   tokenCost?: number;
+  latencyMs?: number;
   createdAt: string;
 }
 
@@ -43,14 +64,22 @@ export function buildProviderTraceRecord(input: BuildProviderTraceRecordInput): 
     provider: input.provider,
     model: input.model,
     requestId: input.requestId,
+    ...(input.providerResponseId ? { providerResponseId: input.providerResponseId } : {}),
     domain: input.domain,
     schemaVersion: input.schemaVersion,
+    ...(input.policyVersion ? { policyVersion: input.policyVersion } : {}),
     evidenceWindowId: input.evidenceWindowId,
     requestBody: redactSensitiveValues(input.requestBody),
     rawOutput: input.rawOutput,
     validationStatus: input.validationStatus,
+    traceStatus: input.traceStatus ?? (input.validationStatus === "schema_valid" ? "parsed" : "rejected"),
+    parseStatus: input.parseStatus ?? (input.validationStatus === "schema_valid" ? "schema_valid" : "parse_rejected"),
+    rawOutputAuditStatus:
+      input.rawOutputAuditStatus ?? (input.validationStatus === "schema_valid" ? "raw_stored" : "raw_rejected"),
+    ...(input.redactedError ? { redactedError: redactSensitiveValues(input.redactedError) as ProviderFailureState } : {}),
     retryCount: input.retryCount ?? 0,
     ...(typeof input.tokenCost === "number" ? { tokenCost: input.tokenCost } : {}),
+    ...(typeof input.latencyMs === "number" ? { latencyMs: input.latencyMs } : {}),
     createdAt: input.createdAt
   };
 }

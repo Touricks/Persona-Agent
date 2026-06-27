@@ -1,11 +1,13 @@
 import { outboxPublishJobPayloadSchema } from "@persona-agent/contracts";
 import {
   createDatabase,
+  createPostgresEvidenceRepository,
   createPostgresImportRepository,
   createPostgresQueueOutboxRepository,
   runCoreMigrations,
   type DatabaseRuntime
 } from "@persona-agent/db";
+import { createResponsesProviderClient } from "@persona-agent/ai";
 import { readWorkerEnv } from "./env.js";
 import type { PersonaQueueName } from "./queues.js";
 import {
@@ -16,6 +18,15 @@ import {
   createImportNormalizationHandler,
   type ImportNormalizationDependencies
 } from "./jobs/import-normalization.js";
+import {
+  createWindowExtractionOrchestrationHandler,
+  createWindowExtractionRepositoryDependencies
+} from "./jobs/window-extraction-orchestration.js";
+import {
+  createObservationValidationHandler,
+  createObservationValidationRepositoryDependencies,
+  type ObservationValidationDependencies
+} from "./jobs/observation-validation.js";
 import {
   createPersonaDocumentBuildHandler,
   type PersonaDocumentBuildDependencies
@@ -39,6 +50,7 @@ export type WorkerJobHandlers = Partial<Record<PersonaQueueName, WorkerJobHandle
 export interface WorkerRuntimeDependencies {
   evidenceWindowBuild?: EvidenceWindowBuildDependencies;
   importNormalization?: ImportNormalizationDependencies;
+  observationValidation?: ObservationValidationDependencies;
   personaSnapshotBuild?: PersonaSnapshotBuildDependencies;
   personaDocumentBuild?: PersonaDocumentBuildDependencies;
 }
@@ -61,7 +73,9 @@ export function createDefaultWorkerHandlers(dependencies: WorkerRuntimeDependenc
       ? createImportNormalizationHandler(dependencies.importNormalization)
       : missingDependenciesHandler("import-normalization"),
     "window-extraction-orchestration": missingDependenciesHandler("window-extraction-orchestration"),
-    "observation-validation": missingDependenciesHandler("observation-validation"),
+    "observation-validation": dependencies.observationValidation
+      ? createObservationValidationHandler(dependencies.observationValidation)
+      : missingDependenciesHandler("observation-validation"),
     "person-evidence-indexing": missingDependenciesHandler("person-evidence-indexing"),
     "cross-window-aggregation": missingDependenciesHandler("cross-window-aggregation"),
     "persona-snapshot-build": dependencies.personaSnapshotBuild
@@ -93,29 +107,50 @@ export async function startWorker(): Promise<StartedWorkerRuntime> {
   await runCoreMigrations(database);
 
   const connection = redisConnectionOptions(env.redisUrl);
-  const importRepository = createPostgresImportRepository(database);
-  const queueOutboxRepository = createPostgresQueueOutboxRepository(database);
-  const queueRegistry = createQueueRuntimeRegistry({ connection });
+	  const importRepository = createPostgresImportRepository(database);
+	  const evidenceRepository = createPostgresEvidenceRepository(database);
+	  const queueOutboxRepository = createPostgresQueueOutboxRepository(database);
+	  const queueRegistry = createQueueRuntimeRegistry({ connection });
   const outboxPublisher = createOutboxPublisher({
     repository: queueOutboxRepository,
     queueRegistry
   });
-  const importNormalization = createImportNormalizationRepositoryDependencies({
-    importRepository,
-    now: () => new Date().toISOString()
-  });
-  const workerRegistry = createWorkerRuntimeRegistry({
-    connection,
-    queueNames: ["import-normalization", "outbox-publish"],
-    handlers: {
-      "import-normalization": createImportNormalizationHandler(importNormalization),
-      "outbox-publish": async (payload) => {
-        const parsed = outboxPublishJobPayloadSchema.parse(payload);
-        await outboxPublisher.publishOne(parsed.outboxId);
-      }
-    }
-  });
-  const queueEvents = createQueueEventsRuntime({ connection, queueNames: ["import-normalization", "outbox-publish"] });
+	  const importNormalization = createImportNormalizationRepositoryDependencies({
+	    importRepository,
+	    now: () => new Date().toISOString()
+	  });
+	  const providerRuntime = createProviderClientFromWorkerEnv(env);
+		  const windowExtraction = createWindowExtractionRepositoryDependencies({
+		    database,
+		    evidenceRepository,
+		    importRepository,
+		    queueRegistry,
+		    providerClient: providerRuntime.providerClient,
+		    providerModel: providerRuntime.providerModel,
+		    now: () => new Date().toISOString()
+		  });
+		  const observationValidation = createObservationValidationRepositoryDependencies({
+		    evidenceRepository,
+		    importRepository,
+		    now: () => new Date().toISOString()
+		  });
+		  const workerRegistry = createWorkerRuntimeRegistry({
+		    connection,
+		    queueNames: ["import-normalization", "outbox-publish", "window-extraction-orchestration", "observation-validation"],
+		    handlers: {
+		      "import-normalization": createImportNormalizationHandler(importNormalization),
+		      "outbox-publish": async (payload) => {
+		        const parsed = outboxPublishJobPayloadSchema.parse(payload);
+		        await outboxPublisher.publishOne(parsed.outboxId);
+		      },
+		      "window-extraction-orchestration": createWindowExtractionOrchestrationHandler(windowExtraction),
+		      "observation-validation": createObservationValidationHandler(observationValidation)
+		    }
+		  });
+		  const queueEvents = createQueueEventsRuntime({
+		    connection,
+		    queueNames: ["import-normalization", "outbox-publish", "window-extraction-orchestration", "observation-validation"]
+		  });
   const queues = listRegisteredQueues().join(", ");
   console.log(`Persona Agent v8 queue worker ready. Registered queues: ${queues}`);
 
@@ -125,14 +160,28 @@ export async function startWorker(): Promise<StartedWorkerRuntime> {
     workerRegistry,
     queueEvents,
     outboxPublisher,
-    shutdown() {
-      return shutdownQueueRuntime({
-        workers: workerRegistry,
-        queueEvents,
-        queues: queueRegistry,
-        db: database
-      });
-    }
+	    shutdown() {
+	      return shutdownQueueRuntime({
+	        workers: workerRegistry,
+	        queueEvents,
+	        queues: queueRegistry,
+	        db: database
+	      });
+	    }
+	  };
+	}
+
+function createProviderClientFromWorkerEnv(env: ReturnType<typeof readWorkerEnv>) {
+  if (!env.textBaseUrl || !env.textEndpointId || !env.textApiKey) {
+    throw new Error("provider-unavailable: missing TEXT_BASE_URL, TEXT_ENDPOINT_ID, or TEXT_API_KEY");
+  }
+  return {
+    providerModel: env.textEndpointId,
+    providerClient: createResponsesProviderClient({
+      baseUrl: env.textBaseUrl,
+      endpointId: env.textEndpointId,
+      apiKey: env.textApiKey
+    })
   };
 }
 

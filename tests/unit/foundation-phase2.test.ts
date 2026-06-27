@@ -29,6 +29,9 @@ describe("Phase 2 foundation", () => {
       providerAvailabilityResultSchema.parse({
         status: "provider-unavailable",
         reason: "missing-env",
+        endpoint: "https://ark.cn-beijing.volces.com/api/v3",
+        model: "ep_123",
+        apiKey: "[redacted]",
         missing: ["TEXT_API_KEY"]
       })
     ).toMatchObject({

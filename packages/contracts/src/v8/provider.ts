@@ -188,6 +188,25 @@ export const topicWindowOutputSchema = z
   })
   .strict();
 
+export const providerTraceRuntimeStatusSchema = z.enum(["parsed", "rejected", "failed"]);
+export const providerTraceParseStatusSchema = z.enum(["schema_valid", "parse_rejected", "provider_failed"]);
+export const providerTraceAuditStatusSchema = z.enum(["raw_stored", "raw_rejected", "error_only"]);
+export const providerRuntimeFailureCodeSchema = z.enum([
+  "provider_unavailable",
+  "provider_timeout",
+  "provider_unauthorized",
+  "provider_contract_invalid",
+  "provider_parse_rejected",
+  "provider_trace_persistence_failed"
+]);
+export const providerFailureStateSchema = z
+  .object({
+    code: providerRuntimeFailureCodeSchema,
+    message: z.string().min(1),
+    recoverability: z.enum(["none", "retry"])
+  })
+  .strict();
+
 export type ProviderWindowOutputStatus = z.infer<typeof providerWindowOutputStatusSchema>;
 export type IdentityFactField = z.infer<typeof identityFactFieldSchema>;
 export type CoreValueKey = z.infer<typeof coreValueKeySchema>;
@@ -200,3 +219,8 @@ export type DialogueWindowOutput = z.infer<typeof dialogueWindowOutputSchema>;
 export type DecisionWindowOutput = z.infer<typeof decisionWindowOutputSchema>;
 export type RelationshipWindowOutput = z.infer<typeof relationshipWindowOutputSchema>;
 export type TopicWindowOutput = z.infer<typeof topicWindowOutputSchema>;
+export type ProviderTraceRuntimeStatus = z.infer<typeof providerTraceRuntimeStatusSchema>;
+export type ProviderTraceParseStatus = z.infer<typeof providerTraceParseStatusSchema>;
+export type ProviderTraceAuditStatus = z.infer<typeof providerTraceAuditStatusSchema>;
+export type ProviderRuntimeFailureCode = z.infer<typeof providerRuntimeFailureCodeSchema>;
+export type ProviderFailureState = z.infer<typeof providerFailureStateSchema>;

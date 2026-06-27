@@ -116,7 +116,8 @@ describe("queue runtime contracts", () => {
     for (const queueName of expectedQueues) {
       const jobId = createDeterministicJobId(queueName, validPayloads[queueName]);
       expect(jobId).toBe(createDeterministicJobId(queueName, validPayloads[queueName]));
-      expect(jobId).toMatch(/^[a-z]+:/);
+      expect(jobId).toMatch(/^[a-z]+[-:]/);
+      expect(jobId).not.toContain(" ");
     }
   });
 });

@@ -3,6 +3,7 @@ export interface ResponsesProviderClientConfig {
   endpointId: string;
   apiKey: string;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 }
 
 export interface ResponsesJsonRequest {
@@ -20,6 +21,7 @@ export interface ResponsesJsonResult {
   rawResponse: unknown;
   requestBody: Record<string, unknown>;
   tokenCost?: number;
+  latencyMs?: number;
 }
 
 export interface ResponsesProviderClient {
@@ -27,7 +29,19 @@ export interface ResponsesProviderClient {
 }
 
 export class ResponsesProviderError extends Error {
-  readonly code = "responses_provider_error";
+  readonly code: string;
+  readonly recoverability: "none" | "retry";
+  readonly httpStatus?: number;
+
+  constructor(input: { code: string; message: string; recoverability: "none" | "retry"; httpStatus?: number }) {
+    super(input.message);
+    this.name = "ResponsesProviderError";
+    this.code = input.code;
+    this.recoverability = input.recoverability;
+    if (typeof input.httpStatus === "number") {
+      this.httpStatus = input.httpStatus;
+    }
+  }
 }
 
 export function createResponsesProviderClient(config: ResponsesProviderClientConfig): ResponsesProviderClient {
@@ -37,23 +51,39 @@ export function createResponsesProviderClient(config: ResponsesProviderClientCon
   return {
     async createJsonResponse(request: ResponsesJsonRequest): Promise<ResponsesJsonResult> {
       const requestBody = createRequestBody(config.endpointId, request);
-      const response = await fetchImpl(responsesUrl, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${config.apiKey}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(requestBody)
-      });
+      const startedAt = Date.now();
+      let response: Response;
+      try {
+        response = await fetchImpl(responsesUrl, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${config.apiKey}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(config.timeoutMs ?? 30_000)
+        });
+      } catch (error) {
+        throw classifyProviderTransportError(error);
+      }
 
       if (!response.ok) {
-        throw new ResponsesProviderError(`Responses API request failed with status ${response.status}.`);
+        throw new ResponsesProviderError({
+          code: response.status === 401 || response.status === 403 ? "provider_unauthorized" : "provider_unavailable",
+          message: `Responses API request failed with status ${response.status}.`,
+          recoverability: response.status >= 500 || response.status === 429 ? "retry" : "none",
+          httpStatus: response.status
+        });
       }
 
       const rawResponse = (await response.json()) as ResponsesApiObject;
       const outputText = extractOutputText(rawResponse);
       if (!outputText) {
-        throw new ResponsesProviderError("Responses API output did not contain output_text content.");
+        throw new ResponsesProviderError({
+          code: "provider_contract_invalid",
+          message: "Responses API output did not contain output_text content.",
+          recoverability: "none"
+        });
       }
 
       return {
@@ -62,10 +92,33 @@ export function createResponsesProviderClient(config: ResponsesProviderClientCon
         outputText,
         rawResponse,
         requestBody,
-        ...(typeof rawResponse.usage?.total_tokens === "number" ? { tokenCost: rawResponse.usage.total_tokens } : {})
+        ...(typeof rawResponse.usage?.total_tokens === "number" ? { tokenCost: rawResponse.usage.total_tokens } : {}),
+        latencyMs: Date.now() - startedAt
       };
     }
   };
+}
+
+function classifyProviderTransportError(error: unknown): ResponsesProviderError {
+  if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return new ResponsesProviderError({
+      code: "provider_timeout",
+      message: error.message || "Responses API request timed out.",
+      recoverability: "retry"
+    });
+  }
+  if (error instanceof Error) {
+    return new ResponsesProviderError({
+      code: "provider_unavailable",
+      message: error.message,
+      recoverability: "retry"
+    });
+  }
+  return new ResponsesProviderError({
+    code: "provider_unavailable",
+    message: String(error),
+    recoverability: "retry"
+  });
 }
 
 function createRequestBody(endpointId: string, request: ResponsesJsonRequest): Record<string, unknown> {

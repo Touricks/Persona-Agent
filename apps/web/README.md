@@ -11,7 +11,7 @@ Phase 0 status page, source import quality workflow, and binding/analysis-lens
 workflow built with Material UI, plus the `/test/evidence` audit workflow for
 window/provider/validation inspection, persona profile commit/document/restore
 workflow, evidence drawer trace view, correction message panel, Persona Answer
-workflow, and `/test` audit metadata view.
+workflow, and `/test` audit metadata plus provider trace audit view.
 
 ## Code Inventory
 
@@ -29,7 +29,7 @@ workflow, and `/test` audit metadata view.
 | `app/persona/[personId]/versions.tsx` | MUI version control panel for restoring the first loaded commit and surfacing restore status. | React, MUI, `@persona-agent/contracts` | `app/persona/[personId]/page.tsx` |
 | `app/providers.tsx` | Client-side MUI theme and CSS baseline provider. | React, MUI, `src/theme.ts` | `app/layout.tsx` |
 | `app/styles.css` | Global box sizing, body margin, text, and background styles. | CSS runtime | Next.js app router |
-| `app/test/page.tsx` | Client-side MUI audit metadata view that loads workspace route, contract-surface, and guardrail data from the audit API. | React, MUI, `@persona-agent/contracts` | Browser users, Playwright audit test |
+| `app/test/page.tsx` | Client-side MUI audit metadata view that loads workspace route, contract-surface, guardrail, and redacted provider trace summary data from real audit/provider-trace APIs. | React, MUI, `@persona-agent/contracts` | Browser users, Playwright audit test |
 | `app/test/evidence/page.tsx` | Client-side MUI audit workflow for building EvidenceWindows, parsing provider output, validating observations, and viewing EvidenceRefs through real API routes. | React, MUI, `@persona-agent/contracts`, `@persona-agent/ui` | Browser users, Playwright evidence audit test |
 | `next-env.d.ts` | Next.js generated TypeScript ambient declarations. | Next.js | TypeScript compiler |
 | `next.config.ts` | Next.js config, strict mode, workspace package transpilation, `.js` aliasing. | Next.js | Web build/dev server |

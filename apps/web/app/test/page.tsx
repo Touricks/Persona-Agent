@@ -17,13 +17,19 @@ import {
   TextField,
   Typography
 } from "@mui/material";
-import { personaAuditResponseSchema, type PersonaAuditResponse } from "@persona-agent/contracts";
+import {
+  personaAuditResponseSchema,
+  providerTraceListResponseSchema,
+  type PersonaAuditResponse,
+  type ProviderTraceAuditSummary
+} from "@persona-agent/contracts";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8787";
 
 export default function TestAuditPage() {
   const [workspaceId, setWorkspaceId] = useState("ws_test");
   const [audit, setAudit] = useState<PersonaAuditResponse["data"] | null>(null);
+  const [providerTraces, setProviderTraces] = useState<ProviderTraceAuditSummary[]>([]);
   const [state, setState] = useState<"empty" | "loading" | "ready" | "failed">("empty");
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -31,15 +37,25 @@ export default function TestAuditPage() {
     setState("loading");
     setErrorMessage("");
     try {
-      const response = await fetch(`${apiBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/audit`);
-      const json = await response.json();
-      if (!response.ok) {
-        throw new Error(json?.error?.message ?? "Audit request failed.");
+      const workspace = encodeURIComponent(workspaceId);
+      const [auditResponse, providerTraceResponse] = await Promise.all([
+        fetch(`${apiBaseUrl}/api/workspaces/${workspace}/audit`),
+        fetch(`${apiBaseUrl}/api/workspaces/${workspace}/provider-traces`)
+      ]);
+      const auditJson = await auditResponse.json();
+      const providerTraceJson = await providerTraceResponse.json();
+      if (!auditResponse.ok) {
+        throw new Error(auditJson?.error?.message ?? "Audit request failed.");
       }
-      setAudit(personaAuditResponseSchema.parse(json).data);
+      if (!providerTraceResponse.ok) {
+        throw new Error(providerTraceJson?.error?.message ?? "Provider trace request failed.");
+      }
+      setAudit(personaAuditResponseSchema.parse(auditJson).data);
+      setProviderTraces(providerTraceListResponseSchema.parse(providerTraceJson).data.providerTraces);
       setState("ready");
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Audit request failed.");
+      setProviderTraces([]);
       setState("failed");
     }
   }
@@ -106,6 +122,42 @@ export default function TestAuditPage() {
                   </Alert>
                 ))}
               </Stack>
+
+              <Typography component="h2" variant="h6">
+                Provider Traces
+              </Typography>
+              <Table aria-label="Provider trace audit" size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Request</TableCell>
+                    <TableCell>Model</TableCell>
+                    <TableCell>Domain</TableCell>
+                    <TableCell>Parse</TableCell>
+                    <TableCell>Raw Audit</TableCell>
+                    <TableCell>Retry</TableCell>
+                    <TableCell>Reason</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {providerTraces.length > 0 ? (
+                    providerTraces.map((trace) => (
+                      <TableRow key={trace.id}>
+                        <TableCell>{trace.requestId}</TableCell>
+                        <TableCell>{trace.model}</TableCell>
+                        <TableCell>{trace.domain}</TableCell>
+                        <TableCell>{trace.parseStatus}</TableCell>
+                        <TableCell>{trace.rawOutputAuditStatus}</TableCell>
+                        <TableCell>{trace.retryCount}</TableCell>
+                        <TableCell>{trace.redactedError?.message ?? "none"}</TableCell>
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={7}>No provider traces recorded for this workspace.</TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
             </Stack>
           </Paper>
         ) : null}
