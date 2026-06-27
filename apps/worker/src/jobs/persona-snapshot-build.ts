@@ -1,5 +1,6 @@
 import {
   personaSnapshotBuildJobPayloadSchema,
+  type PersonaDocument,
   type PersonaHead,
   type PersonaPipelineManifest,
   type PersonaRepositoryCommit,
@@ -7,7 +8,7 @@ import {
   type PersonaSnapshotBuildJobPayload,
   type PersonaSourceManifest
 } from "@persona-agent/contracts";
-import { createPersonaCommit, type PersonaSnapshotSeed } from "@persona-agent/persona-core";
+import { assemblePersonaDocument, createPersonaCommit, type PersonaSnapshotSeed } from "@persona-agent/persona-core";
 
 export interface PersonaSnapshotBuildDependencies {
   loadCurrentHead(payload: PersonaSnapshotBuildJobPayload): Promise<PersonaHead>;
@@ -18,6 +19,7 @@ export interface PersonaSnapshotBuildDependencies {
   savePersonaCommit(result: {
     commit: PersonaRepositoryCommit;
     snapshots: PersonaSnapshot[];
+    documents: PersonaDocument[];
     head: PersonaHead;
   }): Promise<void>;
   now(): string;
@@ -26,6 +28,7 @@ export interface PersonaSnapshotBuildDependencies {
 export interface PersonaSnapshotBuildResult {
   commit: PersonaRepositoryCommit;
   snapshots: PersonaSnapshot[];
+  documents: PersonaDocument[];
   head: PersonaHead;
 }
 
@@ -61,13 +64,18 @@ export async function runPersonaSnapshotBuildJob(
     throw result.error;
   }
 
+  const documents = result.snapshots.map((snapshot) =>
+    assemblePersonaDocument({ commit: result.commit, snapshot, generatedAt: result.commit.createdAt })
+  );
+
   await dependencies.savePersonaCommit({
     commit: result.commit,
     snapshots: result.snapshots,
+    documents,
     head: result.head
   });
 
-  return result;
+  return { ...result, documents };
 }
 
 export function createPersonaSnapshotBuildHandler(dependencies: PersonaSnapshotBuildDependencies) {

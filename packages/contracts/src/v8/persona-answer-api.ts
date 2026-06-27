@@ -1,13 +1,15 @@
 import { z } from "zod";
 
+import { personIdSchema, personaRepositoryCommitIdSchema } from "../shared/ids.js";
 import { answerModeSchema } from "../shared/statuses.js";
 import { apiSuccessResponseSchema } from "./api.js";
 import { providerTraceRecordSchema } from "./evidence-api.js";
-import { answerTraceSchema, personaAnswerSchema, personaDocumentSchema } from "./persona.js";
+import { answerTraceSchema, personaAnswerSchema } from "./persona.js";
 
 export const personaAnswerRequestSchema = z
   .object({
-    personaDocument: personaDocumentSchema,
+    personId: personIdSchema,
+    personaCommitId: personaRepositoryCommitIdSchema.optional(),
     question: z.string().min(1),
     requestedMode: answerModeSchema.optional(),
     policyVersion: z.string().min(1).optional()

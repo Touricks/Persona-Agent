@@ -21,8 +21,7 @@ import {
   personaAnswerResponseSchema,
   type AnswerMode,
   type PersonaAnswer,
-  type AnswerTrace,
-  type PersonaDocument
+  type AnswerTrace
 } from "@persona-agent/contracts";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8787";
@@ -30,7 +29,6 @@ const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:878
 export default function PersonaAnswerPage() {
   const params = useParams<{ personId: string }>();
   const [workspaceId, setWorkspaceId] = useState("ws_test");
-  const [personaDocumentJson, setPersonaDocumentJson] = useState("");
   const [question, setQuestion] = useState("");
   const [requestedMode, setRequestedMode] = useState<AnswerMode>("direct");
   const [selectedCommitId, setSelectedCommitId] = useState("");
@@ -46,13 +44,12 @@ export default function PersonaAnswerPage() {
     setTrace(undefined);
 
     try {
-      const personaDocument = parsePersonaDocument(personaDocumentJson);
-      setSelectedCommitId(personaDocument.personaCommitId);
       const response = await fetch(`${apiBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/persona-answers`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          personaDocument,
+          personId: params.personId,
+          ...(selectedCommitId.trim() ? { personaCommitId: selectedCommitId.trim() } : {}),
           question,
           requestedMode,
           policyVersion: "answer-policy-v1"
@@ -91,18 +88,22 @@ export default function PersonaAnswerPage() {
               <TextField label="Person" slotProps={{ input: { readOnly: true } }} value={params.personId} />
               <FormControl>
                 <InputLabel id="persona-commit-label">Persona commit</InputLabel>
-                <Select label="Persona commit" labelId="persona-commit-label" value={selectedCommitId || "pending"}>
-                  <MenuItem value={selectedCommitId || "pending"}>{selectedCommitId || "pending"}</MenuItem>
+                <Select
+                  label="Persona commit"
+                  labelId="persona-commit-label"
+                  onChange={(event) => setSelectedCommitId(event.target.value === "active" ? "" : event.target.value)}
+                  value={selectedCommitId || "active"}
+                >
+                  <MenuItem value="active">Active head</MenuItem>
+                  {selectedCommitId ? <MenuItem value={selectedCommitId}>{selectedCommitId}</MenuItem> : null}
                 </Select>
               </FormControl>
             </Box>
 
             <TextField
-              label="Persona document JSON"
-              minRows={12}
-              multiline
-              onChange={(event) => setPersonaDocumentJson(event.target.value)}
-              value={personaDocumentJson}
+              label="Persona commit id"
+              onChange={(event) => setSelectedCommitId(event.target.value === "active" ? "" : event.target.value)}
+              value={selectedCommitId}
             />
             <TextField label="Question" onChange={(event) => setQuestion(event.target.value)} value={question} />
             <FormControl>
@@ -120,7 +121,7 @@ export default function PersonaAnswerPage() {
               </Select>
             </FormControl>
 
-            <Button disabled={status === "loading" || !question.trim() || !personaDocumentJson.trim()} onClick={generateAnswer} variant="contained">
+            <Button disabled={status === "loading" || !question.trim()} onClick={generateAnswer} variant="contained">
               Generate Answer
             </Button>
             {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}
@@ -131,8 +132,4 @@ export default function PersonaAnswerPage() {
       </Stack>
     </Container>
   );
-}
-
-function parsePersonaDocument(value: string): PersonaDocument {
-  return JSON.parse(value) as PersonaDocument;
 }

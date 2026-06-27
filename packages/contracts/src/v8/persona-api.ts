@@ -8,9 +8,9 @@ import {
   decisionProfileSchema,
   dialogueProfileSchema,
   evidenceGapSchema,
+  personaDocumentSchema,
   personaHeadSchema,
   personaPipelineManifestSchema,
-  personaDocumentSchema,
   personaRepositoryCommitSchema,
   personaSnapshotSchema,
   personaSourceManifestSchema,
@@ -55,12 +55,21 @@ export const personaCommitBuildResponseSchema = apiSuccessResponseSchema.extend(
     .object({
       commit: personaRepositoryCommitSchema,
       snapshots: z.array(personaSnapshotSchema),
-      head: personaHeadSchema
+      head: personaHeadSchema,
+      documents: z.array(personaDocumentSchema).optional()
     })
     .strict()
 });
 
-export const personaDocumentBuildRequestSchema = z
+export const personaDocumentSelectorRequestSchema = z
+  .object({
+    personId: personIdSchema,
+    personaCommitId: personaRepositoryCommitIdSchema.optional(),
+    generatedAt: isoDateTimeStringSchema.optional()
+  })
+  .strict();
+
+export const personaDocumentLegacyBuildRequestSchema = z
   .object({
     commit: personaRepositoryCommitSchema,
     snapshot: personaSnapshotSchema,
@@ -68,15 +77,31 @@ export const personaDocumentBuildRequestSchema = z
   })
   .strict();
 
+export const personaDocumentBuildRequestSchema = z.union([
+  personaDocumentSelectorRequestSchema,
+  personaDocumentLegacyBuildRequestSchema
+]);
+
 export const personaDocumentBuildResponseSchema = apiSuccessResponseSchema.extend({
   data: z
     .object({
       personaDocument: personaDocumentSchema
+      ,
+      commit: personaRepositoryCommitSchema.optional(),
+      headResolved: z.boolean().optional()
     })
     .strict()
 });
 
-export const personaRestoreRequestSchema = z
+export const personaRestoreSelectorRequestSchema = z
+  .object({
+    targetCommitId: personaRepositoryCommitIdSchema,
+    restoreReason: z.string().min(1).optional(),
+    restoredAt: isoDateTimeStringSchema.optional()
+  })
+  .strict();
+
+export const personaRestoreLegacyRequestSchema = z
   .object({
     currentCommit: personaRepositoryCommitSchema,
     currentHead: personaHeadSchema,
@@ -86,7 +111,17 @@ export const personaRestoreRequestSchema = z
   })
   .strict();
 
+export const personaRestoreRequestSchema = z.union([personaRestoreSelectorRequestSchema, personaRestoreLegacyRequestSchema]);
+
 export const personaRestoreResponseSchema = personaCommitBuildResponseSchema;
+
+export const personaCommitAuditResponseSchema = apiSuccessResponseSchema.extend({
+  data: z
+    .object({
+      commits: z.array(personaRepositoryCommitSchema)
+    })
+    .strict()
+});
 
 export const personaAuditResponseSchema = apiSuccessResponseSchema.extend({
   data: z
@@ -94,7 +129,8 @@ export const personaAuditResponseSchema = apiSuccessResponseSchema.extend({
       workspaceId: z.string().min(1),
       routes: z.array(z.string().min(1)),
       contractSurface: z.array(z.string().min(1)),
-      guardrails: z.array(z.string().min(1))
+      guardrails: z.array(z.string().min(1)),
+      commits: z.array(personaRepositoryCommitSchema).optional()
     })
     .strict()
 });
@@ -106,4 +142,5 @@ export type PersonaDocumentBuildRequest = z.infer<typeof personaDocumentBuildReq
 export type PersonaDocumentBuildResponse = z.infer<typeof personaDocumentBuildResponseSchema>;
 export type PersonaRestoreRequest = z.infer<typeof personaRestoreRequestSchema>;
 export type PersonaRestoreResponse = z.infer<typeof personaRestoreResponseSchema>;
+export type PersonaCommitAuditResponse = z.infer<typeof personaCommitAuditResponseSchema>;
 export type PersonaAuditResponse = z.infer<typeof personaAuditResponseSchema>;

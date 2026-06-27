@@ -1,17 +1,11 @@
 import {
   personaDocumentBuildJobPayloadSchema,
   type PersonaDocument,
-  type PersonaDocumentBuildJobPayload,
-  type PersonaRepositoryCommit,
-  type PersonaSnapshot
+  type PersonaDocumentBuildJobPayload
 } from "@persona-agent/contracts";
-import { assemblePersonaDocument } from "@persona-agent/persona-core";
 
 export interface PersonaDocumentBuildDependencies {
-  loadCommit(payload: PersonaDocumentBuildJobPayload): Promise<PersonaRepositoryCommit>;
-  loadSnapshot(payload: PersonaDocumentBuildJobPayload): Promise<PersonaSnapshot>;
-  savePersonaDocument(document: PersonaDocument): Promise<void>;
-  now(): string;
+  loadPersonaDocument(payload: PersonaDocumentBuildJobPayload): Promise<PersonaDocument | null>;
 }
 
 export async function runPersonaDocumentBuildJob(
@@ -19,24 +13,11 @@ export async function runPersonaDocumentBuildJob(
   dependencies: PersonaDocumentBuildDependencies
 ): Promise<PersonaDocument> {
   const parsedPayload = personaDocumentBuildJobPayloadSchema.parse(payload);
-  const [commit, snapshot] = await Promise.all([
-    dependencies.loadCommit(parsedPayload),
-    dependencies.loadSnapshot(parsedPayload)
-  ]);
-
-  if (commit.id !== parsedPayload.personaCommitId) {
-    throw new Error(`Commit ${parsedPayload.personaCommitId} is required for persona document build.`);
-  }
-  if (snapshot.personId !== parsedPayload.personId) {
-    throw new Error(`Snapshot for ${parsedPayload.personId} is required for persona document build.`);
+  const document = await dependencies.loadPersonaDocument(parsedPayload);
+  if (!document) {
+    throw new Error(`Persisted PersonaDocument ${parsedPayload.personaCommitId}/${parsedPayload.personId} was not found.`);
   }
 
-  const document = assemblePersonaDocument({
-    commit,
-    snapshot,
-    generatedAt: dependencies.now()
-  });
-  await dependencies.savePersonaDocument(document);
   return document;
 }
 

@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 test("user can create version history and restore a previous persona commit", async ({ page }) => {
+  const workspaceId = `ws_e2e-version-${Date.now().toString(36)}`;
   await page.goto("/persona/person_test");
 
+  await page.getByLabel("Workspace").fill(workspaceId);
   await page.getByLabel("Commit request JSON").fill(JSON.stringify(commitRequest("Initial evidence preference.", "2026-06-27T06:10:00.000Z"), null, 2));
   await page.getByRole("button", { name: "Build Commit" }).click();
   await expect(page.locator("p").filter({ hasText: "Initial evidence preference." })).toBeVisible();

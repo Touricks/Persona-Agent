@@ -39,6 +39,12 @@ export const routeRegistryEntries: RouteRegistryEntry[] = [
     status: "mounted"
   },
   {
+    method: "GET",
+    path: "/api/workspaces/{workspaceId}/persona-commits",
+    phase: "versioning",
+    status: "mounted"
+  },
+  {
     method: "POST",
     path: "/api/workspaces/{workspaceId}/persona-commits/restore",
     phase: "versioning",

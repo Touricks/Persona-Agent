@@ -42,7 +42,7 @@ export function createPersonaCommit(input: CreatePersonaCommitInput): CreatePers
   try {
     const commitNumber = (input.parentCommit?.commitNumber ?? 0) + 1;
     const affectedPersonIds = input.snapshotSeeds.map((seed) => seed.personId).sort((left, right) => left.localeCompare(right));
-    const changeSummary = buildChangeSummary(input.snapshotSeeds);
+    const changeSummary = buildChangeSummary(input.snapshotSeeds, input.trigger);
     const commitHash = buildCommitHash({
       workspaceId: input.workspaceId,
       ...(input.parentCommit ? { parentCommitId: input.parentCommit.id } : {}),
@@ -99,9 +99,20 @@ export function createPersonaCommit(input: CreatePersonaCommitInput): CreatePers
   }
 }
 
-function buildChangeSummary(snapshotSeeds: PersonaSnapshotSeed[]): PersonaChangeSummary {
+function buildChangeSummary(snapshotSeeds: PersonaSnapshotSeed[], trigger: PersonaRepositoryCommit["trigger"]): PersonaChangeSummary {
+  const changedPersonIds = snapshotSeeds.map((seed) => seed.personId).sort((left, right) => left.localeCompare(right));
+  if (trigger === "no_change") {
+    return {
+      changedPersonIds,
+      addedPatternCount: 0,
+      disabledPatternCount: 0,
+      changedIdentityFactCount: 0,
+      evidenceGapCount: 0
+    };
+  }
+
   return {
-    changedPersonIds: snapshotSeeds.map((seed) => seed.personId).sort((left, right) => left.localeCompare(right)),
+    changedPersonIds,
     addedPatternCount: snapshotSeeds.reduce((count, seed) => count + countPatterns(seed), 0),
     disabledPatternCount: 0,
     changedIdentityFactCount: snapshotSeeds.reduce((count, seed) => count + seed.coreProfile.identityFacts.length, 0),

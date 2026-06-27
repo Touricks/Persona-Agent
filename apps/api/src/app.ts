@@ -9,7 +9,8 @@ import { mountIdentityRoutes } from "./routes/identity.js";
 import { mountV8RouteRegistry } from "./routes/index.js";
 import { mountObservationRoutes } from "./routes/observations.js";
 import { mountPersonaAnswerRoutes } from "./routes/persona-answers.js";
-import { mountPersonaRoutes } from "./routes/persona.js";
+import { createDefaultPersonaDependencies, mountPersonaRoutes } from "./routes/persona.js";
+import type { PersonaRouteOptions } from "./routes/persona.js";
 import { mountSourceRoutes } from "./routes/sources.js";
 import type { SourceRouteOptions } from "./routes/sources.js";
 import { mountWindowExtractionRoutes } from "./routes/window-extractions.js";
@@ -54,7 +55,7 @@ export interface QueueReadinessOptions {
   queueReadiness?: () => Promise<unknown> | unknown;
 }
 
-export type ApiAppOptions = SourceRouteOptions & QueueReadinessOptions;
+export type ApiAppOptions = SourceRouteOptions & QueueReadinessOptions & PersonaRouteOptions;
 
 export function mountApiRoutes(app: Hono, options: ApiAppOptions = {}): void {
   app.get("/health", (c) => c.json({ ok: true, status: "v8-phase-0" }));
@@ -68,9 +69,10 @@ export function mountApiRoutes(app: Hono, options: ApiAppOptions = {}): void {
   mountEvidenceWindowRoutes(app);
   mountWindowExtractionRoutes(app);
   mountObservationRoutes(app);
-  mountPersonaRoutes(app);
-  mountPersonaAnswerRoutes(app);
-  mountAuditRoutes(app);
+  const persona = options.persona ?? createDefaultPersonaDependencies();
+  mountPersonaRoutes(app, { persona });
+  mountPersonaAnswerRoutes(app, { persona });
+  mountAuditRoutes(app, { persona });
 }
 
 function defaultReadiness() {

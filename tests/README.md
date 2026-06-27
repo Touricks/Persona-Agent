@@ -28,6 +28,7 @@ roadmap package.
 - `tests/unit/persona-answer-provider.test.ts`: Persona-grounded Responses API request shape, strict provider output parsing, and answer trace redaction.
 - `tests/unit/evidence-worker-jobs.test.ts`: Evidence worker job functions for window build, extraction orchestration, validation, indexing, and aggregation.
 - `tests/unit/persona-worker-jobs.test.ts`: Persona snapshot and document worker job functions through public job dependencies.
+- `tests/unit/persona-commit-hash.test.ts`: Commit hash reproducibility when volatile timestamps differ.
 - `tests/unit/answer-evaluation-job.test.ts`: Answer commit coverage evaluation against answer and trace commit ids.
 - `tests/unit/persona-db-schema.test.ts`: Persona commit/read-model table names and persona repository registration.
 - `tests/unit/answer-db-schema.test.ts`: PersonaAnswer, AnswerTrace, answer EvidenceGap table names, and answer repository registration.
@@ -42,16 +43,23 @@ roadmap package.
 - `tests/contract/import-api.contract.test.ts`: Source import API contract for Feishu input, canonical timeline, import quality report, and suggested speaker bindings.
 - `tests/contract/identity-api.contract.test.ts`: People, speaker binding, analysis lens, and correction canonical-message API contracts.
 - `tests/contract/evidence-api.contract.test.ts`: Evidence-window build, provider-output parse, provider-trace redaction, and observation-validation API contracts.
-- `tests/contract/persona-api.contract.test.ts`: Persona commit, document, restore, and audit API response contracts.
-- `tests/contract/persona-answer.contract.test.ts`: PersonaAnswer and AnswerTrace commit pinning, mode, retrieval ids, evidence gaps, and policy version contracts.
-- `tests/contract/p0-boundary-response.contract.test.ts`: Persona Answer API success envelope and P0 boundary response shape.
+- `tests/contract/persona-api.contract.test.ts`: Persona commit, document, restore, audit, and stable missing-read error API contracts.
+- `tests/contract/persona-read-model.contract.test.ts`: PersonaDocument and restore selector request contracts.
+- `tests/contract/persona-commit-runtime.contract.test.ts`: Persona commit build runtime request contract coverage.
+- `tests/contract/persona-audit.contract.test.ts`: Persona commit audit response redaction and manifest contract coverage.
+- `tests/contract/persona-answer.contract.test.ts`: PersonaAnswer, AnswerTrace, and persisted answer selector contracts.
+- `tests/contract/p0-boundary-response.contract.test.ts`: Persona Answer API success envelope and P0 boundary response shape through a persisted PersonaDocument selector.
 - `tests/integration/import-binding-flow.test.ts`: Source import and binding flow from Feishu text through quality report, suggested bindings, and extraction gate.
 - `tests/integration/db-import-foundation.test.ts`: Postgres ping, core import migration smoke, DB-backed source import persistence/readback, duplicate import idempotency, queue outbox row creation, and unavailable DB error mapping.
 - `tests/integration/evidence-records.test.ts`: CandidateObservation to ObservationRecord, EvidenceRef, and PersonEvidenceIndex flow.
 - `tests/integration/provider-trace.test.ts`: Provider trace redaction and storage-row shape.
-- `tests/integration/persona-commit-atomicity.test.ts`: Atomic commit behavior and PersonaHead stability on snapshot failure.
-- `tests/integration/persona-document-read.test.ts`: PersonaDocument reproducibility from an explicit commit and snapshot.
-- `tests/integration/persona-restore.test.ts`: Restore commit creation without mutating historical commits.
+- `tests/integration/persona-commit-migration.test.ts`: Persona commit/read-model table and index migration smoke coverage.
+- `tests/integration/persona-commit-atomicity.test.ts`: Atomic commit behavior, persisted documents, and PersonaHead stability when document coverage is incomplete.
+- `tests/integration/persona-commit-monotonicity.test.ts`: Monotonic commit number behavior from persisted head state.
+- `tests/integration/persona-document-read.test.ts`: PersonaDocument reproducibility from persisted explicit commit reads and active-head resolution.
+- `tests/integration/persona-restore.test.ts`: Restore commit creation without mutating historical commits plus missing/cross-workspace target rejection.
+- `tests/integration/persona-no-change-commit.test.ts`: Explicit no-change commit persistence and auditability.
+- `tests/integration/persona-commit-history.test.ts`: Ordered commit history listing with manifests and snapshot refs.
 - `tests/integration/persona-correction-commit.test.ts`: Correction-as-canonical-message flow into a new user correction commit.
 - `tests/integration/persona-answer-reproducibility.test.ts`: Persona Answer and AnswerTrace reproducibility for a fixed persona commit after head movement.
 - `tests/e2e/import-quality.spec.ts`: Browser-level Import Quality page test against the real local API route.

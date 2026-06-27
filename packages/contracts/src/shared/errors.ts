@@ -10,6 +10,12 @@ export const errorCodes = [
   "schema_validation_failed",
   "evidence_validation_failed",
   "commit_failed",
+  "head_conflict",
+  "invalid_reference",
+  "persona_head_not_found",
+  "persona_document_not_found",
+  "retryable_conflict",
+  "runtime_not_ready",
   "boundary_violation"
 ] as const;
 

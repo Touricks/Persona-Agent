@@ -12,24 +12,36 @@ import { buildPersonaAnswerRecords, retrievePersonaAnswerEvidence } from "@perso
 import { readApiEnv } from "../env.js";
 import { parseJson } from "../middleware/validation.js";
 import { createProviderConfigFromApiEnv, getProviderEnvironmentProfile } from "../provider.js";
+import { createDefaultPersonaDependencies, type PersonaRouteOptions } from "./persona.js";
 
 const defaultAnswerPolicyVersion = "answer-policy-v1";
 
-export function mountPersonaAnswerRoutes(app: Hono): void {
+export function mountPersonaAnswerRoutes(app: Hono, options: PersonaRouteOptions = {}): void {
+  const dependencies = options.persona ?? createDefaultPersonaDependencies();
+
   app.post("/api/workspaces/:workspaceId/persona-answers", async (c) => {
     const parsed = await parseJson(c, personaAnswerRequestSchema);
     if (!parsed.ok) {
       return parsed.response;
     }
 
+    await dependencies.ensureReady?.();
+    const workspaceId = c.req.param("workspaceId");
+    const personaDocument = parsed.data.personaCommitId
+      ? await dependencies.personaRepository.getDocument(workspaceId, parsed.data.personId, parsed.data.personaCommitId)
+      : await dependencies.personaRepository.getActiveDocument(workspaceId, parsed.data.personId);
+    if (!personaDocument) {
+      return personaDocumentUnavailable(c, parsed.data.personaCommitId ? "Requested PersonaDocument was not found." : "No active PersonaDocument exists for this person.");
+    }
+
     const generatedAt = new Date().toISOString();
     const policyVersion = parsed.data.policyVersion ?? defaultAnswerPolicyVersion;
     const retrieval = retrievePersonaAnswerEvidence({
-      personaDocument: parsed.data.personaDocument,
+      personaDocument,
       question: parsed.data.question
     });
     const initialRecords = buildPersonaAnswerRecords({
-      personaDocument: parsed.data.personaDocument,
+      personaDocument,
       question: parsed.data.question,
       answer: "No answer is available from the selected commit because no evidence was retrieved.",
       ...(parsed.data.requestedMode ? { requestedMode: parsed.data.requestedMode } : {}),
@@ -62,7 +74,7 @@ export function mountPersonaAnswerRoutes(app: Hono): void {
       apiKey: providerConfig.apiKey
     });
     const providerRequest = buildPersonaGroundedAnswerRequest({
-      personaDocument: parsed.data.personaDocument,
+      personaDocument,
       question: parsed.data.question,
       mode: initialRecords.answer.mode,
       retrievedPatternIds: initialRecords.trace.retrievedPatternIds,
@@ -74,7 +86,7 @@ export function mountPersonaAnswerRoutes(app: Hono): void {
     const providerResult = await runPersonaGroundedAnswerProvider({ client, request: providerRequest });
     const providerOutput = parsePersonaGroundedAnswerOutput(providerResult.outputText);
     const finalRecords = buildPersonaAnswerRecords({
-      personaDocument: parsed.data.personaDocument,
+      personaDocument,
       question: parsed.data.question,
       answer: providerOutput.answer,
       requestedMode: initialRecords.answer.mode,
@@ -99,6 +111,20 @@ export function mountPersonaAnswerRoutes(app: Hono): void {
       })
     );
   });
+}
+
+function personaDocumentUnavailable(c: Context, message: string) {
+  return c.json(
+    apiErrorResponseSchema.parse({
+      error: {
+        code: "persona_document_not_found",
+        message,
+        recoverability: "revise_input",
+        details: []
+      }
+    }),
+    404
+  );
 }
 
 function providerUnavailable(c: Context, reason: string) {

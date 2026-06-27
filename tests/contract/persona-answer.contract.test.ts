@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { answerTraceSchema, personaAnswerSchema } from "@persona-agent/contracts";
+import { answerTraceSchema, personaAnswerRequestSchema, personaAnswerSchema } from "@persona-agent/contracts";
 
 const generatedAt = "2026-06-27T07:00:00.000Z";
 
@@ -55,6 +55,28 @@ describe("PersonaAnswer and AnswerTrace contracts", () => {
         answer: "No pinned commit.",
         mode: "direct",
         generatedAt
+      }).success
+    ).toBe(false);
+  });
+
+  it("accepts persisted document selectors and rejects caller-supplied PersonaDocument truth", () => {
+    expect(
+      personaAnswerRequestSchema.parse({
+        personId: "person_contract",
+        personaCommitId: "commit_contract",
+        question: "What should I infer?",
+        requestedMode: "direct",
+        policyVersion: "answer-policy-v1"
+      })
+    ).toMatchObject({
+      personId: "person_contract",
+      personaCommitId: "commit_contract"
+    });
+
+    expect(
+      personaAnswerRequestSchema.safeParse({
+        personaDocument: {},
+        question: "What should I infer?"
       }).success
     ).toBe(false);
   });

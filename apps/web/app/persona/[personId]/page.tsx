@@ -82,10 +82,7 @@ export default function PersonaPage() {
       }
 
       const response = await postJson(`/api/workspaces/${workspaceId}/persona-commits/restore`, {
-        currentCommit: latest.commit,
-        currentHead: latest.head,
-        targetCommit: first.commit,
-        targetSnapshots: first.snapshots,
+        targetCommitId: first.commit.id,
         restoredAt: new Date().toISOString()
       });
       const restored = personaRestoreResponseSchema.parse(response).data;
@@ -102,13 +99,9 @@ export default function PersonaPage() {
   }
 
   async function buildPersonaDocumentFrom(build: CommitBuildData) {
-    const snapshot = build.snapshots.find((candidate) => candidate.personId === personId) ?? build.snapshots[0];
-    if (!snapshot) {
-      throw new Error(`Commit ${build.commit.id} has no snapshot for ${personId}.`);
-    }
     const response = await postJson(`/api/workspaces/${workspaceId}/persona-documents/build`, {
-      commit: build.commit,
-      snapshot,
+      personId,
+      personaCommitId: build.commit.id,
       generatedAt: new Date().toISOString()
     });
     const document = personaDocumentBuildResponseSchema.parse(response).data.personaDocument;

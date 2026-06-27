@@ -16,11 +16,13 @@ export interface BuildCommitHashInput {
   affectedPersonIds: string[];
   changeSummary: PersonaChangeSummary;
   snapshotContent: unknown;
-  createdAt: string;
+  createdAt?: string;
 }
 
 export function buildCommitHash(input: BuildCommitHashInput): string {
-  return stableHash(canonicalJson(input));
+  const stableInput = { ...input };
+  delete stableInput.createdAt;
+  return stableHash(canonicalJson(stableInput));
 }
 
 export function buildCommitId(commitHash: string): string {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { PersonaDocument, PersonaHead, PersonaRepositoryCommit, PersonaSnapshot } from "@persona-agent/contracts";
+import type { PersonaDocument, PersonaHead, PersonaRepositoryCommit } from "@persona-agent/contracts";
 import { runPersonaDocumentBuildJob } from "../../apps/worker/src/jobs/persona-document-build.js";
 import { runPersonaSnapshotBuildJob } from "../../apps/worker/src/jobs/persona-snapshot-build.js";
 import { coreProfileSeed, emptyDecisionProfile, emptyDialogueProfile } from "../helpers/persona-memory.js";
@@ -11,6 +11,7 @@ describe("persona worker jobs", () => {
   it("builds a persona commit from loaded snapshot seeds and saves the finalized head", async () => {
     let savedCommit: PersonaRepositoryCommit | undefined;
     let savedHead: PersonaHead | undefined;
+    let savedDocuments: PersonaDocument[] | undefined;
 
     const result = await runPersonaSnapshotBuildJob(
       {
@@ -48,6 +49,7 @@ describe("persona worker jobs", () => {
         savePersonaCommit: async (commitResult) => {
           savedCommit = commitResult.commit;
           savedHead = commitResult.head;
+          savedDocuments = commitResult.documents;
         },
         now: () => createdAt
       }
@@ -55,11 +57,13 @@ describe("persona worker jobs", () => {
 
     expect(result.commit.trigger).toBe("source_merge");
     expect(result.snapshots[0]?.personId).toBe("person_test");
+    expect(result.documents[0]?.personaCommitId).toBe(result.commit.id);
     expect(savedCommit?.id).toBe(result.commit.id);
     expect(savedHead?.activeCommitId).toBe(result.commit.id);
+    expect(savedDocuments?.[0]?.personaCommitId).toBe(result.commit.id);
   });
 
-  it("builds a persona document from an explicit commit and snapshot", async () => {
+  it("loads a persisted persona document from an explicit commit and person selector", async () => {
     const snapshotBuild = await runPersonaSnapshotBuildJob(
       {
         workspaceId: "ws_test",
@@ -97,7 +101,7 @@ describe("persona worker jobs", () => {
         now: () => createdAt
       }
     );
-    let savedDocument: PersonaDocument | undefined;
+    const persistedDocument = snapshotBuild.documents[0] as PersonaDocument;
 
     const document = await runPersonaDocumentBuildJob(
       {
@@ -106,12 +110,7 @@ describe("persona worker jobs", () => {
         personaCommitId: snapshotBuild.commit.id
       },
       {
-        loadCommit: async () => snapshotBuild.commit,
-        loadSnapshot: async () => snapshotBuild.snapshots[0] as PersonaSnapshot,
-        savePersonaDocument: async (input) => {
-          savedDocument = input;
-        },
-        now: () => "2026-06-27T04:10:00.000Z"
+        loadPersonaDocument: async () => persistedDocument
       }
     );
 
@@ -119,6 +118,5 @@ describe("persona worker jobs", () => {
       personId: "person_test",
       personaCommitId: snapshotBuild.commit.id
     });
-    expect(savedDocument?.personaCommitId).toBe(snapshotBuild.commit.id);
   });
 });

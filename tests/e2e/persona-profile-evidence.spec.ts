@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 test("user can build a persona document and inspect evidence refs", async ({ page }) => {
+  const workspaceId = `ws_e2e-profile-${Date.now().toString(36)}`;
   await page.goto("/persona/person_test");
 
   await expect(page.getByRole("heading", { level: 1, name: "Persona Profile" })).toBeVisible();
+  await page.getByLabel("Workspace").fill(workspaceId);
   await page.getByLabel("Commit request JSON").fill(JSON.stringify(commitRequest("Prefers source-linked summaries."), null, 2));
   await page.getByLabel("Evidence trace JSON").fill(JSON.stringify(evidenceTrace(), null, 2));
   await page.getByRole("button", { name: "Build Commit" }).click();

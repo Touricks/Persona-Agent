@@ -226,4 +226,80 @@ export async function runCoreMigrations(database: DatabaseRuntime): Promise<void
       created_at timestamptz not null
     );
   `);
+
+  await database.pool.query(`
+    create table if not exists persona_repository_commits (
+      id text primary key,
+      workspace_id text not null,
+      parent_commit_id text,
+      commit_number integer not null,
+      trigger text not null,
+      commit_hash text not null,
+      source_manifest jsonb not null,
+      pipeline_manifest jsonb not null,
+      affected_person_ids jsonb not null,
+      snapshot_refs jsonb not null,
+      change_summary jsonb not null,
+      created_at timestamptz not null
+    );
+  `);
+  await database.pool.query(
+    "create unique index if not exists persona_commits_workspace_number_idx on persona_repository_commits (workspace_id, commit_number);"
+  );
+  await database.pool.query(
+    "create unique index if not exists persona_commits_workspace_hash_idx on persona_repository_commits (workspace_id, commit_hash);"
+  );
+  await database.pool.query(
+    "create index if not exists persona_commits_workspace_created_idx on persona_repository_commits (workspace_id, created_at desc);"
+  );
+
+  await database.pool.query(`
+    create table if not exists persona_snapshots (
+      id text primary key,
+      workspace_id text not null,
+      commit_id text not null,
+      person_id text not null,
+      core_profile jsonb not null,
+      dialogue_profile jsonb not null,
+      decision_profile jsonb not null,
+      relationship_memories jsonb not null,
+      topic_memories jsonb not null,
+      evidence_gaps jsonb not null,
+      dynamic_context jsonb,
+      generated_at timestamptz not null
+    );
+  `);
+  await database.pool.query(
+    "create unique index if not exists persona_snapshots_workspace_commit_person_idx on persona_snapshots (workspace_id, commit_id, person_id);"
+  );
+
+  await database.pool.query(`
+    create table if not exists persona_heads (
+      workspace_id text primary key,
+      active_commit_id text,
+      active_commit_number integer,
+      updated_at timestamptz not null
+    );
+  `);
+
+  await database.pool.query(`
+    create table if not exists persona_documents (
+      id text primary key,
+      workspace_id text not null,
+      person_id text not null,
+      persona_commit_id text not null,
+      commit_number integer not null,
+      core_profile jsonb not null,
+      dialogue_profile jsonb not null,
+      decision_profile jsonb not null,
+      relationship_memories jsonb not null,
+      topic_memories jsonb not null,
+      evidence_gaps jsonb not null,
+      dynamic_context jsonb,
+      generated_at timestamptz not null
+    );
+  `);
+  await database.pool.query(
+    "create unique index if not exists persona_documents_workspace_commit_person_idx on persona_documents (workspace_id, persona_commit_id, person_id);"
+  );
 }

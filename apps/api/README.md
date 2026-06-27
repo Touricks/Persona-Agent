@@ -1,6 +1,6 @@
 # apps/api
 
-Status: v8 Phase 0 DB import, queue producer, and provider audit runtime
+Status: v8 Phase 0 DB import, queue producer, provider audit, and persona commit runtime
 Owner: Backend/Contracts/Data
 Last Updated: 2026-06-27
 
@@ -13,8 +13,8 @@ logging, shared error/validation helpers, v8 route registry, DB-backed source
 import, typed BullMQ task enqueueing, person creation, speaker binding,
 analysis lens creation,
 correction-to-canonical message conversion, evidence-window build,
-provider-output parsing, provider trace persistence/list audit, observation validation routes, persona
-commit/document/restore routes, commit-pinned persona answer routes, and
+provider-output parsing, provider trace persistence/list audit, observation validation routes, Postgres-backed persona
+commit/document/restore routes, repository-resolved persona answer routes, and
 workspace audit metadata.
 
 ## Code Inventory
@@ -22,7 +22,7 @@ workspace audit metadata.
 | File | Business Logic | Dependencies | Consumers |
 | --- | --- | --- | --- |
 | `package.json` | Defines API package scripts and workspace dependencies, including BullMQ for the typed task producer. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core`, `bullmq` | Root `pnpm dev`, `pnpm typecheck`, service startup |
-| `src/app.ts` | Builds the Hono app, CORS policy, health/ready routes, restart context, v8 route registry, source, identity, evidence, persona, answer, and audit routes; accepts source-import and queue-readiness dependency injection for integration tests. | `hono`, local middleware, route modules | `src/server.ts`, tests |
+| `src/app.ts` | Builds the Hono app, CORS policy, health/ready routes, restart context, v8 route registry, source, identity, evidence, persona, answer, and audit routes; creates shared persona repository dependencies and accepts source-import, persona, and queue-readiness dependency injection for integration tests. | `hono`, local middleware, route modules | `src/server.ts`, tests |
 | `src/env.ts` | Reads runtime env and locates root `.env.local` from nested app cwd. | Node `fs`, Node `path` | `src/server.ts`, tests |
 | `src/index.ts` | Public package entry exporting `createApp`. | `src/app.ts` | Future API imports |
 | `src/middleware/errors.ts` | Converts thrown errors into shared API error envelopes. | `hono`, `@persona-agent/contracts` | `src/app.ts` |
@@ -30,13 +30,13 @@ workspace audit metadata.
 | `src/middleware/validation.ts` | Parses JSON request bodies with Zod schemas and shared error responses. | `hono`, `zod`, `@persona-agent/contracts` | Future route handlers |
 | `src/observability/logger.ts` | Configures the API Pino logger and request log field shape. | `pino` | `src/middleware/logging.ts` |
 | `src/provider.ts` | Converts API env into provider health/config objects, provider instances, redacted provider readiness diagnostics, and redacted Redis queue-readiness profiles. | `@persona-agent/ai` | `src/server.ts`, ready routes, provider-backed routes/tests |
-| `src/routes/audit.ts` | Exposes workspace audit metadata including mounted route paths, v8 contract surface, and runtime guardrails. | `hono`, `@persona-agent/contracts`, route registry | Web `/test` audit page, contract/E2E tests |
+| `src/routes/audit.ts` | Exposes workspace audit metadata including mounted route paths, v8 contract surface, runtime guardrails, and persisted persona commit history from PersonaRepository. | `hono`, `@persona-agent/contracts`, route registry, persona repository dependencies | Web `/test` audit page, contract/E2E tests |
 | `src/routes/evidence-windows.ts` | Builds deterministic EvidenceWindow arrays from supplied canonical timeline messages, speaker bindings, and window policy. | `hono`, `@persona-agent/contracts`, `@persona-agent/persona-core`, local validation | Evidence audit page, contract tests |
 | `src/routes/identity.ts` | Implements people, speaker binding, analysis lens, and correction canonical-message POST routes using v8 contracts and persona-core identity policy. | `hono`, `@persona-agent/contracts`, `@persona-agent/persona-core`, local validation | Web binding page, contract tests |
-| `src/routes/index.ts` | Exposes P0 route registry through `/api/v1/routes` using shared API envelope contracts and marks mounted import, identity, evidence, provider trace, persona, answer, and audit routes. | `hono`, `@persona-agent/contracts` | `src/app.ts`, tests |
+| `src/routes/index.ts` | Exposes P0 route registry through `/api/v1/routes` using shared API envelope contracts and marks mounted import, identity, evidence, provider trace, persona commit history, answer, and audit routes. | `hono`, `@persona-agent/contracts` | `src/app.ts`, tests |
 | `src/routes/observations.ts` | Validates CandidateObservation evidence against source quotes/window membership and returns ObservationRecord/EvidenceRef or rejection data. | `hono`, `@persona-agent/contracts`, `@persona-agent/persona-core`, local validation | Evidence audit page, contract tests |
-| `src/routes/persona-answers.ts` | Creates commit-pinned PersonaAnswer and AnswerTrace records from a supplied PersonaDocument, returns no_answer without provider evidence, and calls the configured provider for evidence-backed answers. | `hono`, `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/persona-core`, local provider/env helpers | Web answer page, answer contract tests |
-| `src/routes/persona.ts` | Builds PersonaRepositoryCommit/PersonaSnapshot/PersonaHead results, assembles PersonaDocuments, and creates restore commits from supplied v8 DTOs. | `hono`, `@persona-agent/contracts`, `@persona-agent/persona-core`, local validation | Web persona page, contract tests |
+| `src/routes/persona-answers.ts` | Resolves PersonaDocument by explicit personaCommitId or active PersonaHead through PersonaRepository before creating PersonaAnswer and AnswerTrace records; returns no_answer without provider evidence and calls the configured provider for evidence-backed answers. | `hono`, `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core`, local provider/env helpers, persona repository dependencies | Web answer page, answer contract tests |
+| `src/routes/persona.ts` | Defines persona repository route dependencies, creates default Postgres PersonaRepository dependencies, persists commit/snapshot/document/head changes atomically, lists commit history, reads commit-pinned PersonaDocuments, and creates restore commits from persisted history. | `hono`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core`, local env/validation | Web persona page, answer/audit routes, contract/integration tests |
 | `src/routes/sources.ts` | Implements source import POST route that runs core DB migrations, normalizes Feishu/JSONL input, persists SourceDocument/canonical timeline/import quality/outbox rows through Postgres, reads response data back from persistence, and maps unavailable Postgres to a typed dependency error. | `hono`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core`, local env/validation | Web import page, contract and DB import integration tests |
 | `src/routes/window-extractions.ts` | Parses supplied provider output by domain schema, persists provider trace audit records through Postgres, and lists redacted provider trace summaries without raw provider output or secrets. | `hono`, `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, local validation | Evidence audit page, `/test` provider trace table, contract tests |
 | `src/server.ts` | Starts the Hono server on configured port and logs provider availability. | `@hono/node-server`, local app/env/provider | Local API service |

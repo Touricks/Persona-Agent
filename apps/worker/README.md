@@ -14,8 +14,9 @@ enqueues observation-validation only after trace persistence succeeds, consumes
 observation-validation jobs by ProviderTrace id, writes validated
 ObservationRecord/EvidenceRef/PersonEvidenceIndex rows, shuts down workers and
 queues in order, and persists import-normalization side effects through Postgres
-repositories. Other persona job functions remain registered code boundaries for
-later slices.
+repositories. Persona snapshot jobs now produce commit-scoped PersonaDocuments
+for repository-backed atomic finalization, and PersonaDocument jobs read
+persisted commit-pinned documents by selector.
 
 ## Code Inventory
 
@@ -30,8 +31,8 @@ later slices.
 | `src/jobs/import-normalization.ts` | Normalizes import job payloads plus loaded raw source text into SourceDocument, canonical messages, timeline, quality report, and speaker binding candidates; exposes repository-backed dependencies for loading source text and saving durable rows idempotently. | `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core` | `src/worker.ts`, import normalization queue tests, BullMQ consumer |
 | `src/jobs/observation-validation.ts` | Consumes observation-validation payloads, loads persisted ProviderTrace/EvidenceWindow/timeline rows, extracts schema-valid CandidateObservation groups by ProviderTrace id, validates quotes through persona-core, and writes ObservationRecord/EvidenceRef/PersonEvidenceIndex rows. | `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core` | `src/worker.ts`, provider observation integration tests, future aggregation queues |
 | `src/jobs/person-evidence-indexing.ts` | Builds PersonEvidenceIndex rows from validated ObservationRecords, EvidenceRefs, and EvidenceWindows. | `@persona-agent/contracts`, `@persona-agent/persona-core` | Worker tests, future queue consumer |
-| `src/jobs/persona-document-build.ts` | Loads an explicit commit/snapshot pair, assembles PersonaDocument through persona-core, and saves it through injected persistence. | `@persona-agent/contracts`, `@persona-agent/persona-core` | `src/worker.ts`, worker tests, future queue consumer |
-| `src/jobs/persona-snapshot-build.ts` | Loads current head, parent commit, manifests, and snapshot seeds, then creates and saves an atomic PersonaRepositoryCommit result. | `@persona-agent/contracts`, `@persona-agent/persona-core` | `src/worker.ts`, worker tests, future queue consumer |
+| `src/jobs/persona-document-build.ts` | Loads an already persisted PersonaDocument by workspace/person/commit selector and returns it for commit-pinned read-model jobs. | `@persona-agent/contracts` | `src/worker.ts`, worker tests, future queue consumer |
+| `src/jobs/persona-snapshot-build.ts` | Loads current head, parent commit, manifests, and snapshot seeds, then creates commit, snapshots, documents, and head data for atomic PersonaRepository finalization. | `@persona-agent/contracts`, `@persona-agent/persona-core` | `src/worker.ts`, worker tests, future queue consumer |
 | `src/jobs/window-extraction-orchestration.ts` | Loads persisted evidence windows and analysis lenses, builds provider JSON-schema requests, classifies provider failures, parses/rejects output against strict schemas and window membership, persists provider traces, and enqueues observation-validation after successful trace persistence. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db` | `src/worker.ts`, provider extraction integration tests, BullMQ consumer |
 | `src/observability/logger.ts` | Configures Pino worker logger and job-scoped child logger helper. | `pino` | Future queue handlers |
 | `src/queues.ts` | Exposes registered v8 queue names and payload schemas from shared contracts. | `@persona-agent/contracts` | `src/worker.ts`, tests |

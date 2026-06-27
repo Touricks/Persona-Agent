@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { personaAuditResponseSchema } from "@persona-agent/contracts";
 
 import { routeRegistryEntries } from "./index.js";
+import { createDefaultPersonaDependencies, type PersonaRouteOptions } from "./persona.js";
 
 const contractSurface = [
   "SourceDocument",
@@ -29,17 +30,23 @@ const guardrails = [
   "Runtime UX chains use API responses instead of embedded sample records."
 ] as const;
 
-export function mountAuditRoutes(app: Hono): void {
-  app.get("/api/workspaces/:workspaceId/audit", (c) =>
-    c.json(
+export function mountAuditRoutes(app: Hono, options: PersonaRouteOptions = {}): void {
+  const dependencies = options.persona ?? createDefaultPersonaDependencies();
+
+  app.get("/api/workspaces/:workspaceId/audit", async (c) => {
+    await dependencies.ensureReady?.();
+    const workspaceId = c.req.param("workspaceId");
+    const commits = await dependencies.personaRepository.listCommits(workspaceId);
+    return c.json(
       personaAuditResponseSchema.parse({
         data: {
-          workspaceId: c.req.param("workspaceId"),
+          workspaceId,
           routes: routeRegistryEntries.map((entry) => entry.path),
           contractSurface: [...contractSurface],
-          guardrails: [...guardrails]
+          guardrails: [...guardrails],
+          commits
         }
       })
-    )
-  );
+    );
+  });
 }
