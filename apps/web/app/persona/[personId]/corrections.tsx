@@ -6,6 +6,7 @@ import { correctionCanonicalMessageResponseSchema } from "@persona-agent/contrac
 
 export interface PersonaCorrectionsProps {
   apiBaseUrl: string;
+  disabled?: boolean;
   workspaceId: string;
 }
 
@@ -52,7 +53,7 @@ export function PersonaCorrections(props: PersonaCorrectionsProps) {
           onChange={(event) => setCorrectionText(event.target.value)}
           value={correctionText}
         />
-        <Button disabled={!correctionText.trim()} onClick={createCorrectionMessage} variant="contained">
+        <Button disabled={!correctionText.trim() || props.disabled} onClick={createCorrectionMessage} variant="contained">
           Create Correction Message
         </Button>
         {messageId ? <Alert severity="success">correction {messageId}</Alert> : null}

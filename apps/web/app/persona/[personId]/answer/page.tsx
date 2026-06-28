@@ -24,11 +24,13 @@ import {
   type AnswerTrace
 } from "@persona-agent/contracts";
 
+import { useWorkspace, WorkspaceTextField } from "../../../workspace-context";
+
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8787";
 
 export default function PersonaAnswerPage() {
   const params = useParams<{ personId: string }>();
-  const [workspaceId, setWorkspaceId] = useState("ws_test");
+  const { validationError, workspaceId } = useWorkspace();
   const [question, setQuestion] = useState("");
   const [requestedMode, setRequestedMode] = useState<AnswerMode>("direct");
   const [selectedCommitId, setSelectedCommitId] = useState("");
@@ -84,7 +86,7 @@ export default function PersonaAnswerPage() {
         <Paper sx={{ borderRadius: 1, p: 3 }} variant="outlined">
           <Stack spacing={2.5}>
             <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" } }}>
-              <TextField label="Workspace" onChange={(event) => setWorkspaceId(event.target.value)} value={workspaceId} />
+              <WorkspaceTextField autoSave />
               <TextField label="Person" slotProps={{ input: { readOnly: true } }} value={params.personId} />
               <FormControl>
                 <InputLabel id="persona-commit-label">Persona commit</InputLabel>
@@ -121,7 +123,11 @@ export default function PersonaAnswerPage() {
               </Select>
             </FormControl>
 
-            <Button disabled={status === "loading" || !question.trim()} onClick={generateAnswer} variant="contained">
+            <Button
+              disabled={status === "loading" || !question.trim() || Boolean(validationError)}
+              onClick={generateAnswer}
+              variant="contained"
+            >
               Generate Answer
             </Button>
             {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}

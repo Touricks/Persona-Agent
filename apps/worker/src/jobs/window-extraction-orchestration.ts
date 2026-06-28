@@ -20,6 +20,8 @@ import {
 } from "@persona-agent/ai";
 import type { DatabaseRuntime, EvidenceRepository, ImportRepository } from "@persona-agent/db";
 import type { CanonicalTimelineMessageRow, EvidenceWindowRow } from "@persona-agent/db";
+import type { LocalTraceWriter } from "@persona-agent/local-trace";
+import { getWindowExtractionSurface } from "@persona-agent/provider-surface";
 
 const allDomains: PersonaDomain[] = ["core", "dialogue", "decision", "relationship", "topic"];
 
@@ -36,6 +38,8 @@ export interface WindowExtractionOrchestrationDependencies {
     parsedOutput: unknown;
   }): Promise<unknown>;
   enqueueObservationValidation?(payload: ObservationValidationJobPayload): Promise<unknown>;
+  localTraceWriter?: LocalTraceWriter;
+  providerModel?: string;
   now(): string;
 }
 
@@ -59,8 +63,9 @@ export async function runWindowExtractionOrchestrationJob(
   let parsedOutputCount = 0;
 
   for (const window of windows.filter((item) => parsedPayload.windowIds.includes(item.id))) {
-    for (const targetPersonId of parsedPayload.targetPersonIds) {
+      for (const targetPersonId of parsedPayload.targetPersonIds) {
       for (const domain of domains) {
+	        const surface = getWindowExtractionSurface(domain);
 	        const request = buildWindowExtractionRequest({
 	          domain,
 	          schemaName: `${domain}_window_output_v1`,
@@ -76,11 +81,12 @@ export async function runWindowExtractionOrchestrationJob(
 	        try {
 	          providerResponse = await dependencies.createProviderResponse(request);
 	        } catch (error) {
+            const createdAt = dependencies.now();
 	          const failedTrace = buildProviderTraceRecord({
 	            workspaceId: parsedPayload.workspaceId,
 	            providerTraceId: `trace_${parsedPayload.correlationId ?? `req_${window.id}_${domain}`}`,
 	            provider: "responses_api",
-	            model: "configured_endpoint",
+	            model: dependencies.providerModel ?? "configured_endpoint",
 	            requestId: parsedPayload.correlationId ?? `req_${window.id}_${domain}`,
 	            domain,
 	            schemaVersion: request.schemaName,
@@ -94,9 +100,27 @@ export async function runWindowExtractionOrchestrationJob(
 	            rawOutputAuditStatus: "error_only",
 	            redactedError: providerFailureState(error),
 	            retryCount: 1,
-	            createdAt: dependencies.now()
+	            createdAt
 	          });
 	          await dependencies.saveProviderTrace(failedTrace);
+            await dependencies.localTraceWriter?.writeModelCall({
+              timestamp: createdAt,
+              traceId: failedTrace.id,
+              workspaceId: parsedPayload.workspaceId,
+              ...(parsedPayload.correlationId ? { correlationId: parsedPayload.correlationId } : {}),
+              operation: "window_extraction",
+              providerSurfaceId: surface.id,
+              promptTemplateId: surface.promptTemplateId,
+              jsonSchemaId: surface.jsonSchemaId,
+              schemaName: surface.schemaName,
+              policyVersion: parsedPayload.policyVersion ?? surface.policyVersion,
+              provider: "responses_api",
+              model: dependencies.providerModel ?? "configured_endpoint",
+              requestId: failedTrace.requestId,
+              status: "failed",
+              input: request,
+              error: failedTrace.redactedError
+            });
 	          throw error;
 	        }
 
@@ -137,6 +161,28 @@ export async function runWindowExtractionOrchestrationJob(
 	        });
 
 	        await dependencies.saveProviderTrace(providerTrace);
+          await dependencies.localTraceWriter?.writeModelCall({
+            timestamp: providerTrace.createdAt,
+            traceId: providerTrace.id,
+            workspaceId: parsedPayload.workspaceId,
+            ...(parsedPayload.correlationId ? { correlationId: parsedPayload.correlationId } : {}),
+            operation: "window_extraction",
+            providerSurfaceId: surface.id,
+            promptTemplateId: surface.promptTemplateId,
+            jsonSchemaId: surface.jsonSchemaId,
+            schemaName: surface.schemaName,
+            policyVersion: parsedPayload.policyVersion ?? surface.policyVersion,
+            provider: "responses_api",
+            model: dependencies.providerModel ?? "configured_endpoint",
+            requestId: providerResponse.requestId,
+            providerResponseId: providerResponse.responseId,
+            ...(typeof providerResponse.latencyMs === "number" ? { latencyMs: providerResponse.latencyMs } : {}),
+            ...(typeof providerResponse.tokenCost === "number" ? { tokenUsage: { totalTokens: providerResponse.tokenCost } } : {}),
+            status: parseResult.ok ? "succeeded" : "rejected",
+            input: providerResponse.requestBody,
+            output: providerResponse.rawResponse,
+            ...(parseResult.ok ? {} : { error: providerTrace.redactedError })
+          });
 	        providerTraceIds.push(providerTrace.id);
 	        if (!parseResult.ok) {
 	          continue;
@@ -184,6 +230,7 @@ export function createWindowExtractionRepositoryDependencies(input: {
   };
   providerClient: ResponsesProviderClient;
   providerModel: string;
+  localTraceWriter?: LocalTraceWriter;
   now: () => string;
 }): WindowExtractionOrchestrationDependencies {
   return {
@@ -201,6 +248,8 @@ export function createWindowExtractionRepositoryDependencies(input: {
     createProviderResponse(request) {
       return input.providerClient.createJsonResponse(request);
     },
+    ...(input.localTraceWriter ? { localTraceWriter: input.localTraceWriter } : {}),
+    providerModel: input.providerModel,
     async saveProviderTrace(trace) {
       await input.evidenceRepository.saveProviderTrace({
         id: trace.id,

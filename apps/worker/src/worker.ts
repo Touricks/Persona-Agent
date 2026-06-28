@@ -8,6 +8,7 @@ import {
   type DatabaseRuntime
 } from "@persona-agent/db";
 import { createResponsesProviderClient } from "@persona-agent/ai";
+import { createLocalTraceWriter } from "@persona-agent/local-trace";
 import { readWorkerEnv } from "./env.js";
 import type { PersonaQueueName } from "./queues.js";
 import {
@@ -119,7 +120,8 @@ export async function startWorker(): Promise<StartedWorkerRuntime> {
 	    importRepository,
 	    now: () => new Date().toISOString()
 	  });
-	  const providerRuntime = createProviderClientFromWorkerEnv(env);
+  const providerRuntime = createProviderClientFromWorkerEnv(env);
+		  const localTraceWriter = await createLocalTraceWriter(env.localTrace);
 		  const windowExtraction = createWindowExtractionRepositoryDependencies({
 		    database,
 		    evidenceRepository,
@@ -127,6 +129,7 @@ export async function startWorker(): Promise<StartedWorkerRuntime> {
 		    queueRegistry,
 		    providerClient: providerRuntime.providerClient,
 		    providerModel: providerRuntime.providerModel,
+		    localTraceWriter,
 		    now: () => new Date().toISOString()
 		  });
 		  const observationValidation = createObservationValidationRepositoryDependencies({
@@ -160,13 +163,15 @@ export async function startWorker(): Promise<StartedWorkerRuntime> {
     workerRegistry,
     queueEvents,
     outboxPublisher,
-	    shutdown() {
-	      return shutdownQueueRuntime({
+	    async shutdown() {
+	      const report = await shutdownQueueRuntime({
 	        workers: workerRegistry,
 	        queueEvents,
 	        queues: queueRegistry,
 	        db: database
 	      });
+        await localTraceWriter.close?.();
+        return report;
 	    }
 	  };
 	}

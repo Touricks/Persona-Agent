@@ -18,11 +18,13 @@ import {
 import { ImportQualityPanel } from "@persona-agent/ui";
 import { sourceImportResponseSchema, type SourceImportResponse } from "@persona-agent/contracts";
 
+import { useWorkspace, WorkspaceTextField } from "../workspace-context";
+
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8787";
 
 export default function ImportPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [workspaceId, setWorkspaceId] = useState("ws_test");
+  const { validationError, workspaceId } = useWorkspace();
   const [filename, setFilename] = useState("");
   const [importFormat, setImportFormat] = useState<"feishu_txt" | "jsonl">("feishu_txt");
   const [rawText, setRawText] = useState("");
@@ -79,12 +81,7 @@ export default function ImportPage() {
         <Paper component="form" sx={{ borderRadius: 1, p: 3 }} variant="outlined">
           <Stack spacing={2.5}>
             <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" } }}>
-              <TextField
-                label="Workspace"
-                onChange={(event) => setWorkspaceId(event.target.value)}
-                required
-                value={workspaceId}
-              />
+              <WorkspaceTextField autoSave required />
               <FormControl>
                 <InputLabel id="import-format-label">Format</InputLabel>
                 <Select
@@ -126,7 +123,11 @@ export default function ImportPage() {
 
             {state === "failed" ? <Alert severity="error">{errorMessage}</Alert> : null}
 
-            <Button disabled={state === "loading" || rawText.trim().length === 0} onClick={submitImport} variant="contained">
+            <Button
+              disabled={state === "loading" || rawText.trim().length === 0 || Boolean(validationError)}
+              onClick={submitImport}
+              variant="contained"
+            >
               Import
             </Button>
           </Stack>

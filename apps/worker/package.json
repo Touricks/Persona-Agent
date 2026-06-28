@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "dev:local": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "typecheck": "tsc -b"
   },
@@ -12,6 +13,7 @@
     "@persona-agent/ai": "workspace:*",
     "@persona-agent/contracts": "workspace:*",
     "@persona-agent/db": "workspace:*",
+    "@persona-agent/local-trace": "workspace:*",
     "@persona-agent/persona-core": "workspace:*",
     "bullmq": "^5.58.0"
   }

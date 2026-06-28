@@ -85,7 +85,7 @@ export function PersonaEvidenceDrawer(props: PersonaEvidenceDrawerProps) {
               </TableBody>
             </Table>
           ) : (
-            <Alert severity="info">Load evidence trace JSON to inspect observation, window, source span, and quote path.</Alert>
+            <Alert severity="info">Refresh the evidence trace to inspect observation, window, source span, and quote path.</Alert>
           )}
         </Stack>
       </Box>

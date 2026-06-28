@@ -16,6 +16,10 @@ Feishu input examples, transcript input conventions, and external API calling
 examples live under `docs/reference/`. Read the relevant reference files before
 editing ingestion, parser, provider, or API-call behavior.
 
+Unless explicitly requested, do not create new prompt or schema versions; reuse
+the current versioned surfaces and record existing identifiers when traceability
+is needed.
+
 ## External Provider Gate
 
 Before starting implementation tasks, inspect the active `.env` / `.env.local`
@@ -75,7 +79,7 @@ reporting that the server is running.
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/005-provider-surface-registry/plan.md
+at specs/006-local-dev-trace-workspace/plan.md
 <!-- SPECKIT END -->
 
 ## User Preference

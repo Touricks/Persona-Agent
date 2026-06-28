@@ -28,6 +28,7 @@ runtime/*
 !runtime/dev-logs/
 runtime/dev-logs/*
 !runtime/dev-logs/*.md
+tmp/
 .turbo/
 
 # Local research/export drafts

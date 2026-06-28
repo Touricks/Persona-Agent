@@ -4,7 +4,8 @@ The current test suite protects the v8 roadmap implementation through Phase 8
 planning gates. It covers contracts, deterministic domain policies, API
 boundaries, DB-backed import persistence, worker jobs, shared UI panels, and
 browser flows while `specs/001-evidence-grounded-persona-memory/` tracks the
-roadmap package.
+roadmap package. The local developer trace workspace tests cover
+`specs/006-local-dev-trace-workspace/` as a sidecar debug feature.
 
 ## Test Areas
 
@@ -35,11 +36,16 @@ roadmap package.
 - `tests/unit/runtime-foundation.test.ts`: API restart context, queue registration, and id prefixing.
 - `tests/unit/provider-health-cli.test.ts`: provider availability checker behavior for missing active provider configuration.
 - `tests/unit/foundation-phase2.test.ts`: Phase 2 foundation contracts, route registry, queue payloads, DB schema, and helpers.
+- `tests/unit/local-trace-paths.test.ts`: Local trace workspace configuration parsing, absolute-path validation, and `.persona` directory preparation.
+- `tests/unit/local-trace-redaction.test.ts`: Recursive credential redaction for locally persisted trace payloads.
+- `tests/unit/dialogue-snapshot-writer.test.ts`: Local dialogue snapshot manifest, submitted source copy, canonical-message JSONL, and rejected-import snapshot behavior.
+- `tests/unit/web-workspace-state.test.ts`: Web product workspace default, localStorage key, and `ws_...` validation helper.
 - `tests/contract/v8-source.contract.test.ts`: ISO timestamp, SourceDocument, CanonicalInputMessage, and CanonicalTimelineMessage source span contracts.
 - `tests/contract/v8-identity.contract.test.ts`: PersonEntity, SpeakerPersonBinding, AnalysisLens, and IdentityFact evidence policy boundaries.
 - `tests/contract/v8-provider.contract.test.ts`: CandidateObservation forbidden-field rejection and fixed-domain provider output schema paths.
 - `tests/contract/provider-output.contract.test.ts`: PRD v8 extraction status set, fixed provider schema paths for all five domains, and contracts-owned Persona-grounded answer provider parser coverage.
 - `tests/contract/provider-surface-registry.contract.test.ts`: Provider surface prompt/schema registry coverage, strict provider-facing JSON schemas, five-part prompt artifacts, prompt compiler isolation, public lookup helpers, and package-boundary checks for `@persona-agent/provider-surface`.
+- `tests/contract/local-trace-file-contract.test.ts`: Local trace JSONL record shape, existing provider provenance identifiers, credential redaction, and no standalone local trace schema version.
 - `tests/contract/v8-snapshot-commit.contract.test.ts`: PersonaRepositoryCommit manifest, PersonaHead optional active commit, PersonaSnapshot, and PersonaDocument boundaries.
 - `tests/contract/import-api.contract.test.ts`: Source import API contract for Feishu input, canonical timeline, import quality report, and suggested speaker bindings.
 - `tests/contract/identity-api.contract.test.ts`: People, speaker binding, analysis lens, and correction canonical-message API contracts.
@@ -54,6 +60,8 @@ roadmap package.
 - `tests/integration/db-import-foundation.test.ts`: Postgres ping, core import migration smoke, DB-backed source import persistence/readback, duplicate import idempotency, queue outbox row creation, and unavailable DB error mapping.
 - `tests/integration/evidence-records.test.ts`: CandidateObservation to ObservationRecord, EvidenceRef, and PersonEvidenceIndex flow.
 - `tests/integration/provider-trace.test.ts`: Provider trace redaction and storage-row shape.
+- `tests/integration/local-trace-runtime.integration.test.ts`: Enabled and disabled local trace runtime behavior through real API/import/provider interfaces with repository `tmp/` workspaces.
+- `tests/integration/provider-extraction-worker.test.ts`: BullMQ-backed provider extraction worker behavior, DB ProviderTrace persistence, and optional local model-call trace side effects.
 - `tests/integration/persona-commit-migration.test.ts`: Persona commit/read-model table and index migration smoke coverage.
 - `tests/integration/persona-commit-atomicity.test.ts`: Atomic commit behavior, persisted documents, and PersonaHead stability when document coverage is incomplete.
 - `tests/integration/persona-commit-monotonicity.test.ts`: Monotonic commit number behavior from persisted head state.
@@ -64,6 +72,7 @@ roadmap package.
 - `tests/integration/persona-correction-commit.test.ts`: Correction-as-canonical-message flow into a new user correction commit.
 - `tests/integration/persona-answer-reproducibility.test.ts`: Persona Answer and AnswerTrace reproducibility for a fixed persona commit after head movement.
 - `tests/e2e/import-quality.spec.ts`: Browser-level Import Quality page test against the real local API route.
+- `tests/e2e/home-workspace.spec.ts`: Browser-level home page workspace selector persistence into downstream workflow pages.
 - `tests/e2e/binding-lens.spec.ts`: Browser-level Binding and Analysis Lens page test against the real local API routes.
 - `tests/e2e/evidence-audit.spec.ts`: Browser-level `/test/evidence` audit flow for windows, provider output parsing, and observation validation.
 - `tests/e2e/persona-profile-evidence.spec.ts`: Browser-level Persona Profile and Evidence Drawer flow against the real local API routes.

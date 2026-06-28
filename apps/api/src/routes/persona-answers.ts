@@ -7,7 +7,9 @@ import {
   parsePersonaGroundedAnswerOutput,
   runPersonaGroundedAnswerProvider
 } from "@persona-agent/ai";
+import { createLocalTraceWriter } from "@persona-agent/local-trace";
 import { buildPersonaAnswerRecords, retrievePersonaAnswerEvidence } from "@persona-agent/persona-core";
+import { getPersonaGroundedAnswerSurface } from "@persona-agent/provider-surface";
 
 import { readApiEnv } from "../env.js";
 import { parseJson } from "../middleware/validation.js";
@@ -73,6 +75,8 @@ export function mountPersonaAnswerRoutes(app: Hono, options: PersonaRouteOptions
       endpointId: providerConfig.profile.model,
       apiKey: providerConfig.apiKey
     });
+    const localTraceWriter = await createLocalTraceWriter(env.localTrace);
+    const providerSurface = getPersonaGroundedAnswerSurface();
     const providerRequest = buildPersonaGroundedAnswerRequest({
       personaDocument,
       question: parsed.data.question,
@@ -83,8 +87,55 @@ export function mountPersonaAnswerRoutes(app: Hono, options: PersonaRouteOptions
       boundaryNotes: initialRecords.trace.boundaryNotes,
       schemaName: "persona_answer_output_v1"
     });
-    const providerResult = await runPersonaGroundedAnswerProvider({ client, request: providerRequest });
-    const providerOutput = parsePersonaGroundedAnswerOutput(providerResult.outputText);
+    let providerResult: Awaited<ReturnType<typeof runPersonaGroundedAnswerProvider>>;
+    try {
+      providerResult = await runPersonaGroundedAnswerProvider({ client, request: providerRequest });
+    } catch (error) {
+      await localTraceWriter.writeModelCall({
+        timestamp: generatedAt,
+        traceId: `trace_answer-${Date.now().toString(36)}`,
+        workspaceId,
+        operation: "persona_grounded_answer",
+        providerSurfaceId: providerSurface.id,
+        promptTemplateId: providerSurface.promptTemplateId,
+        jsonSchemaId: providerSurface.jsonSchemaId,
+        schemaName: providerSurface.schemaName,
+        policyVersion,
+        provider: "responses_api",
+        model: providerConfig.profile.model,
+        status: "failed",
+        input: providerRequest,
+        error: error instanceof Error ? { name: error.name, message: error.message } : { message: String(error) }
+      });
+      throw error;
+    }
+    let providerOutput: ReturnType<typeof parsePersonaGroundedAnswerOutput>;
+    try {
+      providerOutput = parsePersonaGroundedAnswerOutput(providerResult.outputText);
+    } catch (error) {
+      await localTraceWriter.writeModelCall({
+        timestamp: generatedAt,
+        traceId: `trace_answer-${providerResult.requestId}`,
+        workspaceId,
+        operation: "persona_grounded_answer",
+        providerSurfaceId: providerSurface.id,
+        promptTemplateId: providerSurface.promptTemplateId,
+        jsonSchemaId: providerSurface.jsonSchemaId,
+        schemaName: providerSurface.schemaName,
+        policyVersion,
+        provider: "responses_api",
+        model: providerConfig.profile.model,
+        requestId: providerResult.requestId,
+        providerResponseId: providerResult.responseId,
+        ...(typeof providerResult.latencyMs === "number" ? { latencyMs: providerResult.latencyMs } : {}),
+        ...(typeof providerResult.tokenCost === "number" ? { tokenUsage: { totalTokens: providerResult.tokenCost } } : {}),
+        status: "rejected",
+        input: providerResult.requestBody,
+        output: providerResult.rawResponse,
+        error: error instanceof Error ? { name: error.name, message: error.message } : { message: String(error) }
+      });
+      throw error;
+    }
     const finalRecords = buildPersonaAnswerRecords({
       personaDocument,
       question: parsed.data.question,
@@ -99,6 +150,26 @@ export function mountPersonaAnswerRoutes(app: Hono, options: PersonaRouteOptions
       providerTraceId: `trace_answer-${providerResult.requestId}`,
       response: providerResult,
       createdAt: generatedAt
+    });
+    await localTraceWriter.writeModelCall({
+      timestamp: generatedAt,
+      traceId: providerTrace.id,
+      workspaceId,
+      operation: "persona_grounded_answer",
+      providerSurfaceId: providerSurface.id,
+      promptTemplateId: providerSurface.promptTemplateId,
+      jsonSchemaId: providerSurface.jsonSchemaId,
+      schemaName: providerSurface.schemaName,
+      policyVersion,
+      provider: "responses_api",
+      model: providerConfig.profile.model,
+      requestId: providerResult.requestId,
+      providerResponseId: providerResult.responseId,
+      ...(typeof providerResult.latencyMs === "number" ? { latencyMs: providerResult.latencyMs } : {}),
+      ...(typeof providerResult.tokenCost === "number" ? { tokenUsage: { totalTokens: providerResult.tokenCost } } : {}),
+      status: "succeeded",
+      input: providerResult.requestBody,
+      output: providerResult.rawResponse
     });
 
     return c.json(

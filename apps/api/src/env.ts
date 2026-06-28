@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { readLocalTraceConfig, type LocalTraceConfiguration } from "@persona-agent/local-trace";
 
 export type ApiEnv = {
   port: number;
@@ -8,6 +9,7 @@ export type ApiEnv = {
   textApiKey?: string;
   textBaseUrl?: string;
   textEndpointId?: string;
+  localTrace: LocalTraceConfiguration;
 };
 
 export function readApiEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
@@ -20,7 +22,8 @@ export function readApiEnv(env: NodeJS.ProcessEnv = process.env): ApiEnv {
     redisUrl: mergedEnv.REDIS_URL ?? "redis://localhost:6380",
     ...(mergedEnv.TEXT_API_KEY ? { textApiKey: mergedEnv.TEXT_API_KEY } : {}),
     ...(mergedEnv.TEXT_BASE_URL ? { textBaseUrl: mergedEnv.TEXT_BASE_URL } : {}),
-    ...(mergedEnv.TEXT_ENDPOINT_ID ? { textEndpointId: mergedEnv.TEXT_ENDPOINT_ID } : {})
+    ...(mergedEnv.TEXT_ENDPOINT_ID ? { textEndpointId: mergedEnv.TEXT_ENDPOINT_ID } : {}),
+    localTrace: readLocalTraceConfig(mergedEnv)
   };
 }
 

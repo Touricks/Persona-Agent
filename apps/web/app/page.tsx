@@ -1,5 +1,7 @@
 import { Box, Chip, Container, Divider, Paper, Stack, Typography } from "@mui/material";
 
+import { WorkspaceSelector } from "./workspace-selector";
+
 const contractSurface = [
   "SourceDocument",
   "CanonicalInputMessage",
@@ -59,6 +61,8 @@ export default function HomePage() {
             </Box>
           </Stack>
         </Paper>
+
+        <WorkspaceSelector />
       </Stack>
     </Container>
   );

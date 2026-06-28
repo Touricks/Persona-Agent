@@ -19,6 +19,7 @@ import {
   type NewQueueOutboxRow,
   type NewSourceDocumentRow
 } from "@persona-agent/db";
+import { createLocalTraceWriter, type LocalTraceWriter } from "@persona-agent/local-trace";
 import { deriveSuggestedSpeakerBindings, normalizeSourceImport } from "@persona-agent/persona-core";
 
 import { readApiEnv } from "../env.js";
@@ -28,6 +29,8 @@ export interface SourceImportRouteDependencies {
   importRepository: ImportRepository;
   now: () => string;
   ensureReady?: () => Promise<void>;
+  localTraceWriter?: LocalTraceWriter;
+  getLocalTraceWriter?: () => Promise<LocalTraceWriter>;
 }
 
 export interface SourceRouteOptions {
@@ -35,14 +38,20 @@ export interface SourceRouteOptions {
 }
 
 export function createDefaultSourceImportDependencies(): SourceImportRouteDependencies {
-  const database = getDb(readApiEnv().databaseUrl);
+  const env = readApiEnv();
+  const database = getDb(env.databaseUrl);
   let ready: Promise<void> | undefined;
+  let localTraceWriter: Promise<LocalTraceWriter> | undefined;
   return {
     importRepository: createPostgresImportRepository(database),
     now: () => new Date().toISOString(),
     ensureReady: () => {
       ready ??= runCoreMigrations(database);
       return ready;
+    },
+    getLocalTraceWriter: () => {
+      localTraceWriter ??= createLocalTraceWriter(env.localTrace);
+      return localTraceWriter;
     }
   };
 }
@@ -91,6 +100,25 @@ export function mountSourceRoutes(app: Hono, options: SourceRouteOptions = {}): 
       const sourceDocument = sourceDocumentFromRow(persistedSource);
       const timelineMessages = persistedTimeline.map(timelineFromRow);
       const importQuality = importQualityReportSchema.parse(persistedQuality.report);
+      const traceWriter = dependencies.localTraceWriter ?? (await dependencies.getLocalTraceWriter?.());
+      if (traceWriter) {
+        await traceWriter.writeDialogueSnapshot({
+          timestamp: result.sourceDocument.createdAt,
+          workspaceId,
+          sourceDocumentId: sourceDocument.id,
+          importFormat: sourceDocument.importFormat,
+          parser: "parser-v1",
+          sourceHash: sourceDocument.rawTextHash,
+          status: "normalized",
+          source: {
+            importFormat: parsed.data.importFormat,
+            ...(parsed.data.filename ? { filename: parsed.data.filename } : {}),
+            ...(parsed.data.language ? { language: parsed.data.language } : {}),
+            rawText: parsed.data.rawText
+          },
+          canonicalMessages: timelineMessages
+        });
+      }
 
       return c.json(
         sourceImportResponseSchema.parse({

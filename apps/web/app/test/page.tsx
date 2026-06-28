@@ -14,7 +14,6 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  TextField,
   Typography
 } from "@mui/material";
 import {
@@ -24,10 +23,12 @@ import {
   type ProviderTraceAuditSummary
 } from "@persona-agent/contracts";
 
+import { useWorkspace, WorkspaceTextField } from "../workspace-context";
+
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8787";
 
 export default function TestAuditPage() {
-  const [workspaceId, setWorkspaceId] = useState("ws_test");
+  const { validationError, workspaceId } = useWorkspace();
   const [audit, setAudit] = useState<PersonaAuditResponse["data"] | null>(null);
   const [providerTraces, setProviderTraces] = useState<ProviderTraceAuditSummary[]>([]);
   const [state, setState] = useState<"empty" | "loading" | "ready" | "failed">("empty");
@@ -74,8 +75,8 @@ export default function TestAuditPage() {
 
         <Paper sx={{ borderRadius: 1, p: 3 }} variant="outlined">
           <Stack spacing={2}>
-            <TextField label="Workspace" onChange={(event) => setWorkspaceId(event.target.value)} value={workspaceId} />
-            <Button disabled={state === "loading"} onClick={loadAudit} variant="contained">
+            <WorkspaceTextField autoSave />
+            <Button disabled={state === "loading" || Boolean(validationError)} onClick={loadAudit} variant="contained">
               Load Audit
             </Button>
             {state === "failed" ? <Alert severity="error">{errorMessage}</Alert> : null}

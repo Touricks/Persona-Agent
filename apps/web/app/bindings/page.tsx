@@ -23,10 +23,12 @@ import {
   speakerBindingResponseSchema
 } from "@persona-agent/contracts";
 
+import { useWorkspace, WorkspaceTextField } from "../workspace-context";
+
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8787";
 
 export default function BindingsPage() {
-  const [workspaceId, setWorkspaceId] = useState("ws_test");
+  const { validationError, workspaceId } = useWorkspace();
   const [displayName, setDisplayName] = useState("");
   const [sourceDocumentId, setSourceDocumentId] = useState("src_test");
   const [sourceSpeakerLabel, setSourceSpeakerLabel] = useState("");
@@ -44,7 +46,7 @@ export default function BindingsPage() {
   async function createPerson() {
     setErrorMessage("");
     try {
-      const response = await postJson(`/api/workspaces/${workspaceId}/people`, {
+      const response = await postJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/people`, {
         displayName,
         aliases: sourceSpeakerLabel ? [sourceSpeakerLabel] : [],
         personType: "known_person"
@@ -59,7 +61,7 @@ export default function BindingsPage() {
   async function createBinding() {
     setErrorMessage("");
     try {
-      const response = await postJson(`/api/workspaces/${workspaceId}/speaker-bindings`, {
+      const response = await postJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/speaker-bindings`, {
         sourceDocumentId,
         sourceSpeakerLabel,
         action: bindingAction,
@@ -79,7 +81,7 @@ export default function BindingsPage() {
   async function createLens() {
     setErrorMessage("");
     try {
-      const response = await postJson(`/api/workspaces/${workspaceId}/analysis-lenses`, {
+      const response = await postJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/analysis-lenses`, {
         name: lensName,
         purpose: "learn_person",
         perspectivePersonId: personId,
@@ -97,7 +99,7 @@ export default function BindingsPage() {
   async function createCorrectionMessage() {
     setErrorMessage("");
     try {
-      const response = await postJson(`/api/workspaces/${workspaceId}/corrections`, {
+      const response = await postJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/corrections`, {
         correctionId: `correction-${Date.now()}`,
         speaker: "用户",
         text: correctionText,
@@ -130,10 +132,10 @@ export default function BindingsPage() {
               <Typography component="h2" variant="h6">
                 Person
               </Typography>
-              <TextField label="Workspace" onChange={(event) => setWorkspaceId(event.target.value)} value={workspaceId} />
+              <WorkspaceTextField autoSave />
               <TextField label="Source speaker" onChange={(event) => setSourceSpeakerLabel(event.target.value)} value={sourceSpeakerLabel} />
               <TextField label="Display name" onChange={(event) => setDisplayName(event.target.value)} value={displayName} />
-              <Button disabled={!displayName} onClick={createPerson} variant="contained">
+              <Button disabled={!displayName || Boolean(validationError)} onClick={createPerson} variant="contained">
                 Create Person
               </Button>
               <TextField label="Person id" onChange={(event) => setPersonId(event.target.value)} value={personId} />
@@ -166,7 +168,7 @@ export default function BindingsPage() {
                   <MenuItem value="ignore">Ignore</MenuItem>
                 </Select>
               </FormControl>
-              <Button disabled={!sourceSpeakerLabel} onClick={createBinding} variant="contained">
+              <Button disabled={!sourceSpeakerLabel || Boolean(validationError)} onClick={createBinding} variant="contained">
                 Confirm Binding
               </Button>
             </Stack>
@@ -178,7 +180,7 @@ export default function BindingsPage() {
                 Analysis Lens
               </Typography>
               <TextField label="Lens name" onChange={(event) => setLensName(event.target.value)} value={lensName} />
-              <Button disabled={!lensName || !personId} onClick={createLens} variant="contained">
+              <Button disabled={!lensName || !personId || Boolean(validationError)} onClick={createLens} variant="contained">
                 Create Lens
               </Button>
             </Stack>
@@ -195,7 +197,7 @@ export default function BindingsPage() {
                 onChange={(event) => setCorrectionText(event.target.value)}
                 value={correctionText}
               />
-              <Button disabled={!correctionText} onClick={createCorrectionMessage} variant="contained">
+              <Button disabled={!correctionText || Boolean(validationError)} onClick={createCorrectionMessage} variant="contained">
                 Save Correction
               </Button>
             </Stack>

@@ -1,6 +1,6 @@
 # apps/worker
 
-Status: v8 Phase 0 queue and provider extraction runtime
+Status: v8 Phase 0 queue, provider extraction runtime, and local trace hooks
 Owner: AI/Evidence/Evaluation
 Last Updated: 2026-06-27
 
@@ -17,13 +17,16 @@ queues in order, and persists import-normalization side effects through Postgres
 repositories. Persona snapshot jobs now produce commit-scoped PersonaDocuments
 for repository-backed atomic finalization, and PersonaDocument jobs read
 persisted commit-pinned documents by selector.
+When enabled through local trace env, provider-backed worker calls also write
+developer-only `.persona/trace` JSONL records without replacing persisted
+ProviderTrace rows.
 
 ## Code Inventory
 
 | File | Business Logic | Dependencies | Consumers |
 | --- | --- | --- | --- |
-| `package.json` | Defines worker package scripts and workspace dependencies, including BullMQ and DB access for queue-backed jobs. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/persona-core`, `bullmq` | Root `pnpm dev`, worker startup/typecheck |
-| `src/env.ts` | Reads worker database, Redis, and TEXT provider connection values from `.env.local`/environment defaults. | Runtime env | Worker startup |
+| `package.json` | Defines worker package scripts, including `dev:local`, and workspace dependencies for BullMQ, DB access, and local trace queue-backed jobs. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/local-trace`, `@persona-agent/persona-core`, `bullmq` | Root `pnpm dev`, root `pnpm dev:local`, worker startup/typecheck |
+| `src/env.ts` | Reads worker database, Redis, TEXT provider connection values, and local trace config from `.env.local`/environment defaults. | Runtime env, `@persona-agent/local-trace` | Worker startup |
 | `src/index.ts` | Worker executable entry that starts the runtime and handles SIGINT/SIGTERM graceful shutdown. | `src/worker.ts` | `pnpm --filter @persona-agent/worker start` |
 | `src/jobs/cross-window-aggregation.ts` | Runs domain-specific aggregation for core, dialogue, decision, relationship, or topic records using persona-core aggregators. | `@persona-agent/contracts`, `@persona-agent/persona-core` | Worker tests, future queue consumer |
 | `src/jobs/evidence-window-build.ts` | Builds EvidenceWindow records from timeline messages, speaker bindings, and queue payload policy version; exposes dependency-injected handler. | `@persona-agent/contracts`, `@persona-agent/persona-core` | `src/worker.ts`, worker tests |
@@ -33,7 +36,7 @@ persisted commit-pinned documents by selector.
 | `src/jobs/person-evidence-indexing.ts` | Builds PersonEvidenceIndex rows from validated ObservationRecords, EvidenceRefs, and EvidenceWindows. | `@persona-agent/contracts`, `@persona-agent/persona-core` | Worker tests, future queue consumer |
 | `src/jobs/persona-document-build.ts` | Loads an already persisted PersonaDocument by workspace/person/commit selector and returns it for commit-pinned read-model jobs. | `@persona-agent/contracts` | `src/worker.ts`, worker tests, future queue consumer |
 | `src/jobs/persona-snapshot-build.ts` | Loads current head, parent commit, manifests, and snapshot seeds, then creates commit, snapshots, documents, and head data for atomic PersonaRepository finalization. | `@persona-agent/contracts`, `@persona-agent/persona-core` | `src/worker.ts`, worker tests, future queue consumer |
-| `src/jobs/window-extraction-orchestration.ts` | Loads persisted evidence windows and analysis lenses, builds provider JSON-schema requests, classifies provider failures, parses/rejects output against strict schemas and window membership, persists provider traces, and enqueues observation-validation after successful trace persistence. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db` | `src/worker.ts`, provider extraction integration tests, BullMQ consumer |
+| `src/jobs/window-extraction-orchestration.ts` | Loads persisted evidence windows and analysis lenses, builds provider JSON-schema requests, classifies provider failures, parses/rejects output against strict schemas and window membership, persists provider traces, writes enabled local model-call trace records, and enqueues observation-validation after successful trace persistence. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/local-trace`, `@persona-agent/provider-surface` | `src/worker.ts`, provider extraction/local trace integration tests, BullMQ consumer |
 | `src/observability/logger.ts` | Configures Pino worker logger and job-scoped child logger helper. | `pino` | Future queue handlers |
 | `src/queues.ts` | Exposes registered v8 queue names and payload schemas from shared contracts. | `@persona-agent/contracts` | `src/worker.ts`, tests |
 | `src/runtime/errors.ts` | Re-exports queue runtime error types for worker runtime consumers. | `src/runtime/retry-classification.ts` | Runtime tests, future job modules |
@@ -46,8 +49,8 @@ persisted commit-pinned documents by selector.
 | `src/runtime/retry-classification.ts` | Defines queue runtime errors and maps validation, persistence, provider, queue publish, and dependency failures to retry/final behavior. | `@persona-agent/contracts`, `zod` | Job wrapper, outbox publisher, tests |
 | `src/runtime/shutdown.ts` | Closes workers, QueueEvents, queues, Redis connections, and DB pools in explicit order. | Runtime registry interfaces, DB/Redis close hooks | Worker process, shutdown tests |
 | `src/runtime/worker-registry.ts` | Registers BullMQ Workers for available handlers, validates payloads through the job wrapper, exposes snapshots, and closes workers. | `bullmq`, `@persona-agent/contracts`, local job wrapper | Worker startup, queue integration tests |
-| `src/worker.ts` | Creates DB/runtime dependencies, runs migrations, builds import/outbox/evidence repositories, creates the configured Responses provider, wires BullMQ queues/events/workers, registers import-normalization/outbox-publish/window-extraction/observation-validation handlers, and returns runtime shutdown controls. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, runtime modules, job modules | `src/index.ts`, tests |
-| `tsconfig.json` | TypeScript project configuration for worker compilation, including the DB package project reference. | Root TS config, `packages/db` | Root `tsc -b` |
+| `src/worker.ts` | Creates DB/runtime dependencies, runs migrations, builds import/outbox/evidence repositories, creates the configured Responses provider and local trace writer, wires BullMQ queues/events/workers, registers import-normalization/outbox-publish/window-extraction/observation-validation handlers, and returns runtime shutdown controls. | `@persona-agent/ai`, `@persona-agent/contracts`, `@persona-agent/db`, `@persona-agent/local-trace`, runtime modules, job modules | `src/index.ts`, tests |
+| `tsconfig.json` | TypeScript project configuration for worker compilation, including DB and local-trace package project references. | Root TS config, `packages/db`, `packages/local-trace` | Root `tsc -b` |
 
 ## Update Rule
 

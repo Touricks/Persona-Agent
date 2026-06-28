@@ -3,6 +3,7 @@
   "references": [
     { "path": "./packages/contracts" },
     { "path": "./packages/provider-surface" },
+    { "path": "./packages/local-trace" },
     { "path": "./packages/ai" },
     { "path": "./packages/persona-core" },
     { "path": "./packages/db" },

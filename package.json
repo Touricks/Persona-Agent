@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @persona-agent/api --filter @persona-agent/worker --filter @persona-agent/web dev",
+    "dev:deps": "docker compose up -d postgres redis && docker compose ps",
+    "dev:local": "pnpm run dev:deps && pnpm check:provider && mkdir -p tmp/manual-trace && PERSONA_LOCAL_TRACE_ENABLED=true PERSONA_LOCAL_WORKSPACE_DIR=\"$PWD/tmp/manual-trace\" PERSONA_LOCAL_TRACE_CAPTURE=full NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8787 pnpm --parallel --filter @persona-agent/api --filter @persona-agent/worker --filter @persona-agent/web dev:local",
     "lint": "eslint .",
     "format": "prettier --write .",
     "check:provider": "node scripts/check-provider-health.mjs",
