@@ -9,6 +9,7 @@ import {
 } from "@persona-agent/db";
 import { createResponsesProviderClient } from "@persona-agent/ai";
 import { createLocalTraceWriter } from "@persona-agent/local-trace";
+import { getProjectWorkspaceReadiness } from "@persona-agent/local-workspace";
 import { readWorkerEnv } from "./env.js";
 import type { PersonaQueueName } from "./queues.js";
 import {
@@ -155,7 +156,11 @@ export async function startWorker(): Promise<StartedWorkerRuntime> {
 		    queueNames: ["import-normalization", "outbox-publish", "window-extraction-orchestration", "observation-validation"]
 		  });
   const queues = listRegisteredQueues().join(", ");
+  const projectWorkspaceProfile = getProjectWorkspaceReadiness(env.projectWorkspace);
   console.log(`Persona Agent v8 queue worker ready. Registered queues: ${queues}`);
+  console.log(
+    `Persona Agent project workspace ${projectWorkspaceProfile.status}: ${projectWorkspaceProfile.personDirectory} (${projectWorkspaceProfile.configurationSource})`
+  );
 
   return {
     database,

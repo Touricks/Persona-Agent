@@ -16,3 +16,12 @@ test("user can inspect v8 audit routes and contract surface", async ({ page }) =
   await expect(providerTraceTable.getByRole("columnheader", { name: "Reason" })).toBeVisible();
   await expect(page.getByText("TEXT_API_KEY")).toHaveCount(0);
 });
+
+test("evidence fixture page is explicitly scoped as Test Audit", async ({ page }) => {
+  await page.goto("/test/evidence");
+
+  await expect(page.getByRole("heading", { level: 1, name: "Evidence Audit" })).toBeVisible();
+  await expect(page.getByText("Test Audit")).toBeVisible();
+  await expect(page.getByLabel("Source document")).toBeVisible();
+  await expect(page.getByLabel("Quote")).toBeVisible();
+});

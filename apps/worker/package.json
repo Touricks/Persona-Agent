@@ -14,6 +14,7 @@
     "@persona-agent/contracts": "workspace:*",
     "@persona-agent/db": "workspace:*",
     "@persona-agent/local-trace": "workspace:*",
+    "@persona-agent/local-workspace": "workspace:*",
     "@persona-agent/persona-core": "workspace:*",
     "bullmq": "^5.58.0"
   }

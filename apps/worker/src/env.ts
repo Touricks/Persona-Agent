@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { readLocalTraceConfig, type LocalTraceConfiguration } from "@persona-agent/local-trace";
+import { readProjectWorkspaceConfig, type ProjectWorkspaceConfiguration } from "@persona-agent/local-workspace";
 
 export type WorkerEnv = {
   databaseUrl: string;
@@ -9,6 +10,7 @@ export type WorkerEnv = {
   textEndpointId?: string;
   textApiKey?: string;
   localTrace: LocalTraceConfiguration;
+  projectWorkspace: ProjectWorkspaceConfiguration;
 };
 
 export function readWorkerEnv(env: NodeJS.ProcessEnv = process.env): WorkerEnv {
@@ -20,7 +22,8 @@ export function readWorkerEnv(env: NodeJS.ProcessEnv = process.env): WorkerEnv {
     ...(mergedEnv.TEXT_BASE_URL ? { textBaseUrl: mergedEnv.TEXT_BASE_URL } : {}),
     ...(mergedEnv.TEXT_ENDPOINT_ID ? { textEndpointId: mergedEnv.TEXT_ENDPOINT_ID } : {}),
     ...(mergedEnv.TEXT_API_KEY ? { textApiKey: mergedEnv.TEXT_API_KEY } : {}),
-    localTrace: readLocalTraceConfig(mergedEnv)
+    localTrace: readLocalTraceConfig(mergedEnv),
+    projectWorkspace: readProjectWorkspaceConfig(mergedEnv)
   };
 }
 

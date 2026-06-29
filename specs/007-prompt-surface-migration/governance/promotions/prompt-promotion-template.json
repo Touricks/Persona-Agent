@@ -1,0 +1,29 @@
+{
+  "promotionId": "promotion_window_extraction_core_20260628_001",
+  "promptSurfaceId": "window_extraction.core",
+  "candidateId": "candidate_window_extraction_core_20260628_001",
+  "approvedPromptTemplateId": "window_extraction_core_v1",
+  "approvedJsonSchemaId": "core_window_output_v1",
+  "schemaVersion": "core_window_output_v1",
+  "policyVersion": "provider_policy_v1",
+  "runtimeParserRef": "@persona-agent/contracts/coreWindowOutputSchema",
+  "externalImmutableReference": "langsmith://prompts/window-extraction-core/commits/20260628abcdef",
+  "localArtifactReference": "packages/provider-surface/src/prompts/window-extraction-core.ts",
+  "templateFormat": "local_provider_prompt_template",
+  "qualityEvidenceRefs": ["eval_schema_compliance_20260628", "eval_replayability_20260628"],
+  "qualityGateResults": [
+    { "gate": "schema_compliance", "status": "pass", "evidenceRef": "eval_schema_compliance_20260628" },
+    { "gate": "forbidden_field_rejection", "status": "pass", "evidenceRef": "eval_forbidden_field_rejection_20260628" },
+    { "gate": "quote_precision", "status": "pass", "evidenceRef": "eval_quote_precision_20260628" },
+    { "gate": "window_membership", "status": "pass", "evidenceRef": "eval_window_membership_20260628" },
+    { "gate": "numeric_guard", "status": "pass", "evidenceRef": "eval_numeric_guard_20260628" },
+    { "gate": "replayability", "status": "pass", "evidenceRef": "eval_replayability_20260628" }
+  ],
+  "reviewer": "AI/Evidence/Evaluation",
+  "approvedAt": "2026-06-28T00:00:00.000Z",
+  "rollbackReference": {
+    "promptTemplateId": "window_extraction_core_v1",
+    "promotionId": "initial_local_artifact"
+  },
+  "releaseNotes": "Promotes reviewed prompt artifact while preserving schema, policy, parser, and rollback bindings."
+}

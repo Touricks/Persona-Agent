@@ -123,6 +123,28 @@ export const providerTraceValidationStatusSchema = z.enum([
   "validation_failed"
 ]);
 
+export const providerTraceMigrationDispositionSchema = z.enum([
+  "stay_repo_owned",
+  "mirror_for_experimentation",
+  "promote_candidate",
+  "reject"
+]);
+
+export const providerTracePromptPromotionMetadataSchema = z
+  .object({
+    providerSurfaceId: z.string().min(1),
+    promptTemplateId: z.string().min(1),
+    jsonSchemaId: z.string().min(1),
+    schemaVersion: z.string().min(1),
+    policyVersion: z.string().min(1),
+    runtimeParserRef: z.string().min(1),
+    migrationDisposition: providerTraceMigrationDispositionSchema,
+    promotionId: z.string().min(1).optional(),
+    externalImmutableReference: z.string().min(1).optional(),
+    localArtifactReference: z.string().min(1).optional()
+  })
+  .strict();
+
 export const providerTraceCreateRequestSchema = z
   .object({
     providerTraceId: z.string().min(1),
@@ -143,7 +165,8 @@ export const providerTraceCreateRequestSchema = z
     redactedError: providerFailureStateSchema.optional(),
     retryCount: z.number().int().nonnegative().optional(),
     tokenCost: z.number().int().nonnegative().optional(),
-    latencyMs: z.number().int().nonnegative().optional()
+    latencyMs: z.number().int().nonnegative().optional(),
+    promptPromotion: providerTracePromptPromotionMetadataSchema.optional()
   })
   .strict();
 
@@ -169,6 +192,7 @@ export const providerTraceRecordSchema = z
     retryCount: z.number().int().nonnegative(),
     tokenCost: z.number().int().nonnegative().optional(),
     latencyMs: z.number().int().nonnegative().optional(),
+    promptPromotion: providerTracePromptPromotionMetadataSchema.optional(),
     createdAt: z.string().datetime({ offset: true })
   })
   .strict();
@@ -191,6 +215,7 @@ export const providerTraceAuditSummarySchema = z
     retryCount: z.number().int().nonnegative(),
     tokenCost: z.number().int().nonnegative().optional(),
     latencyMs: z.number().int().nonnegative().optional(),
+    promptPromotion: providerTracePromptPromotionMetadataSchema.optional(),
     redactedError: providerFailureStateSchema.optional(),
     createdAt: z.string().datetime({ offset: true })
   })
@@ -223,3 +248,4 @@ export type ProviderTraceCreateRequest = z.infer<typeof providerTraceCreateReque
 export type ProviderTraceCreateResponse = z.infer<typeof providerTraceCreateResponseSchema>;
 export type ProviderTraceAuditSummary = z.infer<typeof providerTraceAuditSummarySchema>;
 export type ProviderTraceListResponse = z.infer<typeof providerTraceListResponseSchema>;
+export type ProviderTracePromptPromotionMetadata = z.infer<typeof providerTracePromptPromotionMetadataSchema>;

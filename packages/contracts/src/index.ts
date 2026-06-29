@@ -16,5 +16,6 @@ export * from "./v8/persona-answer-api.js";
 export * from "./v8/provider.js";
 export * from "./v8/source.js";
 export * from "./v8/versioning.js";
+export * from "./v8/workbench-api.js";
 
 export const contractPackageStatus = "v8-phase-0";

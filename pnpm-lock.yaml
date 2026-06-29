@@ -105,6 +105,9 @@ importers:
       '@persona-agent/local-trace':
         specifier: workspace:*
         version: link:../../packages/local-trace
+      '@persona-agent/local-workspace':
+        specifier: workspace:*
+        version: link:../../packages/local-workspace
       '@persona-agent/persona-core':
         specifier: workspace:*
         version: link:../../packages/persona-core
@@ -153,6 +156,9 @@ importers:
       '@persona-agent/local-trace':
         specifier: workspace:*
         version: link:../../packages/local-trace
+      '@persona-agent/local-workspace':
+        specifier: workspace:*
+        version: link:../../packages/local-workspace
       '@persona-agent/persona-core':
         specifier: workspace:*
         version: link:../../packages/persona-core
@@ -195,6 +201,8 @@ importers:
       pino:
         specifier: ^9.9.0
         version: 9.14.0
+
+  packages/local-workspace: {}
 
   packages/persona-core:
     dependencies:

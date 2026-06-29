@@ -63,7 +63,25 @@ export const routeRegistryEntries: RouteRegistryEntry[] = [
     status: "planned"
   },
   { method: "GET", path: "/api/workspaces/{workspaceId}/audit", phase: "audit", status: "mounted" },
-  { method: "POST", path: "/api/workspaces/{workspaceId}/persona-answers", phase: "answer", status: "mounted" }
+  { method: "POST", path: "/api/workspaces/{workspaceId}/persona-answers", phase: "answer", status: "mounted" },
+  {
+    method: "GET",
+    path: "/api/workspaces/{workspaceId}/workbench/personas/{personId}/readiness",
+    phase: "workbench",
+    status: "mounted"
+  },
+  {
+    method: "GET",
+    path: "/api/workspaces/{workspaceId}/workbench/personas/{personId}/evidence-trace",
+    phase: "workbench",
+    status: "mounted"
+  },
+  {
+    method: "POST",
+    path: "/api/workspaces/{workspaceId}/workbench/personas/{personId}/commit-runs",
+    phase: "workbench",
+    status: "mounted"
+  }
 ];
 
 export function mountV8RouteRegistry(app: Hono): void {

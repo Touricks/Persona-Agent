@@ -13,9 +13,11 @@ import { createDefaultPersonaDependencies, mountPersonaRoutes } from "./routes/p
 import type { PersonaRouteOptions } from "./routes/persona.js";
 import { mountSourceRoutes } from "./routes/sources.js";
 import type { SourceRouteOptions } from "./routes/sources.js";
+import { mountWorkbenchRoutes } from "./routes/workbench.js";
 import { mountWindowExtractionRoutes } from "./routes/window-extractions.js";
 import { readApiEnv } from "./env.js";
 import { getProviderReadinessProfile, getQueueReadinessProfile } from "./provider.js";
+import { getProjectWorkspaceReadiness } from "@persona-agent/local-workspace";
 
 export interface RestartContext {
   product: "Persona Agent";
@@ -73,6 +75,7 @@ export function mountApiRoutes(app: Hono, options: ApiAppOptions = {}): void {
   mountPersonaRoutes(app, { persona });
   mountPersonaAnswerRoutes(app, { persona });
   mountAuditRoutes(app, { persona });
+  mountWorkbenchRoutes(app, { persona });
 }
 
 function defaultReadiness() {
@@ -82,7 +85,8 @@ function defaultReadiness() {
     status: "v8-phase-0",
     dependencies: {
       redis: getQueueReadinessProfile(env),
-      provider: getProviderReadinessProfile(env)
+      provider: getProviderReadinessProfile(env),
+      projectWorkspace: getProjectWorkspaceReadiness(env.projectWorkspace)
     }
   };
 }

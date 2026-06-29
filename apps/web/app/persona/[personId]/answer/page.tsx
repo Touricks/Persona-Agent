@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   Alert,
   Box,
   Button,
+  CircularProgress,
   Container,
   FormControl,
   InputLabel,
@@ -19,9 +20,10 @@ import {
 import { PersonaAnswerPanel } from "@persona-agent/ui";
 import {
   personaAnswerResponseSchema,
-  type AnswerMode,
+  workbenchReadinessResponseSchema,
+  type AnswerTrace,
   type PersonaAnswer,
-  type AnswerTrace
+  type WorkbenchReadiness
 } from "@persona-agent/contracts";
 
 import { useWorkspace, WorkspaceTextField } from "../../../workspace-context";
@@ -32,12 +34,66 @@ export default function PersonaAnswerPage() {
   const params = useParams<{ personId: string }>();
   const { validationError, workspaceId } = useWorkspace();
   const [question, setQuestion] = useState("");
-  const [requestedMode, setRequestedMode] = useState<AnswerMode>("direct");
   const [selectedCommitId, setSelectedCommitId] = useState("");
+  const [readiness, setReadiness] = useState<WorkbenchReadiness | undefined>();
+  const [readinessStatus, setReadinessStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [answer, setAnswer] = useState<PersonaAnswer | undefined>();
   const [trace, setTrace] = useState<AnswerTrace | undefined>();
   const [status, setStatus] = useState<"empty" | "loading" | "ready" | "failed">("empty");
   const [errorMessage, setErrorMessage] = useState("");
+
+  const availableVersions = useMemo(() => readiness?.versions.filter((version) => version.hasPersonaDocument) ?? [], [readiness]);
+  const selectedVersion = availableVersions.find((version) => version.personaCommitId === selectedCommitId);
+  const blockingMessages = readiness?.blockers.map((blocker) => blocker.message) ?? [];
+  const canSubmit =
+    readinessStatus === "ready" &&
+    !validationError &&
+    !blockingMessages.length &&
+    Boolean(selectedCommitId) &&
+    Boolean(question.trim()) &&
+    status !== "loading";
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadReadiness() {
+      setReadinessStatus("loading");
+      setErrorMessage("");
+      try {
+        const response = await fetch(
+          `${apiBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/workbench/personas/${encodeURIComponent(params.personId)}/readiness`
+        );
+        const json = await response.json();
+        if (!response.ok) {
+          throw new Error(json?.error?.message ?? "Workbench readiness request failed.");
+        }
+        const parsed = workbenchReadinessResponseSchema.parse(json).data;
+        if (cancelled) {
+          return;
+        }
+        setReadiness(parsed);
+        const defaultCommitId =
+          parsed.answerDefaults.commitSelector.personaCommitId ??
+          parsed.versions.find((version) => version.hasPersonaDocument)?.personaCommitId ??
+          "";
+        setSelectedCommitId(defaultCommitId);
+        setReadinessStatus("ready");
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        setReadiness(undefined);
+        setSelectedCommitId("");
+        setReadinessStatus("failed");
+        setErrorMessage(error instanceof Error ? error.message : "Workbench readiness request failed.");
+      }
+    }
+
+    void loadReadiness();
+    return () => {
+      cancelled = true;
+    };
+  }, [params.personId, workspaceId]);
 
   async function generateAnswer() {
     setStatus("loading");
@@ -51,10 +107,9 @@ export default function PersonaAnswerPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           personId: params.personId,
-          ...(selectedCommitId.trim() ? { personaCommitId: selectedCommitId.trim() } : {}),
+          personaCommitId: selectedCommitId,
           question,
-          requestedMode,
-          policyVersion: "answer-policy-v1"
+          policyVersion: readiness?.answerDefaults.policyVersion ?? "answer-policy-v1"
         })
       });
       const json = await response.json();
@@ -88,46 +143,50 @@ export default function PersonaAnswerPage() {
             <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr 1fr" } }}>
               <WorkspaceTextField autoSave />
               <TextField label="Person" slotProps={{ input: { readOnly: true } }} value={params.personId} />
-              <FormControl>
+              <FormControl disabled={readinessStatus !== "ready" || !availableVersions.length}>
                 <InputLabel id="persona-commit-label">Persona commit</InputLabel>
                 <Select
                   label="Persona commit"
                   labelId="persona-commit-label"
-                  onChange={(event) => setSelectedCommitId(event.target.value === "active" ? "" : event.target.value)}
-                  value={selectedCommitId || "active"}
+                  onChange={(event) => setSelectedCommitId(event.target.value)}
+                  value={selectedCommitId}
                 >
-                  <MenuItem value="active">Active head</MenuItem>
-                  {selectedCommitId ? <MenuItem value={selectedCommitId}>{selectedCommitId}</MenuItem> : null}
+                  {availableVersions.map((version) => (
+                    <MenuItem key={version.personaCommitId} value={version.personaCommitId}>
+                      {version.summaryLabel}
+                    </MenuItem>
+                  ))}
                 </Select>
               </FormControl>
             </Box>
 
-            <TextField
-              label="Persona commit id"
-              onChange={(event) => setSelectedCommitId(event.target.value === "active" ? "" : event.target.value)}
-              value={selectedCommitId}
-            />
-            <TextField label="Question" onChange={(event) => setQuestion(event.target.value)} value={question} />
-            <FormControl>
-              <InputLabel id="answer-mode-label">Answer mode</InputLabel>
-              <Select
-                label="Answer mode"
-                labelId="answer-mode-label"
-                onChange={(event) => setRequestedMode(event.target.value as AnswerMode)}
-                value={requestedMode}
-              >
-                <MenuItem value="direct">Direct</MenuItem>
-                <MenuItem value="applied">Applied</MenuItem>
-                <MenuItem value="bounded">Bounded</MenuItem>
-                <MenuItem value="no_answer">No answer</MenuItem>
-              </Select>
-            </FormControl>
+            {readinessStatus === "loading" ? (
+              <Alert icon={<CircularProgress size={18} />} severity="info">
+                Loading workbench readiness.
+              </Alert>
+            ) : null}
 
-            <Button
-              disabled={status === "loading" || !question.trim() || Boolean(validationError)}
-              onClick={generateAnswer}
-              variant="contained"
-            >
+            {readinessStatus === "ready" && selectedVersion ? (
+              <Alert severity="info">
+                Using commit {selectedVersion.summaryLabel} from Version History. Response mode is decided by evidence policy.
+              </Alert>
+            ) : null}
+
+            {blockingMessages.length ? (
+              <Alert severity="warning">
+                {blockingMessages.join(" ")}
+              </Alert>
+            ) : null}
+
+            <TextField
+              label="Question"
+              minRows={2}
+              multiline
+              onChange={(event) => setQuestion(event.target.value)}
+              value={question}
+            />
+
+            <Button disabled={!canSubmit} onClick={generateAnswer} variant="contained">
               Generate Answer
             </Button>
             {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}

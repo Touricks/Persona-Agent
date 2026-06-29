@@ -1,0 +1,19 @@
+{
+  "candidateId": "candidate_window_extraction_core_20260628_001",
+  "promptSurfaceId": "window_extraction.core",
+  "source": "external_workspace",
+  "externalReference": "langsmith://prompts/window-extraction-core/commits/20260628abcdef",
+  "externalReferenceKind": "immutable_version",
+  "localArtifactReference": "packages/provider-surface/src/prompts/window-extraction-core.ts",
+  "templateFormat": "local_provider_prompt_template",
+  "inputFixtureSetId": "fixture_prompt_migration_20260628",
+  "outputSchemaBinding": "core_window_output_v1",
+  "policyBinding": "provider_policy_v1",
+  "parserBinding": "@persona-agent/contracts/coreWindowOutputSchema",
+  "createdBy": "AI/Evidence/Evaluation",
+  "createdAt": "2026-06-28T00:00:00.000Z",
+  "candidateStatus": "approved_for_promotion",
+  "evaluationResultIds": ["eval_window_extraction_core_20260628"],
+  "reviewerApprovalRef": "review_window_extraction_core_20260628",
+  "rollbackReference": "window_extraction_core_v1"
+}

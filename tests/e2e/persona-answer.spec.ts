@@ -14,7 +14,9 @@ test("user can request a commit-pinned persona answer and inspect the trace boun
 
   await expect(page.getByRole("heading", { level: 1, name: "Persona Answer" })).toBeVisible();
   await page.getByLabel("Workspace").fill(workspaceId);
-  await page.getByLabel("Persona commit id").fill(commitId);
+  await expect(page.getByLabel("Persona commit id")).toHaveCount(0);
+  await expect(page.getByLabel("Answer mode")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Persona commit" })).toContainText("active");
   await page.getByLabel("Question").fill("What should I infer?");
   await page.getByRole("button", { name: "Generate Answer" }).click();
 

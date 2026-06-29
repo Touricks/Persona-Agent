@@ -20,6 +20,23 @@ Unless explicitly requested, do not create new prompt or schema versions; reuse
 the current versioned surfaces and record existing identifiers when traceability
 is needed.
 
+## Export Documentation Workspace
+
+`docs/export/` is a documentation staging area for building a more complete
+target project documentation package before any migration back into canonical
+project docs. Work in this directory is judged by target documentation quality:
+completeness, accuracy, internal consistency, and implementability.
+
+Do not reduce export documentation scope just because the current implementation
+is incomplete. When export docs discuss implementation status, clearly separate
+`target standard`, `current implementation`, and `known gaps`.
+
+Product commitments belong under `docs/export/product/`. Technical standards,
+contracts, architecture notes, and implementation-facing specifications belong
+under `docs/export/specs/`. Changes under `docs/export/` do not replace
+`docs/prd/PRD_v8.md`, `docs/prd/Appendix_v8.md`, or accepted Spec Kit artifacts
+unless the user explicitly requests that migration.
+
 ## External Provider Gate
 
 Before starting implementation tasks, inspect the active `.env` / `.env.local`
@@ -79,7 +96,7 @@ reporting that the server is running.
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/006-local-dev-trace-workspace/plan.md
+at specs/009-workbench-data-backed-fields/plan.md
 <!-- SPECKIT END -->
 
 ## User Preference

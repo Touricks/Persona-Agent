@@ -1,0 +1,10 @@
+{
+  "fixtureSetId": "fixture_prompt_migration_20260628",
+  "promptSurfaceIds": ["window_extraction.core"],
+  "dataClass": "synthetic",
+  "coverageAreas": ["schema_compliance", "forbidden_field_rejection", "quote_precision", "window_membership", "numeric_guard", "replayability"],
+  "owner": "AI/Evidence/Evaluation",
+  "reviewStatus": "approved",
+  "externalWorkspaceUse": true,
+  "sourceDescription": "Synthetic provider-output and answer-boundary examples only."
+}

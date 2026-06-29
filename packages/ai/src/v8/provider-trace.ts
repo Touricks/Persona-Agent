@@ -6,6 +6,24 @@ import type {
 } from "@persona-agent/contracts";
 
 export type ProviderTraceValidationStatus = "candidate" | "schema_valid" | "schema_invalid" | "validation_failed";
+export type ProviderTraceMigrationDisposition =
+  | "stay_repo_owned"
+  | "mirror_for_experimentation"
+  | "promote_candidate"
+  | "reject";
+
+export interface ProviderTracePromptPromotionMetadata {
+  providerSurfaceId: string;
+  promptTemplateId: string;
+  jsonSchemaId: string;
+  schemaVersion: string;
+  policyVersion: string;
+  runtimeParserRef: string;
+  migrationDisposition: ProviderTraceMigrationDisposition;
+  promotionId?: string;
+  externalImmutableReference?: string;
+  localArtifactReference?: string;
+}
 
 export interface BuildProviderTraceRecordInput {
   workspaceId: string;
@@ -28,6 +46,7 @@ export interface BuildProviderTraceRecordInput {
   retryCount?: number;
   tokenCost?: number;
   latencyMs?: number;
+  promptPromotion?: ProviderTracePromptPromotionMetadata;
   createdAt: string;
 }
 
@@ -52,6 +71,7 @@ export interface ProviderTraceRecord {
   retryCount: number;
   tokenCost?: number;
   latencyMs?: number;
+  promptPromotion?: ProviderTracePromptPromotionMetadata;
   createdAt: string;
 }
 
@@ -80,6 +100,9 @@ export function buildProviderTraceRecord(input: BuildProviderTraceRecordInput): 
     retryCount: input.retryCount ?? 0,
     ...(typeof input.tokenCost === "number" ? { tokenCost: input.tokenCost } : {}),
     ...(typeof input.latencyMs === "number" ? { latencyMs: input.latencyMs } : {}),
+    ...(input.promptPromotion
+      ? { promptPromotion: redactSensitiveValues(input.promptPromotion) as ProviderTracePromptPromotionMetadata }
+      : {}),
     createdAt: input.createdAt
   };
 }
