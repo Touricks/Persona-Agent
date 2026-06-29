@@ -1,9 +1,0 @@
-packages:
-  - apps/*
-  - packages/*
-  - tests
-allowBuilds:
-  esbuild: true
-  msgpackr-extract: true
-  sharp: true
-  unrs-resolver: true

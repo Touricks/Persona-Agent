@@ -26,33 +26,18 @@ Follow-up TODOs:
 
 ## Core Principles
 
-### I. Docs/PRD Source Authority And Reference Routing
 
-`docs/prd/PRD_v8.md` and `docs/prd/Appendix_v8.md` are the only active product
-truth sources. Root-level `PRD.md` MUST NOT be recreated. Feishu input examples,
-external API call examples, and provider request conventions MUST be read from
-`docs/reference/` before implementing ingestion, parser, or provider-facing
-work. Historical parent-directory docs are context only and are not runtime,
-package, test, or API authority for this TypeScript monorepo.
-
-### II. Evidence-First Persona Memory
-
-Persona behavior MUST be grounded in canonical conversation evidence. Formal
-persona objects MUST be derived through local observation, validation, indexing,
-aggregation, and immutable snapshot commits. Unsupported claims MUST use bounded
-or no-answer behavior.
-
-### III. External Model Availability Gate
+### I. External Model Availability Gate
 
 Before starting implementation tasks, agents and developers MUST test every
-external model/provider referenced by `.env`, `.env.local`, or documented local
+external model/provider referenced by  `.env.local`, or documented local
 runtime configuration. This includes, but is not limited to, `TEXT_BASE_URL`,
 `TEXT_ENDPOINT_ID`, and `TEXT_API_KEY`. If any required provider is missing,
 unhealthy, unauthorized, or unreachable, implementation MUST pause and request
 user assistance. Provider-backed work MUST NOT silently fall back to hardcoded
 mock responses unless the active spec explicitly defines an offline mock mode.
 
-### IV. MUI-First Frontend Delivery
+### II. MUI-First Frontend Delivery
 
 Before developing frontend UI components, developers MUST consider whether
 Material UI components can accelerate delivery while preserving product quality.

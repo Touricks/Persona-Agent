@@ -1,3 +1,0 @@
-{"message_id":"msg_missing_timestamp","speaker":"说话人 1","text":"缺少 timestamp。","reply_to":null,"expectedRejection":"missing timestamp"}
-{"message_id":"msg_bad_timestamp","timestamp":"2026/06/10 13:59","speaker":"说话人 1","text":"timestamp 不是 ISODateTimeString。","reply_to":null,"expectedRejection":"invalid timestamp"}
-{"message_id":"msg_missing_text","timestamp":"2026-06-10T13:59:08+08:00","speaker":"说话人 1","reply_to":null,"expectedRejection":"missing text"}
