@@ -1,10 +1,11 @@
 # apps/web
 
-Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped module routes.
+Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 
 ## Code Files
 
-- `app/layout.tsx`: root App Router document layout and metadata.
+- `app/layout.tsx`: root App Router document layout, MUI App Router cache provider, shell theme provider, baseline styles, and narrow extension-safe html hydration suppression.
+- `app/providers.tsx`: client-side provider boundary for `AppRouterCacheProvider`, shell `ThemeProvider`, and `CssBaseline` so the server layout does not pass non-serializable MUI theme functions to client components.
 - `app/page.tsx`: Workbench Landing route with workspace catalog entry point.
 - `app/import/page.tsx`: root-level Import blocker that requires a selected workspace.
 - `app/api/workspaces/route.ts`: same-origin Next proxy for Product API workspace catalog reads and creation.
@@ -28,6 +29,7 @@ Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped modul
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
+- `scripts/check-hydration.ts`: Playwright browser check that loads `/`, fails on React hydration mismatch console/page errors, and verifies Emotion style tags are not inserted into `body`.
 - `src/shell/AppShell.tsx`: shared MUI app frame, catalog/workspace navigation, Back to Workbench control, and mobile route controls.
 - `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route, role, profile, and chat selectors.
 - `src/shell/theme.ts`: MUI theme tokens for the operational shell.
@@ -45,6 +47,7 @@ Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped modul
 ## Implemented Business Logic
 
 - Defines the Workbench Landing page at `/` as the workspace catalog entry point.
+- Owns MUI/Emotion App Router SSR setup from the root layout through `AppRouterCacheProvider`, one shell `ThemeProvider`, and `CssBaseline`.
 - Lists durable workspaces through `GET /api/workspaces` and displays id, displayName, createdAt, updatedAt, lastActivityAt, and counts when available.
 - Creates workspaces through explicit user action with `POST /api/workspaces` and a `displayName` payload.
 - Supports in-memory multi-select on Workbench Landing and deletes selected workspaces through `POST /api/workspaces/bulk-delete` after confirmation.
@@ -66,12 +69,14 @@ Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped modul
 
 - `@persona-memory/contracts` for Trace Console response validation.
 - `next`, `react`, and `react-dom` for the App Router runtime.
-- `@mui/material`, `@mui/icons-material`, `@emotion/react`, and `@emotion/styled` for the UI shell.
+- `@mui/material`, `@mui/icons-material`, `@mui/material-nextjs`, `@emotion/cache`, `@emotion/react`, and `@emotion/styled` for the UI shell and App Router style cache integration.
+- `playwright` for the Workbench Landing hydration browser check.
 - `@types/react` and `@types/react-dom` for TSX typechecking.
 
 ## Consumers
 
 - Root `pnpm web:check` runs `next build` for this module.
+- Root `pnpm web:hydration-check` runs the no-extension browser hydration check against a running web server. Set `PERSONA_SIMULATE_HTML_EXTENSION_ATTR=1` to inject the immersive-translate html attribute before hydration.
 - Root `pnpm typecheck` and `pnpm lint` include this module.
 - Root `pnpm test` includes the import client and render tests.
 - The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.

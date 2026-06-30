@@ -21,7 +21,6 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
-  ThemeProvider,
   Toolbar,
   Typography
 } from "@mui/material";
@@ -34,7 +33,6 @@ import {
   type ShellRouteKey,
   type ShellSurfaceStatus
 } from "./read-model";
-import { shellTheme } from "./theme";
 
 const drawerWidth = 264;
 
@@ -70,8 +68,7 @@ export function AppShell({ activeRoute, children, workspaceDisplayName, workspac
   const activeRouteItem = getActiveShellRoute(activeRoute, readModel);
 
   return (
-    <ThemeProvider theme={shellTheme}>
-      <Box sx={{ minHeight: "100vh", bgcolor: "background.default", display: "flex" }}>
+    <Box sx={{ minHeight: "100vh", bgcolor: "background.default", display: "flex" }}>
         <AppBar
           elevation={0}
           position="fixed"
@@ -236,6 +233,5 @@ export function AppShell({ activeRoute, children, workspaceDisplayName, workspac
           {children}
         </Box>
       </Box>
-    </ThemeProvider>
   );
 }

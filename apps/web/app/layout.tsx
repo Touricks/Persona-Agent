@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import "./globals.css";
+import { AppProviders } from "./providers";
 
 export const metadata: Metadata = {
   title: "PersonaMemory",
@@ -17,8 +18,10 @@ interface RootLayoutProps {
 // Provides the document shell for all App Router pages.
 export default function RootLayout({ children }: RootLayoutProps): ReactNode {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <body>
+        <AppProviders>{children}</AppProviders>
+      </body>
     </html>
   );
 }

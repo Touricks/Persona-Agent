@@ -14,6 +14,7 @@
     "db:check": "pnpm --filter @persona-memory/db db:check",
     "api:check": "pnpm --filter @persona-memory/api api:check",
     "web:check": "pnpm --filter @persona-memory/web web:check",
+    "web:hydration-check": "pnpm --filter @persona-memory/web hydration:check",
     "contracts:check": "pnpm --filter @persona-memory/contracts contracts:check",
     "deepagent-runtime:check": "pnpm --filter @persona-memory/deepagent-runtime deepagent-runtime:check",
     "persona-core:check": "pnpm --filter @persona-memory/persona-core persona-core:check",
