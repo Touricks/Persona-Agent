@@ -5,16 +5,22 @@ import {
   profileBuildRunSchema,
   profileBuildStepSchema,
   providerTraceSchema,
+  restorePersonaHeadResultSchema,
+  retentionCleanupResultSchema,
   savePersonaVersionResultSchema,
   startProfileBuildResponseSchema,
   workflowToolCallSchema,
   type PersonaDocument,
   type PersonaHead,
   type PersonaVersionCommit,
+  type HeadMovementAudit,
   type ProfileBuildRun,
   type ProfileBuildStep,
   type ProviderTrace,
   type ProviderTraceParseStatus,
+  type RestorePersonaHeadRequest,
+  type RestorePersonaHeadResult,
+  type RetentionCleanupResult,
   type SavePersonaVersionRequest,
   type SavePersonaVersionResult,
   type StartProfileBuildRequest,
@@ -31,7 +37,8 @@ export type ProfileBuildRepositoryErrorCode =
   | "ROLE_CLASS_MISMATCH"
   | "PROFILE_BUILD_RUN_NOT_FOUND"
   | "PROFILE_BUILD_RUN_NOT_READY"
-  | "DOCUMENT_SCOPE_MISMATCH";
+  | "DOCUMENT_SCOPE_MISMATCH"
+  | "PERSONA_COMMIT_NOT_FOUND";
 
 export interface StartProfileBuildInput extends StartProfileBuildRequest {
   workspaceId: string;
@@ -201,6 +208,17 @@ interface PersonaHeadRow {
   targetRoleId: string;
   activeCommitId: string | null;
   updatedAt: Date;
+}
+
+interface HeadMovementAuditRow {
+  id: string;
+  workspaceId: string;
+  targetRoleId: string;
+  fromCommitId: string | null;
+  toCommitId: string;
+  reason: "restore" | "profile_merge_finalize" | "admin_repair";
+  requestedBy: "user" | "system" | "admin";
+  createdAt: Date;
 }
 
 interface ProfileBuildOutboxRow {
@@ -395,6 +413,66 @@ export class ProfileBuildRepository {
         head,
         headMovementAuditId: auditId,
         documentHash
+      });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Restores the active head to an existing commit without creating a new version.
+  async restorePersonaHead(input: RestorePersonaHeadRequest): Promise<RestorePersonaHeadResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await getPersonaCommitById(client, input.workspaceId, input.targetRoleId, input.toCommitId);
+      const previousHead = await getPersonaHead(client, input.workspaceId, input.targetRoleId);
+      const head = await upsertPersonaHead(client, input.workspaceId, input.targetRoleId, input.toCommitId);
+      const headMovementAudit = await insertRestoreHeadMovementAudit(client, input, previousHead?.activeCommitId);
+      await client.query("COMMIT");
+
+      return restorePersonaHeadResultSchema.parse({ head, headMovementAudit });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Applies source retention after a successful profile merge without deleting PersonaDocument history.
+  async cleanupSourceRetentionAfterMerge(input: MarkProfileBuildStartedInput): Promise<RetentionCleanupResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      assertRunCompletedForRetention(run);
+      const discardedSourceDocumentIds = await markDiscardableSources(client, run);
+      const redactedCanonicalMessageCount = await redactCanonicalMessages(client, run.workspaceId, discardedSourceDocumentIds);
+      await upsertProfileBuildStep(client, {
+        id: deterministicStepId(run.id, "retention_cleanup"),
+        run,
+        stepName: "retention_cleanup",
+        status: "succeeded",
+        inputRef: { sourceDocumentIds: run.sourceDocumentIds },
+        outputSummary: { discardedSourceDocumentIds, redactedCanonicalMessageCount },
+        markFinished: true
+      });
+      await upsertWorkflowToolCall(client, run, {
+        toolName: "retention_cleanup",
+        toolKind: "trace",
+        status: "succeeded",
+        outputSummary: { discardedSourceDocumentIds, redactedCanonicalMessageCount }
+      });
+      await client.query("COMMIT");
+
+      return retentionCleanupResultSchema.parse({
+        workspaceId: run.workspaceId,
+        profileBuildRunId: run.id,
+        discardedSourceDocumentIds,
+        redactedCanonicalMessageCount
       });
     } catch (error) {
       await client.query("ROLLBACK");
@@ -924,6 +1002,103 @@ async function insertHeadMovementAudit(
   return id;
 }
 
+// Reads an existing persona commit in the requested workspace and target role.
+async function getPersonaCommitById(
+  client: PoolClient,
+  workspaceId: string,
+  targetRoleId: string,
+  commitId: string
+): Promise<PersonaVersionCommit> {
+  const result = await client.query<PersonaVersionCommitRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       target_role_id AS "targetRoleId",
+       commit_number AS "commitNumber",
+       parent_commit_id AS "parentCommitId",
+       trigger,
+       source_manifest_hash AS "sourceManifestHash",
+       profile_document_hash AS "profileDocumentHash",
+       created_at AS "createdAt"
+     FROM persona_version_commits
+     WHERE workspace_id = $1 AND target_role_id = $2 AND id = $3`,
+    [workspaceId, targetRoleId, commitId]
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new ProfileBuildRepositoryError("PERSONA_COMMIT_NOT_FOUND", `Persona commit '${commitId}' was not found.`);
+  }
+
+  return mapPersonaVersionCommitRow(row);
+}
+
+// Inserts the audit row for a user/admin restore head movement.
+async function insertRestoreHeadMovementAudit(
+  client: PoolClient,
+  input: RestorePersonaHeadRequest,
+  fromCommitId: string | undefined
+): Promise<HeadMovementAudit> {
+  const result = await client.query<HeadMovementAuditRow>(
+    `INSERT INTO persona_head_move_audits
+       (id, workspace_id, target_role_id, from_commit_id, to_commit_id, reason, requested_by)
+     VALUES ($1, $2, $3, $4, $5, 'restore', $6)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       target_role_id AS "targetRoleId",
+       from_commit_id AS "fromCommitId",
+       to_commit_id AS "toCommitId",
+       reason,
+       requested_by AS "requestedBy",
+       created_at AS "createdAt"`,
+    [prefixedId("head_audit"), input.workspaceId, input.targetRoleId, fromCommitId ?? null, input.toCommitId, input.requestedBy]
+  );
+
+  return mapHeadMovementAuditRow(requiredFirstRow(result.rows, "restore head movement audit insert"));
+}
+
+// Rejects retention cleanup before the build has finished successfully.
+function assertRunCompletedForRetention(run: ProfileBuildRun): void {
+  if (run.status !== "completed" && run.status !== "completed_no_delta") {
+    throw new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_NOT_READY", `Profile build run '${run.id}' is not completed.`);
+  }
+}
+
+// Marks discard-after-merge sources discarded and clears their raw storage pointer.
+async function markDiscardableSources(client: PoolClient, run: ProfileBuildRun): Promise<string[]> {
+  const result = await client.query<{ id: string }>(
+    `UPDATE source_documents
+        SET lifecycle_status = 'discarded',
+            storage_uri = NULL,
+            updated_at = now()
+      WHERE workspace_id = $1
+        AND id = ANY($2::text[])
+        AND retention_policy = 'discard_after_successful_merge'
+        AND lifecycle_status <> 'discarded'
+      RETURNING id`,
+    [run.workspaceId, run.sourceDocumentIds]
+  );
+
+  return result.rows.map((row) => row.id);
+}
+
+// Redacts canonical message text for discarded source documents while preserving row identity.
+async function redactCanonicalMessages(client: PoolClient, workspaceId: string, sourceDocumentIds: string[]): Promise<number> {
+  if (sourceDocumentIds.length === 0) {
+    return 0;
+  }
+
+  const result = await client.query(
+    `UPDATE canonical_conversation_messages
+        SET text = '[discarded after successful merge]',
+            retention_expires_at = now()
+      WHERE workspace_id = $1 AND source_document_id = ANY($2::text[])`,
+    [workspaceId, sourceDocumentIds]
+  );
+
+  return result.rowCount ?? 0;
+}
+
 // Updates the profile build run final status and summary.
 async function updateProfileBuildRunFinalStatus(
   client: PoolClient,
@@ -1441,6 +1616,20 @@ function mapPersonaHeadRow(row: PersonaHeadRow): PersonaHead {
     targetRoleId: row.targetRoleId,
     ...(row.activeCommitId === null ? {} : { activeCommitId: row.activeCommitId }),
     updatedAt: row.updatedAt.toISOString()
+  };
+}
+
+// Maps a PostgreSQL head movement audit row into the public DTO.
+function mapHeadMovementAuditRow(row: HeadMovementAuditRow): HeadMovementAudit {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    targetRoleId: row.targetRoleId,
+    ...(row.fromCommitId === null ? {} : { fromCommitId: row.fromCommitId }),
+    toCommitId: row.toCommitId,
+    reason: row.reason,
+    requestedBy: row.requestedBy,
+    createdAt: row.createdAt.toISOString()
   };
 }
 

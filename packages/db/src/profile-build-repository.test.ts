@@ -401,6 +401,135 @@ async function expectSavePersonaVersionRejectsContextRoleWithoutPartialRows(): P
   expect(counts).toMatchObject({ commits: 0, documents: 0, heads: 0, audits: 0, profileBlocks: 0 });
 }
 
+// Verifies restoring a previous commit moves only the head and audit rows.
+async function expectRestorePersonaHeadMovesHeadWithoutNewCommit(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const firstRun = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: firstRun.run.id });
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: firstRun.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: "persona-document.v1",
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_restore_1", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: firstRun.run.id },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+
+  const secondRun = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  const changedDocument = validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_restore_2", scope.contextRoleId);
+  changedDocument.roleProfile.summary = "Practical, concise, and restore-aware.";
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: secondRun.run.id });
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: secondRun.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: "persona-document.v1",
+    personaDocument: changedDocument,
+    sourceManifest: { profileBuildRunId: secondRun.run.id },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+
+  const beforeRestore = await countVersionRows(scope.workspaceId, scope.targetRoleId, secondRun.run.id);
+  const result = await profileBuildRepository.restorePersonaHead({
+    workspaceId: scope.workspaceId,
+    targetRoleId: scope.targetRoleId,
+    toCommitId: "commit_restore_1",
+    requestedBy: "user"
+  });
+  const afterRestore = await countVersionRows(scope.workspaceId, scope.targetRoleId, secondRun.run.id);
+
+  expect(result.head.activeCommitId).toBe("commit_restore_1");
+  expect(result.headMovementAudit).toMatchObject({
+    fromCommitId: "commit_restore_2",
+    toCommitId: "commit_restore_1",
+    reason: "restore",
+    requestedBy: "user"
+  });
+  expect(afterRestore.commits).toBe(beforeRestore.commits);
+  expect(afterRestore.documents).toBe(beforeRestore.documents);
+  expect(afterRestore.profileBlocks).toBe(beforeRestore.profileBlocks);
+  expect(afterRestore.heads).toBe(beforeRestore.heads);
+  expect(afterRestore.audits).toBe(beforeRestore.audits + 1);
+}
+
+// Verifies retention cleanup discards source text without deleting persona versions.
+async function expectRetentionCleanupDiscardsSourceWithoutDeletingDocuments(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: started.run.id });
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: "persona-document.v1",
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_retention_1", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+
+  const result = await profileBuildRepository.cleanupSourceRetentionAfterMerge({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const source = await pool.query<{ lifecycleStatus: string; storageUri: string | null }>(
+    `SELECT lifecycle_status AS "lifecycleStatus", storage_uri AS "storageUri"
+     FROM source_documents
+     WHERE workspace_id = $1 AND id = $2`,
+    [scope.workspaceId, scope.sourceDocumentId]
+  );
+  const messages = await pool.query<{ text: string; retentionExpiresAt: Date | null }>(
+    `SELECT text, retention_expires_at AS "retentionExpiresAt"
+     FROM canonical_conversation_messages
+     WHERE workspace_id = $1 AND source_document_id = $2
+     ORDER BY order_index ASC`,
+    [scope.workspaceId, scope.sourceDocumentId]
+  );
+  const counts = await countVersionRows(scope.workspaceId, scope.targetRoleId, started.run.id);
+  const rerun = await profileBuildRepository.cleanupSourceRetentionAfterMerge({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+
+  expect(result).toMatchObject({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    discardedSourceDocumentIds: [scope.sourceDocumentId],
+    redactedCanonicalMessageCount: 3
+  });
+  expect(source.rows[0]).toMatchObject({ lifecycleStatus: "discarded", storageUri: null });
+  expect(messages.rows).toHaveLength(3);
+  expect(messages.rows.every((message) => message.text === "[discarded after successful merge]")).toBe(true);
+  expect(messages.rows.every((message) => message.retentionExpiresAt instanceof Date)).toBe(true);
+  expect(counts).toMatchObject({ commits: 1, documents: 1, heads: 1, audits: 1, profileBlocks: 5 });
+  expect(rerun.discardedSourceDocumentIds).toEqual([]);
+  expect(rerun.redactedCanonicalMessageCount).toBe(0);
+}
+
 // Counts version-save rows for one target role.
 async function countVersionRows(
   workspaceId: string,
@@ -652,3 +781,5 @@ test("records rejected extraction provider trace without product memory writes",
 test("saves changed PersonaDocument version transactionally", expectSavePersonaVersionCreatesCommitDocumentAndHead);
 test("completes no-delta for duplicate PersonaDocument hashes", expectSavePersonaVersionDuplicateHashCompletesNoDelta);
 test("rejects context-role PersonaDocument save without partial rows", expectSavePersonaVersionRejectsContextRoleWithoutPartialRows);
+test("restores existing PersonaHead without creating versions", expectRestorePersonaHeadMovesHeadWithoutNewCommit);
+test("cleans up discard retention without deleting PersonaDocuments", expectRetentionCleanupDiscardsSourceWithoutDeletingDocuments);

@@ -7,7 +7,7 @@ import {
   strictContractObject
 } from "./core";
 import { personaDocumentSchema } from "./persona-document";
-import { personaHeadSchema, personaVersionCommitSchema } from "./version";
+import { headMovementAuditSchema, personaHeadSchema, personaVersionCommitSchema } from "./version";
 
 export const profileBuildScopeSchema = strictContractObject({
   workspaceId: idStringSchema,
@@ -190,6 +190,25 @@ export const savePersonaVersionResultSchema = strictContractObject({
   documentHash: z.string().min(1).optional()
 });
 
+export const restorePersonaHeadRequestSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  targetRoleId: idStringSchema,
+  toCommitId: idStringSchema,
+  requestedBy: z.enum(["user", "admin"])
+});
+
+export const restorePersonaHeadResultSchema = strictContractObject({
+  head: personaHeadSchema,
+  headMovementAudit: headMovementAuditSchema
+});
+
+export const retentionCleanupResultSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  profileBuildRunId: idStringSchema,
+  discardedSourceDocumentIds: z.array(idStringSchema),
+  redactedCanonicalMessageCount: z.number().int().nonnegative()
+});
+
 export type ProfileBuildScope = z.infer<typeof profileBuildScopeSchema>;
 export type ProfileBuildRunStatus = z.infer<typeof profileBuildRunStatusSchema>;
 export type ProfileBuildStepStatus = z.infer<typeof profileBuildStepStatusSchema>;
@@ -211,3 +230,6 @@ export type ProfileMergePatch = z.infer<typeof profileMergePatchSchema>;
 export type SavePersonaVersionRequest = z.infer<typeof savePersonaVersionRequestSchema>;
 export type SavePersonaVersionStatus = z.infer<typeof savePersonaVersionStatusSchema>;
 export type SavePersonaVersionResult = z.infer<typeof savePersonaVersionResultSchema>;
+export type RestorePersonaHeadRequest = z.infer<typeof restorePersonaHeadRequestSchema>;
+export type RestorePersonaHeadResult = z.infer<typeof restorePersonaHeadResultSchema>;
+export type RetentionCleanupResult = z.infer<typeof retentionCleanupResultSchema>;

@@ -30,6 +30,9 @@ import {
   profilePatchSignalSchema,
   providerTraceSchema,
   replyStatusDecisionSchema,
+  restorePersonaHeadRequestSchema,
+  restorePersonaHeadResultSchema,
+  retentionCleanupResultSchema,
   savePersonaVersionRequestSchema,
   savePersonaVersionResultSchema,
   sourceDocumentSchema,
@@ -471,6 +474,42 @@ function expectCanonicalDtoSchemasToParse(): void {
       createdAt: now
     })
   ).toMatchObject({ reason: "restore" });
+
+  const restoreAudit = headMovementAuditSchema.parse({
+    id: "head_audit_restore_1",
+    workspaceId: "workspace_1",
+    targetRoleId: "role_1",
+    fromCommitId: "commit_1",
+    toCommitId: "commit_0",
+    reason: "restore",
+    requestedBy: "user",
+    createdAt: now
+  });
+
+  expect(
+    restorePersonaHeadRequestSchema.parse({
+      workspaceId: "workspace_1",
+      targetRoleId: "role_1",
+      toCommitId: "commit_0",
+      requestedBy: "user"
+    })
+  ).toMatchObject({ toCommitId: "commit_0" });
+
+  expect(
+    restorePersonaHeadResultSchema.parse({
+      head: personaHead,
+      headMovementAudit: restoreAudit
+    })
+  ).toMatchObject({ headMovementAudit: { reason: "restore" } });
+
+  expect(
+    retentionCleanupResultSchema.parse({
+      workspaceId: "workspace_1",
+      profileBuildRunId: "run_1",
+      discardedSourceDocumentIds: ["src_1"],
+      redactedCanonicalMessageCount: 3
+    })
+  ).toMatchObject({ redactedCanonicalMessageCount: 3 });
 
   expect(
     profileBlockSchema.parse({

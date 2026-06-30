@@ -519,6 +519,34 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "RestorePersonaHeadRequest",
+    topLevelFields: ["workspaceId", "targetRoleId", "toCommitId", "requestedBy"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      targetRoleId: "user_action",
+      toCommitId: "user_action",
+      requestedBy: "user_action"
+    }
+  },
+  {
+    dtoName: "RestorePersonaHeadResult",
+    topLevelFields: ["head", "headMovementAudit"],
+    fieldOwnership: {
+      head: "db",
+      headMovementAudit: "db"
+    }
+  },
+  {
+    dtoName: "RetentionCleanupResult",
+    topLevelFields: ["workspaceId", "profileBuildRunId", "discardedSourceDocumentIds", "redactedCanonicalMessageCount"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      profileBuildRunId: "orchestrator",
+      discardedSourceDocumentIds: "policy",
+      redactedCanonicalMessageCount: "policy"
+    }
+  },
+  {
     dtoName: "PersonaDocument",
     topLevelFields: [
       "workspaceId",

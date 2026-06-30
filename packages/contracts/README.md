@@ -1,12 +1,12 @@
 # packages/contracts
 
-Status: Task 13 contracts and DTO implementation.
+Status: Task 14 contracts and DTO implementation.
 
 ## Code Files
 
 - `src/core.ts`: shared id aliases, timestamp schema, core enums, and strict object helper.
 - `src/source-role.ts`: workspace, source import request/response, source document, source speaker, canonical message, import quality, workspace role registry, role update, source speaker listing, and speaker binding schemas and types.
-- `src/profile-build.ts`: `ProfileBuildScope`, start build request/response, `ProfileBuildRun`, `ProfileBuildStep`, `WorkflowToolCall`, `ProviderTrace`, `CandidateObservation`, `ProfilePatchSignal`, `ProfileExtractionSignalSet`, `ProfileMergePatch`, and save Persona version request/result schemas and types.
+- `src/profile-build.ts`: `ProfileBuildScope`, start build request/response, `ProfileBuildRun`, `ProfileBuildStep`, `WorkflowToolCall`, `ProviderTrace`, `CandidateObservation`, `ProfilePatchSignal`, `ProfileExtractionSignalSet`, `ProfileMergePatch`, save Persona version request/result, restore head request/result, and retention cleanup result schemas and types.
 - `src/queue.ts`: queue names, job names, payload schemas, task schemas, and queue task types for Redis/BullMQ runtime.
 - `src/persona-document.ts`: five-domain `PersonaDocument` schemas and types.
 - `src/version.ts`: `PersonaVersionCommit`, `PersonaHead`, and `HeadMovementAudit` schemas and types.
@@ -23,10 +23,11 @@ Status: Task 13 contracts and DTO implementation.
 - Profile build schemas cover queued build start requests, durable run state, step trace rows, workflow toolcall rows, provider trace rows, outbox summaries, and start-build responses.
 - Provider extraction schemas parse narrow candidate signal sets and reject backend-owned fields before output can move toward verification.
 - Save Persona version schemas wrap backend-owned PersonaDocument version-save requests and completed/completed-no-delta results.
+- Restore and retention schemas keep head rollback and discard-after-merge cleanup backend-owned, with restore audits returned as durable DB records.
 - LLM-facing DTO metadata covers `CandidateObservation` and `PersonaChatFinalOutput` and records model-authored string fields, top-level fields, and forbidden backend-owned fields.
 - Strict schemas reject extra fields so model output cannot smuggle backend ids, lifecycle/status fields, role class, reply status, or profile read-model fields into LLM-authored contracts.
 - Queue task schemas bind each architecture queue to exactly one job name and validate payloads before BullMQ publication.
-- Backend-owned DTO registrations document top-level field ownership for workspace, source import, canonical message, quality report, role registry, source speaker binding, profile build run/step/toolcall/provider trace, document, version, chat, trace, and transcript contracts.
+- Backend-owned DTO registrations document top-level field ownership for workspace, source import, canonical message, quality report, role registry, source speaker binding, profile build run/step/toolcall/provider trace, document, version, restore, retention cleanup, chat, trace, and transcript contracts.
 - Deprecated v8/v9 names such as `PersonaSnapshot`, `EvidenceGap`, and `PersonaAnswerMode` are intentionally not exported as product DTOs.
 
 ## Dependencies
