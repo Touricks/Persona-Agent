@@ -416,6 +416,45 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "ProviderTrace",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "profileBuildRunId",
+      "providerSurfaceId",
+      "promptTemplateId",
+      "jsonSchemaId",
+      "policyVersion",
+      "modelRef",
+      "requestHash",
+      "redactedRequest",
+      "redactedResponse",
+      "parseStatus",
+      "rejectionReason",
+      "tokenUsage",
+      "latencyMs",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      profileBuildRunId: "orchestrator",
+      providerSurfaceId: "policy",
+      promptTemplateId: "policy",
+      jsonSchemaId: "policy",
+      policyVersion: "policy",
+      modelRef: "policy",
+      requestHash: "validator",
+      redactedRequest: "orchestrator",
+      redactedResponse: "validator",
+      parseStatus: "validator",
+      rejectionReason: "validator",
+      tokenUsage: "validator",
+      latencyMs: "validator",
+      createdAt: "db"
+    }
+  },
+  {
     dtoName: "StartProfileBuildResponse",
     topLevelFields: ["run", "steps", "outbox"],
     fieldOwnership: {

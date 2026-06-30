@@ -130,6 +130,32 @@ export const profilePatchSignalSchema = strictContractObject({
   warnings: z.array(z.string().min(1)).optional()
 });
 
+export const profileExtractionSignalSetSchema = strictContractObject({
+  signals: z.array(profilePatchSignalSchema),
+  warnings: z.array(z.string().min(1)).optional()
+});
+
+export const providerTraceParseStatusSchema = z.enum(["parsed", "rejected", "failed"]);
+
+export const providerTraceSchema = strictContractObject({
+  id: idStringSchema,
+  workspaceId: idStringSchema,
+  profileBuildRunId: idStringSchema.optional(),
+  providerSurfaceId: z.string().min(1),
+  promptTemplateId: z.string().min(1),
+  jsonSchemaId: z.string().min(1),
+  policyVersion: z.string().min(1),
+  modelRef: z.string().min(1).optional(),
+  requestHash: z.string().min(1),
+  redactedRequest: z.record(z.string(), z.unknown()),
+  redactedResponse: z.record(z.string(), z.unknown()).optional(),
+  parseStatus: providerTraceParseStatusSchema,
+  rejectionReason: z.string().min(1).optional(),
+  tokenUsage: z.record(z.string(), z.unknown()).optional(),
+  latencyMs: z.number().int().nonnegative().optional(),
+  createdAt: isoDateTimeStringSchema
+});
+
 export const profileMergePatchSchema = strictContractObject({
   workspaceId: idStringSchema,
   profileBuildRunId: idStringSchema,
@@ -154,4 +180,7 @@ export type CandidateEvidencePointer = z.infer<typeof candidateEvidencePointerSc
 export type CandidateScopeHint = z.infer<typeof candidateScopeHintSchema>;
 export type CandidateObservation = z.infer<typeof candidateObservationSchema>;
 export type ProfilePatchSignal = z.infer<typeof profilePatchSignalSchema>;
+export type ProfileExtractionSignalSet = z.infer<typeof profileExtractionSignalSetSchema>;
+export type ProviderTraceParseStatus = z.infer<typeof providerTraceParseStatusSchema>;
+export type ProviderTrace = z.infer<typeof providerTraceSchema>;
 export type ProfileMergePatch = z.infer<typeof profileMergePatchSchema>;

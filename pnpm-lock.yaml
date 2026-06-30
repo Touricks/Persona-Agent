@@ -102,6 +102,9 @@ importers:
       '@persona-memory/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@persona-memory/provider-surface':
+        specifier: workspace:*
+        version: link:../../packages/provider-surface
       bullmq:
         specifier: ^5.79.2
         version: 5.79.2

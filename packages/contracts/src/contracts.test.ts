@@ -25,8 +25,10 @@ import {
   profileBuildRunSchema,
   profileBuildScopeSchema,
   profileBuildStepSchema,
+  profileExtractionSignalSetSchema,
   profileMergePatchSchema,
   profilePatchSignalSchema,
+  providerTraceSchema,
   replyStatusDecisionSchema,
   sourceDocumentSchema,
   sourceSpeakerListResponseSchema,
@@ -357,6 +359,44 @@ function expectCanonicalDtoSchemasToParse(): void {
   ).toMatchObject({ section: "dialogue_style" });
 
   expect(
+    profileExtractionSignalSetSchema.parse({
+      signals: [
+        {
+          targetRoleHint: "Alice",
+          section: "dialogue_style",
+          observations: [
+            {
+              claim: "Alice prefers concise replies.",
+              evidencePointers: [{ messageId: "message_1", quote: "短一点就好" }]
+            }
+          ]
+        }
+      ],
+      warnings: ["candidate only"]
+    })
+  ).toMatchObject({ signals: [{ targetRoleHint: "Alice" }] });
+
+  expect(
+    providerTraceSchema.parse({
+      id: "provider_trace_1",
+      workspaceId: "workspace_1",
+      profileBuildRunId: "run_1",
+      providerSurfaceId: "profile.extract.signal.v1",
+      promptTemplateId: "prompt.profile.extract.signal.v1",
+      jsonSchemaId: "schema.profile.extract.signal.output.v1",
+      policyVersion: "policy.v1",
+      modelRef: "model.v1",
+      requestHash: "sha256:request",
+      redactedRequest: { messageCount: 1 },
+      redactedResponse: { signalCount: 1 },
+      parseStatus: "parsed",
+      tokenUsage: { total_tokens: 32 },
+      latencyMs: 128,
+      createdAt: now
+    })
+  ).toMatchObject({ parseStatus: "parsed" });
+
+  expect(
     profileMergePatchSchema.parse({
       workspaceId: "workspace_1",
       profileBuildRunId: "run_1",
@@ -537,6 +577,24 @@ function expectInvalidDtoValuesToBeRejected(): void {
     personaChatFinalOutputSchema.safeParse({
       messageText: "hello",
       replyStatus: "answered"
+    }).success
+  ).toBe(false);
+
+  expect(
+    profileExtractionSignalSetSchema.safeParse({
+      signals: [
+        {
+          targetRoleHint: "Alice",
+          section: "dialogue_style",
+          workspaceId: "workspace_1",
+          observations: [
+            {
+              claim: "Alice is concise.",
+              evidencePointers: [{ messageId: "message_1", quote: "短一点就好" }]
+            }
+          ]
+        }
+      ]
     }).success
   ).toBe(false);
 }

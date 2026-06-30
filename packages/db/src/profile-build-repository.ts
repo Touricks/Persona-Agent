@@ -4,10 +4,13 @@ import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import {
   profileBuildRunSchema,
   profileBuildStepSchema,
+  providerTraceSchema,
   startProfileBuildResponseSchema,
   workflowToolCallSchema,
   type ProfileBuildRun,
   type ProfileBuildStep,
+  type ProviderTrace,
+  type ProviderTraceParseStatus,
   type StartProfileBuildRequest,
   type StartProfileBuildResponse,
   type WorkflowToolCall,
@@ -20,7 +23,8 @@ export type ProfileBuildRepositoryErrorCode =
   | "SOURCE_DOCUMENT_NOT_READY"
   | "SPEAKER_BINDING_INCOMPLETE"
   | "ROLE_CLASS_MISMATCH"
-  | "PROFILE_BUILD_RUN_NOT_FOUND";
+  | "PROFILE_BUILD_RUN_NOT_FOUND"
+  | "PROFILE_BUILD_RUN_NOT_READY";
 
 export interface StartProfileBuildInput extends StartProfileBuildRequest {
   workspaceId: string;
@@ -36,6 +40,63 @@ export interface MarkProfileBuildStartedResult {
   run: ProfileBuildRun;
   steps: ProfileBuildStep[];
   workflowToolCalls: WorkflowToolCall[];
+}
+
+export interface ProfileExtractionCanonicalMessage {
+  id: string;
+  sourceDocumentId: string;
+  sourceMessageId: string;
+  orderIndex: number;
+  sourceSpeakerLabel: string;
+  text: string;
+}
+
+export interface ProfileExtractionSpeakerBinding {
+  sourceDocumentId: string;
+  sourceSpeakerLabel: string;
+  workspaceRoleId: string | null;
+  workspaceRoleDisplayName: string | null;
+  profileClass: "target" | "context" | "other" | null;
+  action: string;
+}
+
+export interface ProfileExtractionTargetRole {
+  id: string;
+  displayName: string;
+  profileClass: "target";
+}
+
+export interface PreparedProfileExtractionInput {
+  run: ProfileBuildRun;
+  requestHash: string;
+  messages: ProfileExtractionCanonicalMessage[];
+  speakerBindings: ProfileExtractionSpeakerBinding[];
+  targetRoles: ProfileExtractionTargetRole[];
+}
+
+export interface RecordProfileExtractionTraceInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  providerSurfaceId: string;
+  promptTemplateId: string;
+  jsonSchemaId: string;
+  policyVersion: string;
+  requestHash: string;
+  redactedRequest: Record<string, unknown>;
+  parseStatus: ProviderTraceParseStatus;
+  redactedResponse?: Record<string, unknown>;
+  rejectionReason?: string;
+  modelRef?: string;
+  tokenUsage?: Record<string, unknown>;
+  latencyMs?: number;
+  signalCount?: number;
+  warningCount?: number;
+}
+
+export interface RecordProfileExtractionTraceResult {
+  providerTrace: ProviderTrace;
+  step: ProfileBuildStep;
+  workflowToolCall: WorkflowToolCall;
 }
 
 interface Queryable {
@@ -83,6 +144,25 @@ interface WorkflowToolCallRow {
   outputSummary: unknown;
   status: ProfileBuildStep["status"];
   idempotencyKey: string;
+  createdAt: Date;
+}
+
+interface ProviderTraceRow {
+  id: string;
+  workspaceId: string;
+  profileBuildRunId: string | null;
+  providerSurfaceId: string;
+  promptTemplateId: string;
+  jsonSchemaId: string;
+  policyVersion: string;
+  modelRef: string | null;
+  requestHash: string;
+  redactedRequest: unknown;
+  redactedResponse: unknown | null;
+  parseStatus: ProviderTraceParseStatus;
+  rejectionReason: string | null;
+  tokenUsage: unknown | null;
+  latencyMs: number | null;
   createdAt: Date;
 }
 
@@ -144,6 +224,73 @@ export class ProfileBuildRepository {
       await client.query("COMMIT");
 
       return { run, steps, workflowToolCalls };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Prepares canonical messages and role context for the provider-backed extraction tool.
+  async prepareProfileExtractionInput(input: MarkProfileBuildStartedInput): Promise<PreparedProfileExtractionInput> {
+    const client = await this.pool.connect();
+    try {
+      const run = await getProfileBuildRun(client, input);
+      if (run.status !== "running") {
+        throw new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_NOT_READY", `Profile build run '${input.profileBuildRunId}' is not running.`);
+      }
+      const messages = await listExtractionMessages(client, run);
+      if (messages.length === 0) {
+        throw new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_NOT_READY", `Profile build run '${input.profileBuildRunId}' has no canonical messages.`);
+      }
+      const speakerBindings = await listExtractionSpeakerBindings(client, run);
+      const targetRoles = await listExtractionTargetRoles(client, run);
+      const requestHash = buildExtractionRequestHash(run, messages, speakerBindings, targetRoles);
+
+      return { run, requestHash, messages, speakerBindings, targetRoles };
+    } finally {
+      client.release();
+    }
+  }
+
+  // Records provider extraction trace plus deterministic step and workflow toolcall state.
+  async recordProfileExtractionTrace(input: RecordProfileExtractionTraceInput): Promise<RecordProfileExtractionTraceResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      const providerTrace = await insertProviderTrace(client, input);
+      const stepStatus = mapProviderParseStatusToStepStatus(input.parseStatus);
+      const outputSummary = {
+        providerTraceId: providerTrace.id,
+        signalCount: input.signalCount ?? 0,
+        warningCount: input.warningCount ?? 0,
+        parseStatus: input.parseStatus
+      };
+      const step = await upsertProfileBuildStep(client, {
+        id: deterministicStepId(run.id, "extract_profile_patch"),
+        run,
+        stepName: "extract_profile_patch",
+        status: stepStatus,
+        inputRef: {
+          providerSurfaceId: input.providerSurfaceId,
+          promptTemplateId: input.promptTemplateId,
+          jsonSchemaId: input.jsonSchemaId,
+          requestHash: input.requestHash
+        },
+        outputSummary,
+        markFinished: true
+      });
+      const workflowToolCall = await upsertWorkflowToolCall(client, run, {
+        toolName: "extract_profile_patch",
+        toolKind: "extract",
+        status: stepStatus,
+        outputSummary
+      });
+      await client.query("COMMIT");
+
+      return { providerTrace, step, workflowToolCall };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -286,6 +433,184 @@ async function markRunRunning(client: PoolClient, input: MarkProfileBuildStarted
   }
 
   return mapProfileBuildRunRow(row);
+}
+
+// Reads a profile build run without changing its status.
+async function getProfileBuildRun(queryable: Queryable, input: MarkProfileBuildStartedInput): Promise<ProfileBuildRun> {
+  const result = await queryable.query<ProfileBuildRunRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       source_document_ids AS "sourceDocumentIds",
+       target_role_ids AS "targetRoleIds",
+       context_role_ids AS "contextRoleIds",
+       other_role_ids AS "otherRoleIds",
+       status,
+       policy_version AS "policyVersion",
+       prompt_version AS "promptVersion",
+       model_ref AS "modelRef",
+       result_summary AS "resultSummary",
+       warnings,
+       created_at AS "createdAt",
+       updated_at AS "updatedAt"
+     FROM profile_build_runs
+     WHERE workspace_id = $1 AND id = $2`,
+    [input.workspaceId, input.profileBuildRunId]
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_NOT_FOUND", `Profile build run '${input.profileBuildRunId}' was not found.`);
+  }
+
+  return mapProfileBuildRunRow(row);
+}
+
+// Lists canonical messages selected for extraction in deterministic source/order order.
+async function listExtractionMessages(client: PoolClient, run: ProfileBuildRun): Promise<ProfileExtractionCanonicalMessage[]> {
+  const result = await client.query<ProfileExtractionCanonicalMessage>(
+    `SELECT
+       id,
+       source_document_id AS "sourceDocumentId",
+       source_message_id AS "sourceMessageId",
+       order_index AS "orderIndex",
+       source_speaker_label AS "sourceSpeakerLabel",
+       text
+     FROM canonical_conversation_messages
+     WHERE workspace_id = $1 AND source_document_id = ANY($2::text[])
+     ORDER BY source_document_id ASC, order_index ASC`,
+    [run.workspaceId, run.sourceDocumentIds]
+  );
+
+  return result.rows;
+}
+
+// Lists confirmed source-speaker bindings selected for extraction context.
+async function listExtractionSpeakerBindings(client: PoolClient, run: ProfileBuildRun): Promise<ProfileExtractionSpeakerBinding[]> {
+  const result = await client.query<ProfileExtractionSpeakerBinding>(
+    `SELECT
+       ss.source_document_id AS "sourceDocumentId",
+       ss.source_speaker_label AS "sourceSpeakerLabel",
+       b.workspace_role_id AS "workspaceRoleId",
+       wr.display_name AS "workspaceRoleDisplayName",
+       wr.profile_class AS "profileClass",
+       b.action
+     FROM source_speakers ss
+     JOIN speaker_role_bindings b
+       ON b.workspace_id = ss.workspace_id
+      AND b.source_document_id = ss.source_document_id
+      AND b.source_speaker_id = ss.id
+      AND b.status = 'confirmed'
+     LEFT JOIN workspace_roles wr
+       ON wr.workspace_id = b.workspace_id
+      AND wr.id = b.workspace_role_id
+     WHERE ss.workspace_id = $1 AND ss.source_document_id = ANY($2::text[])
+     ORDER BY ss.source_document_id ASC, ss.source_speaker_label ASC`,
+    [run.workspaceId, run.sourceDocumentIds]
+  );
+
+  return result.rows.map((row) => ({
+    ...row,
+    profileClass: row.profileClass === "target" || row.profileClass === "context" || row.profileClass === "other" ? row.profileClass : null
+  }));
+}
+
+// Lists target roles selected for the extraction request.
+async function listExtractionTargetRoles(client: PoolClient, run: ProfileBuildRun): Promise<ProfileExtractionTargetRole[]> {
+  const result = await client.query<ProfileExtractionTargetRole>(
+    `SELECT id, display_name AS "displayName", profile_class AS "profileClass"
+     FROM workspace_roles
+     WHERE workspace_id = $1 AND id = ANY($2::text[])
+     ORDER BY display_name ASC, id ASC`,
+    [run.workspaceId, run.targetRoleIds]
+  );
+
+  return result.rows.filter((row) => row.profileClass === "target");
+}
+
+// Builds a deterministic hash for the redacted extraction request scope.
+function buildExtractionRequestHash(
+  run: ProfileBuildRun,
+  messages: ProfileExtractionCanonicalMessage[],
+  speakerBindings: ProfileExtractionSpeakerBinding[],
+  targetRoles: ProfileExtractionTargetRole[]
+): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        runId: run.id,
+        sourceDocumentIds: run.sourceDocumentIds,
+        targetRoleIds: run.targetRoleIds,
+        promptVersion: run.promptVersion,
+        policyVersion: run.policyVersion,
+        messages: messages.map((message) => ({
+          sourceDocumentId: message.sourceDocumentId,
+          sourceMessageId: message.sourceMessageId,
+          sourceSpeakerLabel: message.sourceSpeakerLabel,
+          text: message.text
+        })),
+        speakerBindings,
+        targetRoles
+      })
+    )
+    .digest("hex");
+}
+
+// Inserts one provider trace row for extraction parsing or rejection.
+async function insertProviderTrace(client: PoolClient, input: RecordProfileExtractionTraceInput): Promise<ProviderTrace> {
+  const result = await client.query<ProviderTraceRow>(
+    `INSERT INTO provider_traces
+       (id, workspace_id, profile_build_run_id, provider_surface_id, prompt_template_id, json_schema_id, policy_version, model_ref, request_hash, redacted_request, redacted_response, parse_status, rejection_reason, token_usage, latency_ms)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $14::jsonb, $15)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       provider_surface_id AS "providerSurfaceId",
+       prompt_template_id AS "promptTemplateId",
+       json_schema_id AS "jsonSchemaId",
+       policy_version AS "policyVersion",
+       model_ref AS "modelRef",
+       request_hash AS "requestHash",
+       redacted_request AS "redactedRequest",
+       redacted_response AS "redactedResponse",
+       parse_status AS "parseStatus",
+       rejection_reason AS "rejectionReason",
+       token_usage AS "tokenUsage",
+       latency_ms AS "latencyMs",
+       created_at AS "createdAt"`,
+    [
+      prefixedId("provider_trace"),
+      input.workspaceId,
+      input.profileBuildRunId,
+      input.providerSurfaceId,
+      input.promptTemplateId,
+      input.jsonSchemaId,
+      input.policyVersion,
+      input.modelRef ?? null,
+      input.requestHash,
+      JSON.stringify(input.redactedRequest),
+      input.redactedResponse === undefined ? null : JSON.stringify(input.redactedResponse),
+      input.parseStatus,
+      input.rejectionReason ?? null,
+      input.tokenUsage === undefined ? null : JSON.stringify(input.tokenUsage),
+      input.latencyMs ?? null
+    ]
+  );
+
+  return mapProviderTraceRow(requiredFirstRow(result.rows, "provider trace insert"));
+}
+
+// Maps provider trace parse status to profile build step status.
+function mapProviderParseStatusToStepStatus(parseStatus: ProviderTraceParseStatus): ProfileBuildStep["status"] {
+  if (parseStatus === "parsed") {
+    return "succeeded";
+  }
+
+  if (parseStatus === "rejected") {
+    return "rejected";
+  }
+
+  return "failed";
 }
 
 // Inserts or updates the worker start step using a deterministic step id.
@@ -615,6 +940,32 @@ function mapWorkflowToolCallRow(row: WorkflowToolCallRow): WorkflowToolCall {
   return workflowToolCallSchema.parse(
     row.profileBuildRunId === null ? dto : { ...dto, profileBuildRunId: row.profileBuildRunId }
   );
+}
+
+// Maps a PostgreSQL provider trace row into the public DTO.
+function mapProviderTraceRow(row: ProviderTraceRow): ProviderTrace {
+  const dto = {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    providerSurfaceId: row.providerSurfaceId,
+    promptTemplateId: row.promptTemplateId,
+    jsonSchemaId: row.jsonSchemaId,
+    policyVersion: row.policyVersion,
+    requestHash: row.requestHash,
+    redactedRequest: parseRecord(row.redactedRequest),
+    parseStatus: row.parseStatus,
+    createdAt: row.createdAt.toISOString()
+  };
+
+  return providerTraceSchema.parse({
+    ...dto,
+    ...(row.profileBuildRunId === null ? {} : { profileBuildRunId: row.profileBuildRunId }),
+    ...(row.modelRef === null ? {} : { modelRef: row.modelRef }),
+    ...(row.redactedResponse === null ? {} : { redactedResponse: parseRecord(row.redactedResponse) }),
+    ...(row.rejectionReason === null ? {} : { rejectionReason: row.rejectionReason }),
+    ...(row.tokenUsage === null ? {} : { tokenUsage: parseRecord(row.tokenUsage) }),
+    ...(row.latencyMs === null ? {} : { latencyMs: row.latencyMs })
+  });
 }
 
 // Parses JSONB arrays from pg into string arrays.

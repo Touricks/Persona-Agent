@@ -17,6 +17,8 @@ import { publishPendingOutbox } from "./outbox-publisher";
 import { collectWorkerReadiness } from "./readiness";
 import { WorkerRunRepository, runWithWorkerRunLog } from "./worker-run-repository";
 import { handleProfileBuildTask } from "./profile-build-handler";
+import { runProfileExtraction } from "./profile-extraction-service";
+import type { ProfileExtractionProvider } from "./profile-extraction-provider";
 
 const testRunId = randomUUID().replaceAll("-", "_");
 const testSchema = `persona_worker_${testRunId}`;
@@ -229,6 +231,110 @@ test("profile build handler marks skeleton state idempotently", async () => {
   expect(toolCallCount.rows[0]?.count).toBe(7);
 });
 
+test("profile extraction service records parsed provider trace without memory writes", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id
+  });
+  const provider: ProfileExtractionProvider = {
+    // External provider boundary fake for integration tests.
+    generateProfileExtraction: async (request) => {
+      expect(request.jsonSchemaId).toBe("schema.profile.extract.signal.output.v1");
+      expect(request.providerInput.profileBuildRunId).toBe(started.run.id);
+
+      return {
+        responseId: "resp_test",
+        modelRef: "model.test",
+        parsedJson: {
+          signals: [
+            {
+              targetRoleHint: "Target",
+              section: "dialogue_style",
+              observations: [
+                {
+                  claim: "Target prefers concise replies.",
+                  evidencePointers: [{ messageId: "m1", quote: "A sample" }]
+                }
+              ]
+            }
+          ]
+        },
+        outputTextLength: 120,
+        redactedResponse: { responseId: "resp_test", outputTextLength: 120 },
+        tokenUsage: { total_tokens: 42 },
+        latencyMs: 25
+      };
+    }
+  };
+  const result = await runProfileExtraction({
+    repository: profileBuildRepository,
+    provider,
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id
+  });
+  const traceRows = await pool.query<{ parse_status: string }>(
+    "SELECT parse_status FROM provider_traces WHERE profile_build_run_id = $1",
+    [started.run.id]
+  );
+  const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
+
+  expect(result.signalSet.signals).toHaveLength(1);
+  expect(result.step).toMatchObject({ stepName: "extract_profile_patch", status: "succeeded" });
+  expect(result.workflowToolCall).toMatchObject({ toolName: "extract_profile_patch", status: "succeeded" });
+  expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["parsed"]);
+  expect(memoryCounts).toEqual({
+    evidenceRefs: 0,
+    observationRecords: 0,
+    personaDocuments: 0,
+    personaVersionCommits: 0,
+    personaHeads: 0
+  });
+});
+
+test("profile extraction service rejects invalid provider output and records trace", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id
+  });
+  const provider: ProfileExtractionProvider = {
+    // External provider boundary fake for schema rejection coverage.
+    generateProfileExtraction: async () => ({
+      responseId: "resp_rejected",
+      modelRef: "model.test",
+      parsedJson: {
+        workspaceId: "workspace_test",
+        signals: []
+      },
+      outputTextLength: 20,
+      redactedResponse: { responseId: "resp_rejected", outputTextLength: 20 },
+      latencyMs: 10
+    })
+  };
+
+  await expect(
+    runProfileExtraction({
+      repository: profileBuildRepository,
+      provider,
+      workspaceId: "workspace_test",
+      profileBuildRunId: started.run.id
+    })
+  ).rejects.toMatchObject({ classification: "final_validation" });
+
+  const traceRows = await pool.query<{ parse_status: string }>(
+    "SELECT parse_status FROM provider_traces WHERE profile_build_run_id = $1",
+    [started.run.id]
+  );
+  const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
+
+  expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["rejected"]);
+  expect(memoryCounts.observationRecords).toBe(0);
+  expect(memoryCounts.evidenceRefs).toBe(0);
+});
+
 test("readiness helper reports Redis ping and queue depth", async () => {
   const client = new BullMqTaskClient(redisConfig);
   try {
@@ -362,4 +468,31 @@ function findWorkerSpeakerId(speakers: Array<{ id: string; sourceSpeakerLabel: s
   }
 
   return speaker.id;
+}
+
+// Counts product-memory rows that the extraction service must not create.
+async function countWorkerProductMemoryRows(profileBuildRunId: string): Promise<{
+  evidenceRefs: number;
+  observationRecords: number;
+  personaDocuments: number;
+  personaVersionCommits: number;
+  personaHeads: number;
+}> {
+  const [evidenceRefs, observationRecords, personaDocuments, personaVersionCommits, personaHeads] = await Promise.all([
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM evidence_refs"),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM observation_records WHERE profile_build_run_id = $1", [
+      profileBuildRunId
+    ]),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_documents"),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_version_commits"),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_heads")
+  ]);
+
+  return {
+    evidenceRefs: evidenceRefs.rows[0]?.count ?? 0,
+    observationRecords: observationRecords.rows[0]?.count ?? 0,
+    personaDocuments: personaDocuments.rows[0]?.count ?? 0,
+    personaVersionCommits: personaVersionCommits.rows[0]?.count ?? 0,
+    personaHeads: personaHeads.rows[0]?.count ?? 0
+  };
 }

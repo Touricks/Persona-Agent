@@ -149,6 +149,164 @@ async function expectMarkStartedIsIdempotent(): Promise<void> {
   expect(startStepCount.rows[0]?.count).toBe(1);
 }
 
+// Verifies extraction input is prepared only after the build run is running.
+async function expectPrepareExtractionInputReadsCanonicalContext(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+
+  await expect(
+    profileBuildRepository.prepareProfileExtractionInput({
+      workspaceId: scope.workspaceId,
+      profileBuildRunId: started.run.id
+    })
+  ).rejects.toMatchObject({ code: "PROFILE_BUILD_RUN_NOT_READY" } satisfies Partial<ProfileBuildRepositoryError>);
+
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const prepared = await profileBuildRepository.prepareProfileExtractionInput({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+
+  expect(prepared.requestHash).toHaveLength(64);
+  expect(prepared.messages.map((message) => message.sourceMessageId)).toEqual(["m1", "m2", "m3"]);
+  expect(prepared.speakerBindings).toHaveLength(3);
+  expect(prepared.targetRoles).toEqual([{ id: scope.targetRoleId, displayName: "Target", profileClass: "target" }]);
+}
+
+// Verifies parsed extraction output writes trace and workflow state without product memory writes.
+async function expectRecordExtractionTraceWritesTraceOnly(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1",
+    modelRef: "model.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const prepared = await profileBuildRepository.prepareProfileExtractionInput({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const result = await profileBuildRepository.recordProfileExtractionTrace({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    providerSurfaceId: "profile.extract.signal.v1",
+    promptTemplateId: "prompt.profile.extract.signal.v1",
+    jsonSchemaId: "schema.profile.extract.signal.output.v1",
+    policyVersion: "policy.v1",
+    modelRef: "model.v1",
+    requestHash: prepared.requestHash,
+    redactedRequest: { messageCount: prepared.messages.length },
+    redactedResponse: { signalCount: 1 },
+    parseStatus: "parsed",
+    tokenUsage: { total_tokens: 20 },
+    latencyMs: 50,
+    signalCount: 1,
+    warningCount: 0
+  });
+  const noMemoryWrites = await countProductMemoryRows(started.run.id);
+
+  expect(result.providerTrace.parseStatus).toBe("parsed");
+  expect(result.step).toMatchObject({ stepName: "extract_profile_patch", status: "succeeded" });
+  expect(result.workflowToolCall).toMatchObject({ toolName: "extract_profile_patch", status: "succeeded" });
+  expect(noMemoryWrites).toEqual({
+    evidenceRefs: 0,
+    observationRecords: 0,
+    personaDocuments: 0,
+    personaVersionCommits: 0,
+    personaHeads: 0
+  });
+}
+
+// Verifies rejected extraction output is traced without product memory writes.
+async function expectRejectedExtractionTraceWritesNoMemory(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const prepared = await profileBuildRepository.prepareProfileExtractionInput({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const result = await profileBuildRepository.recordProfileExtractionTrace({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    providerSurfaceId: "profile.extract.signal.v1",
+    promptTemplateId: "prompt.profile.extract.signal.v1",
+    jsonSchemaId: "schema.profile.extract.signal.output.v1",
+    policyVersion: "policy.v1",
+    requestHash: prepared.requestHash,
+    redactedRequest: { messageCount: prepared.messages.length },
+    redactedResponse: { rawTextLength: 16 },
+    parseStatus: "rejected",
+    rejectionReason: "schema parse failed",
+    signalCount: 0,
+    warningCount: 0
+  });
+  const noMemoryWrites = await countProductMemoryRows(started.run.id);
+
+  expect(result.providerTrace).toMatchObject({ parseStatus: "rejected", rejectionReason: "schema parse failed" });
+  expect(result.step.status).toBe("rejected");
+  expect(result.workflowToolCall.status).toBe("rejected");
+  expect(noMemoryWrites.observationRecords).toBe(0);
+  expect(noMemoryWrites.evidenceRefs).toBe(0);
+}
+
+// Counts product-memory rows that Task 12 must not create.
+async function countProductMemoryRows(profileBuildRunId: string): Promise<{
+  evidenceRefs: number;
+  observationRecords: number;
+  personaDocuments: number;
+  personaVersionCommits: number;
+  personaHeads: number;
+}> {
+  const [evidenceRefs, observationRecords, personaDocuments, personaVersionCommits, personaHeads] = await Promise.all([
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM evidence_refs"),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM observation_records WHERE profile_build_run_id = $1", [
+      profileBuildRunId
+    ]),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_documents"),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_version_commits"),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_heads")
+  ]);
+
+  return {
+    evidenceRefs: evidenceRefs.rows[0]?.count ?? 0,
+    observationRecords: observationRecords.rows[0]?.count ?? 0,
+    personaDocuments: personaDocuments.rows[0]?.count ?? 0,
+    personaVersionCommits: personaVersionCommits.rows[0]?.count ?? 0,
+    personaHeads: personaHeads.rows[0]?.count ?? 0
+  };
+}
+
 // Creates a source, roles, and confirmed bindings ready for profile build.
 async function createReadyBuildScope(): Promise<ReadyBuildScope> {
   const workspace = await sourceRepository.createWorkspace({ displayName: "Ready Build Workspace" });
@@ -276,3 +434,6 @@ function findSpeakerId(sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: s
 test("starts queued build runs with initial steps and outbox intent", expectStartBuildCreatesRunStepsAndOutbox);
 test("rejects build start when speaker bindings are incomplete", expectStartBuildRejectsIncompleteBindings);
 test("marks profile build started idempotently", expectMarkStartedIsIdempotent);
+test("prepares extraction input from running build context", expectPrepareExtractionInputReadsCanonicalContext);
+test("records parsed extraction provider trace without product memory writes", expectRecordExtractionTraceWritesTraceOnly);
+test("records rejected extraction provider trace without product memory writes", expectRejectedExtractionTraceWritesNoMemory);
