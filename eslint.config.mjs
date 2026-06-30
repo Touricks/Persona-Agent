@@ -10,7 +10,9 @@ export default tseslint.config(
       "build/**",
       "coverage/**",
       ".next/**",
+      "**/.next/**",
       ".turbo/**",
+      "**/.turbo/**",
       "**/*.d.ts"
     ]
   },
@@ -29,4 +31,3 @@ export default tseslint.config(
     }
   }
 );
-

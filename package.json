@@ -13,6 +13,8 @@
     "db:migrate": "pnpm --filter @persona-memory/db db:migrate",
     "db:check": "pnpm --filter @persona-memory/db db:check",
     "api:check": "pnpm --filter @persona-memory/api api:check",
+    "web:check": "pnpm --filter @persona-memory/web web:check",
+    "dev:web": "pnpm --filter @persona-memory/web dev",
     "object-store:check": "pnpm --filter @persona-memory/object-store object-store:check",
     "worker:check": "pnpm --filter @persona-memory/worker worker:check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
