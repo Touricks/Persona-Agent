@@ -1,16 +1,18 @@
 # apps/api
 
-Status: Task 10 Fastify Product API with workspace, source import, role registry, speaker binding, and profile build routes.
+Status: Task 18 Fastify Product API with workspace, source import, role registry, speaker binding, profile build, and Agent Chat transcript import routes.
 
 ## Code Files
 
-- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace/source import, role registry, speaker binding, and profile build routes.
-- `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, profile build routes, and OpenAPI export without binding a port.
+- `src/agent-chat-transcript-import-service.ts`: Agent Chat transcript import orchestration over `AgentChatTranscriptImportRepository`.
+- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace/source import, role registry, speaker binding, profile build, and Agent Chat transcript import routes.
+- `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, profile build routes, Agent Chat import routes, and OpenAPI export without binding a port.
 - `src/errors.ts`: typed API error classes, validation mapping, redaction, and Fastify error handler registration.
 - `src/index.ts`: public re-export entrypoint for API foundation modules.
 - `src/openapi.ts`: OpenAPI 3.1 document builder from route metadata.
 - `src/profile-build-service.ts`: profile build orchestration over `ProfileBuildRepository`.
 - `src/role-binding-service.ts`: role registry and speaker binding orchestration over `RoleRepository`.
+- `src/routes/agent-chat-imports.ts`: Agent Chat transcript import route for explicit user-owned memory update starts.
 - `src/routes/profile-builds.ts`: profile build start route for queued workflow skeleton runs.
 - `src/routes/roles.ts`: workspace role create/list/update routes plus source speaker list and binding confirmation routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
@@ -33,6 +35,8 @@ Status: Task 10 Fastify Product API with workspace, source import, role registry
 - `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers` returns source-local speakers and current binding rows.
 - `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` confirms `bind_existing`, `create_new`, `unknown`, or `ignore` source-level binding actions.
 - `POST /api/workspaces/:workspaceId/profile-builds` validates source readiness, confirmed speaker bindings, and role class buckets before creating a queued build run and durable queue outbox row.
+- `POST /api/workspaces/:workspaceId/chat-transcript-imports` imports an explicit Persona Chat transcript as an `agent_chat_transcript` source, binds user/persona-agent speakers, and queues a Profile Build for only the allowed owner role.
+- Agent Chat transcript import API errors map missing sessions/owner roles to 404 and ownership-policy violations to 400 without exposing internals.
 - The API foundation does not implement auth/session guards yet because local `AUTH_SECRET` is not configured.
 
 ## Dependencies

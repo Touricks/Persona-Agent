@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 17 PostgreSQL source import, role registry, speaker binding, profile build persistence, extraction trace persistence, PersonaDocument version save, head restore, retention cleanup, Persona Chat profile reads, and Persona Chat trace persistence.
+Status: Task 18 PostgreSQL source import, role registry, speaker binding, profile build persistence, extraction trace persistence, PersonaDocument version save, head restore, retention cleanup, Persona Chat profile reads, Persona Chat trace persistence, and Agent Chat transcript import.
 
 ## Code Files
 
@@ -22,13 +22,15 @@ Status: Task 17 PostgreSQL source import, role registry, speaker binding, profil
 - `src/persona-chat-read-repository.test.ts`: isolated-schema tests for string role blocks, active-head profile block lookup, explicit commit override, relationship memory lookup, topic memory search, and missing-block errors.
 - `src/persona-chat-trace-repository.ts`: pg-backed repository for Persona Chat agent/session creation, atomic user/persona message persistence, tool call trace rows, and saved chat traces.
 - `src/persona-chat-trace-repository.test.ts`: isolated-schema tests for complete chat turn persistence and rollback when reply status tool output is missing or mismatched.
+- `src/agent-chat-transcript-import-repository.ts`: pg-backed repository for explicit Persona Chat transcript import into source, binding, import quality, profile build, and queue outbox rows.
+- `src/agent-chat-transcript-import-repository.test.ts`: isolated-schema tests for user-owned chat transcript import and rejection of simulated target profile updates.
 - `src/index.ts`: public re-export entrypoint.
 
 ## Implemented Business Logic
 
 - PostgreSQL is the durable product truth foundation for workspaces, roles, sources, canonical messages, profile build traces, provider traces, internal evidence tables, persona versions/documents/heads/profile blocks, agents, chat sessions/messages/tool calls/traces, workflow tool calls, trace issues, queue outbox, worker runs, and proactive-message future tables.
 - `pnpm db:migrate` applies SQL migrations through the package-local runner and records applied files in `persona_schema_migrations`.
-- `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation, source import repository, role repository, profile build repository, Persona Chat read repository, and Persona Chat trace repository tests.
+- `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation, source import repository, role repository, profile build repository, Persona Chat read repository, Persona Chat trace repository, and Agent Chat transcript import repository tests.
 - Workspace purge coverage metadata lists every workspace-scoped table except the `workspaces` purge root.
 - The migration preserves key v10 boundaries: restore moves heads through audit rows, only `conversation_profile_merge` can create persona commits, `queue_outbox` is durable queue handoff, and Redis/BullMQ is not product truth.
 - `SourceImportRepository` creates workspace rows and persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
@@ -46,6 +48,8 @@ Status: Task 17 PostgreSQL source import, role registry, speaker binding, profil
 - `PersonaChatReadRepository` returns model-facing string wrappers for role registry and profile block reads, resolves active commits through `persona_heads`, validates explicit commit scope, reads from `persona_profile_blocks`, and does not query `persona_documents`.
 - `PersonaChatTraceRepository` creates/reuses Persona Agent rows for target roles, creates chat sessions, and records complete chat turns atomically across messages, tool calls, traces, and reply-status-bearing persona messages.
 - Chat turn persistence rejects and rolls back when `assess_persona_reply_status` is missing or its output status does not match the saved reply status.
+- `AgentChatTranscriptImportRepository` converts explicit Persona Chat imports into `agent_chat_transcript` source documents, source speakers, canonical transcript messages, import quality reports, confirmed speaker bindings, queued profile build runs, and pending profile-build outbox rows in one transaction.
+- Agent Chat transcript import targets only the allowed user-owned role, uses the Persona Agent target role as context, rejects attempts to update the simulated target profile, and does not write PersonaDocument, PersonaVersionCommit, PersonaHead, or profile block rows.
 
 ## Dependencies
 
@@ -55,5 +59,5 @@ Status: Task 17 PostgreSQL source import, role registry, speaker binding, profil
 ## Consumers
 
 - Current consumers: root `pnpm db:migrate`, `pnpm db:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
-- Current consumers: `apps/api` source import, role binding, and profile build services; `apps/worker` profile build handler; API and worker integration tests.
-- Future consumers: `apps/worker`, queue/outbox runtime, profile build workflow, Persona Chat orchestration, and trace/read-model APIs.
+- Current consumers: `apps/api` source import, role binding, profile build, and Agent Chat transcript import services; `apps/worker` profile build and Agent Chat transcript import handlers; API and worker integration tests.
+- Future consumers: queue/outbox runtime, profile build workflow, Persona Chat orchestration, and trace/read-model APIs.

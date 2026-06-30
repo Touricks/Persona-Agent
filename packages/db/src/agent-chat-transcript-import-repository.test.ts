@@ -1,0 +1,272 @@
+// Agent Chat transcript import repository tests for user-owned Profile Build workflow updates.
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { AgentChatTranscriptImportRepository, AgentChatTranscriptImportRepositoryError } from "./agent-chat-transcript-import-repository";
+import { PersonaChatTraceRepository } from "./persona-chat-trace-repository";
+import { RoleRepository } from "./role-repository";
+
+const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
+const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
+const testSchema = `persona_chat_import_${randomUUID().replaceAll("-", "_")}`;
+const bootstrapClient = new Client({ connectionString: databaseUrl });
+const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
+const importRepository = new AgentChatTranscriptImportRepository(pool);
+const chatRepository = new PersonaChatTraceRepository(pool);
+const roleRepository = new RoleRepository(pool);
+
+interface AgentChatImportFixture {
+  workspaceId: string;
+  userRoleId: string;
+  personaTargetRoleId: string;
+  sessionId: string;
+}
+
+// Opens an isolated schema for Agent Chat transcript import integration tests.
+beforeAll(async () => {
+  await bootstrapClient.connect();
+  await bootstrapClient.query(`CREATE SCHEMA ${testSchema}`);
+  await bootstrapClient.query(`SET search_path TO ${testSchema}`);
+  await bootstrapClient.query(migrationSql);
+});
+
+// Closes the pool and removes the isolated schema.
+afterAll(async () => {
+  await pool.end();
+  await bootstrapClient.query(`DROP SCHEMA IF EXISTS ${testSchema} CASCADE`);
+  await bootstrapClient.end();
+});
+
+test("imports a chat transcript into user-owned profile build workflow state", async () => {
+  await expectChatTranscriptImportQueuesUserOwnedProfileBuild();
+});
+
+test("rejects imports that would update the simulated target profile", async () => {
+  await expectSimulatedTargetImportToRollback();
+});
+
+// Resolves migration SQL whether tests run from repo root or package root.
+function resolveMigrationPath(): string {
+  const packageRootPath = join(process.cwd(), "migrations/0000_persona_memory_v10.sql");
+  if (existsSync(packageRootPath)) {
+    return packageRootPath;
+  }
+
+  return join(process.cwd(), "packages/db/migrations/0000_persona_memory_v10.sql");
+}
+
+// Verifies import persists source state and queues a profile build for only the user-owned role.
+async function expectChatTranscriptImportQueuesUserOwnedProfileBuild(): Promise<void> {
+  const fixture = await createAgentChatImportFixture();
+  const sourceDocumentId = `source_chat_import_${randomUUID()}`;
+  const result = await importRepository.importAgentChatTranscript({
+    workspaceId: fixture.workspaceId,
+    sessionId: fixture.sessionId,
+    sourceDocumentId,
+    allowedUpdateOwnerRoleId: fixture.userRoleId,
+    policyVersion: "persona-memory-v10-p0",
+    promptVersion: "prompt.agent-chat-import.v1",
+    modelRef: "model.test"
+  });
+  const sourceRows = await countImportedSourceRows(sourceDocumentId);
+  const memoryRows = await countLongTermMemoryRows(fixture.workspaceId);
+  const bindingRows = await pool.query<{ label: string; workspaceRoleId: string }>(
+    `SELECT ss.source_speaker_label AS label, b.workspace_role_id AS "workspaceRoleId"
+     FROM source_speakers ss
+     JOIN speaker_role_bindings b
+       ON b.workspace_id = ss.workspace_id
+      AND b.source_document_id = ss.source_document_id
+      AND b.source_speaker_id = ss.id
+     WHERE ss.source_document_id = $1
+     ORDER BY ss.source_speaker_label ASC`,
+    [sourceDocumentId]
+  );
+  const quality = await pool.query<{ report: { warnings: string[] } }>(
+    "SELECT report FROM import_quality_reports WHERE source_document_id = $1",
+    [sourceDocumentId]
+  );
+
+  expect(result.transcriptSource).toMatchObject({
+    sourceKind: "agent_chat_transcript",
+    sessionId: fixture.sessionId,
+    allowedUpdateOwnerRoleId: fixture.userRoleId,
+    importPolicy: "user_messages_only_with_agent_context"
+  });
+  expect(result.profileBuild.run).toMatchObject({
+    sourceDocumentIds: [sourceDocumentId],
+    targetRoleIds: [fixture.userRoleId],
+    contextRoleIds: [fixture.personaTargetRoleId],
+    otherRoleIds: [],
+    status: "queued"
+  });
+  expect(result.speakerBindings).toHaveLength(2);
+  expect(bindingRows.rows).toEqual([
+    { label: "persona_agent", workspaceRoleId: fixture.personaTargetRoleId },
+    { label: "user", workspaceRoleId: fixture.userRoleId }
+  ]);
+  expect(sourceRows).toEqual({
+    sourceDocuments: 1,
+    sourceSpeakers: 2,
+    canonicalMessages: 2,
+    importQualityReports: 1,
+    profileBuildRuns: 1,
+    queueOutbox: 1
+  });
+  expect(quality.rows[0]?.report.warnings).toEqual(["Skipped 1 assistant_system chat messages as trace-only rows."]);
+  expect(memoryRows).toEqual({
+    personaDocuments: 0,
+    personaVersionCommits: 0,
+    personaHeads: 0,
+    personaProfileBlocks: 0
+  });
+}
+
+// Verifies using the Persona Agent target as the update owner rejects before partial source writes.
+async function expectSimulatedTargetImportToRollback(): Promise<void> {
+  const fixture = await createAgentChatImportFixture();
+  const sourceDocumentId = `source_forbidden_${randomUUID()}`;
+
+  await expect(
+    importRepository.importAgentChatTranscript({
+      workspaceId: fixture.workspaceId,
+      sessionId: fixture.sessionId,
+      sourceDocumentId,
+      allowedUpdateOwnerRoleId: fixture.personaTargetRoleId,
+      policyVersion: "persona-memory-v10-p0",
+      promptVersion: "prompt.agent-chat-import.v1"
+    })
+  ).rejects.toMatchObject({
+    code: "SIMULATED_TARGET_IMPORT_FORBIDDEN"
+  } satisfies Partial<AgentChatTranscriptImportRepositoryError>);
+
+  const sourceRows = await countImportedSourceRows(sourceDocumentId);
+  expect(sourceRows).toMatchObject({ sourceDocuments: 0, canonicalMessages: 0, profileBuildRuns: 0, queueOutbox: 0 });
+}
+
+// Creates a workspace, user role, persona target role, chat session, and persisted chat turn.
+async function createAgentChatImportFixture(): Promise<AgentChatImportFixture> {
+  const suffix = randomUUID().slice(0, 8);
+  const workspaceId = `workspace_chat_import_${suffix}`;
+  await pool.query("INSERT INTO workspaces (id, display_name) VALUES ($1, $2)", [workspaceId, `Chat Import ${suffix}`]);
+  const userRole = await roleRepository.createWorkspaceRole({
+    workspaceId,
+    displayName: `User ${suffix}`,
+    aliases: [],
+    profileClass: "target"
+  });
+  const personaTargetRole = await roleRepository.createWorkspaceRole({
+    workspaceId,
+    displayName: `Persona Target ${suffix}`,
+    aliases: [],
+    profileClass: "target"
+  });
+  const session = await chatRepository.startPersonaChatSession({
+    workspaceId,
+    targetRoleId: personaTargetRole.id,
+    title: "Import candidate chat"
+  });
+  await chatRepository.recordPersonaChatTurn({
+    workspaceId,
+    sessionId: session.id,
+    userMessageText: "I usually prefer direct planning notes.",
+    personaMessageText: "From the saved profile, direct planning fits.",
+    targetRoleIds: [personaTargetRole.id],
+    usedPersonaCommitIds: [],
+    usedProfileBlockIds: [],
+    replyStatus: "answered",
+    promptVersion: "prompt.persona.reply.generate.v1",
+    policyVersion: "persona-memory-v10-p0",
+    toolCalls: [
+      {
+        toolName: "assess_persona_reply_status",
+        toolKind: "reply_status",
+        inputSummary: { profileBlockIds: [] },
+        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
+        status: "succeeded"
+      }
+    ]
+  });
+  await pool.query(
+    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, text)
+     VALUES ($1, $2, $3, 'assistant_system', $4)`,
+    [`chat_msg_system_${suffix}`, workspaceId, session.id, "Internal routing note."]
+  );
+
+  return {
+    workspaceId,
+    userRoleId: userRole.id,
+    personaTargetRoleId: personaTargetRole.id,
+    sessionId: session.id
+  };
+}
+
+// Counts rows written by one imported transcript source and queued build.
+async function countImportedSourceRows(sourceDocumentId: string): Promise<{
+  sourceDocuments: number;
+  sourceSpeakers: number;
+  canonicalMessages: number;
+  importQualityReports: number;
+  profileBuildRuns: number;
+  queueOutbox: number;
+}> {
+  const result = await pool.query<{
+    sourceDocuments: number;
+    sourceSpeakers: number;
+    canonicalMessages: number;
+    importQualityReports: number;
+    profileBuildRuns: number;
+    queueOutbox: number;
+  }>(
+    `SELECT
+       (SELECT count(*)::int FROM source_documents WHERE id = $1) AS "sourceDocuments",
+       (SELECT count(*)::int FROM source_speakers WHERE source_document_id = $1) AS "sourceSpeakers",
+       (SELECT count(*)::int FROM canonical_conversation_messages WHERE source_document_id = $1) AS "canonicalMessages",
+       (SELECT count(*)::int FROM import_quality_reports WHERE source_document_id = $1) AS "importQualityReports",
+       (SELECT count(*)::int FROM profile_build_runs WHERE source_document_ids = to_jsonb(ARRAY[$1]::text[])) AS "profileBuildRuns",
+       (SELECT count(*)::int
+          FROM queue_outbox qo
+          JOIN profile_build_runs pbr
+            ON pbr.workspace_id = qo.workspace_id
+           AND (qo.payload->>'profileBuildRunId') = pbr.id
+         WHERE pbr.source_document_ids = to_jsonb(ARRAY[$1]::text[])) AS "queueOutbox"`,
+    [sourceDocumentId]
+  );
+
+  return requiredFirstRow(result.rows, "imported source row count");
+}
+
+// Counts long-term memory rows that chat import must not write directly.
+async function countLongTermMemoryRows(workspaceId: string): Promise<{
+  personaDocuments: number;
+  personaVersionCommits: number;
+  personaHeads: number;
+  personaProfileBlocks: number;
+}> {
+  const result = await pool.query<{
+    personaDocuments: number;
+    personaVersionCommits: number;
+    personaHeads: number;
+    personaProfileBlocks: number;
+  }>(
+    `SELECT
+       (SELECT count(*)::int FROM persona_documents WHERE workspace_id = $1) AS "personaDocuments",
+       (SELECT count(*)::int FROM persona_version_commits WHERE workspace_id = $1) AS "personaVersionCommits",
+       (SELECT count(*)::int FROM persona_heads WHERE workspace_id = $1) AS "personaHeads",
+       (SELECT count(*)::int FROM persona_profile_blocks WHERE workspace_id = $1) AS "personaProfileBlocks"`,
+    [workspaceId]
+  );
+
+  return requiredFirstRow(result.rows, "long-term memory row count");
+}
+
+// Returns the first row or fails loudly for impossible empty result sets.
+function requiredFirstRow<Row>(rows: Row[], context: string): Row {
+  const row = rows[0];
+  if (row === undefined) {
+    throw new Error(`Expected ${context} to return a row.`);
+  }
+
+  return row;
+}

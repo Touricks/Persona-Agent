@@ -1,4 +1,5 @@
 // Public worker runtime entrypoint for PersonaMemory v10 Redis/BullMQ infrastructure.
+export * from "./agent-chat-transcript-import-handler";
 export * from "./bullmq-task-client";
 export * from "./errors";
 export * from "./outbox-publisher";

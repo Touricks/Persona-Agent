@@ -4,5 +4,6 @@ export * from "./purge";
 export * from "./profile-build-repository";
 export * from "./persona-chat-read-repository";
 export * from "./persona-chat-trace-repository";
+export * from "./agent-chat-transcript-import-repository";
 export * from "./source-import-repository";
 export * from "./role-repository";

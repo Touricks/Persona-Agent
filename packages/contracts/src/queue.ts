@@ -4,6 +4,7 @@ import {
   idStringSchema,
   isoDateTimeStringSchema,
   profileSectionSchema,
+  sourceRetentionPolicySchema,
   strictContractObject
 } from "./core";
 
@@ -72,7 +73,12 @@ export const generatePersonaChatReplyPayloadSchema = strictContractObject({
 export const importAgentChatTranscriptPayloadSchema = strictContractObject({
   workspaceId: idStringSchema,
   sessionId: idStringSchema,
-  sourceDocumentId: idStringSchema
+  sourceDocumentId: idStringSchema,
+  allowedUpdateOwnerRoleId: idStringSchema,
+  retentionPolicy: sourceRetentionPolicySchema.optional(),
+  policyVersion: z.string().min(1),
+  promptVersion: z.string().min(1),
+  modelRef: z.string().min(1).optional()
 });
 
 export const publishPendingOutboxPayloadSchema = strictContractObject({

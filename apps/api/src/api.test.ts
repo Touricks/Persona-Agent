@@ -8,7 +8,14 @@ import { fileURLToPath } from "node:url";
 import { Client, Pool } from "pg";
 import { expect, test } from "vitest";
 import { LocalArtifactStore } from "@persona-memory/object-store";
-import { ProfileBuildRepository, RoleRepository, SourceImportRepository } from "@persona-memory/db";
+import {
+  AgentChatTranscriptImportRepository,
+  PersonaChatTraceRepository,
+  ProfileBuildRepository,
+  RoleRepository,
+  SourceImportRepository
+} from "@persona-memory/db";
+import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
 import { ProfileBuildService } from "./profile-build-service";
@@ -22,6 +29,8 @@ interface SourceImportApiFixture {
   repository: SourceImportRepository;
   roleRepository: RoleRepository;
   profileBuildRepository: ProfileBuildRepository;
+  chatRepository: PersonaChatTraceRepository;
+  agentChatTranscriptImportRepository: AgentChatTranscriptImportRepository;
   artifactStore: LocalArtifactStore;
   artifactRoot: string;
   testSchema: string;
@@ -55,14 +64,34 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const repository = new SourceImportRepository(pool);
   const roleRepository = new RoleRepository(pool);
   const profileBuildRepository = new ProfileBuildRepository(pool);
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const agentChatTranscriptImportRepository = new AgentChatTranscriptImportRepository(pool);
   const artifactRoot = await mkdtemp(join(tmpdir(), "persona-api-artifacts-"));
   const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
   const sourceImportService = new SourceImportService({ repository, artifactStore });
   const roleBindingService = new RoleBindingService({ roleRepository });
   const profileBuildService = new ProfileBuildService({ profileBuildRepository });
-  const app = await createApiApp({ sourceImportService, roleBindingService, profileBuildService });
+  const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
+  const app = await createApiApp({
+    sourceImportService,
+    roleBindingService,
+    profileBuildService,
+    agentChatTranscriptImportService
+  });
 
-  return { app, pool, bootstrapClient, repository, roleRepository, profileBuildRepository, artifactStore, artifactRoot, testSchema };
+  return {
+    app,
+    pool,
+    bootstrapClient,
+    repository,
+    roleRepository,
+    profileBuildRepository,
+    chatRepository,
+    agentChatTranscriptImportRepository,
+    artifactStore,
+    artifactRoot,
+    testSchema
+  };
 }
 
 // Creates and cleans up a source-import-capable API fixture around an assertion.
@@ -149,6 +178,7 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/roles");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-builds");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/chat-transcript-imports");
     expect(Object.keys(document.paths)).not.toContain("/test");
   });
 });
@@ -451,6 +481,50 @@ test("profile build route rejects incomplete source speaker bindings", async () 
   });
 });
 
+test("agent chat transcript import route queues user-owned profile build", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const scope = await prepareAgentChatImportScopeViaApi(fixture);
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${scope.workspaceId}/chat-transcript-imports`,
+      payload: {
+        sessionId: scope.sessionId,
+        allowedUpdateOwnerRoleId: scope.userRoleId,
+        policyVersion: "persona-memory-v10-p0",
+        promptVersion: "prompt.agent-chat-import.v1"
+      }
+    });
+    const body = response.json() as {
+      transcriptSource: { sourceKind: string; allowedUpdateOwnerRoleId: string };
+      sourceDocument: { id: string; sourceKind: string };
+      speakerBindings: Array<{ workspaceRoleId: string }>;
+      profileBuild: { run: { targetRoleIds: string[]; contextRoleIds: string[]; status: string } };
+    };
+    const memoryRows = await countApiLongTermMemoryRows(fixture.pool, scope.workspaceId);
+
+    expect(response.statusCode).toBe(201);
+    expect(body.transcriptSource).toMatchObject({
+      sourceKind: "agent_chat_transcript",
+      allowedUpdateOwnerRoleId: scope.userRoleId
+    });
+    expect(body.sourceDocument.sourceKind).toBe("agent_chat_transcript");
+    expect(body.speakerBindings.map((binding) => binding.workspaceRoleId).sort()).toEqual(
+      [scope.personaTargetRoleId, scope.userRoleId].sort()
+    );
+    expect(body.profileBuild.run).toMatchObject({
+      targetRoleIds: [scope.userRoleId],
+      contextRoleIds: [scope.personaTargetRoleId],
+      status: "queued"
+    });
+    expect(memoryRows).toEqual({
+      personaDocuments: 0,
+      personaVersionCommits: 0,
+      personaHeads: 0,
+      personaProfileBlocks: 0
+    });
+  });
+});
+
 test("API error redaction removes secret-bearing connection details", () => {
   const redacted = redactApiErrorMessage(
     "DATABASE_URL=postgres://user:password@localhost/db TEXT_API_KEY=secret REDIS_URL=redis://:secret@localhost:6380"
@@ -533,6 +607,13 @@ interface ReadyProfileBuildApiScope {
   otherRoleId: string;
 }
 
+interface AgentChatImportApiScope {
+  workspaceId: string;
+  userRoleId: string;
+  personaTargetRoleId: string;
+  sessionId: string;
+}
+
 // Prepares a source, classified roles, and confirmed bindings through public API routes.
 async function prepareProfileBuildScopeViaApi(fixture: SourceImportApiFixture): Promise<ReadyProfileBuildApiScope> {
   const workspaceId = await createWorkspaceViaApi(fixture, "Profile Build API Workspace");
@@ -551,6 +632,41 @@ async function prepareProfileBuildScopeViaApi(fixture: SourceImportApiFixture): 
   await bindSpeakerViaApi(fixture, workspaceId, sourceDocumentId, findApiSpeaker(speakersBody.sourceSpeakers, "Speaker C").id, otherRoleId);
 
   return { workspaceId, sourceDocumentId, targetRoleId, contextRoleId, otherRoleId };
+}
+
+// Prepares a Persona Chat transcript and separate user-owned target role for import route tests.
+async function prepareAgentChatImportScopeViaApi(fixture: SourceImportApiFixture): Promise<AgentChatImportApiScope> {
+  const workspaceId = await createWorkspaceViaApi(fixture, "Agent Chat Import API Workspace");
+  const userRoleId = await createRoleViaApi(fixture, workspaceId, "User Owner", "target");
+  const personaTargetRoleId = await createRoleViaApi(fixture, workspaceId, "Persona Target", "target");
+  const session = await fixture.chatRepository.startPersonaChatSession({
+    workspaceId,
+    targetRoleId: personaTargetRoleId,
+    title: "Import candidate"
+  });
+  await fixture.chatRepository.recordPersonaChatTurn({
+    workspaceId,
+    sessionId: session.id,
+    userMessageText: "I want my planning preferences remembered.",
+    personaMessageText: "This can be represented as your own preference.",
+    targetRoleIds: [personaTargetRoleId],
+    usedPersonaCommitIds: [],
+    usedProfileBlockIds: [],
+    replyStatus: "answered",
+    promptVersion: "prompt.persona.reply.generate.v1",
+    policyVersion: "persona-memory-v10-p0",
+    toolCalls: [
+      {
+        toolName: "assess_persona_reply_status",
+        toolKind: "reply_status",
+        inputSummary: { profileBlockIds: [] },
+        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
+        status: "succeeded"
+      }
+    ]
+  });
+
+  return { workspaceId, userRoleId, personaTargetRoleId, sessionId: session.id };
 }
 
 // Creates a workspace role through the public API and returns its id.
@@ -594,4 +710,28 @@ async function bindSpeakerViaApi(
   });
 
   expect(response.statusCode).toBe(201);
+}
+
+// Counts long-term memory rows that API chat import must not create directly.
+async function countApiLongTermMemoryRows(pool: Pool, workspaceId: string): Promise<{
+  personaDocuments: number;
+  personaVersionCommits: number;
+  personaHeads: number;
+  personaProfileBlocks: number;
+}> {
+  const result = await pool.query<{
+    personaDocuments: number;
+    personaVersionCommits: number;
+    personaHeads: number;
+    personaProfileBlocks: number;
+  }>(
+    `SELECT
+       (SELECT count(*)::int FROM persona_documents WHERE workspace_id = $1) AS "personaDocuments",
+       (SELECT count(*)::int FROM persona_version_commits WHERE workspace_id = $1) AS "personaVersionCommits",
+       (SELECT count(*)::int FROM persona_heads WHERE workspace_id = $1) AS "personaHeads",
+       (SELECT count(*)::int FROM persona_profile_blocks WHERE workspace_id = $1) AS "personaProfileBlocks"`,
+    [workspaceId]
+  );
+
+  return result.rows[0] ?? { personaDocuments: 0, personaVersionCommits: 0, personaHeads: 0, personaProfileBlocks: 0 };
 }

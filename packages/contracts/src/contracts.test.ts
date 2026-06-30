@@ -1,6 +1,8 @@
 // Contract package tests for PersonaMemory v10 DTO parser authority and ownership gates.
 import { expect, test } from "vitest";
 import {
+  agentChatTranscriptImportRequestSchema,
+  agentChatTranscriptImportResultSchema,
   agentChatTranscriptSourceSchema,
   backendOwnedDtoContracts,
   candidateObservationSchema,
@@ -35,6 +37,7 @@ import {
   profileMergePatchSchema,
   profilePatchSignalSchema,
   providerTraceSchema,
+  queueTaskSchema,
   replyStatusDecisionSchema,
   restorePersonaHeadRequestSchema,
   restorePersonaHeadResultSchema,
@@ -663,6 +666,114 @@ function expectCanonicalDtoSchemasToParse(): void {
       createdAt: now
     })
   ).toMatchObject({ sourceKind: "agent_chat_transcript" });
+
+  expect(
+    agentChatTranscriptImportRequestSchema.parse({
+      sessionId: "session_1",
+      allowedUpdateOwnerRoleId: "role_user",
+      sourceDocumentId: "source_chat_1",
+      retentionPolicy: "discard_after_successful_merge",
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1",
+      modelRef: "model.test"
+    })
+  ).toMatchObject({ allowedUpdateOwnerRoleId: "role_user" });
+
+  expect(
+    queueTaskSchema.parse({
+      queueName: "chat-transcript-import",
+      jobName: "import_agent_chat_transcript",
+      payload: {
+        workspaceId: "workspace_1",
+        sessionId: "session_1",
+        sourceDocumentId: "source_chat_1",
+        allowedUpdateOwnerRoleId: "role_user",
+        retentionPolicy: "discard_after_successful_merge",
+        policyVersion: "policy.v1",
+        promptVersion: "prompt.v1"
+      }
+    })
+  ).toMatchObject({ jobName: "import_agent_chat_transcript" });
+
+  expect(
+    agentChatTranscriptImportResultSchema.parse({
+      transcriptSource: {
+        sourceKind: "agent_chat_transcript",
+        workspaceId: "workspace_1",
+        sessionId: "session_1",
+        importPolicy: "user_messages_only_with_agent_context",
+        allowedUpdateOwnerRoleId: "role_user",
+        createdAt: now
+      },
+      sourceDocument: {
+        id: "source_chat_1",
+        workspaceId: "workspace_1",
+        sourceKind: "agent_chat_transcript",
+        filename: "chat-session_1.jsonl",
+        rawTextHash: "sha256:abc",
+        retentionPolicy: "discard_after_successful_merge",
+        parseStatus: "parsed",
+        lifecycleStatus: "staged",
+        createdAt: now
+      },
+      speakerBindings: [
+        {
+          id: "binding_1",
+          workspaceId: "workspace_1",
+          sourceDocumentId: "source_chat_1",
+          sourceSpeakerId: "speaker_user",
+          workspaceRoleId: "role_user",
+          action: "bind_existing",
+          status: "confirmed",
+          confirmedByUser: true,
+          updatedAt: now
+        }
+      ],
+      canonicalMessageCount: 2,
+      profileBuild: validStartProfileBuildResponse(),
+      importPolicy: "user_messages_only_with_agent_context"
+    })
+  ).toMatchObject({ importPolicy: "user_messages_only_with_agent_context" });
+}
+
+// Builds a valid queued profile-build response sample for nested parser tests.
+function validStartProfileBuildResponse(): unknown {
+  return {
+    run: {
+      id: "run_1",
+      workspaceId: "workspace_1",
+      sourceDocumentIds: ["source_chat_1"],
+      targetRoleIds: ["role_user"],
+      contextRoleIds: ["role_agent"],
+      otherRoleIds: [],
+      status: "queued",
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1",
+      modelRef: "model.test",
+      resultSummary: {},
+      warnings: [],
+      createdAt: now,
+      updatedAt: now
+    },
+    steps: [
+      {
+        id: "step_1",
+        workspaceId: "workspace_1",
+        profileBuildRunId: "run_1",
+        stepName: "prepare_build",
+        status: "succeeded",
+        inputRef: {},
+        outputSummary: {},
+        createdAt: now
+      }
+    ],
+    outbox: {
+      id: "outbox_1",
+      queueName: "profile-build",
+      jobName: "start_profile_build",
+      jobId: "job_1"
+    }
+  };
 }
 
 // Builds a compact valid PersonaDocument sample for parser tests.

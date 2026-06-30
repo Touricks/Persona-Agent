@@ -1,0 +1,764 @@
+// Repository for explicit Agent Chat transcript import into Profile Build workflow state.
+import { createHash, randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import {
+  agentChatTranscriptImportResultSchema,
+  agentChatTranscriptSourceSchema,
+  importQualityReportSchema,
+  profileBuildOutboxSummarySchema,
+  profileBuildRunSchema,
+  profileBuildStepSchema,
+  sourceDocumentSchema,
+  speakerRoleBindingSchema,
+  type AgentChatTranscriptImportRequest,
+  type AgentChatTranscriptImportResult,
+  type ImportQualityPayload,
+  type ProfileBuildOutboxSummary,
+  type ProfileBuildRun,
+  type ProfileBuildStep,
+  type SourceDocument,
+  type SourceRetentionPolicy,
+  type SpeakerRoleBinding
+} from "@persona-memory/contracts";
+import { startProfileBuildTaskSchema } from "@persona-memory/contracts/queue";
+
+export type AgentChatTranscriptImportRepositoryErrorCode =
+  | "CHAT_SESSION_NOT_FOUND"
+  | "CHAT_SESSION_NOT_IMPORTABLE"
+  | "ALLOWED_OWNER_ROLE_NOT_FOUND"
+  | "ALLOWED_OWNER_ROLE_NOT_TARGET"
+  | "SIMULATED_TARGET_IMPORT_FORBIDDEN"
+  | "SESSION_TARGET_ROLE_NOT_IMPORTABLE"
+  | "CHAT_TRANSCRIPT_EMPTY";
+
+export interface ImportAgentChatTranscriptInput extends AgentChatTranscriptImportRequest {
+  workspaceId: string;
+}
+
+interface ChatSessionRow {
+  id: string;
+  workspaceId: string;
+  targetRoleId: string;
+  status: "active" | "archived" | "imported" | "deleted";
+}
+
+interface WorkspaceRolePolicyRow {
+  id: string;
+  displayName: string;
+  profileClass: "target" | "context" | "other";
+}
+
+interface ChatMessageRow {
+  id: string;
+  sender: "user" | "persona_agent" | "assistant_system";
+  text: string;
+  createdAt: Date;
+}
+
+interface SourceDocumentRow {
+  id: string;
+  workspaceId: string;
+  sourceKind: "agent_chat_transcript";
+  filename: string | null;
+  rawTextHash: string;
+  retentionPolicy: SourceRetentionPolicy;
+  parseStatus: "parsed" | "warning";
+  lifecycleStatus: "staged";
+  createdAt: Date;
+}
+
+interface SourceSpeakerRow {
+  id: string;
+  workspaceId: string;
+  sourceDocumentId: string;
+  sourceSpeakerLabel: "user" | "persona_agent";
+  sampleText: string | null;
+  messageCount: number;
+  createdAt: Date;
+}
+
+interface SpeakerBindingRow {
+  id: string;
+  workspaceId: string;
+  sourceDocumentId: string;
+  sourceSpeakerId: string;
+  workspaceRoleId: string | null;
+  action: "bind_existing";
+  status: "confirmed";
+  confirmedByUser: boolean;
+  updatedAt: Date;
+}
+
+interface ProfileBuildRunRow {
+  id: string;
+  workspaceId: string;
+  sourceDocumentIds: unknown;
+  targetRoleIds: unknown;
+  contextRoleIds: unknown;
+  otherRoleIds: unknown;
+  status: ProfileBuildRun["status"];
+  policyVersion: string;
+  promptVersion: string;
+  modelRef: string | null;
+  resultSummary: unknown;
+  warnings: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface ProfileBuildStepRow {
+  id: string;
+  workspaceId: string;
+  profileBuildRunId: string;
+  stepName: string;
+  status: ProfileBuildStep["status"];
+  inputRef: unknown;
+  outputSummary: unknown;
+  errorSummary: unknown | null;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+  createdAt: Date;
+}
+
+interface ProfileBuildOutboxRow {
+  id: string;
+  queueName: "profile-build";
+  jobName: "start_profile_build";
+  jobId: string;
+}
+
+interface ImportTranscriptMessage {
+  sourceMessageId: string;
+  orderIndex: number;
+  timestamp: Date;
+  sourceSpeakerLabel: "user" | "persona_agent";
+  text: string;
+  sourceSpan: Record<string, unknown>;
+}
+
+interface BuiltTranscript {
+  messages: ImportTranscriptMessage[];
+  userMessageCount: number;
+  personaAgentMessageCount: number;
+  skippedAssistantSystemMessageCount: number;
+}
+
+export class AgentChatTranscriptImportRepositoryError extends Error {
+  readonly code: AgentChatTranscriptImportRepositoryErrorCode;
+
+  // Creates a typed chat transcript import error for API and worker mapping.
+  constructor(code: AgentChatTranscriptImportRepositoryErrorCode, message: string) {
+    super(message);
+    this.name = "AgentChatTranscriptImportRepositoryError";
+    this.code = code;
+  }
+}
+
+export class AgentChatTranscriptImportRepository {
+  private readonly pool: Pool;
+
+  // Creates an Agent Chat transcript import repository over a pg Pool.
+  constructor(pool: Pool) {
+    this.pool = pool;
+  }
+
+  // Imports a chat transcript as a source and queues a user-owned Profile Build run.
+  async importAgentChatTranscript(input: ImportAgentChatTranscriptInput): Promise<AgentChatTranscriptImportResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const session = await getImportableChatSession(client, input.workspaceId, input.sessionId);
+      const ownerRole = await getAllowedOwnerRole(client, input.workspaceId, input.allowedUpdateOwnerRoleId);
+      assertOwnerCanReceiveChatImport(ownerRole, session);
+      await assertSessionTargetCanBeContext(client, input.workspaceId, session.targetRoleId);
+      const chatMessages = await listChatMessages(client, input.workspaceId, input.sessionId);
+      const transcript = buildTranscriptMessages(input.workspaceId, input.sessionId, chatMessages);
+      const sourceDocument = await insertChatTranscriptSourceDocument(client, input, session, transcript);
+      const speakerRows = await insertChatTranscriptSpeakers(client, sourceDocument, transcript);
+      await insertChatTranscriptCanonicalMessages(client, sourceDocument, transcript.messages);
+      await insertChatTranscriptImportQuality(client, sourceDocument, transcript);
+      const bindings = await insertChatTranscriptBindings(client, sourceDocument, speakerRows, ownerRole.id, session.targetRoleId);
+      const profileBuild = await insertQueuedProfileBuild(client, input, sourceDocument.id, session.targetRoleId);
+      await client.query("COMMIT");
+
+      return agentChatTranscriptImportResultSchema.parse({
+        transcriptSource: agentChatTranscriptSourceSchema.parse({
+          sourceKind: "agent_chat_transcript",
+          workspaceId: input.workspaceId,
+          sessionId: input.sessionId,
+          importPolicy: "user_messages_only_with_agent_context",
+          allowedUpdateOwnerRoleId: input.allowedUpdateOwnerRoleId,
+          createdAt: sourceDocument.createdAt
+        }),
+        sourceDocument,
+        speakerBindings: bindings,
+        canonicalMessageCount: transcript.messages.length,
+        profileBuild,
+        importPolicy: "user_messages_only_with_agent_context"
+      });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+}
+
+// Reads an importable Persona Chat session in the requested workspace.
+async function getImportableChatSession(client: PoolClient, workspaceId: string, sessionId: string): Promise<ChatSessionRow> {
+  const result = await client.query<ChatSessionRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       target_role_id AS "targetRoleId",
+       status
+     FROM persona_chat_sessions
+     WHERE workspace_id = $1 AND id = $2`,
+    [workspaceId, sessionId]
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new AgentChatTranscriptImportRepositoryError("CHAT_SESSION_NOT_FOUND", `Persona Chat session '${sessionId}' was not found.`);
+  }
+  if (row.status === "deleted") {
+    throw new AgentChatTranscriptImportRepositoryError("CHAT_SESSION_NOT_IMPORTABLE", `Persona Chat session '${sessionId}' is deleted.`);
+  }
+
+  return row;
+}
+
+// Reads and validates the user-owned role selected as the only profile-build target.
+async function getAllowedOwnerRole(client: PoolClient, workspaceId: string, roleId: string): Promise<WorkspaceRolePolicyRow> {
+  const result = await client.query<WorkspaceRolePolicyRow>(
+    `SELECT id, display_name AS "displayName", profile_class AS "profileClass"
+     FROM workspace_roles
+     WHERE workspace_id = $1 AND id = $2`,
+    [workspaceId, roleId]
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new AgentChatTranscriptImportRepositoryError("ALLOWED_OWNER_ROLE_NOT_FOUND", `Allowed owner role '${roleId}' was not found.`);
+  }
+
+  return row;
+}
+
+// Rejects imports that would update the simulated Persona Agent target or a non-target owner.
+function assertOwnerCanReceiveChatImport(ownerRole: WorkspaceRolePolicyRow, session: ChatSessionRow): void {
+  if (ownerRole.profileClass !== "target") {
+    throw new AgentChatTranscriptImportRepositoryError("ALLOWED_OWNER_ROLE_NOT_TARGET", `Allowed owner role '${ownerRole.id}' is not target-classified.`);
+  }
+  if (ownerRole.id === session.targetRoleId) {
+    throw new AgentChatTranscriptImportRepositoryError(
+      "SIMULATED_TARGET_IMPORT_FORBIDDEN",
+      "Agent chat transcript import cannot update the simulated Persona Agent target profile."
+    );
+  }
+}
+
+// Confirms the Persona Agent target role can be used as relationship context only.
+async function assertSessionTargetCanBeContext(client: PoolClient, workspaceId: string, roleId: string): Promise<void> {
+  const result = await client.query<WorkspaceRolePolicyRow>(
+    `SELECT id, display_name AS "displayName", profile_class AS "profileClass"
+     FROM workspace_roles
+     WHERE workspace_id = $1 AND id = $2`,
+    [workspaceId, roleId]
+  );
+  const row = result.rows[0];
+  if (row === undefined || row.profileClass === "other") {
+    throw new AgentChatTranscriptImportRepositoryError("SESSION_TARGET_ROLE_NOT_IMPORTABLE", `Session target role '${roleId}' cannot be import context.`);
+  }
+}
+
+// Lists persisted chat messages in stable transcript order.
+async function listChatMessages(client: PoolClient, workspaceId: string, sessionId: string): Promise<ChatMessageRow[]> {
+  const result = await client.query<ChatMessageRow>(
+    `SELECT
+       id,
+       sender,
+       text,
+       created_at AS "createdAt"
+     FROM persona_chat_messages
+     WHERE workspace_id = $1 AND session_id = $2
+     ORDER BY created_at ASC, id ASC`,
+    [workspaceId, sessionId]
+  );
+
+  return result.rows;
+}
+
+// Converts chat rows into an import source transcript with assistant_system rows excluded.
+function buildTranscriptMessages(workspaceId: string, sessionId: string, rows: ChatMessageRow[]): BuiltTranscript {
+  const messages: ImportTranscriptMessage[] = [];
+  let skippedAssistantSystemMessageCount = 0;
+  for (const row of rows) {
+    if (row.sender === "assistant_system") {
+      skippedAssistantSystemMessageCount += 1;
+      continue;
+    }
+    messages.push({
+      sourceMessageId: row.id,
+      orderIndex: messages.length,
+      timestamp: row.createdAt,
+      sourceSpeakerLabel: row.sender,
+      text: row.text,
+      sourceSpan: {
+        workspaceId,
+        sessionId,
+        chatMessageId: row.id,
+        sender: row.sender
+      }
+    });
+  }
+  const userMessageCount = messages.filter((message) => message.sourceSpeakerLabel === "user").length;
+  if (userMessageCount === 0) {
+    throw new AgentChatTranscriptImportRepositoryError("CHAT_TRANSCRIPT_EMPTY", `Persona Chat session '${sessionId}' has no user messages to import.`);
+  }
+
+  return {
+    messages,
+    userMessageCount,
+    personaAgentMessageCount: messages.filter((message) => message.sourceSpeakerLabel === "persona_agent").length,
+    skippedAssistantSystemMessageCount
+  };
+}
+
+// Inserts the transcript source document row with explicit ownership policy metadata.
+async function insertChatTranscriptSourceDocument(
+  client: PoolClient,
+  input: ImportAgentChatTranscriptInput,
+  session: ChatSessionRow,
+  transcript: BuiltTranscript
+): Promise<SourceDocument> {
+  const sourceDocumentId = input.sourceDocumentId ?? prefixedId("source");
+  const retentionPolicy = input.retentionPolicy ?? "discard_after_successful_merge";
+  const sourceManifest = {
+    sourceFormat: "persona_chat_transcript",
+    importPolicy: "user_messages_only_with_agent_context",
+    sessionId: input.sessionId,
+    allowedUpdateOwnerRoleId: input.allowedUpdateOwnerRoleId,
+    sessionTargetRoleId: session.targetRoleId,
+    userMessageCount: transcript.userMessageCount,
+    personaAgentMessageCount: transcript.personaAgentMessageCount,
+    skippedAssistantSystemMessageCount: transcript.skippedAssistantSystemMessageCount
+  };
+  const rawTextHash = `sha256:${createHash("sha256").update(JSON.stringify({ sourceManifest, messages: transcript.messages })).digest("hex")}`;
+  const result = await client.query<SourceDocumentRow>(
+    `INSERT INTO source_documents
+       (id, workspace_id, source_kind, filename, raw_text_hash, storage_uri, retention_policy, parse_status, lifecycle_status, source_manifest)
+     VALUES ($1, $2, 'agent_chat_transcript', $3, $4, $5, $6, $7, 'staged', $8::jsonb)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       source_kind AS "sourceKind",
+       filename,
+       raw_text_hash AS "rawTextHash",
+       retention_policy AS "retentionPolicy",
+       parse_status AS "parseStatus",
+       lifecycle_status AS "lifecycleStatus",
+       created_at AS "createdAt"`,
+    [
+      sourceDocumentId,
+      input.workspaceId,
+      `chat-${input.sessionId}.jsonl`,
+      rawTextHash,
+      `persona-chat://sessions/${input.sessionId}/sources/${sourceDocumentId}`,
+      retentionPolicy,
+      transcript.skippedAssistantSystemMessageCount > 0 ? "warning" : "parsed",
+      JSON.stringify(sourceManifest)
+    ]
+  );
+
+  return mapSourceDocumentRow(requiredFirstRow(result.rows, "agent chat source insert"));
+}
+
+// Inserts source speaker summaries for user and persona-agent transcript speakers.
+async function insertChatTranscriptSpeakers(
+  client: PoolClient,
+  sourceDocument: SourceDocument,
+  transcript: BuiltTranscript
+): Promise<Map<"user" | "persona_agent", SourceSpeakerRow>> {
+  const speakerInputs = [
+    {
+      sourceSpeakerLabel: "user" as const,
+      messageCount: transcript.userMessageCount,
+      sampleText: transcript.messages.find((message) => message.sourceSpeakerLabel === "user")?.text
+    },
+    {
+      sourceSpeakerLabel: "persona_agent" as const,
+      messageCount: transcript.personaAgentMessageCount,
+      sampleText: transcript.messages.find((message) => message.sourceSpeakerLabel === "persona_agent")?.text
+    }
+  ].filter((speaker) => speaker.messageCount > 0);
+  const byLabel = new Map<"user" | "persona_agent", SourceSpeakerRow>();
+  for (const speaker of speakerInputs) {
+    const result = await client.query<SourceSpeakerRow>(
+      `INSERT INTO source_speakers
+         (id, workspace_id, source_document_id, source_speaker_label, sample_text, message_count)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING
+         id,
+         workspace_id AS "workspaceId",
+         source_document_id AS "sourceDocumentId",
+         source_speaker_label AS "sourceSpeakerLabel",
+         sample_text AS "sampleText",
+         message_count AS "messageCount",
+         created_at AS "createdAt"`,
+      [prefixedId("source_speaker"), sourceDocument.workspaceId, sourceDocument.id, speaker.sourceSpeakerLabel, speaker.sampleText ?? null, speaker.messageCount]
+    );
+    const row = requiredFirstRow(result.rows, "agent chat source speaker insert");
+    byLabel.set(row.sourceSpeakerLabel, row);
+  }
+
+  return byLabel;
+}
+
+// Inserts canonical transcript messages selected for profile extraction context.
+async function insertChatTranscriptCanonicalMessages(
+  client: PoolClient,
+  sourceDocument: SourceDocument,
+  messages: ImportTranscriptMessage[]
+): Promise<void> {
+  for (const message of messages) {
+    await client.query(
+      `INSERT INTO canonical_conversation_messages
+         (id, workspace_id, source_document_id, source_message_id, order_index, timestamp, source_speaker_label, text, reply_to, source_span, parser_quality, message_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '[]'::jsonb, $9::jsonb, 'exact', 'human_message')`,
+      [
+        prefixedId("canonical_message"),
+        sourceDocument.workspaceId,
+        sourceDocument.id,
+        message.sourceMessageId,
+        message.orderIndex,
+        message.timestamp,
+        message.sourceSpeakerLabel,
+        message.text,
+        JSON.stringify(message.sourceSpan)
+      ]
+    );
+  }
+}
+
+// Inserts import quality metadata for the generated transcript source.
+async function insertChatTranscriptImportQuality(
+  client: PoolClient,
+  sourceDocument: SourceDocument,
+  transcript: BuiltTranscript
+): Promise<void> {
+  const warnings =
+    transcript.skippedAssistantSystemMessageCount === 0
+      ? []
+      : [`Skipped ${transcript.skippedAssistantSystemMessageCount} assistant_system chat messages as trace-only rows.`];
+  const report: ImportQualityPayload = {
+    format: "canonical_jsonl",
+    status: warnings.length === 0 ? "parsed" : "warning",
+    messageCount: transcript.messages.length,
+    speakerCount: transcript.personaAgentMessageCount > 0 ? 2 : 1,
+    warnings
+  };
+  const result = await client.query(
+    `INSERT INTO import_quality_reports (id, workspace_id, source_document_id, report)
+     VALUES ($1, $2, $3, $4::jsonb)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       source_document_id AS "sourceDocumentId",
+       report,
+       created_at AS "createdAt"`,
+    [prefixedId("import_quality"), sourceDocument.workspaceId, sourceDocument.id, JSON.stringify(report)]
+  );
+  importQualityReportSchema.parse({
+    ...requiredFirstRow(result.rows, "agent chat import quality insert"),
+    createdAt: requiredFirstRow(result.rows, "agent chat import quality insert").createdAt.toISOString()
+  });
+}
+
+// Inserts confirmed bindings that encode user-owned target and persona-agent context policy.
+async function insertChatTranscriptBindings(
+  client: PoolClient,
+  sourceDocument: SourceDocument,
+  speakers: Map<"user" | "persona_agent", SourceSpeakerRow>,
+  allowedOwnerRoleId: string,
+  sessionTargetRoleId: string
+): Promise<SpeakerRoleBinding[]> {
+  const userSpeaker = speakers.get("user");
+  if (userSpeaker === undefined) {
+    throw new AgentChatTranscriptImportRepositoryError("CHAT_TRANSCRIPT_EMPTY", "Agent chat transcript import requires a user speaker.");
+  }
+  const bindings = [await insertConfirmedBinding(client, sourceDocument, userSpeaker.id, allowedOwnerRoleId)];
+  const personaAgentSpeaker = speakers.get("persona_agent");
+  if (personaAgentSpeaker !== undefined) {
+    bindings.push(await insertConfirmedBinding(client, sourceDocument, personaAgentSpeaker.id, sessionTargetRoleId));
+  }
+
+  return bindings;
+}
+
+// Inserts one confirmed source-speaker binding row.
+async function insertConfirmedBinding(
+  client: PoolClient,
+  sourceDocument: SourceDocument,
+  sourceSpeakerId: string,
+  workspaceRoleId: string
+): Promise<SpeakerRoleBinding> {
+  const result = await client.query<SpeakerBindingRow>(
+    `INSERT INTO speaker_role_bindings
+       (id, workspace_id, source_document_id, source_speaker_id, workspace_role_id, action, status, confirmed_by_user)
+     VALUES ($1, $2, $3, $4, $5, 'bind_existing', 'confirmed', true)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       source_document_id AS "sourceDocumentId",
+       source_speaker_id AS "sourceSpeakerId",
+       workspace_role_id AS "workspaceRoleId",
+       action,
+       status,
+       confirmed_by_user AS "confirmedByUser",
+       updated_at AS "updatedAt"`,
+    [prefixedId("speaker_binding"), sourceDocument.workspaceId, sourceDocument.id, sourceSpeakerId, workspaceRoleId]
+  );
+
+  return mapSpeakerBindingRow(requiredFirstRow(result.rows, "agent chat speaker binding insert"));
+}
+
+// Inserts queued Profile Build run state for the allowed owner role only.
+async function insertQueuedProfileBuild(
+  client: PoolClient,
+  input: ImportAgentChatTranscriptInput,
+  sourceDocumentId: string,
+  sessionTargetRoleId: string
+): Promise<AgentChatTranscriptImportResult["profileBuild"]> {
+  const run = await insertProfileBuildRun(client, input, sourceDocumentId, sessionTargetRoleId);
+  const steps = await insertInitialProfileBuildSteps(client, run);
+  const outbox = await insertProfileBuildOutbox(client, run);
+
+  return { run, steps, outbox };
+}
+
+// Inserts the queued profile build run with no simulated target in targetRoleIds.
+async function insertProfileBuildRun(
+  client: PoolClient,
+  input: ImportAgentChatTranscriptInput,
+  sourceDocumentId: string,
+  sessionTargetRoleId: string
+): Promise<ProfileBuildRun> {
+  const runId = prefixedId("profile_build_run");
+  const result = await client.query<ProfileBuildRunRow>(
+    `INSERT INTO profile_build_runs
+       (id, workspace_id, source_document_ids, target_role_ids, context_role_ids, other_role_ids, status, policy_version, prompt_version, model_ref)
+     VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, '[]'::jsonb, 'queued', $6, $7, $8)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       source_document_ids AS "sourceDocumentIds",
+       target_role_ids AS "targetRoleIds",
+       context_role_ids AS "contextRoleIds",
+       other_role_ids AS "otherRoleIds",
+       status,
+       policy_version AS "policyVersion",
+       prompt_version AS "promptVersion",
+       model_ref AS "modelRef",
+       result_summary AS "resultSummary",
+       warnings,
+       created_at AS "createdAt",
+       updated_at AS "updatedAt"`,
+    [
+      runId,
+      input.workspaceId,
+      JSON.stringify([sourceDocumentId]),
+      JSON.stringify([input.allowedUpdateOwnerRoleId]),
+      JSON.stringify([sessionTargetRoleId]),
+      input.policyVersion,
+      input.promptVersion,
+      input.modelRef ?? null
+    ]
+  );
+
+  return mapProfileBuildRunRow(requiredFirstRow(result.rows, "agent chat profile build run insert"));
+}
+
+// Inserts the standard skeleton steps for a queued profile build run.
+async function insertInitialProfileBuildSteps(client: PoolClient, run: ProfileBuildRun): Promise<ProfileBuildStep[]> {
+  const steps: Array<{ stepName: string; status: ProfileBuildStep["status"]; outputSummary: Record<string, unknown> }> = [
+    { stepName: "prepare_build", status: "succeeded", outputSummary: { prepared: true, sourceKind: "agent_chat_transcript" } },
+    { stepName: "extract_profile_patch", status: "queued", outputSummary: {} },
+    { stepName: "verify_candidate_signals", status: "queued", outputSummary: {} },
+    { stepName: "merge_profile_patch", status: "queued", outputSummary: {} },
+    { stepName: "save_persona_version", status: "queued", outputSummary: {} },
+    { stepName: "retention_cleanup", status: "queued", outputSummary: {} },
+    { stepName: "write_trace", status: "queued", outputSummary: {} }
+  ];
+  const inserted: ProfileBuildStep[] = [];
+  for (const step of steps) {
+    const result = await client.query<ProfileBuildStepRow>(
+      `INSERT INTO profile_build_steps
+         (id, workspace_id, profile_build_run_id, step_name, status, input_ref, output_summary, started_at, finished_at)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)
+       RETURNING
+         id,
+         workspace_id AS "workspaceId",
+         profile_build_run_id AS "profileBuildRunId",
+         step_name AS "stepName",
+         status,
+         input_ref AS "inputRef",
+         output_summary AS "outputSummary",
+         error_summary AS "errorSummary",
+         started_at AS "startedAt",
+         finished_at AS "finishedAt",
+         created_at AS "createdAt"`,
+      [
+        deterministicStepId(run.id, step.stepName),
+        run.workspaceId,
+        run.id,
+        step.stepName,
+        step.status,
+        JSON.stringify({
+          sourceDocumentIds: run.sourceDocumentIds,
+          targetRoleIds: run.targetRoleIds,
+          contextRoleIds: run.contextRoleIds,
+          otherRoleIds: run.otherRoleIds
+        }),
+        JSON.stringify(step.outputSummary),
+        step.status === "succeeded" ? new Date() : null,
+        step.status === "succeeded" ? new Date() : null
+      ]
+    );
+    inserted.push(mapProfileBuildStepRow(requiredFirstRow(result.rows, "agent chat profile build step insert")));
+  }
+
+  return inserted;
+}
+
+// Inserts the durable queue outbox intent for the downstream profile-build worker.
+async function insertProfileBuildOutbox(client: PoolClient, run: ProfileBuildRun): Promise<ProfileBuildOutboxSummary> {
+  const task = startProfileBuildTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: {
+      workspaceId: run.workspaceId,
+      profileBuildRunId: run.id
+    }
+  });
+  const result = await client.query<ProfileBuildOutboxRow>(
+    `INSERT INTO queue_outbox (id, workspace_id, queue_name, job_name, job_id, payload, status)
+     VALUES ($1, $2, 'profile-build', 'start_profile_build', $3, $4::jsonb, 'pending')
+     RETURNING id, queue_name AS "queueName", job_name AS "jobName", job_id AS "jobId"`,
+    [prefixedId("outbox"), run.workspaceId, deterministicProfileBuildJobId(run.id), JSON.stringify(task.payload)]
+  );
+
+  return profileBuildOutboxSummarySchema.parse(requiredFirstRow(result.rows, "agent chat profile build outbox insert"));
+}
+
+// Builds the deterministic BullMQ profile-build job id.
+function deterministicProfileBuildJobId(profileBuildRunId: string): string {
+  const digest = createHash("sha256").update(`profile-build:${profileBuildRunId}`).digest("hex").slice(0, 32);
+  return `pm_profile_build_${digest}`;
+}
+
+// Builds a deterministic profile-build step id.
+function deterministicStepId(profileBuildRunId: string, stepName: string): string {
+  return `profile_step_${createHash("sha256").update(`${profileBuildRunId}:${stepName}`).digest("hex").slice(0, 32)}`;
+}
+
+// Generates repository-owned ids with stable semantic prefixes.
+function prefixedId(prefix: string): string {
+  return `${prefix}_${randomUUID()}`;
+}
+
+// Returns the first row or fails loudly for impossible empty RETURNING results.
+function requiredFirstRow<Row>(rows: Row[], context: string): Row {
+  const row = rows[0];
+  if (row === undefined) {
+    throw new Error(`Expected ${context} to return a row.`);
+  }
+
+  return row;
+}
+
+// Maps a PostgreSQL source document row into the public DTO.
+function mapSourceDocumentRow(row: SourceDocumentRow): SourceDocument {
+  const dto = {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    sourceKind: row.sourceKind,
+    rawTextHash: row.rawTextHash,
+    retentionPolicy: row.retentionPolicy,
+    parseStatus: row.parseStatus,
+    lifecycleStatus: row.lifecycleStatus,
+    createdAt: row.createdAt.toISOString()
+  };
+
+  return sourceDocumentSchema.parse(row.filename === null ? dto : { ...dto, filename: row.filename });
+}
+
+// Maps a PostgreSQL binding row into the public DTO.
+function mapSpeakerBindingRow(row: SpeakerBindingRow): SpeakerRoleBinding {
+  return speakerRoleBindingSchema.parse({
+    id: row.id,
+    workspaceId: row.workspaceId,
+    sourceDocumentId: row.sourceDocumentId,
+    sourceSpeakerId: row.sourceSpeakerId,
+    workspaceRoleId: row.workspaceRoleId,
+    action: row.action,
+    status: row.status,
+    confirmedByUser: row.confirmedByUser,
+    updatedAt: row.updatedAt.toISOString()
+  });
+}
+
+// Maps a PostgreSQL profile build run row into the public DTO.
+function mapProfileBuildRunRow(row: ProfileBuildRunRow): ProfileBuildRun {
+  const dto = {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    sourceDocumentIds: parseStringArray(row.sourceDocumentIds),
+    targetRoleIds: parseStringArray(row.targetRoleIds),
+    contextRoleIds: parseStringArray(row.contextRoleIds),
+    otherRoleIds: parseStringArray(row.otherRoleIds),
+    status: row.status,
+    policyVersion: row.policyVersion,
+    promptVersion: row.promptVersion,
+    resultSummary: parseRecord(row.resultSummary),
+    warnings: parseStringArray(row.warnings),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
+  };
+
+  return profileBuildRunSchema.parse(row.modelRef === null ? dto : { ...dto, modelRef: row.modelRef });
+}
+
+// Maps a PostgreSQL profile build step row into the public DTO.
+function mapProfileBuildStepRow(row: ProfileBuildStepRow): ProfileBuildStep {
+  const dto = {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    profileBuildRunId: row.profileBuildRunId,
+    stepName: row.stepName,
+    status: row.status,
+    inputRef: parseRecord(row.inputRef),
+    outputSummary: parseRecord(row.outputSummary),
+    createdAt: row.createdAt.toISOString()
+  };
+
+  return profileBuildStepSchema.parse({
+    ...dto,
+    ...(row.errorSummary === null ? {} : { errorSummary: parseRecord(row.errorSummary) }),
+    ...(row.startedAt === null ? {} : { startedAt: row.startedAt.toISOString() }),
+    ...(row.finishedAt === null ? {} : { finishedAt: row.finishedAt.toISOString() })
+  });
+}
+
+// Parses JSONB arrays from pg into string arrays.
+function parseStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length > 0) : [];
+}
+
+// Parses JSONB objects from pg into plain records.
+function parseRecord(value: unknown): Record<string, unknown> {
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+
+  return {};
+}

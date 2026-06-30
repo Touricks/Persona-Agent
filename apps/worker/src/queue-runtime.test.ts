@@ -8,7 +8,14 @@ import {
   queueTaskSchema,
   type QueueTask
 } from "@persona-memory/contracts/queue";
-import { ProfileBuildRepository, RoleRepository, SourceImportRepository } from "@persona-memory/db";
+import {
+  AgentChatTranscriptImportRepository,
+  PersonaChatTraceRepository,
+  ProfileBuildRepository,
+  RoleRepository,
+  SourceImportRepository
+} from "@persona-memory/db";
+import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { BullMqTaskClient } from "./bullmq-task-client";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { buildDeterministicJobId, buildQueueTaskIdempotencyKey } from "./queue-registry";
@@ -104,6 +111,20 @@ afterAll(async () => {
 
 test("queue contracts parse task payloads and reject invalid payloads", () => {
   expect(queueTaskSchema.parse(profileBuildTask()).jobName).toBe("start_profile_build");
+  expect(
+    queueTaskSchema.parse({
+      queueName: "chat-transcript-import",
+      jobName: "import_agent_chat_transcript",
+      payload: {
+        workspaceId: "workspace_test",
+        sessionId: "session_test",
+        sourceDocumentId: "source_chat_test",
+        allowedUpdateOwnerRoleId: "role_user",
+        policyVersion: "policy.v1",
+        promptVersion: "prompt.v1"
+      }
+    }).jobName
+  ).toBe("import_agent_chat_transcript");
   expect(() =>
     queueTaskSchema.parse({
       queueName: "profile-build",
@@ -335,6 +356,43 @@ test("profile extraction service rejects invalid provider output and records tra
   expect(memoryCounts.evidenceRefs).toBe(0);
 });
 
+test("agent chat transcript import handler queues user-owned profile build", async () => {
+  const importRepository = new AgentChatTranscriptImportRepository(pool);
+  const scope = await createReadyAgentChatImportScope();
+  const sourceDocumentId = `source_worker_chat_import_${randomUUID()}`;
+  const task = queueTaskSchema.parse({
+    queueName: "chat-transcript-import",
+    jobName: "import_agent_chat_transcript",
+    payload: {
+      workspaceId: "workspace_test",
+      sessionId: scope.sessionId,
+      sourceDocumentId,
+      allowedUpdateOwnerRoleId: scope.userRoleId,
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1",
+      modelRef: "model.test"
+    }
+  });
+
+  const result = await handleAgentChatTranscriptImportTask({ repository: importRepository, task });
+  const memoryCounts = await countWorkerProductMemoryRows(result.profileBuild.run.id);
+
+  expect(result.sourceDocument).toMatchObject({ id: sourceDocumentId, sourceKind: "agent_chat_transcript" });
+  expect(result.profileBuild.run).toMatchObject({
+    targetRoleIds: [scope.userRoleId],
+    contextRoleIds: [scope.personaTargetRoleId],
+    status: "queued"
+  });
+  expect(result.profileBuild.outbox).toMatchObject({ queueName: "profile-build", jobName: "start_profile_build" });
+  expect(memoryCounts).toEqual({
+    evidenceRefs: 0,
+    observationRecords: 0,
+    personaDocuments: 0,
+    personaVersionCommits: 0,
+    personaHeads: 0
+  });
+});
+
 test("readiness helper reports Redis ping and queue depth", async () => {
   const client = new BullMqTaskClient(redisConfig);
   try {
@@ -458,6 +516,59 @@ async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
+}
+
+interface ReadyAgentChatImportScope {
+  userRoleId: string;
+  personaTargetRoleId: string;
+  sessionId: string;
+}
+
+// Creates a persisted Persona Chat session ready for worker transcript import.
+async function createReadyAgentChatImportScope(): Promise<ReadyAgentChatImportScope> {
+  const suffix = randomUUID().slice(0, 8);
+  const roleRepository = new RoleRepository(pool);
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const userRole = await roleRepository.createWorkspaceRole({
+    workspaceId: "workspace_test",
+    displayName: `Worker User ${suffix}`,
+    aliases: [],
+    profileClass: "target"
+  });
+  const personaTargetRole = await roleRepository.createWorkspaceRole({
+    workspaceId: "workspace_test",
+    displayName: `Worker Persona ${suffix}`,
+    aliases: [],
+    profileClass: "target"
+  });
+  const session = await chatRepository.startPersonaChatSession({
+    workspaceId: "workspace_test",
+    targetRoleId: personaTargetRole.id,
+    title: "Worker import candidate"
+  });
+  await chatRepository.recordPersonaChatTurn({
+    workspaceId: "workspace_test",
+    sessionId: session.id,
+    userMessageText: "Please remember that I prefer explicit plans.",
+    personaMessageText: "That belongs to your profile, not the simulated target profile.",
+    targetRoleIds: [personaTargetRole.id],
+    usedPersonaCommitIds: [],
+    usedProfileBlockIds: [],
+    replyStatus: "answered",
+    promptVersion: "prompt.persona.reply.generate.v1",
+    policyVersion: "persona-memory-v10-p0",
+    toolCalls: [
+      {
+        toolName: "assess_persona_reply_status",
+        toolKind: "reply_status",
+        inputSummary: { profileBlockIds: [] },
+        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
+        status: "succeeded"
+      }
+    ]
+  });
+
+  return { userRoleId: userRole.id, personaTargetRoleId: personaTargetRole.id, sessionId: session.id };
 }
 
 // Finds a worker test source speaker by label.

@@ -1,5 +1,6 @@
 // Public API app entrypoint for PersonaMemory v10 Fastify foundation.
 export * from "./app";
+export * from "./agent-chat-transcript-import-service";
 export * from "./errors";
 export * from "./openapi";
 export * from "./profile-build-service";

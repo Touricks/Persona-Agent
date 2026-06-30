@@ -1,9 +1,10 @@
 # apps/worker
 
-Status: Task 12 Redis/BullMQ/outbox foundation with Profile Build skeleton and extraction service.
+Status: Task 18 Redis/BullMQ/outbox foundation with Profile Build skeleton, extraction service, and Agent Chat transcript import handler.
 
 ## Code Files
 
+- `src/agent-chat-transcript-import-handler.ts`: `import_agent_chat_transcript` worker handler that delegates user-owned transcript import to `AgentChatTranscriptImportRepository`.
 - `src/bullmq-task-client.ts`: typed BullMQ producer client, deterministic enqueue, queue depth, Redis ping, and test queue cleanup helpers.
 - `src/errors.ts`: worker runtime error classes, failure classification, and redaction helpers.
 - `src/index.ts`: public re-export entrypoint for worker runtime infrastructure.
@@ -13,7 +14,7 @@ Status: Task 12 Redis/BullMQ/outbox foundation with Profile Build skeleton and e
 - `src/profile-extraction-provider.ts`: external provider boundary, `.env` config loader, and OpenAI-compatible Responses API client for profile extraction.
 - `src/profile-extraction-service.ts`: profile extraction workflow service that resolves provider-surface registry metadata, calls an injected provider, parses contract output, and records trace-only extraction state.
 - `src/queue-registry.ts`: queue names, deterministic idempotency keys, BullMQ-safe job ids, and worker naming helpers.
-- `src/queue-runtime.test.ts`: Redis/Postgres integration tests for queue payloads, deterministic enqueue, outbox replay, worker run idempotency, profile build handler idempotency, profile extraction trace-only behavior, and readiness.
+- `src/queue-runtime.test.ts`: Redis/Postgres integration tests for queue payloads, deterministic enqueue, outbox replay, worker run idempotency, profile build handler idempotency, profile extraction trace-only behavior, Agent Chat transcript import handling, and readiness.
 - `src/readiness.ts`: Redis ping and BullMQ queue depth readiness aggregation.
 - `src/redis-config.ts`: Redis runtime config loader with repository Docker defaults.
 - `src/worker-run-repository.ts`: Postgres `worker_runs` start/finish logging and duplicate-attempt guard.
@@ -28,7 +29,9 @@ Status: Task 12 Redis/BullMQ/outbox foundation with Profile Build skeleton and e
 - `createQueueWorker` creates BullMQ workers that parse payloads and use worker run logging before handler execution.
 - `handleProfileBuildTask` handles only typed `start_profile_build` tasks and writes run/step/toolcall skeleton state through `ProfileBuildRepository`.
 - `runProfileExtraction` prepares extraction context, uses registered `profile.extract.signal.v1` prompt/schema metadata, calls an injected external provider boundary, parses `ProfileExtractionSignalSet`, and persists provider trace plus extraction step/toolcall summaries.
+- `handleAgentChatTranscriptImportTask` handles typed `import_agent_chat_transcript` tasks and writes only transcript source/binding/profile-build queue state through `AgentChatTranscriptImportRepository`.
 - Extraction service tests mock only the external provider boundary and verify no evidence, observation, PersonaDocument, PersonaVersionCommit, or PersonaHead rows are written.
+- Agent Chat import handler tests use real Postgres rows and verify no evidence, observation, PersonaDocument, PersonaVersionCommit, or PersonaHead rows are written.
 - Readiness reports Redis ping and queue depth for every registered queue.
 
 ## Dependencies
@@ -40,4 +43,4 @@ Status: Task 12 Redis/BullMQ/outbox foundation with Profile Build skeleton and e
 ## Consumers
 
 - Current consumers: root `pnpm worker:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
-- Future consumers: `apps/api` command handlers, `apps/worker` domain handlers, source import workflow, profile build workflow, profile extraction, profile merge, persona version save, chat response, and chat transcript import.
+- Future consumers: `apps/api` command handlers, `apps/worker` domain handlers, source import workflow, profile build workflow, profile extraction, profile merge, persona version save, chat response, and trace/read-model APIs.

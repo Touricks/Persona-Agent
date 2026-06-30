@@ -428,23 +428,64 @@ export const providerResponseSchemas = [
     },
     additionalProperties: false
   }),
-  schemaEntry("agent_chat.import.v1", "schema.agent_chat.import.input.v1", "input", "@persona-memory/contracts.agentChatTranscriptSourceSchema", {
+  schemaEntry("agent_chat.import.v1", "schema.agent_chat.import.input.v1", "input", "@persona-memory/contracts.importAgentChatTranscriptPayloadSchema", {
     type: "object",
-    required: ["workspaceId", "sessionId", "allowedUpdateOwnerRoleId", "idempotencyKey"],
+    required: ["workspaceId", "sessionId", "sourceDocumentId", "allowedUpdateOwnerRoleId", "policyVersion", "promptVersion"],
     properties: {
       workspaceId: stringSchema(),
       sessionId: stringSchema(),
+      sourceDocumentId: stringSchema(),
       allowedUpdateOwnerRoleId: stringSchema(),
-      idempotencyKey: stringSchema()
+      retentionPolicy: enumSchema(["discard_after_successful_merge"]),
+      policyVersion: stringSchema(),
+      promptVersion: stringSchema(),
+      modelRef: stringSchema()
     },
     additionalProperties: false
   }),
-  schemaEntry("agent_chat.import.v1", "schema.agent_chat.import.output.v1", "output", "provider-surface.agentChatImportOutput", {
+  schemaEntry("agent_chat.import.v1", "schema.agent_chat.import.output.v1", "output", "@persona-memory/contracts.agentChatTranscriptImportResultSchema", {
     type: "object",
-    required: ["sourceDocumentId", "profileBuildRunId"],
+    required: ["sourceDocument", "profileBuild", "importPolicy"],
     properties: {
-      sourceDocumentId: stringSchema(),
-      profileBuildRunId: stringSchema()
+      sourceDocument: {
+        type: "object",
+        required: ["id", "sourceKind"],
+        properties: {
+          id: stringSchema(),
+          sourceKind: enumSchema(["agent_chat_transcript"])
+        },
+        additionalProperties: true
+      },
+      profileBuild: {
+        type: "object",
+        required: ["run", "outbox"],
+        properties: {
+          run: {
+            type: "object",
+            required: ["id", "targetRoleIds", "contextRoleIds", "status"],
+            properties: {
+              id: stringSchema(),
+              targetRoleIds: arraySchema(stringSchema()),
+              contextRoleIds: arraySchema(stringSchema()),
+              status: stringSchema()
+            },
+            additionalProperties: true
+          },
+          outbox: {
+            type: "object",
+            required: ["id", "queueName", "jobName", "jobId"],
+            properties: {
+              id: stringSchema(),
+              queueName: enumSchema(["profile-build"]),
+              jobName: enumSchema(["start_profile_build"]),
+              jobId: stringSchema()
+            },
+            additionalProperties: true
+          }
+        },
+        additionalProperties: true
+      },
+      importPolicy: enumSchema(["user_messages_only_with_agent_context"])
     },
     additionalProperties: false
   })

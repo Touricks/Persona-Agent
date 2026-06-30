@@ -5,8 +5,11 @@ import {
   isoDateTimeStringSchema,
   personaReplyStatusSchema,
   profileSectionSchema,
+  sourceRetentionPolicySchema,
   strictContractObject
 } from "./core";
+import { sourceDocumentSchema, speakerRoleBindingSchema } from "./source-role";
+import { startProfileBuildResponseSchema } from "./profile-build";
 
 export const profileBlockSchema = strictContractObject({
   blockId: idStringSchema,
@@ -151,6 +154,25 @@ export const agentChatTranscriptSourceSchema = strictContractObject({
   createdAt: isoDateTimeStringSchema
 });
 
+export const agentChatTranscriptImportRequestSchema = strictContractObject({
+  sessionId: idStringSchema,
+  allowedUpdateOwnerRoleId: idStringSchema,
+  sourceDocumentId: idStringSchema.optional(),
+  retentionPolicy: sourceRetentionPolicySchema.optional(),
+  policyVersion: z.string().min(1),
+  promptVersion: z.string().min(1),
+  modelRef: z.string().min(1).optional()
+});
+
+export const agentChatTranscriptImportResultSchema = strictContractObject({
+  transcriptSource: agentChatTranscriptSourceSchema,
+  sourceDocument: sourceDocumentSchema,
+  speakerBindings: z.array(speakerRoleBindingSchema),
+  canonicalMessageCount: z.number().int().nonnegative(),
+  profileBuild: startProfileBuildResponseSchema,
+  importPolicy: z.literal("user_messages_only_with_agent_context")
+});
+
 export type ProfileBlock = z.infer<typeof profileBlockSchema>;
 export type RoleProfileBlockSection = z.infer<typeof roleProfileBlockSectionSchema>;
 export type ListWorkspaceRolesToolInput = z.infer<typeof listWorkspaceRolesToolInputSchema>;
@@ -171,3 +193,5 @@ export type PersonaChatToolCallStatus = z.infer<typeof personaChatToolCallStatus
 export type PersonaChatToolCall = z.infer<typeof personaChatToolCallSchema>;
 export type PersonaChatTrace = z.infer<typeof personaChatTraceSchema>;
 export type AgentChatTranscriptSource = z.infer<typeof agentChatTranscriptSourceSchema>;
+export type AgentChatTranscriptImportRequest = z.infer<typeof agentChatTranscriptImportRequestSchema>;
+export type AgentChatTranscriptImportResult = z.infer<typeof agentChatTranscriptImportResultSchema>;
