@@ -67,7 +67,7 @@ test("speaker panel renders five decisions and removes legacy action buttons", (
   expect(html).toContain("Other");
   expect(html).toContain("Target = owns Persona Profile / Persona Agent.");
   expect(html).toContain("Context = can appear in target RelationshipMemory, but has no full profile.");
-  expect(html).toContain("Other = ignored/discarded after import; creates no role.");
+  expect(html).toContain("Other = discarded after import; creates no role.");
   expect(html).not.toContain("Unknown");
   expect(html).not.toContain("Ignore");
   expect(html).not.toContain("Create other");

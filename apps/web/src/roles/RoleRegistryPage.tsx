@@ -724,7 +724,7 @@ function SpeakerBindingPanel({
           <Alert severity="info">
             <Typography component="p">Target = owns Persona Profile / Persona Agent.</Typography>
             <Typography component="p">Context = can appear in target RelationshipMemory, but has no full profile.</Typography>
-            <Typography component="p">Other = ignored/discarded after import; creates no role.</Typography>
+            <Typography component="p">Other = discarded after import; creates no role.</Typography>
           </Alert>
 
           {sourceSpeakers.length === 0 ? (
