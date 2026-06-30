@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "tsx src/dev-worker.ts",
+    "ready": "tsx src/readiness-cli.ts",
     "worker:check": "vitest run src/queue-runtime.test.ts"
   },
   "dependencies": {

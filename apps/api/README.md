@@ -58,10 +58,20 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 ## Consumers
 
 - Current consumers: root `pnpm api:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
+- Current consumers: root local runtime commands start the API through `pnpm --filter @persona-memory/api dev` and verify `GET /api/system/health`.
 - Current consumers: future web route integration through OpenAPI and direct Fastify app tests.
 - Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, and profile build orchestration.
 
 ## Local Import Smoke Test
+
+Preferred role commands:
+
+- `pnpm local:dev:start` starts Docker dependencies, applies migrations, and starts API, Web, and Worker without creating test data.
+- `pnpm local:test-user:start` starts the stack and creates one test workspace through `POST /api/workspaces`.
+- `pnpm local:test:restart` restarts repo-managed app processes without clearing API data.
+- `pnpm local:integration:reset-start -- --yes` clears local Docker volumes before restarting the API stack.
+
+Manual equivalent:
 
 1. Start durable dependencies: `docker compose up -d postgres redis minio` and initialize the bucket with `docker compose --profile setup up minio-init`.
 2. Apply DB migrations: `npx -y pnpm@9.15.4 db:migrate`.

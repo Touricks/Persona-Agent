@@ -157,6 +157,18 @@ importers:
         specifier: workspace:*
         version: link:../provider-surface
 
+  packages/local-dev:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.1
+        version: 26.0.1
+      tsx:
+        specifier: ^4.22.4
+        version: 4.22.4
+      vitest:
+        specifier: ^4.1.9
+        version: 4.1.9(@types/node@26.0.1)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(tsx@4.22.4))
+
   packages/object-store:
     dependencies:
       '@aws-sdk/client-s3':

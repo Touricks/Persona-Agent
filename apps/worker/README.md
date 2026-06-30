@@ -6,6 +6,8 @@ Status: Task 18 Redis/BullMQ/outbox foundation with Profile Build skeleton, extr
 
 - `src/agent-chat-transcript-import-handler.ts`: `import_agent_chat_transcript` worker handler that delegates user-owned transcript import to `AgentChatTranscriptImportRepository`.
 - `src/bullmq-task-client.ts`: typed BullMQ producer client, deterministic enqueue, queue depth, Redis ping, and test queue cleanup helpers.
+- `src/dev-worker.ts`: local development Worker process that starts implemented queue handlers and the periodic queue outbox publisher.
+- `src/env.ts`: repository-local `.env.local` loader for worker runtime commands.
 - `src/errors.ts`: worker runtime error classes, failure classification, and redaction helpers.
 - `src/index.ts`: public re-export entrypoint for worker runtime infrastructure.
 - `src/outbox-publisher.ts`: durable `queue_outbox` replay into BullMQ through the typed task client.
@@ -16,6 +18,7 @@ Status: Task 18 Redis/BullMQ/outbox foundation with Profile Build skeleton, extr
 - `src/queue-registry.ts`: queue names, deterministic idempotency keys, BullMQ-safe job ids, and worker naming helpers.
 - `src/queue-runtime.test.ts`: Redis/Postgres integration tests for queue payloads, deterministic enqueue, outbox replay, worker run idempotency, profile build handler idempotency, profile extraction trace-only behavior, Agent Chat transcript import handling, and readiness.
 - `src/readiness.ts`: Redis ping and BullMQ queue depth readiness aggregation.
+- `src/readiness-cli.ts`: CLI readiness probe for local worker Redis and queue-depth checks.
 - `src/redis-config.ts`: Redis runtime config loader with repository Docker defaults.
 - `src/worker-run-repository.ts`: Postgres `worker_runs` start/finish logging and duplicate-attempt guard.
 - `src/worker-runtime.ts`: BullMQ worker factory that parses payloads and wraps handlers in worker run logging.
@@ -33,6 +36,8 @@ Status: Task 18 Redis/BullMQ/outbox foundation with Profile Build skeleton, extr
 - Extraction service tests mock only the external provider boundary and verify no evidence, observation, PersonaDocument, PersonaVersionCommit, or PersonaHead rows are written.
 - Agent Chat import handler tests use real Postgres rows and verify no evidence, observation, PersonaDocument, PersonaVersionCommit, or PersonaHead rows are written.
 - Readiness reports Redis ping and queue depth for every registered queue.
+- `pnpm --filter @persona-memory/worker dev` starts only implemented local worker handlers for `profile-build` and `chat-transcript-import`, plus a periodic durable outbox publisher.
+- `pnpm --filter @persona-memory/worker ready -- --json` reports Redis and queue readiness for local command orchestration.
 
 ## Dependencies
 
@@ -43,4 +48,5 @@ Status: Task 18 Redis/BullMQ/outbox foundation with Profile Build skeleton, extr
 ## Consumers
 
 - Current consumers: root `pnpm worker:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
+- Current consumers: root local runtime commands call `pnpm --filter @persona-memory/worker dev` and `pnpm --filter @persona-memory/worker ready -- --json`.
 - Future consumers: `apps/api` command handlers, `apps/worker` domain handlers, source import workflow, profile build workflow, profile extraction, profile merge, persona version save, chat response, and trace/read-model APIs.

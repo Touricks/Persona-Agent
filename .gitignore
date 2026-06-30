@@ -15,3 +15,5 @@ coverage/
 .env
 .env.local
 .env.*.local
+runtime/dev-logs/
+runtime/dev-state/

@@ -1,0 +1,132 @@
+// Local development Worker process for implemented PersonaMemory BullMQ queues.
+import { Pool } from "pg";
+import { AgentChatTranscriptImportRepository, ProfileBuildRepository } from "@persona-memory/db";
+import { BullMqTaskClient } from "./bullmq-task-client";
+import { loadEnvLocal } from "./env";
+import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
+import { handleProfileBuildTask } from "./profile-build-handler";
+import { publishPendingOutbox } from "./outbox-publisher";
+import { QueueOutboxRepository } from "./outbox-repository";
+import { loadRedisRuntimeConfig } from "./redis-config";
+import { WorkerRunRepository } from "./worker-run-repository";
+import { createQueueWorker } from "./worker-runtime";
+
+const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
+
+interface WorkerRuntimeHandles {
+  pool: Pool;
+  taskClient: BullMqTaskClient;
+  workers: Array<{ close(): Promise<void> }>;
+  interval: NodeJS.Timeout;
+}
+
+// Starts the local worker process for implemented queues and outbox publication.
+export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
+  loadEnvLocal();
+  const redisConfig = loadRedisRuntimeConfig();
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL ?? defaultDatabaseUrl });
+  const taskClient = new BullMqTaskClient(redisConfig);
+  const workerRunRepository = new WorkerRunRepository(pool);
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const chatImportRepository = new AgentChatTranscriptImportRepository(pool);
+  const outboxRepository = new QueueOutboxRepository(pool);
+
+  const workers = [
+    createQueueWorker({
+      config: redisConfig,
+      queueName: "profile-build",
+      workerRunRepository,
+      handler: async (task) => {
+        await handleProfileBuildTask({ repository: profileBuildRepository, task });
+      }
+    }),
+    createQueueWorker({
+      config: redisConfig,
+      queueName: "chat-transcript-import",
+      workerRunRepository,
+      handler: async (task) => {
+        await handleAgentChatTranscriptImportTask({ repository: chatImportRepository, task });
+      }
+    })
+  ];
+
+  await Promise.all(workers.map((worker) => worker.waitUntilReady()));
+
+  const interval = startOutboxPublisher(outboxRepository, taskClient);
+  await publishOnce(outboxRepository, taskClient);
+
+  console.log(
+    JSON.stringify({
+      status: "ready",
+      service: "persona-memory-worker",
+      queues: ["profile-build", "chat-transcript-import"],
+      outboxPublisher: "enabled"
+    })
+  );
+
+  return {
+    pool,
+    taskClient,
+    workers,
+    interval
+  };
+}
+
+// Starts the periodic durable outbox publisher loop.
+function startOutboxPublisher(outboxRepository: QueueOutboxRepository, taskClient: BullMqTaskClient): NodeJS.Timeout {
+  const intervalMs = Number.parseInt(process.env.WORKER_OUTBOX_POLL_MS ?? "5000", 10);
+  let publishing = false;
+
+  return setInterval(() => {
+    if (publishing) {
+      return;
+    }
+
+    publishing = true;
+    void publishOnce(outboxRepository, taskClient).finally(() => {
+      publishing = false;
+    });
+  }, intervalMs);
+}
+
+// Publishes one batch of pending queue outbox rows.
+async function publishOnce(outboxRepository: QueueOutboxRepository, taskClient: BullMqTaskClient): Promise<void> {
+  const result = await publishPendingOutbox({
+    repository: outboxRepository,
+    taskClient,
+    batchSize: Number.parseInt(process.env.WORKER_OUTBOX_BATCH_SIZE ?? "25", 10)
+  });
+
+  if (result.claimed > 0) {
+    console.log(JSON.stringify({ event: "outbox_published", ...result }));
+  }
+}
+
+// Stops all local worker resources in dependency-safe order.
+async function stopDevWorker(handles: WorkerRuntimeHandles): Promise<void> {
+  clearInterval(handles.interval);
+  await Promise.all(handles.workers.map((worker) => worker.close()));
+  await handles.taskClient.close();
+  await handles.pool.end();
+}
+
+// Registers process signal handlers for graceful worker shutdown.
+function registerShutdown(handles: WorkerRuntimeHandles): void {
+  let closing = false;
+  const shutdown = (): void => {
+    if (closing) {
+      return;
+    }
+
+    closing = true;
+    void stopDevWorker(handles).finally(() => process.exit(0));
+  };
+
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
+if (process.argv[1]?.endsWith("dev-worker.ts") === true) {
+  const handles = await startDevWorker();
+  registerShutdown(handles);
+}

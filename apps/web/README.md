@@ -85,6 +85,7 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 ## Consumers
 
 - Root `pnpm web:check` runs `next build` for this module.
+- Root local runtime commands start Web through `pnpm dev:web`, verify `/`, and keep `PERSONA_MEMORY_API_BASE_URL` pointed at the local Product API.
 - Root `pnpm web:hydration-check` runs the no-extension browser hydration check against a running web server. Set `PERSONA_SIMULATE_HTML_EXTENSION_ATTR=1` to inject the immersive-translate html attribute before hydration.
 - Root `pnpm typecheck` and `pnpm lint` include this module.
 - Root `pnpm test` includes the import client and render tests.
@@ -94,6 +95,15 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - Future product UI slices will add source import, role binding, profile build, Persona Chat runtime, and deeper Trace Console detail pages on this shell.
 
 ## Local Import Workflow
+
+Preferred role commands:
+
+- `pnpm local:dev:start` starts Docker dependencies, applies migrations, and starts API, Web, and Worker without creating test data.
+- `pnpm local:test-user:start` starts the stack, creates one test workspace, writes `runtime/dev-state/test-user.json`, and prints the workspace URL.
+- `pnpm local:test:restart` restarts repo-managed app processes without clearing workspaces.
+- `pnpm local:integration:reset-start -- --yes` clears local Docker volumes, restarts the stack, and verifies empty workspace/queue/object-store state.
+
+Manual equivalent:
 
 1. Start dependencies with `docker compose up -d postgres redis minio`, then initialize MinIO with `docker compose --profile setup up minio-init`.
 2. Apply migrations with `npx -y pnpm@9.15.4 db:migrate`.

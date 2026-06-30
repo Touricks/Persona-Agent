@@ -1,0 +1,24 @@
+{
+  "name": "@persona-memory/local-dev",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:start": "tsx src/cli.ts dev:start",
+    "test-user:start": "tsx src/cli.ts test-user:start",
+    "test:restart": "tsx src/cli.ts test:restart",
+    "integration:reset-start": "tsx src/cli.ts integration:reset-start",
+    "services:stop": "tsx src/cli.ts services:stop",
+    "provider:check": "tsx src/cli.ts provider:check",
+    "local-dev:check": "vitest run src/local-dev.test.ts"
+  },
+  "exports": {
+    ".": "./src/local-dev.ts"
+  },
+  "types": "./src/local-dev.ts",
+  "devDependencies": {
+    "@types/node": "^26.0.1",
+    "tsx": "^4.22.4",
+    "vitest": "^4.1.9"
+  }
+}
