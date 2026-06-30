@@ -14,11 +14,11 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - `src/role-binding-service.ts`: role registry and speaker binding orchestration over `RoleRepository`.
 - `src/routes/agent-chat-imports.ts`: Agent Chat transcript import route for explicit user-owned memory update starts.
 - `src/routes/profile-builds.ts`: profile build start route for queued workflow skeleton runs.
-- `src/routes/roles.ts`: workspace role create/list/update routes plus source speaker list and binding confirmation routes.
+- `src/routes/roles.ts`: workspace role create/list/update routes plus source binding summary, source speaker list, and binding confirmation routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
 - `src/routes/workspaces.ts`: workspace catalog, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing.
-- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating the pg-backed `SourceImportRepository`, and selecting the configured `ArtifactStore`.
+- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed workspace/source/role repositories, injecting runtime services, and selecting the configured `ArtifactStore`.
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
 - `src/trace-console-service.ts`: Trace Console read orchestration over `TraceConsoleRepository` with typed API error mapping.
@@ -34,10 +34,11 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - `POST /api/workspaces` creates durable workspace rows through `WorkspaceService`.
 - `POST /api/workspaces/bulk-delete` deletes selected workspaces all-or-nothing through `WorkspaceService` and the repository cascade root.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
-- `src/server.ts` now injects a real `SourceImportService` for normal dev/runtime API startup instead of leaving workspace routes dependency-empty.
+- `src/server.ts` now injects real `SourceImportService` and `RoleBindingService` instances for normal dev/runtime API startup instead of leaving workspace and role routes dependency-empty.
 - Runtime source import uses `DATABASE_URL` or the local Docker Postgres default, and stores source artifacts through `S3ArtifactStore` when S3/MinIO settings are present or `LocalArtifactStore` when `PERSONA_LOCAL_WORKSPACE_DIR` is configured.
 - Parser failures return `SOURCE_IMPORT_PARSE_ERROR` without writing source document rows.
 - `POST /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/roles`, and `PATCH /api/workspaces/:workspaceId/roles/:roleId` manage workspace roles and `target/context/other` profile class policy.
+- `GET /api/workspaces/:workspaceId/sources` returns imported source binding summaries with source speaker, confirmed binding, and canonical message counts.
 - `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers` returns source-local speakers and current binding rows.
 - `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` confirms `bind_existing`, `create_new`, `unknown`, or `ignore` source-level binding actions.
 - `POST /api/workspaces/:workspaceId/profile-builds` validates source readiness, confirmed speaker bindings, and role class buckets before creating a queued build run and durable queue outbox row.

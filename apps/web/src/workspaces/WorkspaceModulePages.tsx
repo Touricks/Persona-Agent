@@ -22,47 +22,6 @@ interface WorkspaceModulePageProps {
   workspaceId: string;
 }
 
-// Renders read-only role class shell state inside a workspace.
-export function WorkspaceRolesPage({ workspaceId }: WorkspaceModulePageProps): ReactNode {
-  const readModel = getWorkspaceShellReadModel({ workspaceId });
-
-  return (
-    <AppShell activeRoute="roles" workspaceId={workspaceId}>
-      <Stack spacing={3}>
-        <Stack spacing={0.75}>
-          <Typography component="h2" variant="h1">
-            Role Registry
-          </Typography>
-          <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Workspace roles stay separate from source speakers and profile identity facts.
-          </Typography>
-        </Stack>
-
-        <Grid container spacing={2}>
-          {readModel.roleItems.map((role) => (
-            <Grid key={role.profileClass} size={{ xs: 12, md: 4 }}>
-              <Card sx={{ height: "100%" }}>
-                <CardContent>
-                  <Stack spacing={1.4}>
-                    <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
-                      <Typography component="h3" variant="h3">
-                        {role.label}
-                      </Typography>
-                      <Chip label={role.profileClass} size="small" />
-                    </Box>
-                    <Typography sx={{ color: "text.secondary" }}>{role.status}</Typography>
-                    <Typography sx={{ fontWeight: 800 }}>{role.sourceCount} sources</Typography>
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
-      </Stack>
-    </AppShell>
-  );
-}
-
 // Renders read-only PersonaDocument domain shell state inside a workspace.
 export function WorkspaceProfilePage({ workspaceId }: WorkspaceModulePageProps): ReactNode {
   const readModel = getWorkspaceShellReadModel({ workspaceId });

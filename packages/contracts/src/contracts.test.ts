@@ -51,6 +51,8 @@ import {
   savePersonaVersionResultSchema,
   searchTopicProfileBlockInputSchema,
   sourceDocumentSchema,
+  sourceBindingSummaryListResponseSchema,
+  sourceBindingSummarySchema,
   sourceSpeakerListResponseSchema,
   sourceSpeakerSchema,
   speakerRoleBindingSchema,
@@ -211,6 +213,35 @@ function expectCanonicalDtoSchemasToParse(): void {
       importQuality
     })
   ).toMatchObject({ canonicalMessageCount: 1 });
+
+  expect(
+    sourceBindingSummarySchema.parse({
+      sourceDocumentId: "src_1",
+      filename: "feishu.txt",
+      parseStatus: "parsed",
+      lifecycleStatus: "staged",
+      speakerCount: 1,
+      confirmedBindingCount: 0,
+      canonicalMessageCount: 1,
+      createdAt: now
+    })
+  ).toMatchObject({ sourceDocumentId: "src_1", confirmedBindingCount: 0 });
+  expect(
+    sourceBindingSummaryListResponseSchema.parse({
+      sources: [
+        {
+          sourceDocumentId: "src_1",
+          filename: "feishu.txt",
+          parseStatus: "parsed",
+          lifecycleStatus: "staged",
+          speakerCount: 1,
+          confirmedBindingCount: 0,
+          canonicalMessageCount: 1,
+          createdAt: now
+        }
+      ]
+    })
+  ).toMatchObject({ sources: [{ sourceDocumentId: "src_1" }] });
 
   expect(
     workspaceRoleSchema.parse({

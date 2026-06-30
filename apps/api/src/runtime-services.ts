@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
-import { SourceImportRepository, WorkspaceRepository } from "@persona-memory/db";
+import { RoleRepository, SourceImportRepository, WorkspaceRepository } from "@persona-memory/db";
 import {
   loadLocalArtifactStoreConfig,
   loadS3ArtifactStoreConfig,
@@ -11,6 +11,7 @@ import {
   type ArtifactStore
 } from "@persona-memory/object-store";
 import type { SystemReadinessCheck } from "./routes/system";
+import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
 import { WorkspaceService } from "./workspace-service";
 
@@ -26,6 +27,7 @@ export interface CreateApiRuntimeServicesOptions {
 }
 
 export interface ApiRuntimeServices {
+  roleBindingService: RoleBindingService;
   sourceImportService: SourceImportService;
   workspaceService: WorkspaceService;
   readinessChecks: readonly SystemReadinessCheck[];
@@ -72,8 +74,12 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     workspaceService,
     artifactStore
   });
+  const roleBindingService = new RoleBindingService({
+    roleRepository: new RoleRepository(pool)
+  });
 
   return {
+    roleBindingService,
     sourceImportService,
     workspaceService,
     readinessChecks: [
@@ -84,6 +90,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "postgres-source-import-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "postgres-role-repository",
         status: "ready",
         source: "runtime-dependency"
       },
@@ -99,6 +110,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "source-import-service",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "role-binding-service",
         status: "ready",
         source: "runtime-dependency"
       }

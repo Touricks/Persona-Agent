@@ -120,7 +120,7 @@ test("import result panel renders successful import metadata and next actions", 
   expect(html).toContain("feishu_input.txt");
   expect(html).toContain("12 canonical messages");
   expect(html).toContain("Go to Roles");
-  expect(html).toContain("/workspaces/workspace_web_test/roles");
+  expect(html).toContain("/workspaces/workspace_web_test/roles?sourceDocumentId=source_web_test");
 });
 
 test("import result panel renders dependency errors clearly", () => {

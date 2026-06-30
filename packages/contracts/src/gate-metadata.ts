@@ -205,6 +205,36 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "SourceBindingSummary",
+    topLevelFields: [
+      "sourceDocumentId",
+      "filename",
+      "parseStatus",
+      "lifecycleStatus",
+      "speakerCount",
+      "confirmedBindingCount",
+      "canonicalMessageCount",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      sourceDocumentId: "db",
+      filename: "db",
+      parseStatus: "db",
+      lifecycleStatus: "db",
+      speakerCount: "db",
+      confirmedBindingCount: "db",
+      canonicalMessageCount: "db",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "SourceBindingSummaryListResponse",
+    topLevelFields: ["sources"],
+    fieldOwnership: {
+      sources: "db"
+    }
+  },
+  {
     dtoName: "WorkspaceRole",
     topLevelFields: ["id", "workspaceId", "displayName", "aliases", "profileClass", "createdAt", "updatedAt"],
     fieldOwnership: {

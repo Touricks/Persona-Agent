@@ -8,6 +8,7 @@ import {
   type ConfirmSpeakerBindingRequest,
   type ConfirmSpeakerBindingResponse,
   type CreateWorkspaceRoleRequest,
+  type SourceBindingSummaryListResponse,
   type SourceSpeakerListResponse,
   type UpdateWorkspaceRoleRequest,
   type WorkspaceRoleListResponse,
@@ -99,6 +100,22 @@ export function registerRoleRoutes(
       // Updates user-owned role fields and role profile class.
       handler: ({ params, body }) =>
         requireRoleBindingService(roleBindingService).updateWorkspaceRole(params.workspaceId, params.roleId, body)
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, SourceBindingSummaryListResponse, WorkspaceParams>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces/:workspaceId/sources",
+      operationId: "listWorkspaceSourceBindingSummaries",
+      summary: "List source binding summaries",
+      tags: ["roles", "sources"],
+      responseDescription: "Imported sources with speaker binding progress",
+      paramsSchema: workspaceParamsSchema,
+      // Lists imported sources with binding progress for the Role Registry.
+      handler: ({ params }) => requireRoleBindingService(roleBindingService).listSourceBindingSummaries(params.workspaceId)
     },
     routes
   );

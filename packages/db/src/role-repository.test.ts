@@ -165,6 +165,7 @@ async function expectSourceSpeakerBindingActions(): Promise<void> {
     action: "ignore"
   });
   const bindings = await roleRepository.listSourceSpeakerBindings(workspace.id, source.sourceDocument.id);
+  const summaries = await roleRepository.listSourceBindingSummaries(workspace.id);
 
   expect(sourceSpeakers).toHaveLength(3);
   expect(existingBinding.binding).toMatchObject({
@@ -185,6 +186,13 @@ async function expectSourceSpeakerBindingActions(): Promise<void> {
   expect(ignoredBinding.binding).toMatchObject({ action: "ignore", sourceSpeakerId: speakerC.id });
   expect(ignoredBinding.binding).not.toHaveProperty("workspaceRoleId");
   expect(bindings.filter((binding) => binding.status === "confirmed")).toHaveLength(3);
+  expect(summaries[0]).toMatchObject({
+    sourceDocumentId: source.sourceDocument.id,
+    filename: "binding.jsonl",
+    speakerCount: 3,
+    confirmedBindingCount: 3,
+    canonicalMessageCount: 3
+  });
 }
 
 // Finds a source speaker by label for deterministic assertions.

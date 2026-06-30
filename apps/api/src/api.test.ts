@@ -51,6 +51,7 @@ interface RuntimeSourceImportApiFixture {
   bootstrapClient: Client;
   repository: SourceImportRepository;
   workspaceRepository: WorkspaceRepository;
+  roleRepository: RoleRepository;
   artifactWorkspaceDir: string;
   testSchema: string;
 }
@@ -164,6 +165,7 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
     bootstrapClient,
     repository: new SourceImportRepository(pool),
     workspaceRepository: new WorkspaceRepository(pool),
+    roleRepository: new RoleRepository(pool),
     artifactWorkspaceDir,
     testSchema
   };
@@ -229,7 +231,7 @@ test("system readiness route returns foundation readiness checks", async () => {
   });
 });
 
-test("runtime server bootstrap injects WorkspaceService and SourceImportService readiness", async () => {
+test("runtime server bootstrap injects workspace source import and role binding readiness", async () => {
   await withRuntimeSourceImportApi(async (fixture) => {
     const response = await fixture.app.inject({ method: "GET", url: "/api/system/ready" });
     const body = response.json() as { checks: Array<{ name: string; source: string; status: string }> };
@@ -252,6 +254,16 @@ test("runtime server bootstrap injects WorkspaceService and SourceImportService 
     });
     expect(body.checks).toContainEqual({
       name: "postgres-source-import-repository",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "role-binding-service",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "postgres-role-repository",
       source: "runtime-dependency",
       status: "ready"
     });
@@ -558,6 +570,31 @@ test("runtime source import route uses real DB and ArtifactStore dependencies", 
   });
 });
 
+test("runtime role routes use real RoleBindingService dependencies", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const workspaceResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "Runtime Role Workspace" }
+    });
+    const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
+    const rolesResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceBody.workspace.id}/roles`
+    });
+    const sourcesResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceBody.workspace.id}/sources`
+    });
+
+    expect(workspaceResponse.statusCode).toBe(201);
+    expect(rolesResponse.statusCode).toBe(200);
+    expect(rolesResponse.json()).toEqual({ roles: [] });
+    expect(sourcesResponse.statusCode).toBe(200);
+    expect(sourcesResponse.json()).toEqual({ sources: [] });
+  });
+});
+
 test("successful source import touches workspace lastActivityAt", async () => {
   await withSourceImportApi(async (fixture) => {
     const workspaceId = await createWorkspaceViaApi(fixture, "Activity Touch Workspace");
@@ -807,6 +844,18 @@ test("speaker binding routes confirm existing create-new unknown and ignore acti
     const finalSpeakersBody = finalSpeakersResponse.json() as {
       bindings: Array<{ action: string; status: string; workspaceRoleId?: string }>;
     };
+    const summariesResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/sources`
+    });
+    const summariesBody = summariesResponse.json() as {
+      sources: Array<{
+        sourceDocumentId: string;
+        speakerCount: number;
+        confirmedBindingCount: number;
+        canonicalMessageCount: number;
+      }>;
+    };
 
     expect(speakersResponse.statusCode).toBe(200);
     expect(speakersBody.bindings).toHaveLength(0);
@@ -820,6 +869,15 @@ test("speaker binding routes confirm existing create-new unknown and ignore acti
     expect(createNewBody.binding).toMatchObject({ action: "create_new", workspaceRoleId: createNewBody.workspaceRole.id });
     expect(ignoreResponse.statusCode).toBe(201);
     expect(finalSpeakersBody.bindings.filter((binding) => binding.status === "confirmed")).toHaveLength(3);
+    expect(summariesResponse.statusCode).toBe(200);
+    expect(summariesBody.sources).toContainEqual(
+      expect.objectContaining({
+        sourceDocumentId,
+        speakerCount: 3,
+        confirmedBindingCount: 3,
+        canonicalMessageCount: 3
+      })
+    );
   });
 });
 

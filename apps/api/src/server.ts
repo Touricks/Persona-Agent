@@ -35,6 +35,7 @@ export async function createRuntimeApiApp(options: CreateRuntimeApiAppOptions = 
   const runtimeServices = createApiRuntimeServices(runtimeServiceOptions);
   const app = await createApiApp({
     logger: options.logger ?? true,
+    roleBindingService: runtimeServices.roleBindingService,
     workspaceService: runtimeServices.workspaceService,
     sourceImportService: runtimeServices.sourceImportService,
     readinessChecks: runtimeServices.readinessChecks

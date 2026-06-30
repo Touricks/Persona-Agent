@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import {
   speakerRoleBindingSchema,
+  sourceBindingSummarySchema,
   sourceSpeakerSchema,
   workspaceRoleSchema,
   type RoleProfileClass,
+  type SourceBindingSummary,
   type SourceSpeaker,
   type SpeakerRoleBinding,
   type WorkspaceRole
@@ -74,6 +76,17 @@ interface SourceSpeakerRow {
   sourceSpeakerLabel: string;
   sampleText: string | null;
   messageCount: number;
+  createdAt: Date;
+}
+
+interface SourceBindingSummaryRow {
+  sourceDocumentId: string;
+  filename: string | null;
+  parseStatus: "pending" | "parsed" | "warning" | "failed";
+  lifecycleStatus: "staged" | "building" | "merged" | "discarded" | "failed";
+  speakerCount: number;
+  confirmedBindingCount: number;
+  canonicalMessageCount: number;
   createdAt: Date;
 }
 
@@ -167,6 +180,40 @@ export class RoleRepository {
     );
 
     return mapWorkspaceRoleRow(requiredFirstRow(result.rows, "workspace role update"));
+  }
+
+  // Lists imported sources with source speaker and confirmed binding counts.
+  async listSourceBindingSummaries(workspaceId: string): Promise<SourceBindingSummary[]> {
+    await assertWorkspaceExists(this.pool, workspaceId);
+    const result = await this.pool.query<SourceBindingSummaryRow>(
+      `SELECT
+         sd.id AS "sourceDocumentId",
+         sd.filename,
+         sd.parse_status AS "parseStatus",
+         sd.lifecycle_status AS "lifecycleStatus",
+         count(DISTINCT ss.id)::int AS "speakerCount",
+         count(DISTINCT b.id)::int AS "confirmedBindingCount",
+         count(DISTINCT ccm.id)::int AS "canonicalMessageCount",
+         sd.created_at AS "createdAt"
+       FROM source_documents sd
+       LEFT JOIN source_speakers ss
+         ON ss.workspace_id = sd.workspace_id
+        AND ss.source_document_id = sd.id
+       LEFT JOIN speaker_role_bindings b
+         ON b.workspace_id = sd.workspace_id
+        AND b.source_document_id = sd.id
+        AND b.source_speaker_id = ss.id
+        AND b.status = 'confirmed'
+       LEFT JOIN canonical_conversation_messages ccm
+         ON ccm.workspace_id = sd.workspace_id
+        AND ccm.source_document_id = sd.id
+       WHERE sd.workspace_id = $1
+       GROUP BY sd.id
+       ORDER BY sd.created_at DESC, sd.id DESC`,
+      [workspaceId]
+    );
+
+    return result.rows.map(mapSourceBindingSummaryRow);
   }
 
   // Lists source-local speakers parsed for one source document.
@@ -436,6 +483,21 @@ function mapSourceSpeakerRow(row: SourceSpeakerRow): SourceSpeaker {
   };
 
   return sourceSpeakerSchema.parse(row.sampleText === null ? dto : { ...dto, sampleText: row.sampleText });
+}
+
+// Maps a source binding summary row into the public role registry read model.
+function mapSourceBindingSummaryRow(row: SourceBindingSummaryRow): SourceBindingSummary {
+  const dto = {
+    sourceDocumentId: row.sourceDocumentId,
+    parseStatus: row.parseStatus,
+    lifecycleStatus: row.lifecycleStatus,
+    speakerCount: row.speakerCount,
+    confirmedBindingCount: row.confirmedBindingCount,
+    canonicalMessageCount: row.canonicalMessageCount,
+    createdAt: row.createdAt.toISOString()
+  };
+
+  return sourceBindingSummarySchema.parse(row.filename === null ? dto : { ...dto, filename: row.filename });
 }
 
 // Maps a PostgreSQL speaker binding row into the public binding DTO.

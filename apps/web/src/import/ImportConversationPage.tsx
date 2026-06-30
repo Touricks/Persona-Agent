@@ -241,7 +241,12 @@ export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode
           <ResultRow label="speakers" value={speakerLabel} />
           <ResultRow label="quality" value={`${importQuality.status}, ${importQuality.warnings.length} warnings`} />
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-            <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(result.workspaceId)}/roles`} size="small" variant="contained">
+            <Button
+              LinkComponent={Link}
+              href={`/workspaces/${encodeURIComponent(result.workspaceId)}/roles?sourceDocumentId=${encodeURIComponent(sourceDocument.id)}`}
+              size="small"
+              variant="contained"
+            >
               Go to Roles
             </Button>
             <Button

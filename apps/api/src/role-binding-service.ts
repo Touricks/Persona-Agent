@@ -1,12 +1,14 @@
 // Role registry and speaker binding API service for user-confirmed role policy.
 import {
   confirmSpeakerBindingResponseSchema,
+  sourceBindingSummaryListResponseSchema,
   sourceSpeakerListResponseSchema,
   workspaceRoleListResponseSchema,
   workspaceRoleResponseSchema,
   type ConfirmSpeakerBindingRequest,
   type ConfirmSpeakerBindingResponse,
   type CreateWorkspaceRoleRequest,
+  type SourceBindingSummaryListResponse,
   type SourceSpeakerListResponse,
   type UpdateWorkspaceRoleRequest,
   type WorkspaceRoleListResponse,
@@ -49,6 +51,17 @@ export class RoleBindingService {
       const roles = await this.roleRepository.listWorkspaceRoles(workspaceId);
 
       return workspaceRoleListResponseSchema.parse({ roles });
+    } catch (error) {
+      throw mapRoleBindingServiceError(error);
+    }
+  }
+
+  // Lists imported sources with binding progress for the Role Registry UI.
+  async listSourceBindingSummaries(workspaceId: string): Promise<SourceBindingSummaryListResponse> {
+    try {
+      const sources = await this.roleRepository.listSourceBindingSummaries(workspaceId);
+
+      return sourceBindingSummaryListResponseSchema.parse({ sources });
     } catch (error) {
       throw mapRoleBindingServiceError(error);
     }

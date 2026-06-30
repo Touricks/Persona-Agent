@@ -165,6 +165,21 @@ export const conversationSourceImportResponseSchema = strictContractObject({
   importQuality: importQualityReportSchema
 });
 
+export const sourceBindingSummarySchema = strictContractObject({
+  sourceDocumentId: idStringSchema,
+  filename: z.string().min(1).optional(),
+  parseStatus: z.enum(["pending", "parsed", "warning", "failed"]),
+  lifecycleStatus: z.enum(["staged", "building", "merged", "discarded", "failed"]),
+  speakerCount: z.number().int().nonnegative(),
+  confirmedBindingCount: z.number().int().nonnegative(),
+  canonicalMessageCount: z.number().int().nonnegative(),
+  createdAt: isoDateTimeStringSchema
+});
+
+export const sourceBindingSummaryListResponseSchema = strictContractObject({
+  sources: z.array(sourceBindingSummarySchema)
+});
+
 export const workspaceRoleSchema = strictContractObject({
   id: idStringSchema,
   workspaceId: idStringSchema,
@@ -244,6 +259,8 @@ export type SourceSpeaker = z.infer<typeof sourceSpeakerSchema>;
 export type CanonicalConversationMessage = z.infer<typeof canonicalConversationMessageSchema>;
 export type ImportQualityReport = z.infer<typeof importQualityReportSchema>;
 export type ConversationSourceImportResponse = z.infer<typeof conversationSourceImportResponseSchema>;
+export type SourceBindingSummary = z.infer<typeof sourceBindingSummarySchema>;
+export type SourceBindingSummaryListResponse = z.infer<typeof sourceBindingSummaryListResponseSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 export type CreateWorkspaceRoleRequest = z.infer<typeof createWorkspaceRoleRequestSchema>;
 export type UpdateWorkspaceRoleRequest = z.infer<typeof updateWorkspaceRoleRequestSchema>;

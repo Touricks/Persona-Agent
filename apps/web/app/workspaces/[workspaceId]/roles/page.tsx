@@ -1,17 +1,21 @@
 // Workspace-scoped Roles App Router page.
 import type { ReactNode } from "react";
 
-import { WorkspaceRolesPage } from "../../../../src/workspaces/WorkspaceModulePages";
+import { RoleRegistryPage } from "../../../../src/roles/RoleRegistryPage";
 
 interface WorkspaceRolesPageProps {
   params: Promise<{
     workspaceId: string;
   }>;
+  searchParams: Promise<{
+    sourceDocumentId?: string;
+  }>;
 }
 
-// Renders the role registry shell inside the selected workspace.
-export default async function RolesPage({ params }: WorkspaceRolesPageProps): Promise<ReactNode> {
+// Renders the data-backed role registry inside the selected workspace.
+export default async function RolesPage({ params, searchParams }: WorkspaceRolesPageProps): Promise<ReactNode> {
   const { workspaceId } = await params;
+  const { sourceDocumentId } = await searchParams;
 
-  return <WorkspaceRolesPage workspaceId={workspaceId} />;
+  return <RoleRegistryPage initialSourceDocumentId={sourceDocumentId} workspaceId={workspaceId} />;
 }
