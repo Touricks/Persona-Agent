@@ -1,7 +1,9 @@
-// Client-rendered workspace Role Registry and per-source speaker binding page.
+// Client-rendered workspace Role Registry and source-level speaker binding page.
 
 "use client";
 
+import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import {
   Alert,
   Box,
@@ -10,19 +12,39 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  FormControlLabel,
+  FormHelperText,
   Grid,
+  InputLabel,
   LinearProgress,
+  MenuItem,
+  Radio,
+  RadioGroup,
+  Select,
   Stack,
+  TextField,
   Typography
 } from "@mui/material";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { ConfirmSpeakerBindingRequest, SourceSpeaker, SpeakerRoleBinding, WorkspaceRole } from "@persona-memory/contracts";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import type {
+  ConfirmSpeakerBindingRequest,
+  SourceBindingSummary,
+  SourceSpeaker,
+  SpeakerRoleBinding,
+  WorkspaceRole
+} from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
 import {
   confirmSpeakerBinding,
-  countRolesByProfileClass,
+  deletePendingSource,
   findConfirmedBinding,
   loadRoleBindingView,
+  updateWorkspaceRole,
   type RoleBindingApiErrorState,
   type RoleBindingReadyState,
   type RoleBindingViewState
@@ -35,22 +57,59 @@ interface RoleRegistryPageProps {
 
 interface RoleRegistryContentProps {
   state: RoleBindingViewState;
-  pendingSpeakerId: string | undefined;
+  draftDecisions: SpeakerDraftDecisionMap;
+  mutationKind: RoleRegistryMutationKind;
+  onCommitBindings(): void;
+  onDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void;
+  onRequestDeleteSource(source: SourceBindingSummary): void;
   onSelectSource(sourceDocumentId: string): void;
-  onConfirmBinding(sourceSpeaker: SourceSpeaker, request: ConfirmSpeakerBindingRequest): void;
+  onStartRoleEdit(role: WorkspaceRole): void;
 }
 
-const roleClassOptions: ReadonlyArray<{ profileClass: WorkspaceRole["profileClass"]; label: string }> = [
-  { profileClass: "target", label: "Create target" },
-  { profileClass: "context", label: "Create context" }
+interface RoleEditDraft {
+  roleId: string;
+  displayName: string;
+  note: string;
+}
+
+type RoleRegistryMutationKind = "idle" | "committing" | "deleting_source" | "updating_role";
+
+export type SpeakerDraftDecision =
+  | { kind: "bind_existing_target"; roleId: string }
+  | { kind: "create_new_target"; displayName: string; note: string }
+  | { kind: "bind_existing_context"; roleId: string }
+  | { kind: "create_new_context"; displayName: string; note: string }
+  | { kind: "other" };
+
+export type SpeakerDraftDecisionMap = Record<string, SpeakerDraftDecision | undefined>;
+
+type CreateNewDraftDecision =
+  | Extract<SpeakerDraftDecision, { kind: "create_new_target" }>
+  | Extract<SpeakerDraftDecision, { kind: "create_new_context" }>;
+
+interface SplitSourceBindingSummaries {
+  pendingSources: SourceBindingSummary[];
+  processedSources: SourceBindingSummary[];
+}
+
+const decisionOptions: ReadonlyArray<{ kind: SpeakerDraftDecision["kind"]; label: string }> = [
+  { kind: "bind_existing_target", label: "Existing target" },
+  { kind: "create_new_target", label: "New target" },
+  { kind: "bind_existing_context", label: "Existing context" },
+  { kind: "create_new_context", label: "New context" },
+  { kind: "other", label: "Other" }
 ];
 
 // Renders the stateful Role Registry page inside the workspace shell.
 export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleRegistryPageProps): ReactNode {
   const [requestedSourceDocumentId, setRequestedSourceDocumentId] = useState(initialSourceDocumentId);
   const [viewState, setViewState] = useState<RoleBindingViewState>({ status: "loading" });
-  const [pendingSpeakerId, setPendingSpeakerId] = useState<string>();
+  const [draftDecisions, setDraftDecisions] = useState<SpeakerDraftDecisionMap>({});
+  const [mutationKind, setMutationKind] = useState<RoleRegistryMutationKind>("idle");
   const [actionError, setActionError] = useState<RoleBindingApiErrorState>();
+  const [roleEditDraft, setRoleEditDraft] = useState<RoleEditDraft>();
+  const [roleEditValidationError, setRoleEditValidationError] = useState<string>();
+  const [deleteSourceTarget, setDeleteSourceTarget] = useState<SourceBindingSummary>();
 
   useEffect(() => {
     let cancelled = false;
@@ -66,6 +125,14 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
     };
   }, [workspaceId, requestedSourceDocumentId]);
 
+  useEffect(() => {
+    if (viewState.status !== "ready") {
+      return;
+    }
+
+    setDraftDecisions(buildInitialDraftDecisions(viewState.sourceSpeakers, viewState.bindings));
+  }, [viewState]);
+
   // Selects a source, refreshes the binding view, and keeps the URL shareable.
   function handleSelectSource(sourceDocumentId: string): void {
     setRequestedSourceDocumentId(sourceDocumentId);
@@ -73,25 +140,130 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
     window.history.replaceState(null, "", `/workspaces/${encodeURIComponent(workspaceId)}/roles?sourceDocumentId=${encodeURIComponent(sourceDocumentId)}`);
   }
 
-  // Confirms one binding action, then reloads the current source summaries and speaker state.
-  async function handleConfirmBinding(sourceSpeaker: SourceSpeaker, request: ConfirmSpeakerBindingRequest): Promise<void> {
-    const selectedSourceDocumentId = viewState.status === "ready" ? viewState.selectedSourceDocumentId : undefined;
-    if (selectedSourceDocumentId === undefined) {
+  // Stores one uncommitted speaker decision in local draft state.
+  function handleDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void {
+    setDraftDecisions((current) => ({ ...current, [sourceSpeakerId]: decision }));
+    setActionError(undefined);
+  }
+
+  // Opens the role edit dialog with the current user-owned display fields.
+  function handleStartRoleEdit(role: WorkspaceRole): void {
+    setRoleEditDraft({ roleId: role.id, displayName: role.displayName, note: role.note });
+    setRoleEditValidationError(undefined);
+    setActionError(undefined);
+  }
+
+  // Closes the role edit dialog without mutating server state.
+  function handleCloseRoleEdit(): void {
+    if (mutationKind === "updating_role") {
       return;
     }
 
-    setPendingSpeakerId(sourceSpeaker.id);
+    setRoleEditDraft(undefined);
+    setRoleEditValidationError(undefined);
+  }
+
+  // Saves role display fields through the Product API and refreshes registry state.
+  async function handleSubmitRoleEdit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (roleEditDraft === undefined) {
+      return;
+    }
+
+    const validationError = validateRoleDisplayName(roleEditDraft.displayName);
+    if (validationError !== undefined) {
+      setRoleEditValidationError(validationError);
+      return;
+    }
+
+    setMutationKind("updating_role");
     setActionError(undefined);
-    const result = await confirmSpeakerBinding(workspaceId, selectedSourceDocumentId, request);
+    setRoleEditValidationError(undefined);
+    const result = await updateWorkspaceRole(workspaceId, roleEditDraft.roleId, {
+      displayName: roleEditDraft.displayName.trim(),
+      note: roleEditDraft.note
+    });
+    if ("status" in result && result.status === "error") {
+      if (result.errorCode === "ROLE_NOTE_TOO_LONG") {
+        setRoleEditValidationError(result.message);
+      }
+      setActionError(result);
+      setMutationKind("idle");
+      return;
+    }
+
+    await reloadViewState(viewState.status === "ready" ? viewState.selectedSourceDocumentId : requestedSourceDocumentId);
+    setRoleEditDraft(undefined);
+    setMutationKind("idle");
+  }
+
+  // Opens the pending source deletion confirmation dialog.
+  function handleRequestDeleteSource(source: SourceBindingSummary): void {
+    setDeleteSourceTarget(source);
+    setActionError(undefined);
+  }
+
+  // Closes the pending source deletion confirmation dialog.
+  function handleCloseDeleteSource(): void {
+    if (mutationKind === "deleting_source") {
+      return;
+    }
+
+    setDeleteSourceTarget(undefined);
+  }
+
+  // Deletes one pending source and reloads the Role Registry read model.
+  async function handleConfirmDeleteSource(): Promise<void> {
+    if (deleteSourceTarget === undefined) {
+      return;
+    }
+
+    setMutationKind("deleting_source");
+    setActionError(undefined);
+    const result = await deletePendingSource(workspaceId, deleteSourceTarget.sourceDocumentId);
     if ("status" in result && result.status === "error") {
       setActionError(result);
-      setPendingSpeakerId(undefined);
+      setMutationKind("idle");
       return;
     }
 
-    const nextState = await loadRoleBindingView(workspaceId, selectedSourceDocumentId);
+    setDeleteSourceTarget(undefined);
+    setDraftDecisions({});
+    setRequestedSourceDocumentId(undefined);
+    window.history.replaceState(null, "", `/workspaces/${encodeURIComponent(workspaceId)}/roles`);
+    await reloadViewState(undefined);
+    setMutationKind("idle");
+  }
+
+  // Commits the complete active-source draft to Postgres through the Product API.
+  async function handleCommitBindings(): Promise<void> {
+    if (viewState.status !== "ready" || viewState.selectedSourceDocumentId === undefined) {
+      return;
+    }
+
+    const request = buildConfirmSpeakerBindingRequest(viewState.sourceSpeakers, draftDecisions);
+    if (request === undefined) {
+      return;
+    }
+
+    setMutationKind("committing");
+    setActionError(undefined);
+    const result = await confirmSpeakerBinding(workspaceId, viewState.selectedSourceDocumentId, request);
+    if ("status" in result && result.status === "error") {
+      setActionError(result);
+      setMutationKind("idle");
+      return;
+    }
+
+    setDraftDecisions({});
+    await reloadViewState(viewState.selectedSourceDocumentId);
+    setMutationKind("idle");
+  }
+
+  // Reloads the current Role Registry API read model.
+  async function reloadViewState(sourceDocumentId: string | undefined): Promise<void> {
+    const nextState = await loadRoleBindingView(workspaceId, sourceDocumentId);
     setViewState(nextState);
-    setPendingSpeakerId(undefined);
   }
 
   return (
@@ -116,12 +288,43 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
         )}
 
         <RoleRegistryContent
-          onConfirmBinding={(sourceSpeaker, request) => {
-            void handleConfirmBinding(sourceSpeaker, request);
+          draftDecisions={draftDecisions}
+          mutationKind={mutationKind}
+          onCommitBindings={() => {
+            void handleCommitBindings();
           }}
+          onDraftDecisionChange={handleDraftDecisionChange}
+          onRequestDeleteSource={handleRequestDeleteSource}
           onSelectSource={handleSelectSource}
-          pendingSpeakerId={pendingSpeakerId}
+          onStartRoleEdit={handleStartRoleEdit}
           state={viewState}
+        />
+
+        <RoleEditDialog
+          draft={roleEditDraft}
+          isSaving={mutationKind === "updating_role"}
+          onClose={handleCloseRoleEdit}
+          onDisplayNameChange={(displayName) => {
+            setRoleEditDraft((current) => (current === undefined ? undefined : { ...current, displayName }));
+            setRoleEditValidationError(undefined);
+          }}
+          onNoteChange={(note) => {
+            setRoleEditDraft((current) => (current === undefined ? undefined : { ...current, note }));
+            setRoleEditValidationError(undefined);
+          }}
+          onSubmit={(event) => {
+            void handleSubmitRoleEdit(event);
+          }}
+          validationError={roleEditValidationError}
+        />
+
+        <DeleteSourceDialog
+          isDeleting={mutationKind === "deleting_source"}
+          onClose={handleCloseDeleteSource}
+          onConfirm={() => {
+            void handleConfirmDeleteSource();
+          }}
+          source={deleteSourceTarget}
         />
       </Stack>
     </AppShell>
@@ -131,9 +334,13 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
 // Renders loading, error, empty, and data-ready Role Registry states.
 export function RoleRegistryContent({
   state,
-  pendingSpeakerId,
+  draftDecisions,
+  mutationKind,
   onSelectSource,
-  onConfirmBinding
+  onDraftDecisionChange,
+  onCommitBindings,
+  onStartRoleEdit,
+  onRequestDeleteSource
 }: RoleRegistryContentProps): ReactNode {
   if (state.status === "loading") {
     return (
@@ -159,170 +366,417 @@ export function RoleRegistryContent({
     );
   }
 
-  if (state.sources.length === 0) {
-    return (
-      <Alert severity="info">
-        <Typography component="p" sx={{ fontWeight: 800 }}>
-          No imported sources
-        </Typography>
-        <Typography component="p">Import a conversation source before binding speakers to workspace roles.</Typography>
-      </Alert>
-    );
-  }
-
-  return <RoleRegistryReadyContent onConfirmBinding={onConfirmBinding} onSelectSource={onSelectSource} pendingSpeakerId={pendingSpeakerId} state={state} />;
+  return (
+    <RoleRegistryReadyContent
+      draftDecisions={draftDecisions}
+      mutationKind={mutationKind}
+      onCommitBindings={onCommitBindings}
+      onDraftDecisionChange={onDraftDecisionChange}
+      onRequestDeleteSource={onRequestDeleteSource}
+      onSelectSource={onSelectSource}
+      onStartRoleEdit={onStartRoleEdit}
+      state={state}
+    />
+  );
 }
 
-// Renders source selection, role counts, and speaker binding controls for ready state.
+// Renders source selection, target/context people, and speaker decision controls.
 function RoleRegistryReadyContent({
   state,
-  pendingSpeakerId,
+  draftDecisions,
+  mutationKind,
   onSelectSource,
-  onConfirmBinding
+  onDraftDecisionChange,
+  onCommitBindings,
+  onStartRoleEdit,
+  onRequestDeleteSource
 }: {
   state: RoleBindingReadyState;
-  pendingSpeakerId: string | undefined;
+  draftDecisions: SpeakerDraftDecisionMap;
+  mutationKind: RoleRegistryMutationKind;
   onSelectSource(sourceDocumentId: string): void;
-  onConfirmBinding(sourceSpeaker: SourceSpeaker, request: ConfirmSpeakerBindingRequest): void;
+  onDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void;
+  onCommitBindings(): void;
+  onStartRoleEdit(role: WorkspaceRole): void;
+  onRequestDeleteSource(source: SourceBindingSummary): void;
 }): ReactNode {
-  const roleCounts = useMemo(() => countRolesByProfileClass(state.roles), [state.roles]);
+  const sources = useMemo(() => splitSourcesByBindingStatus(state.sources), [state.sources]);
+  const targetRoles = useMemo(() => rolesByProfileClass(state.roles, "target"), [state.roles]);
+  const contextRoles = useMemo(() => rolesByProfileClass(state.roles, "context"), [state.roles]);
   const activeSource = state.sources.find((source) => source.sourceDocumentId === state.selectedSourceDocumentId);
+  const decidedSpeakerCount = countValidDraftDecisions(state.sourceSpeakers, draftDecisions);
+  const commitEnabled = activeSource?.bindingStatus === "pending" && canCommitDraftDecisions(state.sourceSpeakers, draftDecisions);
 
   return (
     <Stack spacing={2}>
-      <Grid container spacing={2}>
-        {(["target", "context"] as const).map((profileClass) => (
-          <Grid key={profileClass} size={{ xs: 12, md: 6 }}>
-            <Card sx={{ height: "100%" }}>
-              <CardContent>
-                <Stack spacing={1}>
-                  <Box sx={{ alignItems: "center", display: "flex", justifyContent: "space-between" }}>
-                    <Typography component="h3" variant="h3">
-                      {profileClass} roles
-                    </Typography>
-                    <Chip label={profileClass} size="small" />
-                  </Box>
-                  <Typography sx={{ fontWeight: 800 }}>{roleCounts[profileClass]} roles</Typography>
-                </Stack>
-              </CardContent>
-            </Card>
-          </Grid>
-        ))}
-      </Grid>
+      <RolePeopleSection onStartRoleEdit={onStartRoleEdit} roles={state.roles} />
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, lg: 4 }}>
-          <Card sx={{ height: "100%" }}>
-            <CardContent>
-              <Stack spacing={1.5}>
-                <Typography component="h3" variant="h3">
-                  Imported sources
-                </Typography>
-                {state.sources.map((source) => (
-                  <SourceSummaryButton
-                    key={source.sourceDocumentId}
-                    onSelectSource={onSelectSource}
-                    selected={source.sourceDocumentId === state.selectedSourceDocumentId}
-                    source={source}
-                  />
-                ))}
-              </Stack>
-            </CardContent>
-          </Card>
+          <SourceLists
+            onRequestDeleteSource={onRequestDeleteSource}
+            onSelectSource={onSelectSource}
+            pendingSources={sources.pendingSources}
+            processedSources={sources.processedSources}
+            selectedSourceDocumentId={state.selectedSourceDocumentId}
+          />
         </Grid>
 
         <Grid size={{ xs: 12, lg: 8 }}>
-          <Card>
-            <CardContent>
-              <Stack spacing={2}>
-                <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-                  <Stack spacing={0.5}>
-                    <Typography component="h3" variant="h3">
-                      Source speaker binding
-                    </Typography>
-                    <Typography sx={{ color: "text.secondary" }}>
-                      {activeSource?.filename ?? activeSource?.sourceDocumentId ?? "Select a source"}
-                    </Typography>
-                  </Stack>
-                  {activeSource === undefined ? null : (
-                    <Chip label={`${activeSource.confirmedBindingCount}/${activeSource.speakerCount} bound`} size="small" />
-                  )}
-                </Box>
-
-                {state.sourceSpeakers.length === 0 ? (
-                  <Alert severity="info">No source speakers loaded for this source.</Alert>
-                ) : (
-                  <Stack spacing={1.5}>
-                    {state.sourceSpeakers.map((sourceSpeaker) => (
-                      <SourceSpeakerBindingRow
-                        key={sourceSpeaker.id}
-                        binding={findConfirmedBinding(state.bindings, sourceSpeaker.id)}
-                        disabled={pendingSpeakerId === sourceSpeaker.id}
-                        onConfirmBinding={onConfirmBinding}
-                        roles={state.roles}
-                        sourceSpeaker={sourceSpeaker}
-                      />
-                    ))}
-                  </Stack>
-                )}
-              </Stack>
-            </CardContent>
-          </Card>
+          <SpeakerBindingPanel
+            activeSource={activeSource}
+            commitEnabled={commitEnabled}
+            contextRoles={contextRoles}
+            decidedSpeakerCount={decidedSpeakerCount}
+            draftDecisions={draftDecisions}
+            isCommitting={mutationKind === "committing"}
+            onCommitBindings={onCommitBindings}
+            onDraftDecisionChange={onDraftDecisionChange}
+            sourceSpeakers={state.sourceSpeakers}
+            targetRoles={targetRoles}
+            totalSpeakerCount={state.sourceSpeakers.length}
+            bindings={state.bindings}
+          />
         </Grid>
       </Grid>
     </Stack>
   );
 }
 
-// Renders one selectable imported source and its binding progress.
-function SourceSummaryButton({
+// Renders target and context people in the workspace role registry.
+function RolePeopleSection({
+  roles,
+  onStartRoleEdit
+}: {
+  roles: WorkspaceRole[];
+  onStartRoleEdit(role: WorkspaceRole): void;
+}): ReactNode {
+  const targetRoles = rolesByProfileClass(roles, "target");
+  const contextRoles = rolesByProfileClass(roles, "context");
+
+  return (
+    <Grid container spacing={2}>
+      <Grid size={{ xs: 12, md: 6 }}>
+        <RoleClassCard onStartRoleEdit={onStartRoleEdit} profileClass="target" roles={targetRoles} title="Target people" />
+      </Grid>
+      <Grid size={{ xs: 12, md: 6 }}>
+        <RoleClassCard onStartRoleEdit={onStartRoleEdit} profileClass="context" roles={contextRoles} title="Context people" />
+      </Grid>
+    </Grid>
+  );
+}
+
+// Renders one role-class list for target or context registry people.
+function RoleClassCard({
+  title,
+  profileClass,
+  roles,
+  onStartRoleEdit
+}: {
+  title: string;
+  profileClass: WorkspaceRole["profileClass"];
+  roles: WorkspaceRole[];
+  onStartRoleEdit(role: WorkspaceRole): void;
+}): ReactNode {
+  return (
+    <Card sx={{ height: "100%" }}>
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Box sx={{ alignItems: "center", display: "flex", justifyContent: "space-between" }}>
+            <Typography component="h3" variant="h3">
+              {title}
+            </Typography>
+            <Chip label={profileClass} size="small" />
+          </Box>
+          {roles.length === 0 ? (
+            <Typography sx={{ color: "text.secondary" }}>No {profileClass} people</Typography>
+          ) : (
+            <Stack spacing={1.25}>
+              {roles.map((role) => (
+                <RoleListItem key={role.id} onStartRoleEdit={onStartRoleEdit} role={role} />
+              ))}
+            </Stack>
+          )}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Renders one target or context role row with editable user-owned fields.
+function RoleListItem({ role, onStartRoleEdit }: { role: WorkspaceRole; onStartRoleEdit(role: WorkspaceRole): void }): ReactNode {
+  return (
+    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.4 }}>
+      <Stack spacing={1}>
+        <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
+          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 900, wordBreak: "break-word" }}>{role.displayName}</Typography>
+            <Chip label={role.profileClass} size="small" sx={{ width: "fit-content" }} />
+          </Stack>
+          <Button onClick={() => onStartRoleEdit(role)} size="small" startIcon={<EditOutlinedIcon />} variant="outlined">
+            Edit
+          </Button>
+        </Box>
+        <RoleField label="note" value={role.note.length === 0 ? "No note" : role.note} />
+        <RoleField label="createdAt" value={role.createdAt} />
+        <RoleField label="updatedAt" value={role.updatedAt} />
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders one role metadata field without changing its backend-owned name.
+function RoleField({ label, value }: { label: string; value: string }): ReactNode {
+  return (
+    <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: "96px 1fr" } }}>
+      <Typography sx={{ color: "text.secondary", fontWeight: 800 }}>{label}</Typography>
+      <Typography sx={{ minWidth: 0, overflowWrap: "anywhere" }}>{value}</Typography>
+    </Box>
+  );
+}
+
+// Renders pending and processed source lists.
+function SourceLists({
+  pendingSources,
+  processedSources,
+  selectedSourceDocumentId,
+  onSelectSource,
+  onRequestDeleteSource
+}: {
+  pendingSources: SourceBindingSummary[];
+  processedSources: SourceBindingSummary[];
+  selectedSourceDocumentId: string | undefined;
+  onSelectSource(sourceDocumentId: string): void;
+  onRequestDeleteSource(source: SourceBindingSummary): void;
+}): ReactNode {
+  return (
+    <Stack spacing={2}>
+      <Card>
+        <CardContent>
+          <Stack spacing={1.5}>
+            <Typography component="h3" variant="h3">
+              Pending sources
+            </Typography>
+            {pendingSources.length === 0 ? (
+              <Alert severity="info">No pending sources.</Alert>
+            ) : (
+              pendingSources.map((source) => (
+                <SourceSummaryCard
+                  key={source.sourceDocumentId}
+                  onRequestDeleteSource={onRequestDeleteSource}
+                  onSelectSource={onSelectSource}
+                  selected={source.sourceDocumentId === selectedSourceDocumentId}
+                  source={source}
+                />
+              ))
+            )}
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent>
+          <Stack spacing={1.5}>
+            <Typography component="h3" variant="h3">
+              Processed sources / Source history
+            </Typography>
+            {processedSources.length === 0 ? (
+              <Typography sx={{ color: "text.secondary" }}>No processed sources.</Typography>
+            ) : (
+              processedSources.map((source) => (
+                <SourceSummaryCard
+                  key={source.sourceDocumentId}
+                  onSelectSource={onSelectSource}
+                  selected={source.sourceDocumentId === selectedSourceDocumentId}
+                  source={source}
+                />
+              ))
+            )}
+          </Stack>
+        </CardContent>
+      </Card>
+    </Stack>
+  );
+}
+
+// Renders one imported source summary with binding progress and optional delete action.
+function SourceSummaryCard({
   source,
   selected,
-  onSelectSource
+  onSelectSource,
+  onRequestDeleteSource
 }: {
-  source: RoleBindingReadyState["sources"][number];
+  source: SourceBindingSummary;
   selected: boolean;
   onSelectSource(sourceDocumentId: string): void;
+  onRequestDeleteSource?: (source: SourceBindingSummary) => void;
 }): ReactNode {
   const progress = source.speakerCount === 0 ? 0 : (source.confirmedBindingCount / source.speakerCount) * 100;
 
   return (
-    <Button
-      fullWidth
-      onClick={() => onSelectSource(source.sourceDocumentId)}
-      sx={{ alignItems: "stretch", justifyContent: "flex-start", p: 1.25, textAlign: "left" }}
-      variant={selected ? "contained" : "outlined"}
-    >
-      <Stack spacing={0.75} sx={{ width: "100%" }}>
-        <Typography sx={{ fontWeight: 800 }}>{source.filename ?? source.sourceDocumentId}</Typography>
-        <Typography sx={{ color: selected ? "primary.contrastText" : "text.secondary", wordBreak: "break-all" }} variant="body2">
-          {source.sourceDocumentId}
-        </Typography>
+    <Box sx={{ border: 1, borderColor: selected ? "primary.main" : "divider", borderRadius: 1, p: 1.25 }}>
+      <Stack spacing={1}>
+        <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
+          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? source.sourceDocumentId}</Typography>
+            <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
+              {source.sourceDocumentId}
+            </Typography>
+          </Stack>
+          <Chip color={source.bindingStatus === "processed" ? "success" : "warning"} label={source.bindingStatus} size="small" />
+        </Box>
         <LinearProgress value={progress} variant="determinate" />
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
           <Chip label={source.parseStatus} size="small" />
           <Chip label={`${source.confirmedBindingCount}/${source.speakerCount} bound`} size="small" />
           <Chip label={`${source.canonicalMessageCount} messages`} size="small" />
         </Box>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+          <Button onClick={() => onSelectSource(source.sourceDocumentId)} size="small" variant={selected ? "contained" : "outlined"}>
+            Select source
+          </Button>
+          {source.bindingStatus === "pending" && source.canDelete && onRequestDeleteSource !== undefined ? (
+            <Button
+              color="error"
+              onClick={() => onRequestDeleteSource(source)}
+              size="small"
+              startIcon={<DeleteOutlineOutlinedIcon />}
+              variant="outlined"
+            >
+              Delete pending source
+            </Button>
+          ) : null}
+        </Box>
       </Stack>
-    </Button>
+    </Box>
   );
 }
 
-// Renders one source speaker row with user-confirmed binding actions.
-function SourceSpeakerBindingRow({
+// Renders the active source speaker decision workflow.
+function SpeakerBindingPanel({
+  activeSource,
+  sourceSpeakers,
+  bindings,
+  draftDecisions,
+  targetRoles,
+  contextRoles,
+  decidedSpeakerCount,
+  totalSpeakerCount,
+  commitEnabled,
+  isCommitting,
+  onDraftDecisionChange,
+  onCommitBindings
+}: {
+  activeSource: SourceBindingSummary | undefined;
+  sourceSpeakers: SourceSpeaker[];
+  bindings: SpeakerRoleBinding[];
+  draftDecisions: SpeakerDraftDecisionMap;
+  targetRoles: WorkspaceRole[];
+  contextRoles: WorkspaceRole[];
+  decidedSpeakerCount: number;
+  totalSpeakerCount: number;
+  commitEnabled: boolean;
+  isCommitting: boolean;
+  onDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void;
+  onCommitBindings(): void;
+}): ReactNode {
+  if (activeSource === undefined) {
+    return (
+      <Card>
+        <CardContent>
+          <Alert severity="info">Select a pending source to bind source speakers.</Alert>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (activeSource.bindingStatus === "processed") {
+    return (
+      <Card>
+        <CardContent>
+          <Stack spacing={1.5}>
+            <Typography component="h3" variant="h3">
+              Processed source history
+            </Typography>
+            <Typography sx={{ color: "text.secondary" }}>{activeSource.filename ?? activeSource.sourceDocumentId}</Typography>
+            <Chip color="success" label={`${activeSource.confirmedBindingCount}/${activeSource.speakerCount} speakers processed`} size="small" sx={{ width: "fit-content" }} />
+            <Alert severity="info">Processed source metadata remains in history. Binding is locked for this P0 view.</Alert>
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardContent>
+        <Stack spacing={2}>
+          <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+            <Stack spacing={0.5}>
+              <Typography component="h3" variant="h3">
+                Source speaker binding
+              </Typography>
+              <Typography sx={{ color: "text.secondary" }}>{activeSource.filename ?? activeSource.sourceDocumentId}</Typography>
+            </Stack>
+            <Chip label={`${decidedSpeakerCount}/${totalSpeakerCount} speakers decided`} size="small" />
+          </Box>
+
+          <Alert severity="info">
+            <Typography component="p">Target = owns Persona Profile / Persona Agent.</Typography>
+            <Typography component="p">Context = can appear in target RelationshipMemory, but has no full profile.</Typography>
+            <Typography component="p">Other = ignored/discarded after import; creates no role.</Typography>
+          </Alert>
+
+          {sourceSpeakers.length === 0 ? (
+            <Alert severity="info">No source speakers loaded for this source.</Alert>
+          ) : (
+            <Stack spacing={1.5}>
+              {sourceSpeakers.map((sourceSpeaker) => (
+                <SourceSpeakerDecisionCard
+                  key={sourceSpeaker.id}
+                  binding={findConfirmedBinding(bindings, sourceSpeaker.id)}
+                  contextRoles={contextRoles}
+                  decision={draftDecisions[sourceSpeaker.id]}
+                  onDecisionChange={(decision) => onDraftDecisionChange(sourceSpeaker.id, decision)}
+                  sourceSpeaker={sourceSpeaker}
+                  targetRoles={targetRoles}
+                />
+              ))}
+            </Stack>
+          )}
+
+          <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+            <Typography sx={{ color: "text.secondary" }}>
+              {decidedSpeakerCount}/{totalSpeakerCount} speakers decided
+            </Typography>
+            <Button disabled={!commitEnabled || isCommitting} onClick={onCommitBindings} variant="contained">
+              {isCommitting ? "Committing" : "Commit bindings"}
+            </Button>
+          </Box>
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Renders one source speaker and its draft decision controls.
+function SourceSpeakerDecisionCard({
   sourceSpeaker,
   binding,
-  roles,
-  disabled,
-  onConfirmBinding
+  decision,
+  targetRoles,
+  contextRoles,
+  onDecisionChange
 }: {
   sourceSpeaker: SourceSpeaker;
   binding: SpeakerRoleBinding | undefined;
-  roles: WorkspaceRole[];
-  disabled: boolean;
-  onConfirmBinding(sourceSpeaker: SourceSpeaker, request: ConfirmSpeakerBindingRequest): void;
+  decision: SpeakerDraftDecision | undefined;
+  targetRoles: WorkspaceRole[];
+  contextRoles: WorkspaceRole[];
+  onDecisionChange(decision: SpeakerDraftDecision): void;
 }): ReactNode {
+  const selectedKind = decision?.kind ?? "";
+
   return (
     <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.5 }}>
       <Stack spacing={1.5}>
@@ -331,86 +785,372 @@ function SourceSpeakerBindingRow({
             <Typography sx={{ fontWeight: 900 }}>{sourceSpeaker.sourceSpeakerLabel}</Typography>
             <Typography sx={{ color: "text.secondary" }}>{sourceSpeaker.messageCount} messages</Typography>
             {sourceSpeaker.sampleText === undefined ? null : (
-              <Typography sx={{ color: "text.secondary" }} variant="body2">
+              <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
                 {sourceSpeaker.sampleText}
               </Typography>
             )}
           </Stack>
-          <Chip label={bindingLabel(binding, roles)} size="small" />
+          <Chip label={bindingStatusLabel(binding)} size="small" />
         </Box>
 
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ flexWrap: "wrap" }}>
-          {roleClassOptions.map((option) => (
-            <Button
-              disabled={disabled}
-              key={option.profileClass}
-              onClick={() =>
-                onConfirmBinding(sourceSpeaker, {
-                  decisions: [
-                    {
-                      sourceSpeakerId: sourceSpeaker.id,
-                      decision: option.profileClass === "target" ? "create_new_target" : "create_new_context",
-                      displayName: sourceSpeaker.sourceSpeakerLabel
-                    }
-                  ]
-                })
-              }
-              size="small"
-              variant="contained"
-            >
-              {option.label}
-            </Button>
-          ))}
-          <Button
-            disabled={disabled}
-            onClick={() => onConfirmBinding(sourceSpeaker, { decisions: [{ sourceSpeakerId: sourceSpeaker.id, decision: "other" }] })}
-            size="small"
-            variant="outlined"
+        <FormControl component="fieldset">
+          <RadioGroup
+            onChange={(event) => {
+              onDecisionChange(nextDraftDecision(decision, event.target.value as SpeakerDraftDecision["kind"], sourceSpeaker));
+            }}
+            value={selectedKind}
           >
-            Other
-          </Button>
-        </Stack>
-
-        {roles.length === 0 ? null : (
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ flexWrap: "wrap" }}>
-            {roles.map((role) => (
-              <Button
-                disabled={disabled}
-                key={role.id}
-                onClick={() =>
-                  onConfirmBinding(sourceSpeaker, {
-                    decisions: [
-                      {
-                        sourceSpeakerId: sourceSpeaker.id,
-                        decision: role.profileClass === "target" ? "bind_existing_target" : "bind_existing_context",
-                        roleId: role.id
-                      }
-                    ]
-                  })
+            {decisionOptions.map((option) => (
+              <FormControlLabel
+                control={<Radio />}
+                disabled={
+                  (option.kind === "bind_existing_target" && targetRoles.length === 0) ||
+                  (option.kind === "bind_existing_context" && contextRoles.length === 0)
                 }
-                size="small"
-                variant="outlined"
-              >
-                Bind {role.displayName}
-              </Button>
+                key={option.kind}
+                label={option.label}
+                value={option.kind}
+              />
             ))}
-          </Stack>
-        )}
+          </RadioGroup>
+        </FormControl>
+
+        {decision?.kind === "bind_existing_target" ? (
+          <ExistingRoleSelect
+            label="Existing target role"
+            onRoleChange={(roleId) => onDecisionChange({ kind: "bind_existing_target", roleId })}
+            roles={targetRoles}
+            value={decision.roleId}
+          />
+        ) : null}
+
+        {decision?.kind === "bind_existing_context" ? (
+          <ExistingRoleSelect
+            label="Existing context role"
+            onRoleChange={(roleId) => onDecisionChange({ kind: "bind_existing_context", roleId })}
+            roles={contextRoles}
+            value={decision.roleId}
+          />
+        ) : null}
+
+        {decision?.kind === "create_new_target" ? (
+          <NewRoleFields
+            decision={decision}
+            onChange={(nextDecision) => onDecisionChange(nextDecision)}
+            profileClass="target"
+          />
+        ) : null}
+
+        {decision?.kind === "create_new_context" ? (
+          <NewRoleFields
+            decision={decision}
+            onChange={(nextDecision) => onDecisionChange(nextDecision)}
+            profileClass="context"
+          />
+        ) : null}
       </Stack>
     </Box>
   );
 }
 
-// Builds a compact human-readable binding status label.
-function bindingLabel(binding: SpeakerRoleBinding | undefined, roles: readonly WorkspaceRole[]): string {
-  if (binding === undefined) {
-    return "Unbound";
+// Renders a select field for binding a speaker to an existing role.
+function ExistingRoleSelect({
+  label,
+  value,
+  roles,
+  onRoleChange
+}: {
+  label: string;
+  value: string;
+  roles: WorkspaceRole[];
+  onRoleChange(roleId: string): void;
+}): ReactNode {
+  const labelId = `${label.replace(/\s+/gu, "-").toLowerCase()}-label`;
+
+  return (
+    <FormControl fullWidth error={value.length === 0} size="small">
+      <InputLabel id={labelId}>{label}</InputLabel>
+      <Select label={label} labelId={labelId} onChange={(event) => onRoleChange(String(event.target.value))} value={value}>
+        {roles.map((role) => (
+          <MenuItem key={role.id} value={role.id}>
+            {role.displayName}
+          </MenuItem>
+        ))}
+      </Select>
+      {value.length === 0 ? <FormHelperText>Select one existing role before commit.</FormHelperText> : null}
+    </FormControl>
+  );
+}
+
+// Renders display fields for creating a new target or context role.
+function NewRoleFields({
+  decision,
+  profileClass,
+  onChange
+}: {
+  decision: CreateNewDraftDecision;
+  profileClass: "target" | "context";
+  onChange(decision: CreateNewDraftDecision): void;
+}): ReactNode {
+  const displayNameError = validateRoleDisplayName(decision.displayName);
+
+  return (
+    <Stack spacing={1}>
+      <TextField
+        error={displayNameError !== undefined}
+        fullWidth
+        helperText={displayNameError}
+        label={`New ${profileClass} displayName`}
+        onChange={(event) => onChange({ ...decision, displayName: event.target.value })}
+        size="small"
+        value={decision.displayName}
+      />
+      <TextField
+        fullWidth
+        label={`New ${profileClass} note`}
+        multiline
+        onChange={(event) => onChange({ ...decision, note: event.target.value })}
+        size="small"
+        value={decision.note}
+      />
+    </Stack>
+  );
+}
+
+// Renders the role display-field edit dialog.
+function RoleEditDialog({
+  draft,
+  validationError,
+  isSaving,
+  onClose,
+  onDisplayNameChange,
+  onNoteChange,
+  onSubmit
+}: {
+  draft: RoleEditDraft | undefined;
+  validationError: string | undefined;
+  isSaving: boolean;
+  onClose(): void;
+  onDisplayNameChange(displayName: string): void;
+  onNoteChange(note: string): void;
+  onSubmit(event: FormEvent<HTMLFormElement>): void;
+}): ReactNode {
+  return (
+    <Dialog fullWidth maxWidth="sm" onClose={onClose} open={draft !== undefined}>
+      <Box component="form" onSubmit={onSubmit}>
+        <DialogTitle>Edit role</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <TextField
+              error={validationError !== undefined}
+              fullWidth
+              helperText={validationError}
+              label="displayName"
+              onChange={(event) => onDisplayNameChange(event.target.value)}
+              value={draft?.displayName ?? ""}
+            />
+            <TextField
+              fullWidth
+              label="note"
+              multiline
+              minRows={3}
+              onChange={(event) => onNoteChange(event.target.value)}
+              value={draft?.note ?? ""}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={isSaving} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={isSaving} type="submit" variant="contained">
+            {isSaving ? "Saving" : "Save role"}
+          </Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
+  );
+}
+
+// Renders the pending source deletion confirmation dialog.
+function DeleteSourceDialog({
+  source,
+  isDeleting,
+  onClose,
+  onConfirm
+}: {
+  source: SourceBindingSummary | undefined;
+  isDeleting: boolean;
+  onClose(): void;
+  onConfirm(): void;
+}): ReactNode {
+  return (
+    <Dialog fullWidth maxWidth="sm" onClose={onClose} open={source !== undefined}>
+      <DialogTitle>Delete pending source</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1}>
+          <Typography>{source?.filename ?? source?.sourceDocumentId}</Typography>
+          <Typography sx={{ color: "text.secondary" }}>
+            Pending unbound source metadata and parsed rows will be removed. Processed source history is not deleted from this view.
+          </Typography>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={isDeleting} onClick={onClose}>
+          Cancel
+        </Button>
+        <Button color="error" disabled={isDeleting} onClick={onConfirm} variant="contained">
+          {isDeleting ? "Deleting" : "Delete pending source"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// Splits source summaries into pending work and immutable source history.
+export function splitSourcesByBindingStatus(sources: readonly SourceBindingSummary[]): SplitSourceBindingSummaries {
+  return {
+    pendingSources: sources.filter((source) => source.bindingStatus === "pending"),
+    processedSources: sources.filter((source) => source.bindingStatus === "processed")
+  };
+}
+
+// Counts source speakers whose draft decisions are valid for commit.
+export function countValidDraftDecisions(sourceSpeakers: readonly SourceSpeaker[], draftDecisions: SpeakerDraftDecisionMap): number {
+  return sourceSpeakers.filter((sourceSpeaker) => isDraftDecisionValid(draftDecisions[sourceSpeaker.id])).length;
+}
+
+// Returns true when every parsed source speaker has exactly one valid draft decision.
+export function canCommitDraftDecisions(sourceSpeakers: readonly SourceSpeaker[], draftDecisions: SpeakerDraftDecisionMap): boolean {
+  return sourceSpeakers.length > 0 && countValidDraftDecisions(sourceSpeakers, draftDecisions) === sourceSpeakers.length;
+}
+
+// Builds the bulk binding request submitted to the Product API.
+export function buildConfirmSpeakerBindingRequest(
+  sourceSpeakers: readonly SourceSpeaker[],
+  draftDecisions: SpeakerDraftDecisionMap
+): ConfirmSpeakerBindingRequest | undefined {
+  if (!canCommitDraftDecisions(sourceSpeakers, draftDecisions)) {
+    return undefined;
   }
 
-  if (binding.workspaceRoleId === undefined) {
-    return binding.action;
+  return {
+    decisions: sourceSpeakers.map((sourceSpeaker) => {
+      const decision = draftDecisions[sourceSpeaker.id];
+      if (decision === undefined) {
+        throw new Error(`Missing draft decision for source speaker '${sourceSpeaker.id}'.`);
+      }
+
+      return speakerDraftDecisionToRequest(sourceSpeaker.id, decision);
+    })
+  };
+}
+
+// Validates role displayName fields before role edit or create-new commit.
+export function validateRoleDisplayName(displayName: string): string | undefined {
+  return displayName.trim().length === 0 ? "displayName is required." : undefined;
+}
+
+// Builds initial draft decisions from existing confirmed bindings.
+function buildInitialDraftDecisions(sourceSpeakers: readonly SourceSpeaker[], bindings: readonly SpeakerRoleBinding[]): SpeakerDraftDecisionMap {
+  const nextDraft: SpeakerDraftDecisionMap = {};
+  for (const sourceSpeaker of sourceSpeakers) {
+    const binding = findConfirmedBinding(bindings, sourceSpeaker.id);
+    if (binding !== undefined) {
+      nextDraft[sourceSpeaker.id] = draftDecisionFromBinding(binding);
+    }
   }
 
-  const role = roles.find((item) => item.id === binding.workspaceRoleId);
-  return role === undefined ? binding.action : `${binding.action}: ${role.displayName}`;
+  return nextDraft;
+}
+
+// Converts an existing binding row into an editable draft decision.
+function draftDecisionFromBinding(binding: SpeakerRoleBinding): SpeakerDraftDecision {
+  if (binding.action === "other" || binding.workspaceRoleId === undefined) {
+    return { kind: "other" };
+  }
+  if (binding.action === "bind_existing_context" || binding.action === "create_new_context") {
+    return { kind: "bind_existing_context", roleId: binding.workspaceRoleId };
+  }
+
+  return { kind: "bind_existing_target", roleId: binding.workspaceRoleId };
+}
+
+// Converts one radio option into an initialized draft decision.
+function nextDraftDecision(
+  currentDecision: SpeakerDraftDecision | undefined,
+  nextKind: SpeakerDraftDecision["kind"],
+  sourceSpeaker: SourceSpeaker
+): SpeakerDraftDecision {
+  if (currentDecision?.kind === nextKind) {
+    return currentDecision;
+  }
+
+  if (nextKind === "bind_existing_target") {
+    return { kind: "bind_existing_target", roleId: "" };
+  }
+  if (nextKind === "bind_existing_context") {
+    return { kind: "bind_existing_context", roleId: "" };
+  }
+  if (nextKind === "create_new_target") {
+    return { kind: "create_new_target", displayName: sourceSpeaker.sourceSpeakerLabel, note: "" };
+  }
+  if (nextKind === "create_new_context") {
+    return { kind: "create_new_context", displayName: sourceSpeaker.sourceSpeakerLabel, note: "" };
+  }
+
+  return { kind: "other" };
+}
+
+// Checks whether one draft decision has all fields needed by the API contract.
+function isDraftDecisionValid(decision: SpeakerDraftDecision | undefined): boolean {
+  if (decision === undefined) {
+    return false;
+  }
+  if (decision.kind === "bind_existing_target" || decision.kind === "bind_existing_context") {
+    return decision.roleId.trim().length > 0;
+  }
+  if (decision.kind === "create_new_target" || decision.kind === "create_new_context") {
+    return validateRoleDisplayName(decision.displayName) === undefined;
+  }
+
+  return true;
+}
+
+// Converts one valid draft decision into the public five-decision request shape.
+function speakerDraftDecisionToRequest(sourceSpeakerId: string, decision: SpeakerDraftDecision): ConfirmSpeakerBindingRequest["decisions"][number] {
+  if (decision.kind === "bind_existing_target") {
+    return { sourceSpeakerId, decision: "bind_existing_target", roleId: decision.roleId };
+  }
+  if (decision.kind === "bind_existing_context") {
+    return { sourceSpeakerId, decision: "bind_existing_context", roleId: decision.roleId };
+  }
+  if (decision.kind === "create_new_target") {
+    return {
+      sourceSpeakerId,
+      decision: "create_new_target",
+      displayName: decision.displayName.trim(),
+      ...(decision.note.trim().length === 0 ? {} : { note: decision.note })
+    };
+  }
+  if (decision.kind === "create_new_context") {
+    return {
+      sourceSpeakerId,
+      decision: "create_new_context",
+      displayName: decision.displayName.trim(),
+      ...(decision.note.trim().length === 0 ? {} : { note: decision.note })
+    };
+  }
+
+  return { sourceSpeakerId, decision: "other" };
+}
+
+// Filters roles by profile class so other never appears in the registry UI.
+function rolesByProfileClass(roles: readonly WorkspaceRole[], profileClass: WorkspaceRole["profileClass"]): WorkspaceRole[] {
+  return roles.filter((role) => role.profileClass === profileClass);
+}
+
+// Builds a compact binding status label for existing confirmed rows.
+function bindingStatusLabel(binding: SpeakerRoleBinding | undefined): string {
+  return binding === undefined ? "Unbound" : binding.action;
 }

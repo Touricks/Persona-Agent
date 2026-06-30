@@ -5,7 +5,13 @@ import type {
   SourceSpeakerListResponse,
   WorkspaceRoleListResponse
 } from "@persona-memory/contracts";
-import { confirmSpeakerBinding, loadRoleBindingView, selectSourceDocumentId } from "./role-binding-client";
+import {
+  confirmSpeakerBinding,
+  deletePendingSource,
+  loadRoleBindingView,
+  selectSourceDocumentId,
+  updateWorkspaceRole
+} from "./role-binding-client";
 
 test("loads source summaries roles and active source speakers", async () => {
   const fetcher = vi
@@ -28,13 +34,13 @@ test("loads source summaries roles and active source speakers", async () => {
   });
 });
 
-test("falls back to latest source when requested source is absent", () => {
+test("falls back to latest pending source when requested source is absent", () => {
   const selectedSourceDocumentId = selectSourceDocumentId(sourceSummaryResponse().sources, "source_missing");
 
   expect(selectedSourceDocumentId).toBe("source_web_test");
 });
 
-test("confirms source speaker binding through POST", async () => {
+test("confirms all source speaker binding decisions through one POST", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(
     jsonResponse(
       {
@@ -49,6 +55,27 @@ test("confirms source speaker binding through POST", async () => {
             status: "confirmed",
             confirmedByUser: true,
             updatedAt: "2026-06-30T08:10:00.000Z"
+          },
+          {
+            id: "binding_web_context",
+            workspaceId: "workspace_web_test",
+            sourceDocumentId: "source_web_test",
+            sourceSpeakerId: "speaker_bob",
+            workspaceRoleId: "role_bob",
+            action: "create_new_context",
+            status: "confirmed",
+            confirmedByUser: true,
+            updatedAt: "2026-06-30T08:10:00.000Z"
+          },
+          {
+            id: "binding_web_other",
+            workspaceId: "workspace_web_test",
+            sourceDocumentId: "source_web_test",
+            sourceSpeakerId: "speaker_other",
+            action: "other",
+            status: "confirmed",
+            confirmedByUser: true,
+            updatedAt: "2026-06-30T08:10:00.000Z"
           }
         ],
         workspaceRoles: []
@@ -59,7 +86,13 @@ test("confirms source speaker binding through POST", async () => {
   const result = await confirmSpeakerBinding(
     "workspace_web_test",
     "source_web_test",
-    { decisions: [{ sourceSpeakerId: "speaker_alice", decision: "bind_existing_target", roleId: "role_alice" }] },
+    {
+      decisions: [
+        { sourceSpeakerId: "speaker_alice", decision: "bind_existing_target", roleId: "role_alice" },
+        { sourceSpeakerId: "speaker_bob", decision: "create_new_context", displayName: "Bob Context", note: "Context note" },
+        { sourceSpeakerId: "speaker_other", decision: "other" }
+      ]
+    },
     { apiBaseUrl: "http://api.test", fetcher }
   );
   const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
@@ -67,9 +100,62 @@ test("confirms source speaker binding through POST", async () => {
   expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_web_test/sources/source_web_test/speaker-bindings");
   expect(requestInit.method).toBe("POST");
   expect(JSON.parse(requestInit.body as string)).toEqual({
-    decisions: [{ sourceSpeakerId: "speaker_alice", decision: "bind_existing_target", roleId: "role_alice" }]
+    decisions: [
+      { sourceSpeakerId: "speaker_alice", decision: "bind_existing_target", roleId: "role_alice" },
+      { sourceSpeakerId: "speaker_bob", decision: "create_new_context", displayName: "Bob Context", note: "Context note" },
+      { sourceSpeakerId: "speaker_other", decision: "other" }
+    ]
   });
-  expect(result).toMatchObject({ bindings: [{ action: "bind_existing_target", workspaceRoleId: "role_alice" }] });
+  expect(result).toMatchObject({
+    bindings: [
+      { action: "bind_existing_target", workspaceRoleId: "role_alice" },
+      { action: "create_new_context", workspaceRoleId: "role_bob" },
+      { action: "other" }
+    ]
+  });
+});
+
+test("updates workspace role display fields through PATCH", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse({
+      role: {
+        ...roleListResponse().roles[0],
+        displayName: "Renamed Alice",
+        note: "Updated note"
+      }
+    })
+  );
+  const result = await updateWorkspaceRole(
+    "workspace_web_test",
+    "role_alice",
+    { displayName: "Renamed Alice", note: "Updated note" },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+  const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_web_test/roles/role_alice");
+  expect(requestInit.method).toBe("PATCH");
+  expect(JSON.parse(requestInit.body as string)).toEqual({ displayName: "Renamed Alice", note: "Updated note" });
+  expect(result).toMatchObject({ role: { displayName: "Renamed Alice", note: "Updated note" } });
+});
+
+test("deletes pending source through DELETE", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse({
+      sourceDocumentId: "source_web_test",
+      deletedAt: "2026-06-30T08:45:00.000Z"
+    })
+  );
+  const result = await deletePendingSource("workspace_web_test", "source_web_test", {
+    apiBaseUrl: "http://api.test",
+    fetcher
+  });
+  const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_web_test/sources/source_web_test");
+  expect(requestInit.method).toBe("DELETE");
+  expect(requestInit.body).toBeUndefined();
+  expect(result).toMatchObject({ sourceDocumentId: "source_web_test" });
 });
 
 test("maps RoleBindingService dependency errors", async () => {
@@ -98,6 +184,18 @@ test("maps RoleBindingService dependency errors", async () => {
 function sourceSummaryResponse(): SourceBindingSummaryListResponse {
   return {
     sources: [
+      {
+        sourceDocumentId: "source_processed",
+        filename: "processed_input.txt",
+        parseStatus: "parsed",
+        lifecycleStatus: "staged",
+        bindingStatus: "processed",
+        canDelete: false,
+        speakerCount: 2,
+        confirmedBindingCount: 2,
+        canonicalMessageCount: 20,
+        createdAt: "2026-06-30T08:30:00.000Z"
+      },
       {
         sourceDocumentId: "source_web_test",
         filename: "feishu_input.txt",

@@ -1,47 +1,115 @@
-// Role Registry render tests for source speaker binding UI states.
+// Role Registry render and helper tests for source speaker binding UI states.
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { RoleRegistryContent } from "./RoleRegistryPage";
-import type { RoleBindingViewState } from "./role-binding-client";
+import type { SourceBindingSummary, SourceSpeaker } from "@persona-memory/contracts";
+import {
+  buildConfirmSpeakerBindingRequest,
+  canCommitDraftDecisions,
+  countValidDraftDecisions,
+  RoleRegistryContent,
+  splitSourcesByBindingStatus,
+  validateRoleDisplayName,
+  type SpeakerDraftDecisionMap
+} from "./RoleRegistryPage";
+import type { RoleBindingReadyState } from "./role-binding-client";
 
-test("role registry renders source list and active source speakers", () => {
-  const html = renderToStaticMarkup(
-    <RoleRegistryContent
-      onConfirmBinding={vi.fn()}
-      onSelectSource={vi.fn()}
-      pendingSpeakerId={undefined}
-      state={readyState()}
-    />
-  );
+test("role registry renders target and context people with editable fields", () => {
+  const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
 
-  expect(html).toContain("Imported sources");
-  expect(html).toContain("feishu_input.txt");
-  expect(html).toContain("1/2 bound");
-  expect(html).toContain("Source speaker binding");
-  expect(html).toContain("Alice");
-  expect(html).toContain("Create target");
-  expect(html).toContain("Bind Existing Role");
+  expect(html).toContain("Target people");
+  expect(html).toContain("Context people");
+  expect(html).toContain("Alice Persona");
+  expect(html).toContain("Alice owns the persona profile");
+  expect(html).toContain("Bob Context");
+  expect(html).toContain("Bob appears in relationship memory");
+  expect(html).toContain("createdAt");
+  expect(html).toContain("updatedAt");
+  expect(html).toContain("Edit");
+  expect(html).not.toContain("Other roles");
 });
 
-test("role registry renders empty source state", () => {
-  const html = renderToStaticMarkup(
+test("role registry splits pending sources from processed source history", () => {
+  const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
+  const split = splitSourcesByBindingStatus(readyState().sources);
+
+  expect(html).toContain("Pending sources");
+  expect(html).toContain("pending_feishu.txt");
+  expect(html).toContain("Delete pending source");
+  expect(html).toContain("Processed sources / Source history");
+  expect(html).toContain("processed_feishu.txt");
+  expect(split.pendingSources.map((source) => source.sourceDocumentId)).toEqual(["source_pending"]);
+  expect(split.processedSources.map((source) => source.sourceDocumentId)).toEqual(["source_processed"]);
+});
+
+test("processed source panel shows source history metadata without raw text", () => {
+  const processedState = {
+    ...readyState(),
+    selectedSourceDocumentId: "source_processed",
+    sourceSpeakers: [],
+    bindings: []
+  };
+  const html = renderRoleRegistry({ draftDecisions: {}, state: processedState });
+
+  expect(html).toContain("Processed source history");
+  expect(html).toContain("processed_feishu.txt");
+  expect(html).toContain("Processed source metadata remains in history");
+  expect(html).not.toContain("sample 1");
+  expect(html).not.toContain("sample 2");
+});
+
+test("speaker panel renders five decisions and removes legacy action buttons", () => {
+  const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
+
+  expect(html).toContain("Existing target");
+  expect(html).toContain("New target");
+  expect(html).toContain("Existing context");
+  expect(html).toContain("New context");
+  expect(html).toContain("Other");
+  expect(html).toContain("Target = owns Persona Profile / Persona Agent.");
+  expect(html).toContain("Context = can appear in target RelationshipMemory, but has no full profile.");
+  expect(html).toContain("Other = ignored/discarded after import; creates no role.");
+  expect(html).not.toContain("Unknown");
+  expect(html).not.toContain("Ignore");
+  expect(html).not.toContain("Create other");
+  expect(html).not.toContain("Bind 说话人");
+  expect(html).not.toContain("Bind Existing Role");
+});
+
+test("ready content keeps draft decisions visible after a failed commit can preserve local draft state", () => {
+  const html = renderRoleRegistry({
+    draftDecisions: {
+      speaker_one: { kind: "create_new_context", displayName: "Draft Context", note: "Draft note" },
+      speaker_two: { kind: "other" }
+    }
+  });
+
+  expect(html).toContain("Draft Context");
+  expect(html).toContain("Draft note");
+  expect(html).toContain("Commit bindings");
+});
+
+test("role registry renders empty source and API error states", () => {
+  const emptyHtml = renderToStaticMarkup(
     <RoleRegistryContent
-      onConfirmBinding={vi.fn()}
+      draftDecisions={{}}
+      mutationKind="idle"
+      onCommitBindings={vi.fn()}
+      onDraftDecisionChange={vi.fn()}
+      onRequestDeleteSource={vi.fn()}
       onSelectSource={vi.fn()}
-      pendingSpeakerId={undefined}
+      onStartRoleEdit={vi.fn()}
       state={{ status: "ready", sources: [], roles: [], sourceSpeakers: [], bindings: [] }}
     />
   );
-
-  expect(html).toContain("No imported sources");
-});
-
-test("role registry renders API error state", () => {
-  const html = renderToStaticMarkup(
+  const errorHtml = renderToStaticMarkup(
     <RoleRegistryContent
-      onConfirmBinding={vi.fn()}
+      draftDecisions={{}}
+      mutationKind="idle"
+      onCommitBindings={vi.fn()}
+      onDraftDecisionChange={vi.fn()}
+      onRequestDeleteSource={vi.fn()}
       onSelectSource={vi.fn()}
-      pendingSpeakerId={undefined}
+      onStartRoleEdit={vi.fn()}
       state={{
         status: "error",
         errorCode: "API_DEPENDENCY_MISSING",
@@ -51,64 +119,158 @@ test("role registry renders API error state", () => {
     />
   );
 
-  expect(html).toContain("API_DEPENDENCY_MISSING");
-  expect(html).toContain("Role binding service is not configured.");
+  expect(emptyHtml).toContain("No pending sources.");
+  expect(emptyHtml).toContain("No processed sources.");
+  expect(emptyHtml).toContain("Select a pending source to bind source speakers.");
+  expect(errorHtml).toContain("API_DEPENDENCY_MISSING");
+  expect(errorHtml).toContain("Role binding service is not configured.");
 });
 
+test("speaker draft helpers require every speaker to have one valid decision", () => {
+  const sourceSpeakers = bindingSourceSpeakers();
+  const invalidDrafts: SpeakerDraftDecisionMap = {
+    speaker_one: { kind: "bind_existing_target", roleId: "role_target" },
+    speaker_two: { kind: "create_new_target", displayName: "  ", note: "" }
+  };
+  const completeDrafts: SpeakerDraftDecisionMap = {
+    speaker_one: { kind: "bind_existing_target", roleId: "role_target" },
+    speaker_two: { kind: "create_new_target", displayName: "Created Target", note: "" },
+    speaker_three: { kind: "bind_existing_context", roleId: "role_context" },
+    speaker_four: { kind: "create_new_context", displayName: "Created Context", note: "Context note" },
+    speaker_five: { kind: "other" }
+  };
+
+  expect(validateRoleDisplayName(" ")).toBe("displayName is required.");
+  expect(countValidDraftDecisions(sourceSpeakers, invalidDrafts)).toBe(1);
+  expect(canCommitDraftDecisions(sourceSpeakers, invalidDrafts)).toBe(false);
+  expect(canCommitDraftDecisions(sourceSpeakers, completeDrafts)).toBe(true);
+  expect(buildConfirmSpeakerBindingRequest(sourceSpeakers, completeDrafts)).toEqual({
+    decisions: [
+      { sourceSpeakerId: "speaker_one", decision: "bind_existing_target", roleId: "role_target" },
+      { sourceSpeakerId: "speaker_two", decision: "create_new_target", displayName: "Created Target" },
+      { sourceSpeakerId: "speaker_three", decision: "bind_existing_context", roleId: "role_context" },
+      { sourceSpeakerId: "speaker_four", decision: "create_new_context", displayName: "Created Context", note: "Context note" },
+      { sourceSpeakerId: "speaker_five", decision: "other" }
+    ]
+  });
+});
+
+// Renders Role Registry ready state with default no-op callbacks.
+function renderRoleRegistry({
+  draftDecisions,
+  state = readyState()
+}: {
+  draftDecisions: SpeakerDraftDecisionMap;
+  state?: RoleBindingReadyState;
+}): string {
+  return renderToStaticMarkup(
+    <RoleRegistryContent
+      draftDecisions={draftDecisions}
+      mutationKind="idle"
+      onCommitBindings={vi.fn()}
+      onDraftDecisionChange={vi.fn()}
+      onRequestDeleteSource={vi.fn()}
+      onSelectSource={vi.fn()}
+      onStartRoleEdit={vi.fn()}
+      state={state}
+    />
+  );
+}
+
 // Builds a ready role binding state fixture for static render tests.
-function readyState(): RoleBindingViewState {
+function readyState(): RoleBindingReadyState {
   return {
     status: "ready",
-    selectedSourceDocumentId: "source_web_test",
-    sources: [
-      {
-        sourceDocumentId: "source_web_test",
-        filename: "feishu_input.txt",
-        parseStatus: "parsed",
-        lifecycleStatus: "staged",
-        bindingStatus: "pending",
-        canDelete: false,
-        speakerCount: 2,
-        confirmedBindingCount: 1,
-        canonicalMessageCount: 12,
-        createdAt: "2026-06-30T08:00:00.000Z"
-      }
-    ],
+    selectedSourceDocumentId: "source_pending",
+    sources: [pendingSource(), processedSource()],
     roles: [
       {
-        id: "role_existing",
+        id: "role_target",
         workspaceId: "workspace_web_test",
-        displayName: "Existing Role",
-        note: "Existing role note",
+        displayName: "Alice Persona",
+        note: "Alice owns the persona profile",
         aliases: ["Alice"],
         profileClass: "target",
         createdAt: "2026-06-30T08:00:00.000Z",
-        updatedAt: "2026-06-30T08:00:00.000Z"
-      }
-    ],
-    sourceSpeakers: [
+        updatedAt: "2026-06-30T08:10:00.000Z"
+      },
       {
-        id: "speaker_alice",
+        id: "role_context",
         workspaceId: "workspace_web_test",
-        sourceDocumentId: "source_web_test",
-        sourceSpeakerLabel: "Alice",
-        sampleText: "hello",
-        messageCount: 7,
-        createdAt: "2026-06-30T08:00:00.000Z"
+        displayName: "Bob Context",
+        note: "Bob appears in relationship memory",
+        aliases: ["Bob"],
+        profileClass: "context",
+        createdAt: "2026-06-30T08:02:00.000Z",
+        updatedAt: "2026-06-30T08:12:00.000Z"
       }
     ],
+    sourceSpeakers: bindingSourceSpeakers().slice(0, 2),
     bindings: [
       {
         id: "binding_web_test",
         workspaceId: "workspace_web_test",
-        sourceDocumentId: "source_web_test",
-        sourceSpeakerId: "speaker_alice",
-        workspaceRoleId: "role_existing",
+        sourceDocumentId: "source_pending",
+        sourceSpeakerId: "speaker_one",
+        workspaceRoleId: "role_target",
         action: "bind_existing_target",
         status: "confirmed",
         confirmedByUser: true,
         updatedAt: "2026-06-30T08:10:00.000Z"
       }
     ]
+  };
+}
+
+// Builds the default complete draft state for the active source.
+function completeDraftDecisions(): SpeakerDraftDecisionMap {
+  return {
+    speaker_one: { kind: "bind_existing_target", roleId: "role_target" },
+    speaker_two: { kind: "other" }
+  };
+}
+
+// Builds source speaker fixtures for commit helper tests.
+function bindingSourceSpeakers(): SourceSpeaker[] {
+  return ["one", "two", "three", "four", "five"].map((suffix, index) => ({
+    id: `speaker_${suffix}`,
+    workspaceId: "workspace_web_test",
+    sourceDocumentId: "source_pending",
+    sourceSpeakerLabel: `Speaker ${index + 1}`,
+    sampleText: `sample ${index + 1}`,
+    messageCount: index + 1,
+    createdAt: "2026-06-30T08:00:00.000Z"
+  }));
+}
+
+// Builds one pending source summary fixture.
+function pendingSource(): SourceBindingSummary {
+  return {
+    sourceDocumentId: "source_pending",
+    filename: "pending_feishu.txt",
+    parseStatus: "parsed",
+    lifecycleStatus: "staged",
+    bindingStatus: "pending",
+    canDelete: true,
+    speakerCount: 2,
+    confirmedBindingCount: 1,
+    canonicalMessageCount: 12,
+    createdAt: "2026-06-30T08:00:00.000Z"
+  };
+}
+
+// Builds one processed source summary fixture.
+function processedSource(): SourceBindingSummary {
+  return {
+    sourceDocumentId: "source_processed",
+    filename: "processed_feishu.txt",
+    parseStatus: "parsed",
+    lifecycleStatus: "staged",
+    bindingStatus: "processed",
+    canDelete: false,
+    speakerCount: 2,
+    confirmedBindingCount: 2,
+    canonicalMessageCount: 20,
+    createdAt: "2026-06-30T08:30:00.000Z"
   };
 }

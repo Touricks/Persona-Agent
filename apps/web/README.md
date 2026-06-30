@@ -12,7 +12,9 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - `app/api/workspaces/bulk-delete/route.ts`: same-origin Next proxy for Product API workspace bulk deletion.
 - `app/api/workspaces/[workspaceId]/route.ts`: same-origin Next proxy for Product API workspace read, rename, and delete routes.
 - `app/api/workspaces/[workspaceId]/roles/route.ts`: same-origin Next proxy for Product API workspace role reads and creation.
+- `app/api/workspaces/[workspaceId]/roles/[roleId]/route.ts`: same-origin Next proxy for Product API workspace role display-field updates.
 - `app/api/workspaces/[workspaceId]/sources/route.ts`: same-origin Next proxy for Product API source binding summary reads and source imports.
+- `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/route.ts`: same-origin Next proxy for Product API pending source deletion.
 - `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/speaker-bindings/route.ts`: same-origin Next proxy for Product API source speaker binding confirmation.
 - `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/speakers/route.ts`: same-origin Next proxy for Product API source speaker and binding reads.
 - `app/roles/page.tsx`: root-level Roles blocker that requires a selected workspace.
@@ -32,10 +34,10 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
-- `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for imported source selection, speaker binding, workspace role counts, binding actions, loading, empty, and error states.
-- `src/roles/RoleRegistryPage.test.tsx`: server-rendered React tests for Role Registry source list, active speaker binding, empty, and API error states.
-- `src/roles/role-binding-client.ts`: contract-backed Role Registry API client for source summaries, roles, source speakers, and binding confirmation.
-- `src/roles/role-binding-client.test.ts`: Vitest coverage for Role Registry API requests, source selection fallback, binding submission, and API dependency errors.
+- `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for target/context people, role display-field editing, pending and processed source lists, pending source deletion, and full-source speaker binding decisions.
+- `src/roles/RoleRegistryPage.test.tsx`: server-rendered React and helper tests for target/context registry rendering, source history split, five-decision speaker binding, and legacy action removal.
+- `src/roles/role-binding-client.ts`: contract-backed Role Registry API client for source summaries, roles, role updates, source speakers, binding confirmation, and pending source deletion.
+- `src/roles/role-binding-client.test.ts`: Vitest coverage for Role Registry API requests, pending source selection fallback, role updates, pending source deletion, binding submission, and API dependency errors.
 - `scripts/check-hydration.ts`: Playwright browser check that loads `/`, fails on React hydration mismatch console/page errors, and verifies Emotion style tags are not inserted into `body`.
 - `src/shell/AppShell.tsx`: shared MUI app frame, catalog/workspace navigation, Back to Workbench control, and mobile route controls.
 - `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route, role, profile, and chat selectors.
@@ -68,7 +70,13 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - Shows loading, success metadata, Zod/API validation failures, `API_DEPENDENCY_MISSING`, import failures, and an empty result state.
 - On import success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and next links to workspace-scoped Roles with the imported `sourceDocumentId` query and read-only Trace.
 - Uses read-only shell selectors for route state so browser pages do not create product DTOs.
-- Keeps the existing workspace-scoped Roles page compiling against the Phase 1 target/context role and five-decision speaker-binding DTOs while full bulk-binding, role editing, and source-history UX remain later frontend work.
+- Lists workspace Role Registry people as target and context roles only, including displayName, note, createdAt, and updatedAt.
+- Updates target/context role displayName and note through `PATCH /api/workspaces/:workspaceId/roles/:roleId`.
+- Splits imported sources into Pending sources and Processed sources / Source history, with processed history showing metadata only.
+- Deletes pending unbound sources through `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` after confirmation.
+- Requires every active source speaker to have exactly one valid draft decision before enabling one source-level `Commit bindings` action.
+- Supports the five public binding decisions: existing target, new target, existing context, new context, and other.
+- Keeps `other` out of the Role Registry; it creates no role and is only submitted as a discard decision for the selected source speaker.
 - Keeps profile/chat surfaces display-only until API-backed read models and runtime workflows are implemented in later slices.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
@@ -90,7 +98,7 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - Root `pnpm typecheck` and `pnpm lint` include this module.
 - Root `pnpm test` includes the import client and render tests.
 - The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.
-- The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings`, and `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` endpoints supply the workspace Role Registry compatibility client through same-origin proxy routes.
+- The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `PATCH /api/workspaces/:workspaceId/roles/:roleId`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings`, and `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` endpoints supply the workspace Role Registry through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/trace` endpoint supplies the workspace Trace Console page.
 - Future product UI slices will add source import, role binding, profile build, Persona Chat runtime, and deeper Trace Console detail pages on this shell.
 
@@ -110,4 +118,4 @@ Manual equivalent:
 3. Start the API with `npx -y pnpm@9.15.4 --filter @persona-memory/api dev`.
 4. Start web with `npx -y pnpm@9.15.4 dev:web`.
 5. Open `http://127.0.0.1:3000`, create or enter a workspace, open Import from the workspace sidebar, upload or paste a Feishu text transcript, and submit. Import uses the selected workspace id from `/workspaces/[workspaceId]/import`.
-6. Click `Go to Roles` from the import result and verify the imported source is selected; complete source-level bulk binding remains a later frontend UX slice even though the Product API contract is in place.
+6. Click `Go to Roles` from the import result, verify the imported source appears under Pending sources, assign one valid decision for each source speaker, commit bindings, and confirm the source moves to Processed sources / Source history.

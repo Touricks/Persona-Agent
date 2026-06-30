@@ -4,11 +4,14 @@ import {
   sourceBindingSummaryListResponseSchema,
   sourceSpeakerListResponseSchema,
   workspaceRoleListResponseSchema,
+  workspaceRoleResponseSchema,
   type ConfirmSpeakerBindingRequest,
   type ConfirmSpeakerBindingResponse,
   type SourceBindingSummary,
   type SourceSpeaker,
   type SpeakerRoleBinding,
+  type UpdateWorkspaceRoleRequest,
+  type WorkspaceRoleResponse,
   type WorkspaceRole
 } from "@persona-memory/contracts";
 import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
@@ -33,6 +36,13 @@ export interface RoleBindingReadyState {
 export type RoleBindingViewState = { status: "loading" } | RoleBindingReadyState | RoleBindingApiErrorState;
 
 export type ConfirmSpeakerBindingResult = ConfirmSpeakerBindingResponse | RoleBindingApiErrorState;
+export type UpdateWorkspaceRoleResult = WorkspaceRoleResponse | RoleBindingApiErrorState;
+export type DeletePendingSourceResult = DeletePendingSourceResponse | RoleBindingApiErrorState;
+
+export interface DeletePendingSourceResponse {
+  sourceDocumentId: string;
+  deletedAt: string;
+}
 
 export interface RoleBindingApiClientOptions {
   apiBaseUrl?: string;
@@ -99,7 +109,49 @@ export async function loadRoleBindingView(
   }
 }
 
-// Confirms one source speaker binding action through the Product API.
+// Updates one target or context role through the Product API.
+export async function updateWorkspaceRole(
+  workspaceId: string,
+  roleId: string,
+  request: UpdateWorkspaceRoleRequest,
+  options: RoleBindingApiClientOptions = {}
+): Promise<UpdateWorkspaceRoleResult> {
+  const result = await requestJson("PATCH", `/api/workspaces/${encodeURIComponent(workspaceId)}/roles/${encodeURIComponent(roleId)}`, request, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return workspaceRoleResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Deletes one pending unbound source through the Product API.
+export async function deletePendingSource(
+  workspaceId: string,
+  sourceDocumentId: string,
+  options: RoleBindingApiClientOptions = {}
+): Promise<DeletePendingSourceResult> {
+  const result = await requestJson(
+    "DELETE",
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/sources/${encodeURIComponent(sourceDocumentId)}`,
+    undefined,
+    options
+  );
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return parseDeletePendingSourceResponse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Commits every source speaker binding decision for one source through the Product API.
 export async function confirmSpeakerBinding(
   workspaceId: string,
   sourceDocumentId: string,
@@ -123,7 +175,7 @@ export async function confirmSpeakerBinding(
   }
 }
 
-// Selects a valid requested source id or falls back to the latest source returned by the API.
+// Selects a valid requested source id or falls back to the latest pending source returned by the API.
 export function selectSourceDocumentId(
   sources: readonly SourceBindingSummary[],
   requestedSourceDocumentId: string | undefined
@@ -132,7 +184,7 @@ export function selectSourceDocumentId(
     return requestedSourceDocumentId;
   }
 
-  return sources[0]?.sourceDocumentId;
+  return sources.find((source) => source.bindingStatus === "pending")?.sourceDocumentId ?? sources[0]?.sourceDocumentId;
 }
 
 // Finds the confirmed binding for a source speaker.
@@ -143,7 +195,7 @@ export function findConfirmedBinding(
   return bindings.find((binding) => binding.sourceSpeakerId === sourceSpeakerId && binding.status === "confirmed");
 }
 
-// Counts target, context, and other workspace roles for compact registry summaries.
+// Counts target and context workspace roles for compact registry summaries.
 export function countRolesByProfileClass(roles: readonly WorkspaceRole[]): Record<WorkspaceRole["profileClass"], number> {
   return roles.reduce(
     (counts, role) => {
@@ -189,7 +241,7 @@ async function loadActiveSourceBindingView(
 
 // Sends one JSON request to the configured API surface.
 async function requestJson(
-  method: "GET" | "POST",
+  method: "DELETE" | "GET" | "PATCH" | "POST",
   path: string,
   payload: unknown,
   options: RoleBindingApiClientOptions
@@ -228,6 +280,23 @@ async function requestJson(
       }
     };
   }
+}
+
+// Parses the pending source deletion response without trusting arbitrary JSON.
+function parseDeletePendingSourceResponse(body: unknown): DeletePendingSourceResponse {
+  if (typeof body !== "object" || body === null) {
+    throw new Error("Delete source response must be an object.");
+  }
+
+  const candidate = body as { sourceDocumentId?: unknown; deletedAt?: unknown };
+  if (typeof candidate.sourceDocumentId !== "string" || typeof candidate.deletedAt !== "string") {
+    throw new Error("Delete source response is missing sourceDocumentId or deletedAt.");
+  }
+
+  return {
+    sourceDocumentId: candidate.sourceDocumentId,
+    deletedAt: candidate.deletedAt
+  };
 }
 
 // Reads response JSON while tolerating empty or malformed error bodies.
