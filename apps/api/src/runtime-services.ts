@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
-import { SourceImportRepository } from "@persona-memory/db";
+import { SourceImportRepository, TraceConsoleRepository } from "@persona-memory/db";
 import {
   loadLocalArtifactStoreConfig,
   loadS3ArtifactStoreConfig,
@@ -12,6 +12,7 @@ import {
 } from "@persona-memory/object-store";
 import type { SystemReadinessCheck } from "./routes/system";
 import { SourceImportService } from "./source-import-service";
+import { TraceConsoleService } from "./trace-console-service";
 
 type Env = Record<string, string | undefined>;
 
@@ -26,6 +27,7 @@ export interface CreateApiRuntimeServicesOptions {
 
 export interface ApiRuntimeServices {
   sourceImportService: SourceImportService;
+  traceConsoleService: TraceConsoleService;
   readinessChecks: readonly SystemReadinessCheck[];
   close(): Promise<void>;
 }
@@ -62,13 +64,18 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
   const env = options.env ?? process.env;
   const pool = options.pool ?? new Pool({ connectionString: databaseUrlFromEnv(env) });
   const artifactStore = options.artifactStore ?? createRuntimeArtifactStore(env);
+  const sourceImportRepository = new SourceImportRepository(pool);
   const sourceImportService = new SourceImportService({
-    repository: new SourceImportRepository(pool),
+    repository: sourceImportRepository,
     artifactStore
+  });
+  const traceConsoleService = new TraceConsoleService({
+    traceConsoleRepository: new TraceConsoleRepository(pool)
   });
 
   return {
     sourceImportService,
+    traceConsoleService,
     readinessChecks: [
       {
         name: "postgres-source-import-repository",
@@ -82,6 +89,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "source-import-service",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "trace-console-service",
         status: "ready",
         source: "runtime-dependency"
       }

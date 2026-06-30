@@ -5,7 +5,7 @@ Status: Task 19 Next.js/MUI web shell with Trace Console read-only overview.
 ## Code Files
 
 - `app/layout.tsx`: root App Router document layout and metadata.
-- `app/page.tsx`: workspace route with product-surface navigation.
+- `app/page.tsx`: workspace route with product-surface navigation and a first-run create-workspace action backed by `POST /api/workspaces`.
 - `app/import/page.tsx`: workbench Import route for Feishu text and canonical JSONL source import.
 - `app/api/workspaces/route.ts`: same-origin Next proxy for Product API workspace creation.
 - `app/api/workspaces/[workspaceId]/sources/route.ts`: same-origin Next proxy for Product API source imports.
@@ -26,6 +26,7 @@ Status: Task 19 Next.js/MUI web shell with Trace Console read-only overview.
 - `src/shell/theme.ts`: MUI theme tokens for the operational shell.
 - `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered MUI view for contract-validated Trace Console overview data.
 - `src/trace/trace-console-client.ts`: server-side fetch client for `GET /api/workspaces/:workspaceId/trace`.
+- `src/trace/trace-console-client.test.ts`: Vitest coverage for the default Fastify Product API base URL used by workspace Trace pages.
 - `next.config.mjs`: Next.js config with typed routes.
 - `next-env.d.ts`: Next.js generated type references.
 
@@ -33,11 +34,12 @@ Status: Task 19 Next.js/MUI web shell with Trace Console read-only overview.
 
 - Defines the first workspace shell for PersonaMemory v10.
 - Provides App Router pages for workspace, import, roles, profile, chat, and Trace Console.
+- The Workspace page can create a durable workspace before import, displays the created workspace id, and links into `/import?workspaceId=...`.
 - Adds `/import` as the product import surface. It creates a real workspace through `POST /api/workspaces` by default, or submits to an existing workspace id when selected.
 - Supports Feishu text and canonical JSONL using the current `sourceFormat` enum values: `feishu_text` and `canonical_jsonl`.
 - Submits source import payloads to `POST /api/workspaces/:workspaceId/sources` through same-origin Next proxy routes, which forward to the Fastify Product API.
 - Shows loading, success metadata, Zod/API validation failures, `API_DEPENDENCY_MISSING`, import failures, and an empty result state.
-- On success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and next links to Roles and read-only Trace.
+- On success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and a next-action panel linking to workspace-scoped Trace and Speaker Binding.
 - Uses read-only shell selectors for route state so browser pages do not create product DTOs.
 - Keeps role/profile/chat surfaces display-only until API-backed read models and runtime workflows are implemented in later slices.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.

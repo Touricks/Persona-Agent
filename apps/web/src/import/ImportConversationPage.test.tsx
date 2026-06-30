@@ -13,6 +13,12 @@ test("home page renders a visible Import entry", () => {
   expect(html).toContain("/import");
 });
 
+test("home page renders a create workspace action before import", () => {
+  const html = renderToStaticMarkup(<WorkspacePage />);
+
+  expect(html).toContain("Create workspace");
+});
+
 test("import page renders file upload and raw text form controls", () => {
   const html = renderToStaticMarkup(<ImportConversationPage />);
 
@@ -29,7 +35,9 @@ test("import result panel renders successful import metadata and next actions", 
   expect(html).toContain("source_web_test");
   expect(html).toContain("feishu_input.txt");
   expect(html).toContain("12 canonical messages");
-  expect(html).toContain("Go to Roles");
+  expect(html).toContain("Next action");
+  expect(html).toContain("Review import in Trace");
+  expect(html).toContain("Speaker Binding");
 });
 
 test("import result panel renders dependency errors clearly", () => {

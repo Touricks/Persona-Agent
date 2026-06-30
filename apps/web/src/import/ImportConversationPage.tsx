@@ -25,7 +25,7 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AppShell } from "../shell/AppShell";
 import {
@@ -46,6 +46,20 @@ export function ImportConversationPage(): ReactNode {
   const [requestState, setRequestState] = useState<ImportRequestState>("idle");
   const [result, setResult] = useState<ImportSubmissionResult | undefined>(undefined);
   const selectedFormat = sourceFormatOptions.find((option) => option.value === form.sourceFormat) ?? sourceFormatOptions[0];
+
+  // Applies a workspaceId query parameter from a prior Workspace-page creation.
+  function applyWorkspaceIdFromUrl(): void {
+    const workspaceId = new URLSearchParams(window.location.search).get("workspaceId");
+    if (workspaceId !== null && workspaceId.trim().length > 0) {
+      setForm((current) => ({
+        ...current,
+        workspaceMode: "existing",
+        workspaceId: workspaceId.trim()
+      }));
+    }
+  }
+
+  useEffect(applyWorkspaceIdFromUrl, []);
 
   // Updates whether the import creates a workspace or targets an existing workspace id.
   function handleWorkspaceModeChange(_: unknown, mode: ImportWorkspaceMode | null): void {
@@ -278,17 +292,25 @@ export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode
           <ResultRow label="messages" value={`${result.importResponse.canonicalMessageCount} canonical messages`} />
           <ResultRow label="speakers" value={speakerLabel} />
           <ResultRow label="quality" value={`${importQuality.status}, ${importQuality.warnings.length} warnings`} />
+          <Alert severity="success">
+            <Typography component="p" sx={{ fontWeight: 800 }}>
+              Next action
+            </Typography>
+            <Typography component="p">
+              Review import in Trace, then continue to Speaker Binding when the imported speakers look correct.
+            </Typography>
+          </Alert>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-            <Button LinkComponent={Link} href="/roles" size="small" variant="contained">
-              Go to Roles
-            </Button>
             <Button
               LinkComponent={Link}
               href={`/workspaces/${encodeURIComponent(result.workspaceId)}/trace`}
               size="small"
-              variant="outlined"
+              variant="contained"
             >
-              Open Trace
+              Review import in Trace
+            </Button>
+            <Button LinkComponent={Link} href="/roles" size="small" variant="outlined">
+              Speaker Binding
             </Button>
           </Stack>
         </Stack>

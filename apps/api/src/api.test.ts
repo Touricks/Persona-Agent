@@ -352,6 +352,42 @@ test("runtime source import route uses real DB and ArtifactStore dependencies", 
   });
 });
 
+test("runtime trace route reads imports after source import", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const workspaceResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "Runtime Trace Import Workspace" }
+    });
+    const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
+    const importResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceBody.workspace.id}/sources`,
+      payload: {
+        sourceKind: "uploaded_conversation",
+        sourceFormat: "feishu_text",
+        filename: "trace-import.txt",
+        rawText: "说话人 1 00:01\n你好\n\n说话人 2 00:02\n收到"
+      }
+    });
+    const importBody = importResponse.json() as { sourceDocument: { id: string } };
+    const traceResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceBody.workspace.id}/trace`
+    });
+    const traceBody = traceResponse.json() as { imports: Array<{ sourceDocumentId: string; canonicalMessageCount: number }> };
+
+    expect(importResponse.statusCode).toBe(201);
+    expect(traceResponse.statusCode).toBe(200);
+    expect(traceBody.imports).toContainEqual(
+      expect.objectContaining({
+        sourceDocumentId: importBody.sourceDocument.id,
+        canonicalMessageCount: 2
+      })
+    );
+  });
+});
+
 test("source import route rejects invalid payload through Zod", async () => {
   await withRuntimeSourceImportApi(async (fixture) => {
     const workspaceResponse = await fixture.app.inject({

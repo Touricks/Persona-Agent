@@ -60,5 +60,5 @@ function buildTraceConsoleOverviewUrl(workspaceId: string): string {
 function resolvePersonaMemoryApiBaseUrl(): string {
   const configuredBaseUrl = process.env.PERSONA_MEMORY_API_BASE_URL ?? process.env.NEXT_PUBLIC_PERSONA_MEMORY_API_BASE_URL;
 
-  return configuredBaseUrl ?? "http://127.0.0.1:3000";
+  return configuredBaseUrl ?? "http://127.0.0.1:8787";
 }
