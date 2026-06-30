@@ -140,18 +140,34 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                         </Grid>
                       </Grid>
                       <Typography sx={{ color: "text.secondary" }}>{selectedFormat?.helperText}</Typography>
-                      <Button component="label" startIcon={<UploadFileIcon />} sx={{ alignSelf: "flex-start" }} variant="outlined">
-                        Upload file
-                        <Box
-                          component="input"
-                          hidden
-                          accept={selectedFormat?.accept}
-                          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                            void handleFileChange(event);
-                          }}
-                          type="file"
-                        />
-                      </Button>
+                      <Stack
+                        data-testid="import-action-row"
+                        direction={{ xs: "column", sm: "row" }}
+                        spacing={1.25}
+                        sx={{ alignItems: { xs: "stretch", sm: "center" } }}
+                      >
+                        <Button component="label" startIcon={<UploadFileIcon />} sx={{ width: { xs: "100%", sm: "auto" } }} variant="outlined">
+                          Upload file
+                          <Box
+                            component="input"
+                            hidden
+                            accept={selectedFormat?.accept}
+                            onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                              void handleFileChange(event);
+                            }}
+                            type="file"
+                          />
+                        </Button>
+                        <Button
+                          disabled={requestState === "submitting"}
+                          endIcon={<ArrowForwardIcon />}
+                          sx={{ width: { xs: "100%", sm: "auto" } }}
+                          type="submit"
+                          variant="contained"
+                        >
+                          {requestState === "submitting" ? "Importing" : "Import source"}
+                        </Button>
+                      </Stack>
                       <TextField
                         fullWidth
                         label="Paste raw text"
@@ -161,16 +177,6 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                         value={form.rawText}
                       />
                     </Stack>
-
-                    <Button
-                      disabled={requestState === "submitting"}
-                      endIcon={<ArrowForwardIcon />}
-                      sx={{ alignSelf: "flex-start" }}
-                      type="submit"
-                      variant="contained"
-                    >
-                      {requestState === "submitting" ? "Importing" : "Import source"}
-                    </Button>
                   </Stack>
                 </Box>
               </CardContent>

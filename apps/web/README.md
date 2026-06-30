@@ -56,6 +56,7 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - Root-level `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are blockers that send users back to the Workbench instead of acting as workspace product surfaces.
 - Keeps Import workspace-scoped under `/workspaces/[workspaceId]/import`; it never creates a workspace during import.
 - Supports Feishu text and canonical JSONL using the current `sourceFormat` enum values: `feishu_text` and `canonical_jsonl`.
+- Keeps Import upload and submit actions above the raw text editor so long pasted or uploaded documents do not push submission controls below the fold.
 - Submits source import payloads to `POST /api/workspaces/:workspaceId/sources` through same-origin Next proxy routes, which forward to the Fastify Product API.
 - Shows loading, success metadata, Zod/API validation failures, `API_DEPENDENCY_MISSING`, import failures, and an empty result state.
 - On import success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and next links to workspace-scoped Roles and read-only Trace.

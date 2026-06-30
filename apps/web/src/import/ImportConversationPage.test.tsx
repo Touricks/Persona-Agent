@@ -85,6 +85,8 @@ test("import page renders file upload and raw text form controls", () => {
 
   expect(html).toContain("Import Conversation");
   expect(html).toContain("Upload file");
+  expect(html).toContain("Import source");
+  expect(html).toContain("import-action-row");
   expect(html).toContain("Paste raw text");
   expect(html).toContain("Source format");
 });
