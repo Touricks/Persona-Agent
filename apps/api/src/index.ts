@@ -10,6 +10,7 @@ export * from "./routes/roles";
 export * from "./routes/system";
 export * from "./routes/trace-console";
 export * from "./routes/workspaces";
+export * from "./runtime-services";
 export * from "./server";
 export * from "./source-import-service";
 export * from "./trace-console-service";

@@ -21,6 +21,7 @@ import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
 import { ProfileBuildService } from "./profile-build-service";
 import { RoleBindingService } from "./role-binding-service";
+import { createRuntimeApiApp, type RuntimeApiApp } from "./server";
 import { SourceImportService } from "./source-import-service";
 import { TraceConsoleService } from "./trace-console-service";
 
@@ -36,6 +37,16 @@ interface SourceImportApiFixture {
   traceConsoleRepository: TraceConsoleRepository;
   artifactStore: LocalArtifactStore;
   artifactRoot: string;
+  testSchema: string;
+}
+
+interface RuntimeSourceImportApiFixture {
+  app: RuntimeApiApp["app"];
+  runtimeApp: RuntimeApiApp;
+  pool: Pool;
+  bootstrapClient: Client;
+  repository: SourceImportRepository;
+  artifactWorkspaceDir: string;
   testSchema: string;
 }
 
@@ -115,6 +126,53 @@ async function withSourceImportApi(assertion: (fixture: SourceImportApiFixture) 
   }
 }
 
+// Creates the production bootstrap app with isolated DB schema and local artifacts.
+async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImportApiFixture> {
+  const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
+  const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
+  const testSchema = `persona_runtime_api_${randomUUID().replaceAll("-", "_")}`;
+  const bootstrapClient = new Client({ connectionString: databaseUrl });
+  await bootstrapClient.connect();
+  await bootstrapClient.query(`CREATE SCHEMA ${testSchema}`);
+  await bootstrapClient.query(`SET search_path TO ${testSchema}`);
+  await bootstrapClient.query(migrationSql);
+
+  const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
+  const artifactWorkspaceDir = await mkdtemp(join(tmpdir(), "persona-runtime-api-artifacts-"));
+  const runtimeApp = await createRuntimeApiApp({
+    loadEnvLocal: false,
+    logger: false,
+    env: {
+      PERSONA_LOCAL_WORKSPACE_DIR: artifactWorkspaceDir
+    },
+    pool
+  });
+
+  return {
+    app: runtimeApp.app,
+    runtimeApp,
+    pool,
+    bootstrapClient,
+    repository: new SourceImportRepository(pool),
+    artifactWorkspaceDir,
+    testSchema
+  };
+}
+
+// Creates and cleans up a production-bootstrap API fixture around an assertion.
+async function withRuntimeSourceImportApi(assertion: (fixture: RuntimeSourceImportApiFixture) => Promise<void>): Promise<void> {
+  const fixture = await createRuntimeSourceImportApiFixture();
+  try {
+    await assertion(fixture);
+  } finally {
+    await fixture.runtimeApp.close();
+    await fixture.pool.end();
+    await fixture.bootstrapClient.query(`DROP SCHEMA IF EXISTS ${fixture.testSchema} CASCADE`);
+    await fixture.bootstrapClient.end();
+    await rm(fixture.artifactWorkspaceDir, { recursive: true, force: true });
+  }
+}
+
 // Resolves migration SQL whether tests run from repo root or package root.
 function resolveMigrationPath(): string {
   const candidates = [
@@ -161,6 +219,30 @@ test("system readiness route returns foundation readiness checks", async () => {
   });
 });
 
+test("runtime server bootstrap injects SourceImportService readiness", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const response = await fixture.app.inject({ method: "GET", url: "/api/system/ready" });
+    const body = response.json() as { checks: Array<{ name: string; source: string; status: string }> };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.checks).toContainEqual({
+      name: "source-import-service",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "postgres-source-import-repository",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "local-artifact-store",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+  });
+});
+
 test("invalid Zod-parsed query returns typed validation error envelope", async () => {
   await withApiApp(async (app) => {
     const response = await app.inject({ method: "GET", url: "/api/system/health?verbose=yes" });
@@ -194,6 +276,26 @@ test("OpenAPI export contains registered system routes and no test route", async
   });
 });
 
+test("source import route reports missing dependency only when service is deliberately omitted", async () => {
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/workspaces/workspace_missing/sources",
+      payload: {
+        sourceKind: "uploaded_conversation",
+        sourceFormat: "feishu_text",
+        filename: "feishu_input.txt",
+        rawText: "说话人 1 00:01\n你好"
+      }
+    });
+    const body = response.json() as { error: { code: string; message: string } };
+
+    expect(response.statusCode).toBe(503);
+    expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
+    expect(body.error.message).toBe("Source import service is not configured.");
+  });
+});
+
 test("workspace route creates a durable workspace", async () => {
   await withSourceImportApi(async (fixture) => {
     const response = await fixture.app.inject({
@@ -207,6 +309,73 @@ test("workspace route creates a durable workspace", async () => {
     expect(response.statusCode).toBe(201);
     expect(body.workspace.displayName).toBe("API Workspace");
     expect(stored).toMatchObject({ id: body.workspace.id, displayName: "API Workspace" });
+  });
+});
+
+test("runtime source import route uses real DB and ArtifactStore dependencies", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const workspaceResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "Runtime Import Workspace" }
+    });
+    const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
+    const importResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceBody.workspace.id}/sources`,
+      payload: {
+        sourceKind: "uploaded_conversation",
+        sourceFormat: "feishu_text",
+        filename: "feishu_input.txt",
+        rawText: readReferenceFeishuTranscript()
+      }
+    });
+    const importBody = importResponse.json() as {
+      sourceDocument: { id: string };
+      canonicalMessageCount: number;
+      storageUri: string;
+    };
+    const counts = await fixture.repository.countSourceRows(importBody.sourceDocument.id);
+
+    expect(workspaceResponse.statusCode).toBe(201);
+    expect(importResponse.statusCode).toBe(201);
+    expect(importResponse.json()).not.toMatchObject({
+      error: { code: "API_DEPENDENCY_MISSING" }
+    });
+    expect(importBody.storageUri).toMatch(/^artifact:\/\/local\//u);
+    expect(importBody.canonicalMessageCount).toBeGreaterThan(40);
+    expect(counts).toMatchObject({
+      sourceDocuments: 1,
+      canonicalMessages: importBody.canonicalMessageCount,
+      importQualityReports: 1
+    });
+  });
+});
+
+test("source import route rejects invalid payload through Zod", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const workspaceResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "Invalid Payload Workspace" }
+    });
+    const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
+    const importResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceBody.workspace.id}/sources`,
+      payload: {
+        sourceKind: "uploaded_conversation",
+        sourceFormat: "feishu_text",
+        filename: "empty.txt"
+      }
+    });
+    const body = importResponse.json() as { error: { code: string; issues: Array<{ path: string }> } };
+    const sourceCount = await countAllSourceDocuments(fixture.pool);
+
+    expect(importResponse.statusCode).toBe(400);
+    expect(body.error.code).toBe("API_VALIDATION_ERROR");
+    expect(body.error.issues.map((issue) => issue.path)).toContain("rawText");
+    expect(sourceCount).toBe(0);
   });
 });
 

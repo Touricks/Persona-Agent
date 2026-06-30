@@ -21,15 +21,21 @@ export interface SystemHealthResponse {
 export interface SystemReadinessResponse {
   status: "ready";
   service: "persona-memory-api";
-  checks: Array<{
-    name: string;
-    status: "ready";
-    source: "api-foundation";
-  }>;
+  checks: SystemReadinessCheck[];
+}
+
+export interface SystemReadinessCheck {
+  name: string;
+  status: "ready";
+  source: "api-foundation" | "runtime-dependency";
 }
 
 // Registers dependency-neutral system routes for the API foundation.
-export function registerSystemRoutes(app: FastifyInstance, routes: OpenApiRoute[]): void {
+export function registerSystemRoutes(
+  app: FastifyInstance,
+  routes: OpenApiRoute[],
+  runtimeChecks: readonly SystemReadinessCheck[] = []
+): void {
   registerZodRoute(
     app,
     {
@@ -77,7 +83,8 @@ export function registerSystemRoutes(app: FastifyInstance, routes: OpenApiRoute[
             name: "openapi-export",
             status: "ready",
             source: "api-foundation"
-          }
+          },
+          ...runtimeChecks
         ]
       })
     },

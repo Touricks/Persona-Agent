@@ -11,6 +11,7 @@ import { registerRoleRoutes } from "./routes/roles";
 import { registerSystemRoutes } from "./routes/system";
 import { registerTraceConsoleRoutes } from "./routes/trace-console";
 import { registerWorkspaceRoutes } from "./routes/workspaces";
+import type { SystemReadinessCheck } from "./routes/system";
 import type { SourceImportService } from "./source-import-service";
 import type { TraceConsoleService } from "./trace-console-service";
 
@@ -21,6 +22,7 @@ export interface CreateApiAppOptions {
   roleBindingService?: RoleBindingService;
   sourceImportService?: SourceImportService;
   traceConsoleService?: TraceConsoleService;
+  readinessChecks?: readonly SystemReadinessCheck[];
 }
 
 // Creates the Fastify app without binding a network port.
@@ -31,7 +33,7 @@ export async function createApiApp(options: CreateApiAppOptions = {}): Promise<F
   const routes: OpenApiRoute[] = [];
 
   registerApiErrorHandler(app);
-  registerSystemRoutes(app, routes);
+  registerSystemRoutes(app, routes, options.readinessChecks);
   registerWorkspaceRoutes(app, routes, options.sourceImportService);
   registerRoleRoutes(app, routes, options.roleBindingService);
   registerProfileBuildRoutes(app, routes, options.profileBuildService);

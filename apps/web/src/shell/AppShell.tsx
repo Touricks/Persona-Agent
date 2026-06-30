@@ -8,6 +8,7 @@ import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
 import MenuBookIcon from "@mui/icons-material/MenuBook";
 import ManageSearchIcon from "@mui/icons-material/ManageSearch";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
 import {
   AppBar,
   Box,
@@ -40,6 +41,7 @@ const drawerWidth = 264;
 
 const routeIcons: Record<WorkspaceShellRoute["href"], ReactNode> = {
   "/": <DashboardOutlinedIcon fontSize="small" />,
+  "/import": <UploadFileIcon fontSize="small" />,
   "/roles": <GroupsOutlinedIcon fontSize="small" />,
   "/profile": <ContactPageIcon fontSize="small" />,
   "/chat": <ChatBubbleOutlineOutlinedIcon fontSize="small" />,

@@ -18,6 +18,7 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
 - `src/routes/workspaces.ts`: workspace creation and workspace source import routes with Zod body and path-param parsing.
+- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating the pg-backed `SourceImportRepository`, and selecting the configured `ArtifactStore`.
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
 - `src/trace-console-service.ts`: Trace Console read orchestration over `TraceConsoleRepository` with typed API error mapping.
@@ -26,12 +27,14 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 ## Implemented Business Logic
 
 - Fastify is the Product API framework boundary.
-- System routes expose `/api/system/health` and `/api/system/ready` for foundation readiness without claiming DB/provider workflow completion.
+- System routes expose `/api/system/health` and `/api/system/ready` for foundation readiness plus configured runtime dependency checks.
 - `registerZodRoute` parses route params, query input, and body input with Zod before handlers receive typed values.
 - API errors return typed, redacted JSON envelopes with request ids and optional validation issues.
 - `/openapi.json` exports an OpenAPI 3.1 document for registered routes.
 - `POST /api/workspaces` creates durable workspace rows through `SourceImportRepository`.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
+- `src/server.ts` now injects a real `SourceImportService` for normal dev/runtime API startup instead of leaving workspace routes dependency-empty.
+- Runtime source import uses `DATABASE_URL` or the local Docker Postgres default, and stores source artifacts through `S3ArtifactStore` when S3/MinIO settings are present or `LocalArtifactStore` when `PERSONA_LOCAL_WORKSPACE_DIR` is configured.
 - Parser failures return `SOURCE_IMPORT_PARSE_ERROR` without writing source document rows.
 - `POST /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/roles`, and `PATCH /api/workspaces/:workspaceId/roles/:roleId` manage workspace roles and `target/context/other` profile class policy.
 - `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers` returns source-local speakers and current binding rows.
@@ -55,3 +58,21 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - Current consumers: root `pnpm api:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
 - Current consumers: future web route integration through OpenAPI and direct Fastify app tests.
 - Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, and profile build orchestration.
+
+## Local Import Smoke Test
+
+1. Start durable dependencies: `docker compose up -d postgres redis minio` and initialize the bucket with `docker compose --profile setup up minio-init`.
+2. Apply DB migrations: `npx -y pnpm@9.15.4 db:migrate`.
+3. Start the API: `npx -y pnpm@9.15.4 --filter @persona-memory/api dev`.
+4. Create a workspace:
+   ```sh
+   curl -sS -X POST http://127.0.0.1:8787/api/workspaces \
+     -H 'content-type: application/json' \
+     -d '{"displayName":"Local Import Smoke"}'
+   ```
+5. Import a Feishu text source with the returned workspace id:
+   ```sh
+   curl -sS -X POST http://127.0.0.1:8787/api/workspaces/<workspaceId>/sources \
+     -H 'content-type: application/json' \
+     -d '{"sourceKind":"uploaded_conversation","sourceFormat":"feishu_text","filename":"feishu_input.txt","rawText":"说话人 1 00:01\n你好"}'
+   ```

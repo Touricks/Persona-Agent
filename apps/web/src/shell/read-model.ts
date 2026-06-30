@@ -4,7 +4,7 @@ export type ShellSurfaceStatus = "ready" | "waiting" | "blocked";
 
 export interface WorkspaceShellRoute {
   label: string;
-  href: "/" | "/roles" | "/profile" | "/chat" | "/trace";
+  href: "/" | "/import" | "/roles" | "/profile" | "/chat" | "/trace";
   description: string;
   status: ShellSurfaceStatus;
 }
@@ -43,6 +43,12 @@ const shellRoutes: readonly WorkspaceShellRoute[] = [
     label: "Workspace",
     href: "/",
     description: "Sources, roles, versions, chats, and trace records",
+    status: "ready"
+  },
+  {
+    label: "Import",
+    href: "/import",
+    description: "Upload Feishu text or canonical JSONL sources",
     status: "ready"
   },
   {
