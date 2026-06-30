@@ -5,8 +5,11 @@ import {
   backendOwnedDtoContracts,
   candidateObservationSchema,
   canonicalConversationMessageSchema,
+  confirmSpeakerBindingRequestSchema,
+  confirmSpeakerBindingResponseSchema,
   conversationSourceImportRequestSchema,
   conversationSourceImportResponseSchema,
+  createWorkspaceRoleRequestSchema,
   createWorkspaceRequestSchema,
   createWorkspaceResponseSchema,
   headMovementAuditSchema,
@@ -24,9 +27,13 @@ import {
   profilePatchSignalSchema,
   replyStatusDecisionSchema,
   sourceDocumentSchema,
+  sourceSpeakerListResponseSchema,
   sourceSpeakerSchema,
   speakerRoleBindingSchema,
+  updateWorkspaceRoleRequestSchema,
   workspaceRecordSchema,
+  workspaceRoleListResponseSchema,
+  workspaceRoleResponseSchema,
   workspaceRoleSchema
 } from "./index";
 
@@ -151,6 +158,38 @@ function expectCanonicalDtoSchemasToParse(): void {
   ).toMatchObject({ profileClass: "target" });
 
   expect(
+    createWorkspaceRoleRequestSchema.parse({
+      displayName: "Alice",
+      aliases: ["A"],
+      profileClass: "target"
+    })
+  ).toMatchObject({ profileClass: "target" });
+
+  expect(
+    updateWorkspaceRoleRequestSchema.parse({
+      aliases: ["Alice M."],
+      profileClass: "context"
+    })
+  ).toMatchObject({ profileClass: "context" });
+
+  const workspaceRole = workspaceRoleSchema.parse({
+    id: "role_1",
+    workspaceId: "workspace_1",
+    displayName: "Alice",
+    aliases: ["A"],
+    profileClass: "target",
+    createdAt: now,
+    updatedAt: now
+  });
+
+  expect(workspaceRoleResponseSchema.parse({ role: workspaceRole })).toMatchObject({
+    role: { id: "role_1" }
+  });
+  expect(workspaceRoleListResponseSchema.parse({ roles: [workspaceRole] })).toMatchObject({
+    roles: [{ profileClass: "target" }]
+  });
+
+  expect(
     speakerRoleBindingSchema.parse({
       id: "binding_1",
       workspaceId: "workspace_1",
@@ -163,6 +202,54 @@ function expectCanonicalDtoSchemasToParse(): void {
       updatedAt: now
     })
   ).toMatchObject({ action: "bind_existing" });
+
+  const speakerBinding = speakerRoleBindingSchema.parse({
+    id: "binding_1",
+    workspaceId: "workspace_1",
+    sourceDocumentId: "src_1",
+    sourceSpeakerId: "speaker_1",
+    workspaceRoleId: "role_1",
+    action: "bind_existing",
+    status: "confirmed",
+    confirmedByUser: true,
+    updatedAt: now
+  });
+
+  expect(
+    confirmSpeakerBindingRequestSchema.parse({
+      sourceSpeakerId: "speaker_1",
+      action: "create_new",
+      newRole: {
+        displayName: "Alice",
+        aliases: [],
+        profileClass: "target"
+      }
+    })
+  ).toMatchObject({ action: "create_new" });
+
+  expect(
+    confirmSpeakerBindingResponseSchema.parse({
+      binding: speakerBinding,
+      workspaceRole
+    })
+  ).toMatchObject({ binding: { status: "confirmed" } });
+
+  expect(
+    sourceSpeakerListResponseSchema.parse({
+      sourceSpeakers: [
+        {
+          id: "speaker_1",
+          workspaceId: "workspace_1",
+          sourceDocumentId: "src_1",
+          sourceSpeakerLabel: "Alice",
+          sampleText: "hello",
+          messageCount: 3,
+          createdAt: now
+        }
+      ],
+      bindings: [speakerBinding]
+    })
+  ).toMatchObject({ sourceSpeakers: [{ sourceSpeakerLabel: "Alice" }] });
 
   expect(
     profileBuildScopeSchema.parse({

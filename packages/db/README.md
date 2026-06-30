@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 8 PostgreSQL source import persistence.
+Status: Task 9 PostgreSQL source import, role registry, and speaker binding persistence.
 
 ## Code Files
 
@@ -14,17 +14,21 @@ Status: Task 8 PostgreSQL source import persistence.
 - `src/schema.test.ts`: migration parity, purge coverage, local Postgres migration, comment, index, and representative constraint tests.
 - `src/source-import-repository.ts`: pg-backed repository for workspace creation, source document metadata, source speakers, canonical messages, and import quality reports.
 - `src/source-import-repository.test.ts`: isolated-schema repository integration tests for workspace creation and transactional source import row persistence.
+- `src/role-repository.ts`: pg-backed repository for workspace role creation/list/update and per-source speaker binding confirmation.
+- `src/role-repository.test.ts`: isolated-schema repository tests for role profile class updates and binding actions.
 - `src/index.ts`: public re-export entrypoint.
 
 ## Implemented Business Logic
 
 - PostgreSQL is the durable product truth foundation for workspaces, roles, sources, canonical messages, profile build traces, provider traces, internal evidence tables, persona versions/documents/heads/profile blocks, agents, chat sessions/messages/tool calls/traces, workflow tool calls, trace issues, queue outbox, worker runs, and proactive-message future tables.
 - `pnpm db:migrate` applies SQL migrations through the package-local runner and records applied files in `persona_schema_migrations`.
-- `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation plus source import repository tests.
+- `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation, source import repository, and role repository tests.
 - Workspace purge coverage metadata lists every workspace-scoped table except the `workspaces` purge root.
 - The migration preserves key v10 boundaries: restore moves heads through audit rows, only `conversation_profile_merge` can create persona commits, `queue_outbox` is durable queue handoff, and Redis/BullMQ is not product truth.
 - `SourceImportRepository` creates workspace rows and persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
 - Source import persistence validates workspace existence before insert and maps durable rows through the contracts package schemas.
+- `RoleRepository` manages `workspace_roles` and `speaker_role_bindings`, including role class updates and confirmed source-speaker binding actions.
+- Speaker binding updates the current confirmed row for a source speaker so the source has at most one confirmed binding.
 
 ## Dependencies
 
@@ -34,5 +38,5 @@ Status: Task 8 PostgreSQL source import persistence.
 ## Consumers
 
 - Current consumers: root `pnpm db:migrate`, `pnpm db:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
-- Current consumers: `apps/api` source import service and API integration tests.
+- Current consumers: `apps/api` source import service, role binding service, and API integration tests.
 - Future consumers: `apps/worker`, queue/outbox runtime, profile build workflow, and trace/read-model APIs.

@@ -2,3 +2,4 @@
 export * from "./schema";
 export * from "./purge";
 export * from "./source-import-repository";
+export * from "./role-repository";

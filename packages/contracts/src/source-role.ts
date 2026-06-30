@@ -110,6 +110,26 @@ export const workspaceRoleSchema = strictContractObject({
   updatedAt: isoDateTimeStringSchema
 });
 
+export const createWorkspaceRoleRequestSchema = strictContractObject({
+  displayName: nonEmptyStringSchema,
+  aliases: z.array(nonEmptyStringSchema).optional(),
+  profileClass: roleProfileClassSchema
+});
+
+export const updateWorkspaceRoleRequestSchema = strictContractObject({
+  displayName: nonEmptyStringSchema.optional(),
+  aliases: z.array(nonEmptyStringSchema).optional(),
+  profileClass: roleProfileClassSchema.optional()
+});
+
+export const workspaceRoleResponseSchema = strictContractObject({
+  role: workspaceRoleSchema
+});
+
+export const workspaceRoleListResponseSchema = strictContractObject({
+  roles: z.array(workspaceRoleSchema)
+});
+
 export const speakerRoleBindingSchema = strictContractObject({
   id: idStringSchema,
   workspaceId: idStringSchema,
@@ -120,6 +140,23 @@ export const speakerRoleBindingSchema = strictContractObject({
   status: z.enum(["suggested", "confirmed", "rejected"]),
   confirmedByUser: z.boolean(),
   updatedAt: isoDateTimeStringSchema
+});
+
+export const confirmSpeakerBindingRequestSchema = strictContractObject({
+  sourceSpeakerId: idStringSchema,
+  action: z.enum(["bind_existing", "create_new", "unknown", "ignore"]),
+  workspaceRoleId: idStringSchema.optional(),
+  newRole: createWorkspaceRoleRequestSchema.optional()
+});
+
+export const confirmSpeakerBindingResponseSchema = strictContractObject({
+  binding: speakerRoleBindingSchema,
+  workspaceRole: workspaceRoleSchema.optional()
+});
+
+export const sourceSpeakerListResponseSchema = strictContractObject({
+  sourceSpeakers: z.array(sourceSpeakerSchema),
+  bindings: z.array(speakerRoleBindingSchema)
 });
 
 export type SourceFormat = z.infer<typeof sourceFormatSchema>;
@@ -134,4 +171,11 @@ export type CanonicalConversationMessage = z.infer<typeof canonicalConversationM
 export type ImportQualityReport = z.infer<typeof importQualityReportSchema>;
 export type ConversationSourceImportResponse = z.infer<typeof conversationSourceImportResponseSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
+export type CreateWorkspaceRoleRequest = z.infer<typeof createWorkspaceRoleRequestSchema>;
+export type UpdateWorkspaceRoleRequest = z.infer<typeof updateWorkspaceRoleRequestSchema>;
+export type WorkspaceRoleResponse = z.infer<typeof workspaceRoleResponseSchema>;
+export type WorkspaceRoleListResponse = z.infer<typeof workspaceRoleListResponseSchema>;
 export type SpeakerRoleBinding = z.infer<typeof speakerRoleBindingSchema>;
+export type ConfirmSpeakerBindingRequest = z.infer<typeof confirmSpeakerBindingRequestSchema>;
+export type ConfirmSpeakerBindingResponse = z.infer<typeof confirmSpeakerBindingResponseSchema>;
+export type SourceSpeakerListResponse = z.infer<typeof sourceSpeakerListResponseSchema>;

@@ -1,14 +1,16 @@
 # apps/api
 
-Status: Task 8 Fastify Product API with workspace/source import routes.
+Status: Task 9 Fastify Product API with workspace, source import, role registry, and speaker binding routes.
 
 ## Code Files
 
-- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, and no `/test` route.
-- `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, and OpenAPI export without binding a port.
+- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace/source import, role registry, and speaker binding routes.
+- `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, and OpenAPI export without binding a port.
 - `src/errors.ts`: typed API error classes, validation mapping, redaction, and Fastify error handler registration.
 - `src/index.ts`: public re-export entrypoint for API foundation modules.
 - `src/openapi.ts`: OpenAPI 3.1 document builder from route metadata.
+- `src/role-binding-service.ts`: role registry and speaker binding orchestration over `RoleRepository`.
+- `src/routes/roles.ts`: workspace role create/list/update routes plus source speaker list and binding confirmation routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/workspaces.ts`: workspace creation and workspace source import routes with Zod body and path-param parsing.
 - `src/server.ts`: network server entrypoint for local API process startup.
@@ -25,6 +27,9 @@ Status: Task 8 Fastify Product API with workspace/source import routes.
 - `POST /api/workspaces` creates durable workspace rows through `SourceImportRepository`.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
 - Parser failures return `SOURCE_IMPORT_PARSE_ERROR` without writing source document rows.
+- `POST /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/roles`, and `PATCH /api/workspaces/:workspaceId/roles/:roleId` manage workspace roles and `target/context/other` profile class policy.
+- `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers` returns source-local speakers and current binding rows.
+- `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` confirms `bind_existing`, `create_new`, `unknown`, or `ignore` source-level binding actions.
 - The API foundation does not implement auth/session guards yet because local `AUTH_SECRET` is not configured.
 
 ## Dependencies

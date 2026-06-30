@@ -1,6 +1,6 @@
 // OpenAPI document builder for registered Fastify Product API routes.
 export interface OpenApiRoute {
-  method: "get" | "post";
+  method: "get" | "patch" | "post";
   url: string;
   operationId: string;
   summary: string;

@@ -8,9 +8,10 @@ import { fileURLToPath } from "node:url";
 import { Client, Pool } from "pg";
 import { expect, test } from "vitest";
 import { LocalArtifactStore } from "@persona-memory/object-store";
-import { SourceImportRepository } from "@persona-memory/db";
+import { RoleRepository, SourceImportRepository } from "@persona-memory/db";
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
+import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
 
 interface SourceImportApiFixture {
@@ -18,6 +19,7 @@ interface SourceImportApiFixture {
   pool: Pool;
   bootstrapClient: Client;
   repository: SourceImportRepository;
+  roleRepository: RoleRepository;
   artifactStore: LocalArtifactStore;
   artifactRoot: string;
   testSchema: string;
@@ -49,12 +51,14 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
 
   const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
   const repository = new SourceImportRepository(pool);
+  const roleRepository = new RoleRepository(pool);
   const artifactRoot = await mkdtemp(join(tmpdir(), "persona-api-artifacts-"));
   const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
   const sourceImportService = new SourceImportService({ repository, artifactStore });
-  const app = await createApiApp({ sourceImportService });
+  const roleBindingService = new RoleBindingService({ roleRepository });
+  const app = await createApiApp({ sourceImportService, roleBindingService });
 
-  return { app, pool, bootstrapClient, repository, artifactStore, artifactRoot, testSchema };
+  return { app, pool, bootstrapClient, repository, roleRepository, artifactStore, artifactRoot, testSchema };
 }
 
 // Creates and cleans up a source-import-capable API fixture around an assertion.
@@ -138,6 +142,8 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/system/health");
     expect(Object.keys(document.paths)).toContain("/api/workspaces");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/roles");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
     expect(Object.keys(document.paths)).not.toContain("/test");
   });
 });
@@ -235,6 +241,144 @@ test("source import route rejects malformed canonical JSONL without source rows"
   });
 });
 
+test("role registry routes create list and update workspace roles", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Role Route Workspace");
+    const createResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/roles`,
+      payload: {
+        displayName: "Candidate",
+        aliases: ["Speaker 1"],
+        profileClass: "target"
+      }
+    });
+    const createBody = createResponse.json() as { role: { id: string; profileClass: string } };
+
+    const listResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/roles`
+    });
+    const listBody = listResponse.json() as { roles: Array<{ id: string; displayName: string }> };
+
+    const updateResponse = await fixture.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}/roles/${createBody.role.id}`,
+      payload: {
+        aliases: ["Candidate", "Speaker 1"],
+        profileClass: "context"
+      }
+    });
+    const updateBody = updateResponse.json() as { role: { id: string; aliases: string[]; profileClass: string } };
+    const storedRoles = await fixture.roleRepository.listWorkspaceRoles(workspaceId);
+
+    expect(createResponse.statusCode).toBe(201);
+    expect(createBody.role.profileClass).toBe("target");
+    expect(listResponse.statusCode).toBe(200);
+    expect(listBody.roles.map((role) => role.id)).toContain(createBody.role.id);
+    expect(updateResponse.statusCode).toBe(200);
+    expect(updateBody.role).toMatchObject({
+      id: createBody.role.id,
+      aliases: ["Candidate", "Speaker 1"],
+      profileClass: "context"
+    });
+    expect(storedRoles).toContainEqual(expect.objectContaining({ id: createBody.role.id, profileClass: "context" }));
+  });
+});
+
+test("speaker binding routes confirm existing create-new unknown and ignore actions", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Binding Route Workspace");
+    const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
+    const speakersResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`
+    });
+    const speakersBody = speakersResponse.json() as {
+      sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string }>;
+      bindings: unknown[];
+    };
+    const speakerA = findApiSpeaker(speakersBody.sourceSpeakers, "Speaker A");
+    const speakerB = findApiSpeaker(speakersBody.sourceSpeakers, "Speaker B");
+    const speakerC = findApiSpeaker(speakersBody.sourceSpeakers, "Speaker C");
+    const roleResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/roles`,
+      payload: {
+        displayName: "Existing Role",
+        aliases: [],
+        profileClass: "target"
+      }
+    });
+    const roleBody = roleResponse.json() as { role: { id: string } };
+
+    const existingResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
+      payload: {
+        sourceSpeakerId: speakerA.id,
+        action: "bind_existing",
+        workspaceRoleId: roleBody.role.id
+      }
+    });
+    const existingBody = existingResponse.json() as { binding: { id: string; workspaceRoleId: string; action: string } };
+    const unknownResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
+      payload: {
+        sourceSpeakerId: speakerA.id,
+        action: "unknown"
+      }
+    });
+    const unknownBody = unknownResponse.json() as { binding: { id: string; action: string; workspaceRoleId?: string } };
+    const createNewResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
+      payload: {
+        sourceSpeakerId: speakerB.id,
+        action: "create_new",
+        newRole: {
+          displayName: "Created Role",
+          aliases: ["Speaker B"],
+          profileClass: "context"
+        }
+      }
+    });
+    const createNewBody = createNewResponse.json() as {
+      binding: { action: string; workspaceRoleId: string };
+      workspaceRole: { id: string; profileClass: string };
+    };
+    const ignoreResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
+      payload: {
+        sourceSpeakerId: speakerC.id,
+        action: "ignore"
+      }
+    });
+    const finalSpeakersResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`
+    });
+    const finalSpeakersBody = finalSpeakersResponse.json() as {
+      bindings: Array<{ action: string; status: string; workspaceRoleId?: string }>;
+    };
+
+    expect(speakersResponse.statusCode).toBe(200);
+    expect(speakersBody.bindings).toHaveLength(0);
+    expect(existingResponse.statusCode).toBe(201);
+    expect(existingBody.binding).toMatchObject({ action: "bind_existing", workspaceRoleId: roleBody.role.id });
+    expect(unknownResponse.statusCode).toBe(201);
+    expect(unknownBody.binding).toMatchObject({ id: existingBody.binding.id, action: "unknown" });
+    expect(unknownBody.binding.workspaceRoleId).toBeUndefined();
+    expect(createNewResponse.statusCode).toBe(201);
+    expect(createNewBody.workspaceRole).toMatchObject({ profileClass: "context" });
+    expect(createNewBody.binding).toMatchObject({ action: "create_new", workspaceRoleId: createNewBody.workspaceRole.id });
+    expect(ignoreResponse.statusCode).toBe(201);
+    expect(finalSpeakersBody.bindings.filter((binding) => binding.status === "confirmed")).toHaveLength(3);
+  });
+});
+
 test("API error redaction removes secret-bearing connection details", () => {
   const redacted = redactApiErrorMessage(
     "DATABASE_URL=postgres://user:password@localhost/db TEXT_API_KEY=secret REDIS_URL=redis://:secret@localhost:6380"
@@ -259,4 +403,52 @@ function storageKeyFromLocalUri(storageUri: string): string {
 async function countAllSourceDocuments(pool: Pool): Promise<number> {
   const result = await pool.query<{ count: number }>("SELECT count(*)::int AS count FROM source_documents");
   return result.rows[0]?.count ?? 0;
+}
+
+// Creates a workspace through the public API and returns its id.
+async function createWorkspaceViaApi(fixture: SourceImportApiFixture, displayName: string): Promise<string> {
+  const response = await fixture.app.inject({
+    method: "POST",
+    url: "/api/workspaces",
+    payload: { displayName }
+  });
+  const body = response.json() as { workspace: { id: string } };
+
+  expect(response.statusCode).toBe(201);
+  return body.workspace.id;
+}
+
+// Imports a compact canonical JSONL source and returns the source document id.
+async function importCanonicalSourceViaApi(fixture: SourceImportApiFixture, workspaceId: string): Promise<string> {
+  const response = await fixture.app.inject({
+    method: "POST",
+    url: `/api/workspaces/${workspaceId}/sources`,
+    payload: {
+      sourceKind: "uploaded_conversation",
+      sourceFormat: "canonical_jsonl",
+      filename: "binding.jsonl",
+      rawText: [
+        JSON.stringify({ sourceMessageId: "m1", sourceSpeakerLabel: "Speaker A", text: "A sample" }),
+        JSON.stringify({ sourceMessageId: "m2", sourceSpeakerLabel: "Speaker B", text: "B sample" }),
+        JSON.stringify({ sourceMessageId: "m3", sourceSpeakerLabel: "Speaker C", text: "C sample" })
+      ].join("\n")
+    }
+  });
+  const body = response.json() as { sourceDocument: { id: string } };
+
+  expect(response.statusCode).toBe(201);
+  return body.sourceDocument.id;
+}
+
+// Finds an API source speaker by label for deterministic binding tests.
+function findApiSpeaker(
+  sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string }>,
+  sourceSpeakerLabel: string
+): { id: string; sourceSpeakerLabel: string } {
+  const speaker = sourceSpeakers.find((item) => item.sourceSpeakerLabel === sourceSpeakerLabel);
+  if (speaker === undefined) {
+    throw new Error(`Missing source speaker '${sourceSpeakerLabel}'.`);
+  }
+
+  return speaker;
 }

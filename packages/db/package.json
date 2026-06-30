@@ -6,10 +6,11 @@
   "scripts": {
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:check": "tsx scripts/check.ts && vitest run src/schema.test.ts src/source-import-repository.test.ts"
+    "db:check": "tsx scripts/check.ts && vitest run src/schema.test.ts src/source-import-repository.test.ts src/role-repository.test.ts"
   },
   "exports": {
     ".": "./src/index.ts",
+    "./role-repository": "./src/role-repository.ts",
     "./purge": "./src/purge.ts",
     "./schema": "./src/schema.ts",
     "./source-import-repository": "./src/source-import-repository.ts"

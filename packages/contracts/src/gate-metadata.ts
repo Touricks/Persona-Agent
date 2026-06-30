@@ -202,6 +202,38 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "CreateWorkspaceRoleRequest",
+    topLevelFields: ["displayName", "aliases", "profileClass"],
+    fieldOwnership: {
+      displayName: "user_action",
+      aliases: "user_action",
+      profileClass: "user_action"
+    }
+  },
+  {
+    dtoName: "UpdateWorkspaceRoleRequest",
+    topLevelFields: ["displayName", "aliases", "profileClass"],
+    fieldOwnership: {
+      displayName: "user_action",
+      aliases: "user_action",
+      profileClass: "user_action"
+    }
+  },
+  {
+    dtoName: "WorkspaceRoleResponse",
+    topLevelFields: ["role"],
+    fieldOwnership: {
+      role: "db"
+    }
+  },
+  {
+    dtoName: "WorkspaceRoleListResponse",
+    topLevelFields: ["roles"],
+    fieldOwnership: {
+      roles: "db"
+    }
+  },
+  {
     dtoName: "SpeakerRoleBinding",
     topLevelFields: [
       "id",
@@ -224,6 +256,32 @@ export const backendOwnedDtoContracts = [
       status: "user_action",
       confirmedByUser: "user_action",
       updatedAt: "db"
+    }
+  },
+  {
+    dtoName: "ConfirmSpeakerBindingRequest",
+    topLevelFields: ["sourceSpeakerId", "action", "workspaceRoleId", "newRole"],
+    fieldOwnership: {
+      sourceSpeakerId: "user_action",
+      action: "user_action",
+      workspaceRoleId: "user_action",
+      newRole: "user_action"
+    }
+  },
+  {
+    dtoName: "ConfirmSpeakerBindingResponse",
+    topLevelFields: ["binding", "workspaceRole"],
+    fieldOwnership: {
+      binding: "db",
+      workspaceRole: "db"
+    }
+  },
+  {
+    dtoName: "SourceSpeakerListResponse",
+    topLevelFields: ["sourceSpeakers", "bindings"],
+    fieldOwnership: {
+      sourceSpeakers: "db",
+      bindings: "db"
     }
   },
   {
