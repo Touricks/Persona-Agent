@@ -18,6 +18,7 @@
     "persona-core:check": "pnpm --filter @persona-memory/persona-core persona-core:check",
     "dev:web": "pnpm --filter @persona-memory/web dev",
     "object-store:check": "pnpm --filter @persona-memory/object-store object-store:check",
+    "provider-surface:check": "pnpm --filter @persona-memory/provider-surface provider-surface:check",
     "worker:check": "pnpm --filter @persona-memory/worker worker:check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
