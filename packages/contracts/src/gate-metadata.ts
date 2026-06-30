@@ -485,6 +485,40 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "SavePersonaVersionRequest",
+    topLevelFields: [
+      "workspaceId",
+      "profileBuildRunId",
+      "targetRoleId",
+      "documentVersion",
+      "personaDocument",
+      "sourceManifest",
+      "profileChangeSummary"
+    ],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      profileBuildRunId: "orchestrator",
+      targetRoleId: "orchestrator",
+      documentVersion: "policy",
+      personaDocument: "merger",
+      sourceManifest: "orchestrator",
+      profileChangeSummary: "merger"
+    }
+  },
+  {
+    dtoName: "SavePersonaVersionResult",
+    topLevelFields: ["status", "run", "commit", "document", "head", "headMovementAuditId", "documentHash"],
+    fieldOwnership: {
+      status: "orchestrator",
+      run: "db",
+      commit: "db",
+      document: "db",
+      head: "db",
+      headMovementAuditId: "db",
+      documentHash: "validator"
+    }
+  },
+  {
     dtoName: "PersonaDocument",
     topLevelFields: [
       "workspaceId",

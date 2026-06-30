@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 12 PostgreSQL source import, role registry, speaker binding, profile build persistence, and extraction trace persistence.
+Status: Task 13 PostgreSQL source import, role registry, speaker binding, profile build persistence, extraction trace persistence, and PersonaDocument version save.
 
 ## Code Files
 
@@ -16,8 +16,8 @@ Status: Task 12 PostgreSQL source import, role registry, speaker binding, profil
 - `src/source-import-repository.test.ts`: isolated-schema repository integration tests for workspace creation and transactional source import row persistence.
 - `src/role-repository.ts`: pg-backed repository for workspace role creation/list/update and per-source speaker binding confirmation.
 - `src/role-repository.test.ts`: isolated-schema repository tests for role profile class updates and binding actions.
-- `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, and provider trace/step/toolcall recording.
-- `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction input preparation, parsed extraction trace recording, and rejected extraction trace recording.
+- `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, provider trace/step/toolcall recording, and PersonaDocument version save transactions.
+- `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction trace behavior, changed version save, duplicate no-delta save, and invalid-role rollback.
 - `src/index.ts`: public re-export entrypoint.
 
 ## Implemented Business Logic
@@ -36,6 +36,7 @@ Status: Task 12 PostgreSQL source import, role registry, speaker binding, profil
 - Worker skeleton start marks runs `running` and upserts deterministic `profile_build_steps` plus `workflow_tool_calls` rows without writing provider traces or profile memory.
 - Extraction preparation reads running build runs, selected canonical messages, speaker bindings, and target role context for the provider-backed extraction tool.
 - Extraction trace recording writes `provider_traces`, the `extract_profile_patch` step, and the matching workflow toolcall without writing `evidence_refs`, `observation_records`, `persona_documents`, `persona_version_commits`, or `persona_heads`.
+- Persona version save validates target-role ownership, hashes PersonaDocument content, creates commit/document/profile block/head/audit rows in one transaction for changed documents, and completes duplicate document hashes as `completed_no_delta` without creating a new commit.
 
 ## Dependencies
 

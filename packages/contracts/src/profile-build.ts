@@ -6,6 +6,8 @@ import {
   profileSectionSchema,
   strictContractObject
 } from "./core";
+import { personaDocumentSchema } from "./persona-document";
+import { personaHeadSchema, personaVersionCommitSchema } from "./version";
 
 export const profileBuildScopeSchema = strictContractObject({
   workspaceId: idStringSchema,
@@ -166,6 +168,28 @@ export const profileMergePatchSchema = strictContractObject({
   createdAt: isoDateTimeStringSchema
 });
 
+export const savePersonaVersionRequestSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  profileBuildRunId: idStringSchema,
+  targetRoleId: idStringSchema,
+  documentVersion: z.string().min(1),
+  personaDocument: personaDocumentSchema,
+  sourceManifest: z.record(z.string(), z.unknown()),
+  profileChangeSummary: z.record(z.string(), z.unknown())
+});
+
+export const savePersonaVersionStatusSchema = z.enum(["completed", "completed_no_delta"]);
+
+export const savePersonaVersionResultSchema = strictContractObject({
+  status: savePersonaVersionStatusSchema,
+  run: profileBuildRunSchema,
+  commit: personaVersionCommitSchema.optional(),
+  document: personaDocumentSchema.optional(),
+  head: personaHeadSchema.optional(),
+  headMovementAuditId: idStringSchema.optional(),
+  documentHash: z.string().min(1).optional()
+});
+
 export type ProfileBuildScope = z.infer<typeof profileBuildScopeSchema>;
 export type ProfileBuildRunStatus = z.infer<typeof profileBuildRunStatusSchema>;
 export type ProfileBuildStepStatus = z.infer<typeof profileBuildStepStatusSchema>;
@@ -184,3 +208,6 @@ export type ProfileExtractionSignalSet = z.infer<typeof profileExtractionSignalS
 export type ProviderTraceParseStatus = z.infer<typeof providerTraceParseStatusSchema>;
 export type ProviderTrace = z.infer<typeof providerTraceSchema>;
 export type ProfileMergePatch = z.infer<typeof profileMergePatchSchema>;
+export type SavePersonaVersionRequest = z.infer<typeof savePersonaVersionRequestSchema>;
+export type SavePersonaVersionStatus = z.infer<typeof savePersonaVersionStatusSchema>;
+export type SavePersonaVersionResult = z.infer<typeof savePersonaVersionResultSchema>;

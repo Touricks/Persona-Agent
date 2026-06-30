@@ -280,6 +280,170 @@ async function expectRejectedExtractionTraceWritesNoMemory(): Promise<void> {
   expect(noMemoryWrites.evidenceRefs).toBe(0);
 }
 
+// Verifies a changed PersonaDocument creates commit, document, blocks, head, audit, and completed run state.
+async function expectSavePersonaVersionCreatesCommitDocumentAndHead(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const document = validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_save_1", scope.contextRoleId);
+  const result = await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: "persona-document.v1",
+    personaDocument: document,
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+  const counts = await countVersionRows(scope.workspaceId, scope.targetRoleId, started.run.id);
+
+  expect(result.status).toBe("completed");
+  expect(result.commit).toMatchObject({ id: "commit_save_1", commitNumber: 1, trigger: "conversation_profile_merge" });
+  expect(result.document).toMatchObject({ personaCommitId: "commit_save_1" });
+  expect(result.head).toMatchObject({ activeCommitId: "commit_save_1" });
+  expect(result.headMovementAuditId).toMatch(/^head_audit_/);
+  expect(result.run.status).toBe("completed");
+  expect(counts).toMatchObject({ commits: 1, documents: 1, heads: 1, audits: 1, profileBlocks: 5 });
+}
+
+// Verifies duplicate document content does not create a second commit.
+async function expectSavePersonaVersionDuplicateHashCompletesNoDelta(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const firstRun = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: firstRun.run.id });
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: firstRun.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: "persona-document.v1",
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_duplicate_1", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: firstRun.run.id },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+
+  const secondRun = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: secondRun.run.id });
+  const duplicate = await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: secondRun.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: "persona-document.v1",
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_duplicate_2", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: secondRun.run.id },
+    profileChangeSummary: { changedSections: [] }
+  });
+  const counts = await countVersionRows(scope.workspaceId, scope.targetRoleId, secondRun.run.id);
+
+  expect(duplicate.status).toBe("completed_no_delta");
+  expect(duplicate.commit?.id).toBe("commit_duplicate_1");
+  expect(duplicate.run.status).toBe("completed_no_delta");
+  expect(counts.commits).toBe(1);
+  expect(counts.documents).toBe(1);
+}
+
+// Verifies invalid target role saves roll back without moving heads.
+async function expectSavePersonaVersionRejectsContextRoleWithoutPartialRows(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [scope.otherRoleId],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+
+  await expect(
+    profileBuildRepository.savePersonaVersion({
+      workspaceId: scope.workspaceId,
+      profileBuildRunId: started.run.id,
+      targetRoleId: scope.contextRoleId,
+      documentVersion: "persona-document.v1",
+      personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.contextRoleId, "commit_invalid_1", scope.targetRoleId),
+      sourceManifest: { profileBuildRunId: started.run.id },
+      profileChangeSummary: { changedSections: ["role_profile"] }
+    })
+  ).rejects.toMatchObject({ code: "ROLE_CLASS_MISMATCH" } satisfies Partial<ProfileBuildRepositoryError>);
+
+  const counts = await countVersionRows(scope.workspaceId, scope.contextRoleId, started.run.id);
+  expect(counts).toMatchObject({ commits: 0, documents: 0, heads: 0, audits: 0, profileBlocks: 0 });
+}
+
+// Counts version-save rows for one target role.
+async function countVersionRows(
+  workspaceId: string,
+  targetRoleId: string,
+  profileBuildRunId: string
+): Promise<{ commits: number; documents: number; heads: number; audits: number; profileBlocks: number; saveToolCalls: number }> {
+  const [commits, documents, heads, audits, profileBlocks, saveToolCalls] = await Promise.all([
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_version_commits WHERE workspace_id = $1 AND target_role_id = $2", [
+      workspaceId,
+      targetRoleId
+    ]),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_documents WHERE workspace_id = $1 AND target_role_id = $2", [
+      workspaceId,
+      targetRoleId
+    ]),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_heads WHERE workspace_id = $1 AND target_role_id = $2", [
+      workspaceId,
+      targetRoleId
+    ]),
+    pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM persona_head_move_audits WHERE workspace_id = $1 AND target_role_id = $2",
+      [workspaceId, targetRoleId]
+    ),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_profile_blocks WHERE workspace_id = $1 AND target_role_id = $2", [
+      workspaceId,
+      targetRoleId
+    ]),
+    pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM workflow_tool_calls WHERE profile_build_run_id = $1 AND tool_name = 'save_persona_version'",
+      [profileBuildRunId]
+    )
+  ]);
+
+  return {
+    commits: commits.rows[0]?.count ?? 0,
+    documents: documents.rows[0]?.count ?? 0,
+    heads: heads.rows[0]?.count ?? 0,
+    audits: audits.rows[0]?.count ?? 0,
+    profileBlocks: profileBlocks.rows[0]?.count ?? 0,
+    saveToolCalls: saveToolCalls.rows[0]?.count ?? 0
+  };
+}
+
 // Counts product-memory rows that Task 12 must not create.
 async function countProductMemoryRows(profileBuildRunId: string): Promise<{
   evidenceRefs: number;
@@ -421,6 +585,54 @@ async function createImportedSource(workspaceId: string): ReturnType<SourceImpor
   });
 }
 
+// Builds a valid PersonaDocument fixture for version-save tests.
+function validPersonaDocumentFor(workspaceId: string, targetRoleId: string, commitId: string, contextRoleId: string) {
+  const fact = { factId: "fact_1", statement: "Target prefers practical answers.", sourceSummary: "merged source" };
+  const pattern = { patternId: "pattern_1", summary: "Keeps responses concise.", examples: ["A sample"], limits: ["Do not overstate"] };
+
+  return {
+    workspaceId,
+    targetRoleId,
+    personaCommitId: commitId,
+    roleProfile: {
+      summary: "Practical and concise.",
+      identityFacts: [fact],
+      valuesAndMotivations: [pattern],
+      preferencesAndBoundaries: [pattern]
+    },
+    dialogueStyleProfile: {
+      summary: "Direct.",
+      tonePatterns: [pattern],
+      expressionPatterns: [pattern],
+      repairAndBoundaryPatterns: [pattern]
+    },
+    decisionActionProfile: {
+      summary: "Evidence-oriented.",
+      goalPatterns: [pattern],
+      tradeoffPatterns: [pattern],
+      riskAndEvidencePatterns: [pattern]
+    },
+    relationshipMemories: [
+      {
+        counterpartRoleId: contextRoleId,
+        summary: "Coordinates with context role.",
+        knownFactsAboutCounterpart: [fact],
+        interactionPatterns: [pattern],
+        relationshipBoundaries: [pattern]
+      }
+    ],
+    topicMemories: [
+      {
+        topicKey: "planning",
+        normalizedTopic: "Planning",
+        summary: "Cares about concrete plans.",
+        stanceOrPreference: [pattern],
+        ongoingThreads: [pattern]
+      }
+    ]
+  };
+}
+
 // Finds a source speaker id by source-local label.
 function findSpeakerId(sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string }>, label: string): string {
   const speaker = sourceSpeakers.find((item) => item.sourceSpeakerLabel === label);
@@ -437,3 +649,6 @@ test("marks profile build started idempotently", expectMarkStartedIsIdempotent);
 test("prepares extraction input from running build context", expectPrepareExtractionInputReadsCanonicalContext);
 test("records parsed extraction provider trace without product memory writes", expectRecordExtractionTraceWritesTraceOnly);
 test("records rejected extraction provider trace without product memory writes", expectRejectedExtractionTraceWritesNoMemory);
+test("saves changed PersonaDocument version transactionally", expectSavePersonaVersionCreatesCommitDocumentAndHead);
+test("completes no-delta for duplicate PersonaDocument hashes", expectSavePersonaVersionDuplicateHashCompletesNoDelta);
+test("rejects context-role PersonaDocument save without partial rows", expectSavePersonaVersionRejectsContextRoleWithoutPartialRows);

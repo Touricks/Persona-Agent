@@ -5,12 +5,18 @@ import {
   profileBuildRunSchema,
   profileBuildStepSchema,
   providerTraceSchema,
+  savePersonaVersionResultSchema,
   startProfileBuildResponseSchema,
   workflowToolCallSchema,
+  type PersonaDocument,
+  type PersonaHead,
+  type PersonaVersionCommit,
   type ProfileBuildRun,
   type ProfileBuildStep,
   type ProviderTrace,
   type ProviderTraceParseStatus,
+  type SavePersonaVersionRequest,
+  type SavePersonaVersionResult,
   type StartProfileBuildRequest,
   type StartProfileBuildResponse,
   type WorkflowToolCall,
@@ -24,7 +30,8 @@ export type ProfileBuildRepositoryErrorCode =
   | "SPEAKER_BINDING_INCOMPLETE"
   | "ROLE_CLASS_MISMATCH"
   | "PROFILE_BUILD_RUN_NOT_FOUND"
-  | "PROFILE_BUILD_RUN_NOT_READY";
+  | "PROFILE_BUILD_RUN_NOT_READY"
+  | "DOCUMENT_SCOPE_MISMATCH";
 
 export interface StartProfileBuildInput extends StartProfileBuildRequest {
   workspaceId: string;
@@ -166,6 +173,36 @@ interface ProviderTraceRow {
   createdAt: Date;
 }
 
+interface PersonaVersionCommitRow {
+  id: string;
+  workspaceId: string;
+  targetRoleId: string;
+  commitNumber: number;
+  parentCommitId: string | null;
+  trigger: "conversation_profile_merge";
+  sourceManifestHash: string;
+  profileDocumentHash: string;
+  createdAt: Date;
+}
+
+interface PersonaDocumentRow {
+  workspaceId: string;
+  targetRoleId: string;
+  personaCommitId: string;
+  roleProfile: unknown;
+  dialogueStyleProfile: unknown;
+  decisionActionProfile: unknown;
+  relationshipMemories: unknown;
+  topicMemories: unknown;
+}
+
+interface PersonaHeadRow {
+  workspaceId: string;
+  targetRoleId: string;
+  activeCommitId: string | null;
+  updatedAt: Date;
+}
+
 interface ProfileBuildOutboxRow {
   id: string;
   queueName: "profile-build";
@@ -291,6 +328,74 @@ export class ProfileBuildRepository {
       await client.query("COMMIT");
 
       return { providerTrace, step, workflowToolCall };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Saves a merged PersonaDocument version and moves the active head transactionally.
+  async savePersonaVersion(input: SavePersonaVersionRequest): Promise<SavePersonaVersionResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, { workspaceId: input.workspaceId, profileBuildRunId: input.profileBuildRunId });
+      await assertRoleClass(client, input.workspaceId, [input.targetRoleId], "target");
+      assertPersonaDocumentScope(input);
+      const documentHash = buildPersonaDocumentHash(input.personaDocument);
+      const existing = await findExistingVersionByHash(client, input.workspaceId, input.targetRoleId, documentHash);
+      if (existing !== undefined) {
+        const updatedRun = await updateProfileBuildRunFinalStatus(client, run, "completed_no_delta", {
+          targetRoleId: input.targetRoleId,
+          documentHash,
+          reason: "duplicate_document_hash"
+        });
+        await upsertVersionSaveTrace(client, updatedRun, "skipped", {
+          targetRoleId: input.targetRoleId,
+          documentHash,
+          reason: "duplicate_document_hash"
+        });
+        await client.query("COMMIT");
+
+        return savePersonaVersionResultSchema.parse({
+          status: "completed_no_delta",
+          run: updatedRun,
+          commit: existing.commit,
+          document: existing.document,
+          ...(existing.head === undefined ? {} : { head: existing.head }),
+          documentHash
+        });
+      }
+
+      const parentHead = await getPersonaHead(client, input.workspaceId, input.targetRoleId);
+      const commit = await insertPersonaVersionCommit(client, input, documentHash, parentHead?.activeCommitId);
+      const document = await insertPersonaDocument(client, input, documentHash);
+      await insertPersonaProfileBlocks(client, input.personaDocument, documentHash);
+      const head = await upsertPersonaHead(client, input.workspaceId, input.targetRoleId, input.personaDocument.personaCommitId);
+      const auditId = await insertHeadMovementAudit(client, input, parentHead?.activeCommitId);
+      const updatedRun = await updateProfileBuildRunFinalStatus(client, run, "completed", {
+        targetRoleId: input.targetRoleId,
+        commitId: commit.id,
+        documentHash
+      });
+      await upsertVersionSaveTrace(client, updatedRun, "succeeded", {
+        targetRoleId: input.targetRoleId,
+        commitId: commit.id,
+        documentHash
+      });
+      await client.query("COMMIT");
+
+      return savePersonaVersionResultSchema.parse({
+        status: "completed",
+        run: updatedRun,
+        commit,
+        document,
+        head,
+        headMovementAuditId: auditId,
+        documentHash
+      });
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -611,6 +716,338 @@ function mapProviderParseStatusToStepStatus(parseStatus: ProviderTraceParseStatu
   }
 
   return "failed";
+}
+
+// Validates that the merged document belongs to the requested save scope.
+function assertPersonaDocumentScope(input: SavePersonaVersionRequest): void {
+  if (
+    input.personaDocument.workspaceId !== input.workspaceId ||
+    input.personaDocument.targetRoleId !== input.targetRoleId ||
+    input.personaDocument.personaCommitId.length === 0
+  ) {
+    throw new ProfileBuildRepositoryError("DOCUMENT_SCOPE_MISMATCH", "PersonaDocument scope does not match the version save request.");
+  }
+}
+
+// Builds a deterministic document hash that excludes volatile commit ids and timestamps.
+function buildPersonaDocumentHash(document: PersonaDocument): string {
+  return createHash("sha256")
+    .update(
+      stableStringify({
+        workspaceId: document.workspaceId,
+        targetRoleId: document.targetRoleId,
+        roleProfile: document.roleProfile,
+        dialogueStyleProfile: document.dialogueStyleProfile,
+        decisionActionProfile: document.decisionActionProfile,
+        relationshipMemories: document.relationshipMemories,
+        topicMemories: document.topicMemories
+      })
+    )
+    .digest("hex");
+}
+
+// Finds an existing version for the same target and document content hash.
+async function findExistingVersionByHash(
+  client: PoolClient,
+  workspaceId: string,
+  targetRoleId: string,
+  documentHash: string
+): Promise<{ commit: PersonaVersionCommit; document: PersonaDocument; head?: PersonaHead } | undefined> {
+  const commitResult = await client.query<PersonaVersionCommitRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       target_role_id AS "targetRoleId",
+       commit_number AS "commitNumber",
+       parent_commit_id AS "parentCommitId",
+       trigger,
+       source_manifest_hash AS "sourceManifestHash",
+       profile_document_hash AS "profileDocumentHash",
+       created_at AS "createdAt"
+     FROM persona_version_commits
+     WHERE workspace_id = $1 AND target_role_id = $2 AND profile_document_hash = $3`,
+    [workspaceId, targetRoleId, documentHash]
+  );
+  const commitRow = commitResult.rows[0];
+  if (commitRow === undefined) {
+    return undefined;
+  }
+
+  const document = await getPersonaDocumentByCommit(client, workspaceId, targetRoleId, commitRow.id);
+  const head = await getPersonaHead(client, workspaceId, targetRoleId);
+  const result = {
+    commit: mapPersonaVersionCommitRow(commitRow),
+    document
+  };
+
+  return head === undefined ? result : { ...result, head };
+}
+
+// Inserts immutable commit metadata for a changed PersonaDocument.
+async function insertPersonaVersionCommit(
+  client: PoolClient,
+  input: SavePersonaVersionRequest,
+  documentHash: string,
+  parentCommitId: string | undefined
+): Promise<PersonaVersionCommit> {
+  const commitNumber = await nextCommitNumber(client, input.workspaceId, input.targetRoleId);
+  const sourceManifestHash = createHash("sha256").update(stableStringify(input.sourceManifest)).digest("hex");
+  const result = await client.query<PersonaVersionCommitRow>(
+    `INSERT INTO persona_version_commits
+       (id, workspace_id, target_role_id, commit_number, parent_commit_id, trigger, source_manifest_hash, profile_document_hash, source_manifest, profile_change_summary)
+     VALUES ($1, $2, $3, $4, $5, 'conversation_profile_merge', $6, $7, $8::jsonb, $9::jsonb)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       target_role_id AS "targetRoleId",
+       commit_number AS "commitNumber",
+       parent_commit_id AS "parentCommitId",
+       trigger,
+       source_manifest_hash AS "sourceManifestHash",
+       profile_document_hash AS "profileDocumentHash",
+       created_at AS "createdAt"`,
+    [
+      input.personaDocument.personaCommitId,
+      input.workspaceId,
+      input.targetRoleId,
+      commitNumber,
+      parentCommitId ?? null,
+      sourceManifestHash,
+      documentHash,
+      JSON.stringify(input.sourceManifest),
+      JSON.stringify(input.profileChangeSummary)
+    ]
+  );
+
+  return mapPersonaVersionCommitRow(requiredFirstRow(result.rows, "persona version commit insert"));
+}
+
+// Inserts the commit-pinned PersonaDocument snapshot.
+async function insertPersonaDocument(
+  client: PoolClient,
+  input: SavePersonaVersionRequest,
+  documentHash: string
+): Promise<PersonaDocument> {
+  await client.query(
+    `INSERT INTO persona_documents
+       (id, workspace_id, target_role_id, persona_commit_id, document_version, role_profile, dialogue_style_profile, decision_action_profile, relationship_memories, topic_memories, document_hash)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11)`,
+    [
+      prefixedId("persona_doc"),
+      input.workspaceId,
+      input.targetRoleId,
+      input.personaDocument.personaCommitId,
+      input.documentVersion,
+      JSON.stringify(input.personaDocument.roleProfile),
+      JSON.stringify(input.personaDocument.dialogueStyleProfile),
+      JSON.stringify(input.personaDocument.decisionActionProfile),
+      JSON.stringify(input.personaDocument.relationshipMemories),
+      JSON.stringify(input.personaDocument.topicMemories),
+      documentHash
+    ]
+  );
+
+  return getPersonaDocumentByCommit(client, input.workspaceId, input.targetRoleId, input.personaDocument.personaCommitId);
+}
+
+// Inserts rebuildable string profile blocks from the saved PersonaDocument.
+async function insertPersonaProfileBlocks(client: PoolClient, document: PersonaDocument, documentHash: string): Promise<void> {
+  const blocks: Array<{ section: string; content: string; counterpartRoleId?: string; topicKey?: string }> = [
+    { section: "role_profile", content: formatProfileBlock(document, "role_profile", document.roleProfile) },
+    { section: "dialogue_style", content: formatProfileBlock(document, "dialogue_style", document.dialogueStyleProfile) },
+    { section: "decision_action", content: formatProfileBlock(document, "decision_action", document.decisionActionProfile) },
+    ...document.relationshipMemories.map((memory) => ({
+      section: "relationship_memory",
+      counterpartRoleId: memory.counterpartRoleId,
+      content: formatProfileBlock(document, "relationship_memory", memory)
+    })),
+    ...document.topicMemories.map((memory) => ({
+      section: "topic_memory",
+      topicKey: memory.topicKey,
+      content: formatProfileBlock(document, "topic_memory", memory)
+    }))
+  ];
+
+  for (const block of blocks) {
+    await client.query(
+      `INSERT INTO persona_profile_blocks
+         (id, workspace_id, target_role_id, persona_commit_id, section, counterpart_role_id, topic_key, content, content_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        prefixedId("profile_block"),
+        document.workspaceId,
+        document.targetRoleId,
+        document.personaCommitId,
+        block.section,
+        block.counterpartRoleId ?? null,
+        block.topicKey ?? null,
+        block.content,
+        createHash("sha256").update(`${documentHash}:${block.section}:${block.content}`).digest("hex")
+      ]
+    );
+  }
+}
+
+// Upserts the active head pointer after a successful version save.
+async function upsertPersonaHead(client: PoolClient, workspaceId: string, targetRoleId: string, commitId: string): Promise<PersonaHead> {
+  const result = await client.query<PersonaHeadRow>(
+    `INSERT INTO persona_heads (workspace_id, target_role_id, active_commit_id)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (workspace_id, target_role_id) DO UPDATE
+       SET active_commit_id = EXCLUDED.active_commit_id,
+           updated_at = now()
+     RETURNING
+       workspace_id AS "workspaceId",
+       target_role_id AS "targetRoleId",
+       active_commit_id AS "activeCommitId",
+       updated_at AS "updatedAt"`,
+    [workspaceId, targetRoleId, commitId]
+  );
+
+  return mapPersonaHeadRow(requiredFirstRow(result.rows, "persona head upsert"));
+}
+
+// Inserts the audit row for a profile-merge-finalized head movement.
+async function insertHeadMovementAudit(
+  client: PoolClient,
+  input: SavePersonaVersionRequest,
+  fromCommitId: string | undefined
+): Promise<string> {
+  const id = prefixedId("head_audit");
+  await client.query(
+    `INSERT INTO persona_head_move_audits
+       (id, workspace_id, target_role_id, from_commit_id, to_commit_id, reason, requested_by)
+     VALUES ($1, $2, $3, $4, $5, 'profile_merge_finalize', 'system')`,
+    [id, input.workspaceId, input.targetRoleId, fromCommitId ?? null, input.personaDocument.personaCommitId]
+  );
+
+  return id;
+}
+
+// Updates the profile build run final status and summary.
+async function updateProfileBuildRunFinalStatus(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  status: "completed" | "completed_no_delta",
+  resultSummary: Record<string, unknown>
+): Promise<ProfileBuildRun> {
+  const result = await client.query<ProfileBuildRunRow>(
+    `UPDATE profile_build_runs
+        SET status = $1,
+            result_summary = $2::jsonb,
+            updated_at = now()
+      WHERE workspace_id = $3 AND id = $4
+      RETURNING
+        id,
+        workspace_id AS "workspaceId",
+        source_document_ids AS "sourceDocumentIds",
+        target_role_ids AS "targetRoleIds",
+        context_role_ids AS "contextRoleIds",
+        other_role_ids AS "otherRoleIds",
+        status,
+        policy_version AS "policyVersion",
+        prompt_version AS "promptVersion",
+        model_ref AS "modelRef",
+        result_summary AS "resultSummary",
+        warnings,
+        created_at AS "createdAt",
+        updated_at AS "updatedAt"`,
+    [status, JSON.stringify(resultSummary), run.workspaceId, run.id]
+  );
+
+  return mapProfileBuildRunRow(requiredFirstRow(result.rows, "profile build run final status update"));
+}
+
+// Upserts save-version step and toolcall summaries for Trace Console.
+async function upsertVersionSaveTrace(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  status: ProfileBuildStep["status"],
+  outputSummary: Record<string, unknown>
+): Promise<void> {
+  await upsertProfileBuildStep(client, {
+    id: deterministicStepId(run.id, "save_persona_version"),
+    run,
+    stepName: "save_persona_version",
+    status,
+    inputRef: { profileBuildRunId: run.id },
+    outputSummary,
+    markFinished: true
+  });
+  await upsertWorkflowToolCall(client, run, {
+    toolName: "save_persona_version",
+    toolKind: "version_save",
+    status,
+    outputSummary
+  });
+}
+
+// Reads the current active head when one exists.
+async function getPersonaHead(client: PoolClient, workspaceId: string, targetRoleId: string): Promise<PersonaHead | undefined> {
+  const result = await client.query<PersonaHeadRow>(
+    `SELECT
+       workspace_id AS "workspaceId",
+       target_role_id AS "targetRoleId",
+       active_commit_id AS "activeCommitId",
+       updated_at AS "updatedAt"
+     FROM persona_heads
+     WHERE workspace_id = $1 AND target_role_id = $2`,
+    [workspaceId, targetRoleId]
+  );
+  const row = result.rows[0];
+
+  return row === undefined ? undefined : mapPersonaHeadRow(row);
+}
+
+// Reads one PersonaDocument by commit id.
+async function getPersonaDocumentByCommit(
+  client: PoolClient,
+  workspaceId: string,
+  targetRoleId: string,
+  commitId: string
+): Promise<PersonaDocument> {
+  const result = await client.query<PersonaDocumentRow>(
+    `SELECT
+       workspace_id AS "workspaceId",
+       target_role_id AS "targetRoleId",
+       persona_commit_id AS "personaCommitId",
+       role_profile AS "roleProfile",
+       dialogue_style_profile AS "dialogueStyleProfile",
+       decision_action_profile AS "decisionActionProfile",
+       relationship_memories AS "relationshipMemories",
+       topic_memories AS "topicMemories"
+     FROM persona_documents
+     WHERE workspace_id = $1 AND target_role_id = $2 AND persona_commit_id = $3`,
+    [workspaceId, targetRoleId, commitId]
+  );
+
+  return mapPersonaDocumentRow(requiredFirstRow(result.rows, "persona document lookup"));
+}
+
+// Calculates the next per-target commit number.
+async function nextCommitNumber(client: PoolClient, workspaceId: string, targetRoleId: string): Promise<number> {
+  const result = await client.query<{ nextCommitNumber: number }>(
+    `SELECT COALESCE(MAX(commit_number), 0)::int + 1 AS "nextCommitNumber"
+     FROM persona_version_commits
+     WHERE workspace_id = $1 AND target_role_id = $2`,
+    [workspaceId, targetRoleId]
+  );
+
+  return result.rows[0]?.nextCommitNumber ?? 1;
+}
+
+// Formats a section as a string ProfileBlock for later profile read tools.
+function formatProfileBlock(document: PersonaDocument, section: string, content: unknown): string {
+  return [
+    "[ProfileBlock]",
+    `workspace: ${document.workspaceId}`,
+    `role: ${document.targetRoleId}`,
+    `commit: ${document.personaCommitId}`,
+    `section: ${section}`,
+    "content:",
+    stableStringify(content),
+    "[/ProfileBlock]"
+  ].join("\n");
 }
 
 // Inserts or updates the worker start step using a deterministic step id.
@@ -968,6 +1405,45 @@ function mapProviderTraceRow(row: ProviderTraceRow): ProviderTrace {
   });
 }
 
+// Maps a PostgreSQL persona commit row into the public DTO.
+function mapPersonaVersionCommitRow(row: PersonaVersionCommitRow): PersonaVersionCommit {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    targetRoleId: row.targetRoleId,
+    commitNumber: row.commitNumber,
+    ...(row.parentCommitId === null ? {} : { parentCommitId: row.parentCommitId }),
+    trigger: row.trigger,
+    sourceManifestHash: row.sourceManifestHash,
+    profileDocumentHash: row.profileDocumentHash,
+    createdAt: row.createdAt.toISOString()
+  };
+}
+
+// Maps a PostgreSQL persona document row into the public DTO.
+function mapPersonaDocumentRow(row: PersonaDocumentRow): PersonaDocument {
+  return {
+    workspaceId: row.workspaceId,
+    targetRoleId: row.targetRoleId,
+    personaCommitId: row.personaCommitId,
+    roleProfile: parseRecord(row.roleProfile) as PersonaDocument["roleProfile"],
+    dialogueStyleProfile: parseRecord(row.dialogueStyleProfile) as PersonaDocument["dialogueStyleProfile"],
+    decisionActionProfile: parseRecord(row.decisionActionProfile) as PersonaDocument["decisionActionProfile"],
+    relationshipMemories: parseArray(row.relationshipMemories) as PersonaDocument["relationshipMemories"],
+    topicMemories: parseArray(row.topicMemories) as PersonaDocument["topicMemories"]
+  };
+}
+
+// Maps a PostgreSQL persona head row into the public DTO.
+function mapPersonaHeadRow(row: PersonaHeadRow): PersonaHead {
+  return {
+    workspaceId: row.workspaceId,
+    targetRoleId: row.targetRoleId,
+    ...(row.activeCommitId === null ? {} : { activeCommitId: row.activeCommitId }),
+    updatedAt: row.updatedAt.toISOString()
+  };
+}
+
 // Parses JSONB arrays from pg into string arrays.
 function parseStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) {
@@ -977,6 +1453,11 @@ function parseStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string" && item.length > 0);
 }
 
+// Parses JSONB arrays from pg into unknown arrays.
+function parseArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
 // Parses JSONB objects from pg into records.
 function parseRecord(value: unknown): Record<string, unknown> {
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
@@ -984,4 +1465,20 @@ function parseRecord(value: unknown): Record<string, unknown> {
   }
 
   return {};
+}
+
+// Stringifies JSON values with sorted object keys for stable hashing.
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
+
+  if (typeof value === "object" && value !== null) {
+    return `{${Object.keys(value as Record<string, unknown>)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`)
+      .join(",")}}`;
+  }
+
+  return JSON.stringify(value);
 }

@@ -30,6 +30,8 @@ import {
   profilePatchSignalSchema,
   providerTraceSchema,
   replyStatusDecisionSchema,
+  savePersonaVersionRequestSchema,
+  savePersonaVersionResultSchema,
   sourceDocumentSchema,
   sourceSpeakerListResponseSchema,
   sourceSpeakerSchema,
@@ -408,31 +410,54 @@ function expectCanonicalDtoSchemasToParse(): void {
     })
   ).toMatchObject({ profileBuildRunId: "run_1" });
 
-  expect(personaDocumentSchema.parse(validPersonaDocument())).toMatchObject({
+  const personaDocument = personaDocumentSchema.parse(validPersonaDocument());
+  expect(personaDocument).toMatchObject({
     personaCommitId: "commit_1"
   });
 
-  expect(
-    personaVersionCommitSchema.parse({
-      id: "commit_1",
-      workspaceId: "workspace_1",
-      targetRoleId: "role_1",
-      commitNumber: 1,
-      trigger: "conversation_profile_merge",
-      sourceManifestHash: "sha256:source",
-      profileDocumentHash: "sha256:profile",
-      createdAt: now
-    })
-  ).toMatchObject({ trigger: "conversation_profile_merge" });
+  const personaCommit = personaVersionCommitSchema.parse({
+    id: "commit_1",
+    workspaceId: "workspace_1",
+    targetRoleId: "role_1",
+    commitNumber: 1,
+    trigger: "conversation_profile_merge",
+    sourceManifestHash: "sha256:source",
+    profileDocumentHash: "sha256:profile",
+    createdAt: now
+  });
+  expect(personaCommit).toMatchObject({ trigger: "conversation_profile_merge" });
+
+  const personaHead = personaHeadSchema.parse({
+    workspaceId: "workspace_1",
+    targetRoleId: "role_1",
+    activeCommitId: "commit_1",
+    updatedAt: now
+  });
+  expect(personaHead).toMatchObject({ activeCommitId: "commit_1" });
 
   expect(
-    personaHeadSchema.parse({
+    savePersonaVersionRequestSchema.parse({
       workspaceId: "workspace_1",
+      profileBuildRunId: "run_1",
       targetRoleId: "role_1",
-      activeCommitId: "commit_1",
-      updatedAt: now
+      documentVersion: "persona-document.v1",
+      personaDocument,
+      sourceManifest: { profileBuildRunId: "run_1" },
+      profileChangeSummary: { changedSections: ["role_profile"] }
     })
-  ).toMatchObject({ activeCommitId: "commit_1" });
+  ).toMatchObject({ documentVersion: "persona-document.v1" });
+
+  expect(
+    savePersonaVersionResultSchema.parse({
+      status: "completed",
+      run: profileBuildRun,
+      commit: personaCommit,
+      document: personaDocument,
+      head: personaHead,
+      headMovementAuditId: "head_audit_1",
+      documentHash: "sha256:profile"
+    })
+  ).toMatchObject({ status: "completed" });
 
   expect(
     headMovementAuditSchema.parse({
