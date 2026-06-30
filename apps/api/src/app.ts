@@ -2,7 +2,9 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { buildOpenApiDocument, type OpenApiRoute } from "./openapi";
 import { registerApiErrorHandler } from "./errors";
+import type { ProfileBuildService } from "./profile-build-service";
 import type { RoleBindingService } from "./role-binding-service";
+import { registerProfileBuildRoutes } from "./routes/profile-builds";
 import { registerRoleRoutes } from "./routes/roles";
 import { registerSystemRoutes } from "./routes/system";
 import { registerWorkspaceRoutes } from "./routes/workspaces";
@@ -10,6 +12,7 @@ import type { SourceImportService } from "./source-import-service";
 
 export interface CreateApiAppOptions {
   logger?: boolean;
+  profileBuildService?: ProfileBuildService;
   roleBindingService?: RoleBindingService;
   sourceImportService?: SourceImportService;
 }
@@ -25,6 +28,7 @@ export async function createApiApp(options: CreateApiAppOptions = {}): Promise<F
   registerSystemRoutes(app, routes);
   registerWorkspaceRoutes(app, routes, options.sourceImportService);
   registerRoleRoutes(app, routes, options.roleBindingService);
+  registerProfileBuildRoutes(app, routes, options.profileBuildService);
   app.get("/openapi.json", async () => buildOpenApiDocument(routes));
 
   await app.ready();

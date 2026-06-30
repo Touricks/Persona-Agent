@@ -304,6 +304,127 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "StartProfileBuildRequest",
+    topLevelFields: [
+      "sourceDocumentIds",
+      "targetRoleIds",
+      "contextRoleIds",
+      "otherRoleIds",
+      "policyVersion",
+      "promptVersion",
+      "modelRef"
+    ],
+    fieldOwnership: {
+      sourceDocumentIds: "user_action",
+      targetRoleIds: "user_action",
+      contextRoleIds: "user_action",
+      otherRoleIds: "user_action",
+      policyVersion: "policy",
+      promptVersion: "policy",
+      modelRef: "policy"
+    }
+  },
+  {
+    dtoName: "ProfileBuildRun",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "sourceDocumentIds",
+      "targetRoleIds",
+      "contextRoleIds",
+      "otherRoleIds",
+      "status",
+      "policyVersion",
+      "promptVersion",
+      "modelRef",
+      "resultSummary",
+      "warnings",
+      "createdAt",
+      "updatedAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      sourceDocumentIds: "user_action",
+      targetRoleIds: "user_action",
+      contextRoleIds: "user_action",
+      otherRoleIds: "user_action",
+      status: "orchestrator",
+      policyVersion: "policy",
+      promptVersion: "policy",
+      modelRef: "policy",
+      resultSummary: "orchestrator",
+      warnings: "validator",
+      createdAt: "db",
+      updatedAt: "db"
+    }
+  },
+  {
+    dtoName: "ProfileBuildStep",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "profileBuildRunId",
+      "stepName",
+      "status",
+      "inputRef",
+      "outputSummary",
+      "errorSummary",
+      "startedAt",
+      "finishedAt",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      profileBuildRunId: "orchestrator",
+      stepName: "orchestrator",
+      status: "orchestrator",
+      inputRef: "orchestrator",
+      outputSummary: "orchestrator",
+      errorSummary: "validator",
+      startedAt: "db",
+      finishedAt: "db",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "WorkflowToolCall",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "profileBuildRunId",
+      "toolName",
+      "toolKind",
+      "inputSummary",
+      "outputSummary",
+      "status",
+      "idempotencyKey",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      profileBuildRunId: "orchestrator",
+      toolName: "tool",
+      toolKind: "tool",
+      inputSummary: "orchestrator",
+      outputSummary: "tool",
+      status: "tool",
+      idempotencyKey: "orchestrator",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "StartProfileBuildResponse",
+    topLevelFields: ["run", "steps", "outbox"],
+    fieldOwnership: {
+      run: "db",
+      steps: "db",
+      outbox: "db"
+    }
+  },
+  {
     dtoName: "ProfileMergePatch",
     topLevelFields: [
       "workspaceId",

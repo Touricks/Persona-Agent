@@ -8,6 +8,7 @@ import {
   queueTaskSchema,
   type QueueTask
 } from "@persona-memory/contracts/queue";
+import { ProfileBuildRepository, RoleRepository, SourceImportRepository } from "@persona-memory/db";
 import { BullMqTaskClient } from "./bullmq-task-client";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { buildDeterministicJobId, buildQueueTaskIdempotencyKey } from "./queue-registry";
@@ -15,6 +16,7 @@ import { QueueOutboxRepository } from "./outbox-repository";
 import { publishPendingOutbox } from "./outbox-publisher";
 import { collectWorkerReadiness } from "./readiness";
 import { WorkerRunRepository, runWithWorkerRunLog } from "./worker-run-repository";
+import { handleProfileBuildTask } from "./profile-build-handler";
 
 const testRunId = randomUUID().replaceAll("-", "_");
 const testSchema = `persona_worker_${testRunId}`;
@@ -201,6 +203,32 @@ test("worker run wrapper records attempts and skips duplicate execution", async 
   expect(runs[0]?.status).toBe("succeeded");
 });
 
+test("profile build handler marks skeleton state idempotently", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: {
+      workspaceId: "workspace_test",
+      profileBuildRunId: started.run.id
+    }
+  });
+
+  const first = await handleProfileBuildTask({ repository: profileBuildRepository, task });
+  const second = await handleProfileBuildTask({ repository: profileBuildRepository, task });
+  const toolCallCount = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM workflow_tool_calls WHERE profile_build_run_id = $1",
+    [started.run.id]
+  );
+
+  expect(first.run.status).toBe("running");
+  expect(second.run.status).toBe("running");
+  expect(first.workflowToolCalls).toHaveLength(7);
+  expect(second.workflowToolCalls).toHaveLength(7);
+  expect(toolCallCount.rows[0]?.count).toBe(7);
+});
+
 test("readiness helper reports Redis ping and queue depth", async () => {
   const client = new BullMqTaskClient(redisConfig);
   try {
@@ -211,3 +239,127 @@ test("readiness helper reports Redis ping and queue depth", async () => {
     await client.close();
   }
 });
+
+// Creates a ready profile build run using source import and role binding repositories.
+async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["startProfileBuild"]> {
+  const suffix = randomUUID().slice(0, 8);
+  const sourceRepository = new SourceImportRepository(pool);
+  const roleRepository = new RoleRepository(pool);
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const source = await sourceRepository.persistImportedSource({
+    workspaceId: "workspace_test",
+    sourceKind: "uploaded_conversation",
+    filename: `worker-profile-build-${suffix}.jsonl`,
+    rawTextHash: `sha256:worker-profile-build-${suffix}`,
+    storageUri: `artifact://local/workspaces/workspace_test/sources/worker-profile-build-${suffix}.jsonl`,
+    retentionPolicy: "discard_after_successful_merge",
+    parseStatus: "parsed",
+    lifecycleStatus: "staged",
+    sourceManifest: { format: "canonical_jsonl" },
+    speakers: [
+      { sourceSpeakerLabel: `Speaker A ${suffix}`, sampleText: "A sample", messageCount: 1 },
+      { sourceSpeakerLabel: `Speaker B ${suffix}`, sampleText: "B sample", messageCount: 1 },
+      { sourceSpeakerLabel: `Speaker C ${suffix}`, sampleText: "C sample", messageCount: 1 }
+    ],
+    messages: [
+      {
+        sourceMessageId: `m1-${suffix}`,
+        orderIndex: 0,
+        sourceSpeakerLabel: `Speaker A ${suffix}`,
+        text: "A sample",
+        replyTo: [],
+        sourceSpan: { lineNumber: 1 },
+        parserQuality: "normalized",
+        messageType: "human_message"
+      },
+      {
+        sourceMessageId: `m2-${suffix}`,
+        orderIndex: 1,
+        sourceSpeakerLabel: `Speaker B ${suffix}`,
+        text: "B sample",
+        replyTo: [],
+        sourceSpan: { lineNumber: 2 },
+        parserQuality: "normalized",
+        messageType: "human_message"
+      },
+      {
+        sourceMessageId: `m3-${suffix}`,
+        orderIndex: 2,
+        sourceSpeakerLabel: `Speaker C ${suffix}`,
+        text: "C sample",
+        replyTo: [],
+        sourceSpan: { lineNumber: 3 },
+        parserQuality: "normalized",
+        messageType: "human_message"
+      }
+    ],
+    importQualityReport: {
+      format: "canonical_jsonl",
+      status: "parsed",
+      messageCount: 3,
+      speakerCount: 3,
+      warnings: []
+    }
+  });
+  const speakers = await roleRepository.listSourceSpeakers("workspace_test", source.sourceDocument.id);
+  const targetRole = await roleRepository.createWorkspaceRole({
+    workspaceId: "workspace_test",
+    displayName: `Target ${suffix}`,
+    aliases: [],
+    profileClass: "target"
+  });
+  const contextRole = await roleRepository.createWorkspaceRole({
+    workspaceId: "workspace_test",
+    displayName: `Context ${suffix}`,
+    aliases: [],
+    profileClass: "context"
+  });
+  const otherRole = await roleRepository.createWorkspaceRole({
+    workspaceId: "workspace_test",
+    displayName: `Other ${suffix}`,
+    aliases: [],
+    profileClass: "other"
+  });
+
+  await roleRepository.confirmSourceSpeakerBinding({
+    workspaceId: "workspace_test",
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`),
+    action: "bind_existing",
+    workspaceRoleId: targetRole.id
+  });
+  await roleRepository.confirmSourceSpeakerBinding({
+    workspaceId: "workspace_test",
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`),
+    action: "bind_existing",
+    workspaceRoleId: contextRole.id
+  });
+  await roleRepository.confirmSourceSpeakerBinding({
+    workspaceId: "workspace_test",
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`),
+    action: "bind_existing",
+    workspaceRoleId: otherRole.id
+  });
+
+  return profileBuildRepository.startProfileBuild({
+    workspaceId: "workspace_test",
+    sourceDocumentIds: [source.sourceDocument.id],
+    targetRoleIds: [targetRole.id],
+    contextRoleIds: [contextRole.id],
+    otherRoleIds: [otherRole.id],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+}
+
+// Finds a worker test source speaker by label.
+function findWorkerSpeakerId(speakers: Array<{ id: string; sourceSpeakerLabel: string }>, label: string): string {
+  const speaker = speakers.find((item) => item.sourceSpeakerLabel === label);
+  if (speaker === undefined) {
+    throw new Error(`Missing source speaker '${label}'.`);
+  }
+
+  return speaker.id;
+}

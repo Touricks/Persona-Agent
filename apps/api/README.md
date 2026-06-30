@@ -1,15 +1,17 @@
 # apps/api
 
-Status: Task 9 Fastify Product API with workspace, source import, role registry, and speaker binding routes.
+Status: Task 10 Fastify Product API with workspace, source import, role registry, speaker binding, and profile build routes.
 
 ## Code Files
 
-- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace/source import, role registry, and speaker binding routes.
-- `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, and OpenAPI export without binding a port.
+- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace/source import, role registry, speaker binding, and profile build routes.
+- `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, profile build routes, and OpenAPI export without binding a port.
 - `src/errors.ts`: typed API error classes, validation mapping, redaction, and Fastify error handler registration.
 - `src/index.ts`: public re-export entrypoint for API foundation modules.
 - `src/openapi.ts`: OpenAPI 3.1 document builder from route metadata.
+- `src/profile-build-service.ts`: profile build orchestration over `ProfileBuildRepository`.
 - `src/role-binding-service.ts`: role registry and speaker binding orchestration over `RoleRepository`.
+- `src/routes/profile-builds.ts`: profile build start route for queued workflow skeleton runs.
 - `src/routes/roles.ts`: workspace role create/list/update routes plus source speaker list and binding confirmation routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/workspaces.ts`: workspace creation and workspace source import routes with Zod body and path-param parsing.
@@ -30,6 +32,7 @@ Status: Task 9 Fastify Product API with workspace, source import, role registry,
 - `POST /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/roles`, and `PATCH /api/workspaces/:workspaceId/roles/:roleId` manage workspace roles and `target/context/other` profile class policy.
 - `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers` returns source-local speakers and current binding rows.
 - `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` confirms `bind_existing`, `create_new`, `unknown`, or `ignore` source-level binding actions.
+- `POST /api/workspaces/:workspaceId/profile-builds` validates source readiness, confirmed speaker bindings, and role class buckets before creating a queued build run and durable queue outbox row.
 - The API foundation does not implement auth/session guards yet because local `AUTH_SECRET` is not configured.
 
 ## Dependencies

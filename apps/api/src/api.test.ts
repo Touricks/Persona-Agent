@@ -8,9 +8,10 @@ import { fileURLToPath } from "node:url";
 import { Client, Pool } from "pg";
 import { expect, test } from "vitest";
 import { LocalArtifactStore } from "@persona-memory/object-store";
-import { RoleRepository, SourceImportRepository } from "@persona-memory/db";
+import { ProfileBuildRepository, RoleRepository, SourceImportRepository } from "@persona-memory/db";
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
+import { ProfileBuildService } from "./profile-build-service";
 import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
 
@@ -20,6 +21,7 @@ interface SourceImportApiFixture {
   bootstrapClient: Client;
   repository: SourceImportRepository;
   roleRepository: RoleRepository;
+  profileBuildRepository: ProfileBuildRepository;
   artifactStore: LocalArtifactStore;
   artifactRoot: string;
   testSchema: string;
@@ -52,13 +54,15 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
   const repository = new SourceImportRepository(pool);
   const roleRepository = new RoleRepository(pool);
+  const profileBuildRepository = new ProfileBuildRepository(pool);
   const artifactRoot = await mkdtemp(join(tmpdir(), "persona-api-artifacts-"));
   const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
   const sourceImportService = new SourceImportService({ repository, artifactStore });
   const roleBindingService = new RoleBindingService({ roleRepository });
-  const app = await createApiApp({ sourceImportService, roleBindingService });
+  const profileBuildService = new ProfileBuildService({ profileBuildRepository });
+  const app = await createApiApp({ sourceImportService, roleBindingService, profileBuildService });
 
-  return { app, pool, bootstrapClient, repository, roleRepository, artifactStore, artifactRoot, testSchema };
+  return { app, pool, bootstrapClient, repository, roleRepository, profileBuildRepository, artifactStore, artifactRoot, testSchema };
 }
 
 // Creates and cleans up a source-import-capable API fixture around an assertion.
@@ -144,6 +148,7 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/roles");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-builds");
     expect(Object.keys(document.paths)).not.toContain("/test");
   });
 });
@@ -379,6 +384,73 @@ test("speaker binding routes confirm existing create-new unknown and ignore acti
   });
 });
 
+test("profile build route starts queued run after source binding and role classification", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: {
+        sourceDocumentIds: [ready.sourceDocumentId],
+        targetRoleIds: [ready.targetRoleId],
+        contextRoleIds: [ready.contextRoleId],
+        otherRoleIds: [ready.otherRoleId],
+        policyVersion: "policy.v1",
+        promptVersion: "prompt.v1",
+        modelRef: "model.v1"
+      }
+    });
+    const body = response.json() as {
+      run: { id: string; status: string; sourceDocumentIds: string[]; targetRoleIds: string[] };
+      steps: Array<{ stepName: string; status: string }>;
+      outbox: { queueName: string; jobName: string; jobId: string };
+    };
+
+    expect(response.statusCode).toBe(201);
+    expect(body.run).toMatchObject({
+      status: "queued",
+      sourceDocumentIds: [ready.sourceDocumentId],
+      targetRoleIds: [ready.targetRoleId]
+    });
+    expect(body.steps.map((step) => step.stepName)).toContain("prepare_build");
+    expect(body.outbox).toMatchObject({ queueName: "profile-build", jobName: "start_profile_build" });
+  });
+});
+
+test("profile build route rejects incomplete source speaker bindings", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Incomplete Build API Workspace");
+    const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
+    const roleResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/roles`,
+      payload: {
+        displayName: "Target",
+        aliases: [],
+        profileClass: "target"
+      }
+    });
+    const roleBody = roleResponse.json() as { role: { id: string } };
+
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/profile-builds`,
+      payload: {
+        sourceDocumentIds: [sourceDocumentId],
+        targetRoleIds: [roleBody.role.id],
+        contextRoleIds: [],
+        otherRoleIds: [],
+        policyVersion: "policy.v1",
+        promptVersion: "prompt.v1"
+      }
+    });
+    const body = response.json() as { error: { code: string } };
+
+    expect(response.statusCode).toBe(400);
+    expect(body.error.code).toBe("SPEAKER_BINDING_INCOMPLETE");
+  });
+});
+
 test("API error redaction removes secret-bearing connection details", () => {
   const redacted = redactApiErrorMessage(
     "DATABASE_URL=postgres://user:password@localhost/db TEXT_API_KEY=secret REDIS_URL=redis://:secret@localhost:6380"
@@ -451,4 +523,75 @@ function findApiSpeaker(
   }
 
   return speaker;
+}
+
+interface ReadyProfileBuildApiScope {
+  workspaceId: string;
+  sourceDocumentId: string;
+  targetRoleId: string;
+  contextRoleId: string;
+  otherRoleId: string;
+}
+
+// Prepares a source, classified roles, and confirmed bindings through public API routes.
+async function prepareProfileBuildScopeViaApi(fixture: SourceImportApiFixture): Promise<ReadyProfileBuildApiScope> {
+  const workspaceId = await createWorkspaceViaApi(fixture, "Profile Build API Workspace");
+  const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
+  const speakersResponse = await fixture.app.inject({
+    method: "GET",
+    url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`
+  });
+  const speakersBody = speakersResponse.json() as { sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string }> };
+  const targetRoleId = await createRoleViaApi(fixture, workspaceId, "Target", "target");
+  const contextRoleId = await createRoleViaApi(fixture, workspaceId, "Context", "context");
+  const otherRoleId = await createRoleViaApi(fixture, workspaceId, "Other", "other");
+
+  await bindSpeakerViaApi(fixture, workspaceId, sourceDocumentId, findApiSpeaker(speakersBody.sourceSpeakers, "Speaker A").id, targetRoleId);
+  await bindSpeakerViaApi(fixture, workspaceId, sourceDocumentId, findApiSpeaker(speakersBody.sourceSpeakers, "Speaker B").id, contextRoleId);
+  await bindSpeakerViaApi(fixture, workspaceId, sourceDocumentId, findApiSpeaker(speakersBody.sourceSpeakers, "Speaker C").id, otherRoleId);
+
+  return { workspaceId, sourceDocumentId, targetRoleId, contextRoleId, otherRoleId };
+}
+
+// Creates a workspace role through the public API and returns its id.
+async function createRoleViaApi(
+  fixture: SourceImportApiFixture,
+  workspaceId: string,
+  displayName: string,
+  profileClass: "target" | "context" | "other"
+): Promise<string> {
+  const response = await fixture.app.inject({
+    method: "POST",
+    url: `/api/workspaces/${workspaceId}/roles`,
+    payload: {
+      displayName,
+      aliases: [],
+      profileClass
+    }
+  });
+  const body = response.json() as { role: { id: string } };
+
+  expect(response.statusCode).toBe(201);
+  return body.role.id;
+}
+
+// Binds a source speaker to an existing role through the public API.
+async function bindSpeakerViaApi(
+  fixture: SourceImportApiFixture,
+  workspaceId: string,
+  sourceDocumentId: string,
+  sourceSpeakerId: string,
+  workspaceRoleId: string
+): Promise<void> {
+  const response = await fixture.app.inject({
+    method: "POST",
+    url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
+    payload: {
+      sourceSpeakerId,
+      action: "bind_existing",
+      workspaceRoleId
+    }
+  });
+
+  expect(response.statusCode).toBe(201);
 }

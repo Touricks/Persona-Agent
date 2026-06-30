@@ -22,7 +22,9 @@ import {
   personaHeadSchema,
   personaVersionCommitSchema,
   profileBlockSchema,
+  profileBuildRunSchema,
   profileBuildScopeSchema,
+  profileBuildStepSchema,
   profileMergePatchSchema,
   profilePatchSignalSchema,
   replyStatusDecisionSchema,
@@ -30,7 +32,10 @@ import {
   sourceSpeakerListResponseSchema,
   sourceSpeakerSchema,
   speakerRoleBindingSchema,
+  startProfileBuildRequestSchema,
+  startProfileBuildResponseSchema,
   updateWorkspaceRoleRequestSchema,
+  workflowToolCallSchema,
   workspaceRecordSchema,
   workspaceRoleListResponseSchema,
   workspaceRoleResponseSchema,
@@ -261,6 +266,73 @@ function expectCanonicalDtoSchemasToParse(): void {
       policyVersion: "policy.v1"
     })
   ).toMatchObject({ targetRoleIds: ["role_1"] });
+
+  expect(
+    startProfileBuildRequestSchema.parse({
+      sourceDocumentIds: ["src_1"],
+      targetRoleIds: ["role_1"],
+      contextRoleIds: ["role_2"],
+      otherRoleIds: ["role_3"],
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1",
+      modelRef: "model.v1"
+    })
+  ).toMatchObject({ promptVersion: "prompt.v1" });
+
+  const profileBuildRun = profileBuildRunSchema.parse({
+    id: "run_1",
+    workspaceId: "workspace_1",
+    sourceDocumentIds: ["src_1"],
+    targetRoleIds: ["role_1"],
+    contextRoleIds: ["role_2"],
+    otherRoleIds: ["role_3"],
+    status: "queued",
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1",
+    modelRef: "model.v1",
+    resultSummary: {},
+    warnings: [],
+    createdAt: now,
+    updatedAt: now
+  });
+  const profileBuildStep = profileBuildStepSchema.parse({
+    id: "step_1",
+    workspaceId: "workspace_1",
+    profileBuildRunId: "run_1",
+    stepName: "prepare_build",
+    status: "queued",
+    inputRef: { sourceDocumentIds: ["src_1"] },
+    outputSummary: {},
+    createdAt: now
+  });
+
+  expect(
+    workflowToolCallSchema.parse({
+      id: "tool_1",
+      workspaceId: "workspace_1",
+      profileBuildRunId: "run_1",
+      toolName: "start_profile_build",
+      toolKind: "trace",
+      inputSummary: { profileBuildRunId: "run_1" },
+      outputSummary: {},
+      status: "queued",
+      idempotencyKey: "profile-build:run_1:start",
+      createdAt: now
+    })
+  ).toMatchObject({ toolKind: "trace" });
+
+  expect(
+    startProfileBuildResponseSchema.parse({
+      run: profileBuildRun,
+      steps: [profileBuildStep],
+      outbox: {
+        id: "outbox_1",
+        queueName: "profile-build",
+        jobName: "start_profile_build",
+        jobId: "pm_profile_build_hash"
+      }
+    })
+  ).toMatchObject({ run: { status: "queued" } });
 
   expect(
     candidateObservationSchema.parse({

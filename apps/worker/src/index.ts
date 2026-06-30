@@ -3,6 +3,7 @@ export * from "./bullmq-task-client";
 export * from "./errors";
 export * from "./outbox-publisher";
 export * from "./outbox-repository";
+export * from "./profile-build-handler";
 export * from "./queue-registry";
 export * from "./readiness";
 export * from "./redis-config";
