@@ -89,12 +89,43 @@ export const personaChatFinalOutputSchema = strictContractObject({
   optionalActionHint: z.enum(["ask_user_to_clarify", "suggest_more_conversation_import"]).optional()
 });
 
+export const personaChatSessionStatusSchema = z.enum(["active", "archived", "imported", "deleted"]);
+
+export const personaChatSessionSchema = strictContractObject({
+  id: idStringSchema,
+  workspaceId: idStringSchema,
+  personaAgentId: idStringSchema,
+  targetRoleId: idStringSchema,
+  defaultCommitId: idStringSchema.optional(),
+  status: personaChatSessionStatusSchema,
+  title: z.string().min(1).optional(),
+  createdAt: isoDateTimeStringSchema,
+  updatedAt: isoDateTimeStringSchema
+});
+
 export const personaChatMessageSchema = strictContractObject({
   id: idStringSchema,
   sessionId: idStringSchema,
   sender: z.enum(["user", "persona_agent", "assistant_system"]),
   text: z.string().min(1),
   replyStatus: personaReplyStatusSchema.optional(),
+  createdAt: isoDateTimeStringSchema
+});
+
+export const personaChatToolKindSchema = z.enum(["profile_read", "reply_status", "workflow_control", "trace"]);
+
+export const personaChatToolCallStatusSchema = z.enum(["started", "succeeded", "rejected", "failed"]);
+
+export const personaChatToolCallSchema = strictContractObject({
+  id: idStringSchema,
+  workspaceId: idStringSchema,
+  sessionId: idStringSchema,
+  userMessageId: idStringSchema.optional(),
+  toolName: z.string().min(1),
+  toolKind: personaChatToolKindSchema,
+  inputSummary: z.record(z.string(), z.unknown()),
+  outputSummary: z.record(z.string(), z.unknown()),
+  status: personaChatToolCallStatusSchema,
   createdAt: isoDateTimeStringSchema
 });
 
@@ -132,6 +163,11 @@ export type ReplyStatusDecision = z.infer<typeof replyStatusDecisionSchema>;
 export type AssessPersonaReplyStatusInput = z.infer<typeof assessPersonaReplyStatusInputSchema>;
 export type PersonaReplyGenerateInput = z.infer<typeof personaReplyGenerateInputSchema>;
 export type PersonaChatFinalOutput = z.infer<typeof personaChatFinalOutputSchema>;
+export type PersonaChatSessionStatus = z.infer<typeof personaChatSessionStatusSchema>;
+export type PersonaChatSession = z.infer<typeof personaChatSessionSchema>;
 export type PersonaChatMessage = z.infer<typeof personaChatMessageSchema>;
+export type PersonaChatToolKind = z.infer<typeof personaChatToolKindSchema>;
+export type PersonaChatToolCallStatus = z.infer<typeof personaChatToolCallStatusSchema>;
+export type PersonaChatToolCall = z.infer<typeof personaChatToolCallSchema>;
 export type PersonaChatTrace = z.infer<typeof personaChatTraceSchema>;
 export type AgentChatTranscriptSource = z.infer<typeof agentChatTranscriptSourceSchema>;

@@ -1,6 +1,6 @@
 # packages/contracts
 
-Status: Task 16 contracts and DTO implementation.
+Status: Task 17 contracts and DTO implementation.
 
 ## Code Files
 
@@ -10,7 +10,7 @@ Status: Task 16 contracts and DTO implementation.
 - `src/queue.ts`: queue names, job names, payload schemas, task schemas, and queue task types for Redis/BullMQ runtime.
 - `src/persona-document.ts`: five-domain `PersonaDocument` schemas and types.
 - `src/version.ts`: `PersonaVersionCommit`, `PersonaHead`, and `HeadMovementAudit` schemas and types.
-- `src/chat.ts`: `ProfileBlock`, Persona Chat profile read tool input/output wrappers, reply-status tool input, final reply provider input, `ReplyStatusDecision`, `PersonaChatFinalOutput`, `PersonaChatMessage`, `PersonaChatTrace`, and `AgentChatTranscriptSource` schemas and types.
+- `src/chat.ts`: `ProfileBlock`, Persona Chat profile read tool input/output wrappers, reply-status tool input, final reply provider input, `ReplyStatusDecision`, `PersonaChatFinalOutput`, `PersonaChatSession`, `PersonaChatMessage`, `PersonaChatToolCall`, `PersonaChatTrace`, and `AgentChatTranscriptSource` schemas and types.
 - `src/gate-metadata.ts`: LLM-facing DTO width metadata, forbidden field list, and backend field ownership matrices.
 - `src/contracts.test.ts`: parser, width-gate, forbidden-field, ownership coverage, and deprecated-name tests.
 - `src/index.ts`: public re-export entrypoint.
@@ -26,6 +26,7 @@ Status: Task 16 contracts and DTO implementation.
 - Restore and retention schemas keep head rollback and discard-after-merge cleanup backend-owned, with restore audits returned as durable DB records.
 - Persona Chat profile read tool schemas parse workspace role listing, role block, relationship block, topic block, and string profile-block output wrapper contracts.
 - Reply-status schemas parse policy-tool inputs and final reply provider inputs so the final model receives a locked status but cannot output `replyStatus`.
+- Persona Chat persistence schemas parse session metadata, immutable chat messages, toolcall traces, and saved chat traces.
 - LLM-facing DTO metadata covers `CandidateObservation` and `PersonaChatFinalOutput` and records model-authored string fields, top-level fields, and forbidden backend-owned fields.
 - Strict schemas reject extra fields so model output cannot smuggle backend ids, lifecycle/status fields, role class, reply status, or profile read-model fields into LLM-authored contracts.
 - Queue task schemas bind each architecture queue to exactly one job name and validate payloads before BullMQ publication.

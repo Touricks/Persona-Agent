@@ -20,6 +20,8 @@ import {
   llmFacingDtoContracts,
   personaChatFinalOutputSchema,
   personaChatMessageSchema,
+  personaChatSessionSchema,
+  personaChatToolCallSchema,
   personaChatTraceSchema,
   personaDocumentSchema,
   personaHeadSchema,
@@ -597,6 +599,20 @@ function expectCanonicalDtoSchemasToParse(): void {
   ).toMatchObject({ optionalActionHint: "ask_user_to_clarify" });
 
   expect(
+    personaChatSessionSchema.parse({
+      id: "session_1",
+      workspaceId: "workspace_1",
+      personaAgentId: "agent_1",
+      targetRoleId: "role_1",
+      defaultCommitId: "commit_1",
+      status: "active",
+      title: "Planning chat",
+      createdAt: now,
+      updatedAt: now
+    })
+  ).toMatchObject({ status: "active" });
+
+  expect(
     personaChatMessageSchema.parse({
       id: "message_1",
       sessionId: "session_1",
@@ -606,6 +622,21 @@ function expectCanonicalDtoSchemasToParse(): void {
       createdAt: now
     })
   ).toMatchObject({ sender: "persona_agent" });
+
+  expect(
+    personaChatToolCallSchema.parse({
+      id: "tool_call_1",
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      userMessageId: "message_0",
+      toolName: "assess_persona_reply_status",
+      toolKind: "reply_status",
+      inputSummary: { profileBlockCount: 1 },
+      outputSummary: { status: "answered" },
+      status: "succeeded",
+      createdAt: now
+    })
+  ).toMatchObject({ toolKind: "reply_status" });
 
   expect(
     personaChatTraceSchema.parse({

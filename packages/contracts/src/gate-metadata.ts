@@ -727,6 +727,31 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "PersonaChatSession",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "personaAgentId",
+      "targetRoleId",
+      "defaultCommitId",
+      "status",
+      "title",
+      "createdAt",
+      "updatedAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      personaAgentId: "db",
+      targetRoleId: "orchestrator",
+      defaultCommitId: "orchestrator",
+      status: "policy",
+      title: "user_action",
+      createdAt: "db",
+      updatedAt: "db"
+    }
+  },
+  {
     dtoName: "PersonaChatMessage",
     topLevelFields: ["id", "sessionId", "sender", "text", "replyStatus", "createdAt"],
     fieldOwnership: {
@@ -735,6 +760,33 @@ export const backendOwnedDtoContracts = [
       sender: "orchestrator",
       text: "user_action",
       replyStatus: "tool",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "PersonaChatToolCall",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "sessionId",
+      "userMessageId",
+      "toolName",
+      "toolKind",
+      "inputSummary",
+      "outputSummary",
+      "status",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      sessionId: "orchestrator",
+      userMessageId: "orchestrator",
+      toolName: "tool",
+      toolKind: "tool",
+      inputSummary: "tool",
+      outputSummary: "tool",
+      status: "tool",
       createdAt: "db"
     }
   },
