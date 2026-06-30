@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "deepagent-runtime:check": "vitest run src/profile-read-tools.test.ts",
-    "test": "vitest run src/profile-read-tools.test.ts"
+    "deepagent-runtime:check": "vitest run src/*.test.ts",
+    "test": "vitest run src/*.test.ts"
   },
   "exports": {
     ".": "./src/index.ts"

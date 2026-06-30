@@ -591,6 +591,38 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "AssessPersonaReplyStatusInput",
+    topLevelFields: [
+      "workspaceId",
+      "sessionId",
+      "userMessageId",
+      "resolvedRoleIds",
+      "retrievedProfileBlockIds",
+      "questionOrMessage",
+      "ambiguitySignals",
+      "missingProfileSignals"
+    ],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      sessionId: "orchestrator",
+      userMessageId: "orchestrator",
+      resolvedRoleIds: "tool",
+      retrievedProfileBlockIds: "tool",
+      questionOrMessage: "user_action",
+      ambiguitySignals: "tool",
+      missingProfileSignals: "tool"
+    }
+  },
+  {
+    dtoName: "PersonaReplyGenerateInput",
+    topLevelFields: ["lockedReplyStatus", "profileBlocks", "userMessage"],
+    fieldOwnership: {
+      lockedReplyStatus: "tool",
+      profileBlocks: "tool",
+      userMessage: "user_action"
+    }
+  },
+  {
     dtoName: "PersonaDocument",
     topLevelFields: [
       "workspaceId",

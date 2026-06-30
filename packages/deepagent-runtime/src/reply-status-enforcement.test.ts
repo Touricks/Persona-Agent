@@ -1,0 +1,106 @@
+// DeepAgent runtime tests for reply-status toolcall enforcement.
+import { describe, expect, it } from "vitest";
+import {
+  assessPersonaReplyStatus,
+  buildPersonaReplyGenerateInput,
+  parsePersonaChatFinalOutput
+} from "./index";
+
+describe("Persona Chat reply-status enforcement", () => {
+  it("locks answered status when retrieved profile context has no ambiguity or missing signals", () => {
+    const statusToolCall = assessPersonaReplyStatus({
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      userMessageId: "message_1",
+      resolvedRoleIds: ["role_1"],
+      retrievedProfileBlockIds: ["block_1"],
+      questionOrMessage: "How would they answer?",
+      ambiguitySignals: [],
+      missingProfileSignals: []
+    });
+
+    expect(statusToolCall.toolName).toBe("assess_persona_reply_status");
+    expect(statusToolCall.surface.runtime).toBe("policy_tool");
+    expect(statusToolCall.surface.dbWritePermission).toBe("trace_only");
+    expect(statusToolCall.decision).toMatchObject({
+      status: "answered",
+      reasonCode: "ok_profile_context",
+      profileBlockIds: ["block_1"]
+    });
+  });
+
+  it("branches to clarification or insufficient-profile before final reply input", () => {
+    const clarification = assessPersonaReplyStatus({
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      userMessageId: "message_1",
+      resolvedRoleIds: ["role_1", "role_2"],
+      retrievedProfileBlockIds: ["block_1"],
+      questionOrMessage: "What about them?",
+      ambiguitySignals: ["counterpart role is ambiguous"],
+      missingProfileSignals: []
+    });
+    const insufficient = assessPersonaReplyStatus({
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      userMessageId: "message_1",
+      resolvedRoleIds: ["role_1"],
+      retrievedProfileBlockIds: [],
+      questionOrMessage: "What do they think about planning?",
+      ambiguitySignals: [],
+      missingProfileSignals: ["topic memory is missing"]
+    });
+
+    expect(clarification.decision).toMatchObject({
+      status: "needs_clarification",
+      reasonCode: "ambiguous_counterpart",
+      clarificationSlot: "counterpart_role"
+    });
+    expect(insufficient.decision).toMatchObject({
+      status: "insufficient_profile",
+      reasonCode: "missing_topic_memory"
+    });
+  });
+
+  it("requires status tool output before final reply provider input", () => {
+    const statusToolCall = assessPersonaReplyStatus({
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      userMessageId: "message_1",
+      resolvedRoleIds: ["role_1"],
+      retrievedProfileBlockIds: ["block_1"],
+      questionOrMessage: "How would they answer?",
+      ambiguitySignals: [],
+      missingProfileSignals: []
+    });
+    const finalInput = buildPersonaReplyGenerateInput({
+      statusToolCall,
+      profileBlocks: ["[ProfileBlock]\ncontent\n[/ProfileBlock]"],
+      userMessage: "How would they answer?"
+    });
+
+    expect(finalInput).toEqual({
+      lockedReplyStatus: "answered",
+      profileBlocks: ["[ProfileBlock]\ncontent\n[/ProfileBlock]"],
+      userMessage: "How would they answer?"
+    });
+    expect(() =>
+      buildPersonaReplyGenerateInput({
+        profileBlocks: ["[ProfileBlock]\ncontent\n[/ProfileBlock]"],
+        userMessage: "How would they answer?"
+      })
+    ).toThrow(/requires assess_persona_reply_status/);
+  });
+
+  it("rejects model-authored reply status from final provider output", () => {
+    expect(parsePersonaChatFinalOutput({ messageText: "I can answer from the profile." })).toMatchObject({
+      messageText: "I can answer from the profile."
+    });
+    expect(() =>
+      parsePersonaChatFinalOutput({
+        messageText: "I can answer from the profile.",
+        replyStatus: "answered"
+      })
+    ).toThrow();
+  });
+});

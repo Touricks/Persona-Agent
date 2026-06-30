@@ -67,6 +67,23 @@ export const replyStatusDecisionSchema = strictContractObject({
   shortBoundaryNote: z.string().min(1).optional()
 });
 
+export const assessPersonaReplyStatusInputSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  sessionId: idStringSchema,
+  userMessageId: idStringSchema,
+  resolvedRoleIds: z.array(idStringSchema),
+  retrievedProfileBlockIds: z.array(idStringSchema),
+  questionOrMessage: z.string().min(1),
+  ambiguitySignals: z.array(z.string().min(1)),
+  missingProfileSignals: z.array(z.string().min(1))
+});
+
+export const personaReplyGenerateInputSchema = strictContractObject({
+  lockedReplyStatus: personaReplyStatusSchema,
+  profileBlocks: z.array(z.string().min(1)),
+  userMessage: z.string().min(1)
+});
+
 export const personaChatFinalOutputSchema = strictContractObject({
   messageText: z.string().min(1),
   optionalActionHint: z.enum(["ask_user_to_clarify", "suggest_more_conversation_import"]).optional()
@@ -112,6 +129,8 @@ export type SearchTopicProfileBlockInput = z.infer<typeof searchTopicProfileBloc
 export type ProfileReadToolOutput = z.infer<typeof profileReadToolOutputSchema>;
 export type ReplyStatusReasonCode = z.infer<typeof replyStatusReasonCodeSchema>;
 export type ReplyStatusDecision = z.infer<typeof replyStatusDecisionSchema>;
+export type AssessPersonaReplyStatusInput = z.infer<typeof assessPersonaReplyStatusInputSchema>;
+export type PersonaReplyGenerateInput = z.infer<typeof personaReplyGenerateInputSchema>;
 export type PersonaChatFinalOutput = z.infer<typeof personaChatFinalOutputSchema>;
 export type PersonaChatMessage = z.infer<typeof personaChatMessageSchema>;
 export type PersonaChatTrace = z.infer<typeof personaChatTraceSchema>;

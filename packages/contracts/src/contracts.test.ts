@@ -48,6 +48,8 @@ import {
   startProfileBuildResponseSchema,
   updateWorkspaceRoleRequestSchema,
   workflowToolCallSchema,
+  assessPersonaReplyStatusInputSchema,
+  personaReplyGenerateInputSchema,
   workspaceRecordSchema,
   workspaceRoleListResponseSchema,
   workspaceRoleResponseSchema,
@@ -565,6 +567,27 @@ function expectCanonicalDtoSchemasToParse(): void {
       profileBlockIds: ["block_1"]
     })
   ).toMatchObject({ status: "answered" });
+
+  expect(
+    assessPersonaReplyStatusInputSchema.parse({
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      userMessageId: "message_1",
+      resolvedRoleIds: ["role_1"],
+      retrievedProfileBlockIds: ["block_1"],
+      questionOrMessage: "How would they answer?",
+      ambiguitySignals: [],
+      missingProfileSignals: []
+    })
+  ).toMatchObject({ retrievedProfileBlockIds: ["block_1"] });
+
+  expect(
+    personaReplyGenerateInputSchema.parse({
+      lockedReplyStatus: "answered",
+      profileBlocks: ["[ProfileBlock]\\ncontent\\n[/ProfileBlock]"],
+      userMessage: "How would they answer?"
+    })
+  ).toMatchObject({ lockedReplyStatus: "answered" });
 
   expect(
     personaChatFinalOutputSchema.parse({

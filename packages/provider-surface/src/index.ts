@@ -300,10 +300,19 @@ export const providerResponseSchemas = [
     "persona.reply_status.assess.v1",
     "schema.persona.reply_status.assess.input.v1",
     "input",
-    "provider-surface.assessPersonaReplyStatusInput",
+    "@persona-memory/contracts.assessPersonaReplyStatusInputSchema",
     {
       type: "object",
-      required: ["workspaceId", "sessionId", "userMessageId", "resolvedRoleIds", "retrievedProfileBlockIds", "questionOrMessage"],
+      required: [
+        "workspaceId",
+        "sessionId",
+        "userMessageId",
+        "resolvedRoleIds",
+        "retrievedProfileBlockIds",
+        "questionOrMessage",
+        "ambiguitySignals",
+        "missingProfileSignals"
+      ],
       properties: {
         workspaceId: stringSchema(),
         sessionId: stringSchema(),
@@ -328,7 +337,7 @@ export const providerResponseSchemas = [
     "persona.reply.generate.v1",
     "schema.persona.reply.generate.input.v1",
     "input",
-    "provider-surface.personaReplyGenerateInput",
+    "@persona-memory/contracts.personaReplyGenerateInputSchema",
     {
       type: "object",
       required: ["lockedReplyStatus", "profileBlocks", "userMessage"],
