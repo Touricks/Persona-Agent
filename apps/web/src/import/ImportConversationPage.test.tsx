@@ -7,7 +7,13 @@ import TracePage from "../../app/trace/page";
 import type { Workspace, WorkspaceSummary } from "@persona-memory/contracts";
 import { ImportConversationPage, ImportResultPanel } from "./ImportConversationPage";
 import type { ImportSubmissionResult } from "./import-client";
-import { WorkbenchLandingPage } from "../workspaces/WorkbenchLandingPage";
+import {
+  BulkDeleteConfirmationContent,
+  getSelectedWorkspaces,
+  selectAllWorkspaceIds,
+  toggleWorkspaceSelection,
+  WorkbenchLandingPage
+} from "../workspaces/WorkbenchLandingPage";
 import { WorkspaceControlPage } from "../workspaces/WorkspaceControlPage";
 
 test("root renders Workbench Landing instead of Workspace Control", () => {
@@ -34,6 +40,44 @@ test("workspace catalog displays workspace identity and timestamps", () => {
   expect(html).toContain("2026-06-30T08:15:00.000Z");
   expect(html).toContain("2026-06-30T08:30:00.000Z");
   expect(html).toContain("/workspaces/workspace_web_test");
+});
+
+test("workspace catalog renders bulk selection controls and row checkboxes", () => {
+  const html = renderToStaticMarkup(<WorkbenchLandingPage initialState={{ status: "ready", workspaces: [workspaceSummary()] }} />);
+
+  expect(html).toContain("0 selected");
+  expect(html).toContain("Select all");
+  expect(html).toContain("Clear selection");
+  expect(html).toContain("Delete selected");
+  expect(html).toContain("Select workspace Web Test Workspace");
+});
+
+test("workspace selection helpers toggle select all and clear selection state", () => {
+  const workspaces = [workspaceSummary(), workspaceSummary("workspace_web_second", "Second Workspace")];
+  const selectedOnce = toggleWorkspaceSelection([], "workspace_web_test");
+  const selectedTwice = toggleWorkspaceSelection(selectedOnce, "workspace_web_test");
+  const selectedAll = selectAllWorkspaceIds(workspaces);
+
+  expect(selectedOnce).toEqual(["workspace_web_test"]);
+  expect(selectedTwice).toEqual([]);
+  expect(selectedAll).toEqual(["workspace_web_test", "workspace_web_second"]);
+  expect(getSelectedWorkspaces(workspaces, selectedAll).map((workspaceItem) => workspaceItem.displayName)).toEqual([
+    "Web Test Workspace",
+    "Second Workspace"
+  ]);
+  expect(getSelectedWorkspaces(workspaces, [])).toEqual([]);
+});
+
+test("bulk delete confirmation dialog shows selected count names and warning", () => {
+  const html = renderToStaticMarkup(
+    <BulkDeleteConfirmationContent selectedWorkspaces={[workspaceSummary(), workspaceSummary("workspace_web_second", "Second Workspace")]} />
+  );
+
+  expect(html).toContain("Delete selected workspaces");
+  expect(html).toContain("2 workspaces selected.");
+  expect(html).toContain("Web Test Workspace");
+  expect(html).toContain("Second Workspace");
+  expect(html).toContain("workspace-scoped product data");
 });
 
 test("import page renders file upload and raw text form controls", () => {
@@ -140,10 +184,10 @@ function successResult(): ImportSubmissionResult {
 }
 
 // Builds a workspace fixture for render tests.
-function workspace(): Workspace {
+function workspace(id = "workspace_web_test", displayName = "Web Test Workspace"): Workspace {
   return {
-    id: "workspace_web_test",
-    displayName: "Web Test Workspace",
+    id,
+    displayName,
     createdAt: "2026-06-30T08:00:00.000Z",
     updatedAt: "2026-06-30T08:15:00.000Z",
     lastActivityAt: "2026-06-30T08:30:00.000Z"
@@ -151,9 +195,9 @@ function workspace(): Workspace {
 }
 
 // Builds a workspace summary fixture for catalog render tests.
-function workspaceSummary(): WorkspaceSummary {
+function workspaceSummary(id = "workspace_web_test", displayName = "Web Test Workspace"): WorkspaceSummary {
   return {
-    ...workspace(),
+    ...workspace(id, displayName),
     counts: {
       sourceDocumentCount: 1,
       workspaceRoleCount: 2,

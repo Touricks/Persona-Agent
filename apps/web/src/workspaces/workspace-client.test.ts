@@ -2,6 +2,7 @@
 import { expect, test, vi } from "vitest";
 import type { DeleteWorkspaceResponse, ListWorkspacesResponse, WorkspaceResponse } from "@persona-memory/contracts";
 import {
+  bulkDeleteWorkspaces,
   createWorkspace,
   deleteWorkspace,
   loadWorkspaceCatalog,
@@ -59,6 +60,54 @@ test("deletes workspace through DELETE and removes it from catalog state", async
   expect(requestInit.method).toBe("DELETE");
   expect(result).toMatchObject({ workspaceId: "workspace_web_test" });
   expect(remaining).toHaveLength(0);
+});
+
+test("bulk deletes workspaces through POST /api/workspaces/bulk-delete", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse({
+      deletedWorkspaceIds: ["workspace_web_test", "workspace_web_second"],
+      deletedAt: "2026-06-30T08:45:00.000Z"
+    })
+  );
+  const result = await bulkDeleteWorkspaces(["workspace_web_test", "workspace_web_second"], {
+    apiBaseUrl: "http://api.test",
+    fetcher
+  });
+  const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/bulk-delete");
+  expect(requestInit.method).toBe("POST");
+  expect(JSON.parse(requestInit.body as string)).toEqual({
+    workspaceIds: ["workspace_web_test", "workspace_web_second"]
+  });
+  expect(result).toMatchObject({
+    deletedWorkspaceIds: ["workspace_web_test", "workspace_web_second"]
+  });
+});
+
+test("bulk delete maps WORKSPACE_NOT_FOUND errors for UI refresh handling", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse(
+      {
+        error: {
+          code: "WORKSPACE_NOT_FOUND",
+          message: "Workspace not found: workspace_missing",
+          requestId: "req-test"
+        }
+      },
+      404
+    )
+  );
+  const result = await bulkDeleteWorkspaces(["workspace_web_test", "workspace_missing"], {
+    apiBaseUrl: "http://api.test",
+    fetcher
+  });
+
+  expect(result).toMatchObject({
+    status: "error",
+    errorCode: "WORKSPACE_NOT_FOUND",
+    message: "Workspace not found: workspace_missing"
+  });
 });
 
 // Builds a typed list response fixture.

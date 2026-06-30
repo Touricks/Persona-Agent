@@ -2,9 +2,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
+  bulkDeleteWorkspacesRequestSchema,
   conversationSourceImportRequestSchema,
   createWorkspaceRequestSchema,
   updateWorkspaceRequestSchema,
+  type BulkDeleteWorkspacesRequest,
+  type BulkDeleteWorkspacesResponse,
   type ConversationSourceImportRequest,
   type ConversationSourceImportResponse,
   type CreateWorkspaceRequest,
@@ -66,6 +69,22 @@ export function registerWorkspaceRoutes(
         reply.status(201);
         return response;
       }
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, BulkDeleteWorkspacesRequest, BulkDeleteWorkspacesResponse>(
+    app,
+    {
+      method: "post",
+      url: "/api/workspaces/bulk-delete",
+      operationId: "bulkDeleteWorkspaces",
+      summary: "Bulk delete workspaces",
+      tags: ["workspaces"],
+      responseDescription: "Deleted workspaces",
+      bodySchema: bulkDeleteWorkspacesRequestSchema,
+      // Deletes selected workspaces through the WorkspaceService all-or-nothing boundary.
+      handler: ({ body }) => requireWorkspaceService(workspaceService).deleteWorkspaces(body.workspaceIds)
     },
     routes
   );

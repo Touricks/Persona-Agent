@@ -1,7 +1,10 @@
 // Workspace API service for catalog CRUD and activity ownership.
 import {
+  bulkDeleteWorkspacesRequestSchema,
+  bulkDeleteWorkspacesResponseSchema,
   createWorkspaceResponseSchema,
   deleteWorkspaceResponseSchema,
+  type BulkDeleteWorkspacesResponse,
   listWorkspacesResponseSchema,
   workspaceResponseSchema,
   type CreateWorkspaceRequest,
@@ -75,6 +78,16 @@ export class WorkspaceService {
     }
   }
 
+  // Deletes multiple workspaces in one all-or-nothing repository transaction.
+  async deleteWorkspaces(workspaceIds: readonly string[]): Promise<BulkDeleteWorkspacesResponse> {
+    const request = bulkDeleteWorkspacesRequestSchema.parse({ workspaceIds });
+    try {
+      return bulkDeleteWorkspacesResponseSchema.parse(await this.workspaceRepository.deleteWorkspacesCascade(request.workspaceIds));
+    } catch (error) {
+      throw mapWorkspaceServiceError(error);
+    }
+  }
+
   // Requires a workspace for workspace-scoped operations.
   async requireWorkspace(workspaceId: string): Promise<Workspace> {
     try {
@@ -111,6 +124,15 @@ function mapWorkspaceServiceError(error: unknown): ApiError {
   }
 
   if (error instanceof WorkspaceRepositoryError && error.code === "WORKSPACE_NOT_FOUND") {
+    if (error.missingWorkspaceIds !== undefined && error.missingWorkspaceIds.length > 0) {
+      return new ApiError(404, "WORKSPACE_NOT_FOUND", `Workspace not found: ${error.missingWorkspaceIds.join(", ")}`, [
+        {
+          path: "workspaceIds",
+          message: `Missing workspace ids: ${error.missingWorkspaceIds.join(", ")}`
+        }
+      ]);
+    }
+
     return new ApiError(404, "WORKSPACE_NOT_FOUND", "Workspace not found.");
   }
 

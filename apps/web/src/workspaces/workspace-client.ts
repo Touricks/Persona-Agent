@@ -1,10 +1,12 @@
 // Browser-side Workspace API client and catalog state helpers.
 import {
+  bulkDeleteWorkspacesResponseSchema,
   createWorkspaceResponseSchema,
   deleteWorkspaceResponseSchema,
   listWorkspacesResponseSchema,
   workspaceResponseSchema,
   workspaceSchema,
+  type BulkDeleteWorkspacesResponse,
   type DeleteWorkspaceResponse,
   type Workspace,
   type WorkspaceSummary
@@ -24,6 +26,7 @@ export interface WorkspaceApiErrorState {
 }
 
 export type WorkspaceCatalogState = { status: "loading" } | WorkspaceCatalogReadyState | WorkspaceApiErrorState;
+export type BulkDeleteWorkspacesResult = BulkDeleteWorkspacesResponse | WorkspaceApiErrorState;
 
 export type WorkspaceDetailState =
   | { status: "loading" }
@@ -146,6 +149,23 @@ export async function deleteWorkspace(
 
   try {
     return deleteWorkspaceResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Deletes multiple workspaces through the Product API bulk delete route.
+export async function bulkDeleteWorkspaces(
+  workspaceIds: readonly string[],
+  options: WorkspaceApiClientOptions = {}
+): Promise<BulkDeleteWorkspacesResult> {
+  const result = await requestJson("POST", "/api/workspaces/bulk-delete", { workspaceIds }, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return bulkDeleteWorkspacesResponseSchema.parse(result.body);
   } catch (error) {
     return responseParseError(error);
   }

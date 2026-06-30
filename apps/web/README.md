@@ -8,6 +8,7 @@ Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped modul
 - `app/page.tsx`: Workbench Landing route with workspace catalog entry point.
 - `app/import/page.tsx`: root-level Import blocker that requires a selected workspace.
 - `app/api/workspaces/route.ts`: same-origin Next proxy for Product API workspace catalog reads and creation.
+- `app/api/workspaces/bulk-delete/route.ts`: same-origin Next proxy for Product API workspace bulk deletion.
 - `app/api/workspaces/[workspaceId]/route.ts`: same-origin Next proxy for Product API workspace read, rename, and delete routes.
 - `app/api/workspaces/[workspaceId]/sources/route.ts`: same-origin Next proxy for Product API source imports.
 - `app/roles/page.tsx`: root-level Roles blocker that requires a selected workspace.
@@ -32,7 +33,7 @@ Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped modul
 - `src/shell/theme.ts`: MUI theme tokens for the operational shell.
 - `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered MUI view for contract-validated Trace Console overview data.
 - `src/trace/trace-console-client.ts`: server-side fetch client for `GET /api/workspaces/:workspaceId/trace`.
-- `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, and delete states.
+- `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, single delete, and multi-select bulk delete states.
 - `src/workspaces/WorkspaceControlPage.tsx`: client-rendered workspace detail shell that loads one workspace by route param and renders workspace-scoped module cards.
 - `src/workspaces/WorkspaceModulePages.tsx`: workspace-scoped placeholder pages for Roles, Profile, and Chat.
 - `src/workspaces/WorkspaceRequiredPage.tsx`: root-level blocker page for module routes without workspace context.
@@ -46,6 +47,7 @@ Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped modul
 - Defines the Workbench Landing page at `/` as the workspace catalog entry point.
 - Lists durable workspaces through `GET /api/workspaces` and displays id, displayName, createdAt, updatedAt, lastActivityAt, and counts when available.
 - Creates workspaces through explicit user action with `POST /api/workspaces` and a `displayName` payload.
+- Supports in-memory multi-select on Workbench Landing and deletes selected workspaces through `POST /api/workspaces/bulk-delete` after confirmation.
 - Enters workspace detail at `/workspaces/[workspaceId]`, loads the workspace by route param, and shows a not-found state with a Workbench link when missing.
 - Provides workspace-scoped App Router pages for Import, Roles, Profile, Chat, and Trace Console.
 - Root-level `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are blockers that send users back to the Workbench instead of acting as workspace product surfaces.
@@ -72,7 +74,7 @@ Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped modul
 - Root `pnpm web:check` runs `next build` for this module.
 - Root `pnpm typecheck` and `pnpm lint` include this module.
 - Root `pnpm test` includes the import client and render tests.
-- The Product API `GET /api/workspaces`, `POST /api/workspaces`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.
+- The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/trace` endpoint supplies the workspace Trace Console page.
 - Future product UI slices will add source import, role binding, profile build, Persona Chat runtime, and deeper Trace Console detail pages on this shell.
 

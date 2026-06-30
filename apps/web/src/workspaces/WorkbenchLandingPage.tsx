@@ -12,8 +12,13 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Grid,
   Stack,
   TextField,
@@ -26,6 +31,7 @@ import type { WorkspaceSummary } from "@persona-memory/contracts";
 
 import { AppShell } from "../shell/AppShell";
 import {
+  bulkDeleteWorkspaces,
   createWorkspace,
   deleteWorkspace,
   loadWorkspaceCatalog,
@@ -47,7 +53,12 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
   const [renameWorkspaceId, setRenameWorkspaceId] = useState<string | undefined>(undefined);
   const [renameDisplayName, setRenameDisplayName] = useState("");
   const [mutationError, setMutationError] = useState<WorkspaceApiErrorState | undefined>(undefined);
+  const [successMessage, setSuccessMessage] = useState<string | undefined>(undefined);
   const [isMutating, setIsMutating] = useState(false);
+  const [selectedWorkspaceIds, setSelectedWorkspaceIds] = useState<string[]>([]);
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
+  const readyWorkspaces = catalogState.status === "ready" ? catalogState.workspaces : [];
+  const selectedWorkspaces = getSelectedWorkspaces(readyWorkspaces, selectedWorkspaceIds);
 
   useEffect(() => {
     if (initialState !== undefined) {
@@ -75,6 +86,8 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
   async function handleRefresh(): Promise<void> {
     setCatalogState({ status: "loading" });
     setMutationError(undefined);
+    setSuccessMessage(undefined);
+    setSelectedWorkspaceIds([]);
     setCatalogState(await loadWorkspaceCatalog());
   }
 
@@ -83,6 +96,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
     event.preventDefault();
     setIsMutating(true);
     setMutationError(undefined);
+    setSuccessMessage(undefined);
 
     const result = await createWorkspace(displayName);
     if (result.status === "ready") {
@@ -122,6 +136,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
 
     setIsMutating(true);
     setMutationError(undefined);
+    setSuccessMessage(undefined);
 
     const result = await renameWorkspace(renameWorkspaceId, renameDisplayName);
     if (result.status === "ready") {
@@ -139,6 +154,67 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
     setIsMutating(false);
   }
 
+  // Toggles one workspace in the in-memory bulk selection set.
+  function handleToggleWorkspaceSelection(workspaceId: string): void {
+    setSelectedWorkspaceIds((current) => toggleWorkspaceSelection(current, workspaceId));
+    setSuccessMessage(undefined);
+  }
+
+  // Selects every workspace currently visible in the catalog.
+  function handleSelectAllVisibleWorkspaces(): void {
+    setSelectedWorkspaceIds(selectAllWorkspaceIds(readyWorkspaces));
+    setSuccessMessage(undefined);
+  }
+
+  // Clears the in-memory bulk selection set.
+  function handleClearSelection(): void {
+    setSelectedWorkspaceIds([]);
+    setSuccessMessage(undefined);
+  }
+
+  // Opens the bulk deletion confirmation only when the selection is valid.
+  function handleOpenBulkDeleteDialog(): void {
+    if (selectedWorkspaces.length === 0) {
+      return;
+    }
+
+    setBulkDeleteDialogOpen(true);
+  }
+
+  // Closes the bulk deletion confirmation without changing selection.
+  function handleCloseBulkDeleteDialog(): void {
+    setBulkDeleteDialogOpen(false);
+  }
+
+  // Deletes selected workspaces through the all-or-nothing bulk API route.
+  async function handleConfirmBulkDelete(): Promise<void> {
+    if (selectedWorkspaces.length === 0) {
+      return;
+    }
+
+    const workspaceIds = selectedWorkspaces.map((workspace) => workspace.id);
+    setIsMutating(true);
+    setMutationError(undefined);
+    setSuccessMessage(undefined);
+
+    const result = await bulkDeleteWorkspaces(workspaceIds);
+    if ("deletedWorkspaceIds" in result) {
+      const refreshedCatalog = await loadWorkspaceCatalog();
+      setCatalogState(refreshedCatalog);
+      setSelectedWorkspaceIds([]);
+      setBulkDeleteDialogOpen(false);
+      setSuccessMessage(`${result.deletedWorkspaceIds.length} workspaces deleted.`);
+    } else {
+      setMutationError(result);
+      if (result.errorCode === "WORKSPACE_NOT_FOUND") {
+        setCatalogState(await loadWorkspaceCatalog());
+        setSelectedWorkspaceIds([]);
+      }
+    }
+
+    setIsMutating(false);
+  }
+
   // Deletes a workspace after browser confirmation.
   async function handleDeleteWorkspace(workspace: WorkspaceSummary): Promise<void> {
     if (!window.confirm(`Delete workspace "${workspace.displayName}"?`)) {
@@ -147,6 +223,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
 
     setIsMutating(true);
     setMutationError(undefined);
+    setSuccessMessage(undefined);
 
     const result = await deleteWorkspace(workspace.id);
     if ("status" in result && result.status === "error") {
@@ -156,6 +233,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
         status: "ready",
         workspaces: removeWorkspaceFromCatalog(current.status === "ready" ? current.workspaces : [], workspace.id)
       }));
+      setSelectedWorkspaceIds((current) => current.filter((workspaceId) => workspaceId !== workspace.id));
     }
 
     setIsMutating(false);
@@ -197,7 +275,25 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
           </CardContent>
         </Card>
 
+        <Card>
+          <CardContent>
+            <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ alignItems: { xs: "stretch", md: "center" } }}>
+              <Typography sx={{ color: "text.secondary", flexGrow: 1, fontWeight: 800 }}>{selectedWorkspaces.length} selected</Typography>
+              <Button disabled={readyWorkspaces.length === 0 || isMutating} onClick={handleSelectAllVisibleWorkspaces} variant="outlined">
+                Select all
+              </Button>
+              <Button disabled={selectedWorkspaces.length === 0 || isMutating} onClick={handleClearSelection} variant="outlined">
+                Clear selection
+              </Button>
+              <Button color="error" disabled={selectedWorkspaces.length === 0 || isMutating} onClick={handleOpenBulkDeleteDialog} variant="contained">
+                Delete selected
+              </Button>
+            </Stack>
+          </CardContent>
+        </Card>
+
         {mutationError === undefined ? null : <WorkspaceErrorAlert error={mutationError} />}
+        {successMessage === undefined ? null : <Alert severity="success">{successMessage}</Alert>}
         {renderCatalogState({
           catalogState,
           isMutating,
@@ -207,8 +303,17 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
           onDeleteWorkspace: handleDeleteWorkspace,
           onRenameDisplayNameChange: setRenameDisplayName,
           onRenameWorkspace: handleRenameWorkspace,
-          onStartRename: handleStartRename
+          onStartRename: handleStartRename,
+          onToggleWorkspaceSelection: handleToggleWorkspaceSelection,
+          selectedWorkspaceIds
         })}
+        <BulkDeleteConfirmationDialog
+          isMutating={isMutating}
+          onCancel={handleCloseBulkDeleteDialog}
+          onConfirm={() => void handleConfirmBulkDelete()}
+          open={bulkDeleteDialogOpen}
+          selectedWorkspaces={selectedWorkspaces}
+        />
       </Stack>
     </AppShell>
   );
@@ -224,6 +329,8 @@ interface RenderCatalogStateInput {
   onRenameDisplayNameChange: (displayName: string) => void;
   onRenameWorkspace: (event: FormEvent<HTMLFormElement>) => Promise<void>;
   onStartRename: (workspace: WorkspaceSummary) => void;
+  onToggleWorkspaceSelection: (workspaceId: string) => void;
+  selectedWorkspaceIds: readonly string[];
 }
 
 // Renders loading, error, empty, and list states for the workspace catalog.
@@ -283,23 +390,41 @@ function WorkspaceCatalogCard({
   onRenameDisplayNameChange,
   onRenameWorkspace,
   onStartRename,
+  onToggleWorkspaceSelection,
   renameDisplayName,
   renameWorkspaceId,
+  selectedWorkspaceIds,
   workspace
 }: WorkspaceCatalogCardProps): ReactNode {
   const isRenaming = renameWorkspaceId === workspace.id;
   const workspaceHref = `/workspaces/${encodeURIComponent(workspace.id)}`;
+  const isSelected = selectedWorkspaceIds.includes(workspace.id);
 
   return (
     <Card data-testid={`workspace-card-${workspace.id}`} sx={{ height: "100%" }}>
       <CardContent>
         <Stack spacing={1.4}>
           <Box sx={{ alignItems: "flex-start", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
-            <Box>
-              <Typography component="h3" variant="h3">
-                {workspace.displayName}
-              </Typography>
-              <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", wordBreak: "break-word" }}>{workspace.id}</Typography>
+            <Box sx={{ alignItems: "flex-start", display: "flex", flexDirection: "row", gap: 1 }}>
+              <Checkbox
+                checked={isSelected}
+                disabled={isMutating}
+                onChange={() => {
+                  onToggleWorkspaceSelection(workspace.id);
+                }}
+                slotProps={{
+                  input: {
+                    "aria-label": `Select workspace ${workspace.displayName}`
+                  }
+                }}
+                sx={{ mt: -1 }}
+              />
+              <Box>
+                <Typography component="h3" variant="h3">
+                  {workspace.displayName}
+                </Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", wordBreak: "break-word" }}>{workspace.id}</Typography>
+              </Box>
             </Box>
             <Chip label="workspace" size="small" />
           </Box>
@@ -373,9 +498,90 @@ function WorkspaceCatalogCard({
   );
 }
 
+interface BulkDeleteConfirmationDialogProps {
+  isMutating: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  open: boolean;
+  selectedWorkspaces: readonly WorkspaceSummary[];
+}
+
+// Renders the confirmed all-or-nothing bulk workspace delete dialog.
+export function BulkDeleteConfirmationDialog({
+  isMutating,
+  onCancel,
+  onConfirm,
+  open,
+  selectedWorkspaces
+}: BulkDeleteConfirmationDialogProps): ReactNode {
+  return (
+    <Dialog fullWidth maxWidth="sm" onClose={isMutating ? undefined : onCancel} open={open}>
+      <BulkDeleteConfirmationContent selectedWorkspaces={selectedWorkspaces} />
+      <DialogActions>
+        <Button disabled={isMutating} onClick={onCancel} variant="outlined">
+          Cancel
+        </Button>
+        <Button color="error" disabled={isMutating || selectedWorkspaces.length === 0} onClick={onConfirm} variant="contained">
+          Confirm delete
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+interface BulkDeleteConfirmationContentProps {
+  selectedWorkspaces: readonly WorkspaceSummary[];
+}
+
+// Renders the reusable bulk delete confirmation copy.
+export function BulkDeleteConfirmationContent({ selectedWorkspaces }: BulkDeleteConfirmationContentProps): ReactNode {
+  const selectedCount = selectedWorkspaces.length;
+  const shouldShowNames = selectedCount > 0 && selectedCount <= 5;
+
+  return (
+    <>
+      <DialogTitle>Delete selected workspaces</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1.5}>
+          <Typography>{selectedCount} workspaces selected.</Typography>
+          {shouldShowNames ? (
+            <Box component="ul" sx={{ m: 0, pl: 3 }}>
+              {selectedWorkspaces.map((workspace) => (
+                <Typography component="li" key={workspace.id}>
+                  {workspace.displayName}
+                </Typography>
+              ))}
+            </Box>
+          ) : null}
+          <Alert severity="warning">Deletion removes workspace-scoped product data, including sources, roles, profiles, chats, and traces.</Alert>
+        </Stack>
+      </DialogContent>
+    </>
+  );
+}
+
 interface WorkspaceMetadataRowProps {
   label: string;
   value: string;
+}
+
+// Toggles a workspace id in an immutable selection list.
+export function toggleWorkspaceSelection(selectedWorkspaceIds: readonly string[], workspaceId: string): string[] {
+  return selectedWorkspaceIds.includes(workspaceId)
+    ? selectedWorkspaceIds.filter((selectedWorkspaceId) => selectedWorkspaceId !== workspaceId)
+    : [...selectedWorkspaceIds, workspaceId];
+}
+
+// Returns all currently visible workspace ids for select-all behavior.
+export function selectAllWorkspaceIds(workspaces: readonly WorkspaceSummary[]): string[] {
+  return workspaces.map((workspace) => workspace.id);
+}
+
+// Resolves selected workspace rows in catalog order.
+export function getSelectedWorkspaces(workspaces: readonly WorkspaceSummary[], selectedWorkspaceIds: readonly string[]): WorkspaceSummary[] {
+  const selectedWorkspaceIdSet = new Set(selectedWorkspaceIds);
+
+  return workspaces.filter((workspace) => selectedWorkspaceIdSet.has(workspace.id));
 }
 
 // Renders one workspace timestamp or id metadata row.

@@ -78,6 +78,21 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "BulkDeleteWorkspacesRequest",
+    topLevelFields: ["workspaceIds"],
+    fieldOwnership: {
+      workspaceIds: "user_action"
+    }
+  },
+  {
+    dtoName: "BulkDeleteWorkspacesResponse",
+    topLevelFields: ["deletedWorkspaceIds", "deletedAt"],
+    fieldOwnership: {
+      deletedWorkspaceIds: "db",
+      deletedAt: "db"
+    }
+  },
+  {
     dtoName: "ConversationSourceImportRequest",
     topLevelFields: ["sourceKind", "sourceFormat", "filename", "rawText", "retentionPolicy"],
     fieldOwnership: {

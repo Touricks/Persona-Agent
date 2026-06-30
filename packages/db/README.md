@@ -13,7 +13,7 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 - `src/schema.ts`: Drizzle table schema inventory and canonical table-name list.
 - `src/purge.ts`: workspace purge coverage metadata for workspace-scoped product tables.
 - `src/schema.test.ts`: migration parity, purge coverage, local Postgres migration, comment, index, and representative constraint tests.
-- `src/workspace-repository.ts`: pg-backed repository for workspace catalog create/list/get/update/activity-touch/delete behavior.
+- `src/workspace-repository.ts`: pg-backed repository for workspace catalog create/list/get/update/activity-touch/single-delete/bulk-delete behavior.
 - `src/source-import-repository.ts`: pg-backed repository for source document metadata, source speakers, canonical messages, and import quality reports.
 - `src/source-import-repository.test.ts`: isolated-schema repository integration tests for transactional source import row persistence.
 - `src/role-repository.ts`: pg-backed repository for workspace role creation/list/update and per-source speaker binding confirmation.
@@ -35,7 +35,7 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 - `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation, source import repository, role repository, profile build repository, Persona Chat read repository, Persona Chat trace repository, and Agent Chat transcript import repository tests.
 - Workspace purge coverage metadata lists every workspace-scoped table except the `workspaces` purge root.
 - The migration preserves key v10 boundaries: restore moves heads through audit rows, only `conversation_profile_merge` can create persona commits, `queue_outbox` is durable queue handoff, and Redis/BullMQ is not product truth.
-- `WorkspaceRepository` owns workspace catalog rows, activity ordering, last-activity touch, and workspace deletion through the `workspaces` cascade root.
+- `WorkspaceRepository` owns workspace catalog rows, activity ordering, last-activity touch, and single or bulk workspace deletion through the `workspaces` cascade root.
 - `SourceImportRepository` persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
 - Source import persistence validates workspace existence before insert and maps durable rows through the contracts package schemas.
 - `RoleRepository` manages `workspace_roles` and `speaker_role_bindings`, including role class updates and confirmed source-speaker binding actions.

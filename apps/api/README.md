@@ -17,7 +17,7 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - `src/routes/roles.ts`: workspace role create/list/update routes plus source speaker list and binding confirmation routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
-- `src/routes/workspaces.ts`: workspace creation and workspace source import routes with Zod body and path-param parsing.
+- `src/routes/workspaces.ts`: workspace catalog, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing.
 - `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating the pg-backed `SourceImportRepository`, and selecting the configured `ArtifactStore`.
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
@@ -31,7 +31,8 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - `registerZodRoute` parses route params, query input, and body input with Zod before handlers receive typed values.
 - API errors return typed, redacted JSON envelopes with request ids and optional validation issues.
 - `/openapi.json` exports an OpenAPI 3.1 document for registered routes.
-- `POST /api/workspaces` creates durable workspace rows through `SourceImportRepository`.
+- `POST /api/workspaces` creates durable workspace rows through `WorkspaceService`.
+- `POST /api/workspaces/bulk-delete` deletes selected workspaces all-or-nothing through `WorkspaceService` and the repository cascade root.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
 - `src/server.ts` now injects a real `SourceImportService` for normal dev/runtime API startup instead of leaving workspace routes dependency-empty.
 - Runtime source import uses `DATABASE_URL` or the local Docker Postgres default, and stores source artifacts through `S3ArtifactStore` when S3/MinIO settings are present or `LocalArtifactStore` when `PERSONA_LOCAL_WORKSPACE_DIR` is configured.

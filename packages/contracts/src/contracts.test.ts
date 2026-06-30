@@ -5,6 +5,8 @@ import {
   agentChatTranscriptImportResultSchema,
   agentChatTranscriptSourceSchema,
   backendOwnedDtoContracts,
+  bulkDeleteWorkspacesRequestSchema,
+  bulkDeleteWorkspacesResponseSchema,
   candidateObservationSchema,
   canonicalConversationMessageSchema,
   confirmSpeakerBindingRequestSchema,
@@ -22,6 +24,7 @@ import {
   listWorkspacesResponseSchema,
   listWorkspaceRolesToolInputSchema,
   llmFacingDtoContracts,
+  maxBulkDeleteWorkspaceCount,
   personaChatFinalOutputSchema,
   personaChatMessageSchema,
   personaChatSessionSchema,
@@ -119,6 +122,15 @@ function expectCanonicalDtoSchemasToParse(): void {
   expect(deleteWorkspaceResponseSchema.parse({ workspaceId: "workspace_1", deletedAt: now })).toMatchObject({
     workspaceId: "workspace_1"
   });
+  expect(bulkDeleteWorkspacesRequestSchema.parse({ workspaceIds: ["workspace_1", "workspace_2"] })).toEqual({
+    workspaceIds: ["workspace_1", "workspace_2"]
+  });
+  expect(
+    bulkDeleteWorkspacesResponseSchema.parse({
+      deletedWorkspaceIds: ["workspace_1", "workspace_2"],
+      deletedAt: now
+    })
+  ).toMatchObject({ deletedWorkspaceIds: ["workspace_1", "workspace_2"] });
 
   expect(
     conversationSourceImportRequestSchema.parse({
@@ -878,6 +890,17 @@ function expectCanonicalDtoSchemasToParse(): void {
   ).toMatchObject({ replyStatusAudit: { statusToolCallSeenBeforePersonaMessage: true } });
 }
 
+// Verifies bulk workspace delete request guardrails.
+function expectBulkWorkspaceDeleteRequestConstraints(): void {
+  expect(() => bulkDeleteWorkspacesRequestSchema.parse({ workspaceIds: [] })).toThrow();
+  expect(() => bulkDeleteWorkspacesRequestSchema.parse({ workspaceIds: ["workspace_1", "workspace_1"] })).toThrow();
+  expect(() =>
+    bulkDeleteWorkspacesRequestSchema.parse({
+      workspaceIds: Array.from({ length: maxBulkDeleteWorkspaceCount + 1 }, (_, index) => `workspace_${index}`)
+    })
+  ).toThrow();
+}
+
 // Builds a valid queued profile-build response sample for nested parser tests.
 function validStartProfileBuildResponse(): unknown {
   return {
@@ -1055,6 +1078,7 @@ function expectDeprecatedDtoNamesToStayUnexported(): void {
 }
 
 test("parses canonical PersonaMemory v10 DTOs", expectCanonicalDtoSchemasToParse);
+test("validates bulk workspace delete request constraints", expectBulkWorkspaceDeleteRequestConstraints);
 test("rejects invalid DTO values and status overwrite attempts", expectInvalidDtoValuesToBeRejected);
 test("enforces LLM-facing DTO width gates", expectLlmFacingDtoWidthGates);
 test("rejects forbidden backend-owned fields in model outputs", expectForbiddenModelFieldsToBeRejected);

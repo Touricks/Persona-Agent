@@ -2,7 +2,9 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
+  bulkDeleteWorkspacesResponseSchema,
   deleteWorkspaceResponseSchema,
+  type BulkDeleteWorkspacesResponse,
   workspaceSchema,
   workspaceSummarySchema,
   type DeleteWorkspaceResponse,
@@ -38,12 +40,16 @@ interface WorkspaceSummaryRow extends WorkspaceRow {
 
 export class WorkspaceRepositoryError extends Error {
   readonly code: WorkspaceRepositoryErrorCode;
+  readonly missingWorkspaceIds?: readonly string[];
 
   // Creates a typed repository error for API mapping.
-  constructor(code: WorkspaceRepositoryErrorCode, message: string) {
+  constructor(code: WorkspaceRepositoryErrorCode, message: string, missingWorkspaceIds?: readonly string[]) {
     super(message);
     this.name = "WorkspaceRepositoryError";
     this.code = code;
+    if (missingWorkspaceIds !== undefined) {
+      this.missingWorkspaceIds = missingWorkspaceIds;
+    }
   }
 }
 
@@ -172,15 +178,33 @@ export class WorkspaceRepository {
 
   // Deletes one workspace and its workspace-scoped rows through FK cascade.
   async deleteWorkspaceCascade(workspaceId: string): Promise<DeleteWorkspaceResponse> {
+    const response = await this.deleteWorkspaceRowsCascade([workspaceId], false);
+
+    return deleteWorkspaceResponseSchema.parse({
+      workspaceId: response.deletedWorkspaceIds[0] ?? workspaceId,
+      deletedAt: response.deletedAt
+    });
+  }
+
+  // Deletes multiple workspaces and their workspace-scoped rows through FK cascade.
+  async deleteWorkspacesCascade(workspaceIds: readonly string[]): Promise<BulkDeleteWorkspacesResponse> {
+    return this.deleteWorkspaceRowsCascade(workspaceIds, true);
+  }
+
+  // Runs the workspace delete transaction after locking every requested workspace.
+  private async deleteWorkspaceRowsCascade(
+    workspaceIds: readonly string[],
+    includeMissingWorkspaceIds: boolean
+  ): Promise<BulkDeleteWorkspacesResponse> {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      await lockWorkspaceForDelete(client, workspaceId);
-      await client.query("DELETE FROM workspaces WHERE id = $1", [workspaceId]);
+      await lockWorkspacesForDelete(client, workspaceIds, includeMissingWorkspaceIds);
+      await client.query("DELETE FROM workspaces WHERE id = ANY($1::text[])", [workspaceIds]);
       await client.query("COMMIT");
 
-      return deleteWorkspaceResponseSchema.parse({
-        workspaceId,
+      return bulkDeleteWorkspacesResponseSchema.parse({
+        deletedWorkspaceIds: workspaceIds,
         deletedAt: new Date().toISOString()
       });
     } catch (error) {
@@ -192,11 +216,17 @@ export class WorkspaceRepository {
   }
 }
 
-// Locks the workspace row before relying on FK cascade for deletion.
-async function lockWorkspaceForDelete(client: PoolClient, workspaceId: string): Promise<void> {
-  const result = await client.query<{ id: string }>("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", [workspaceId]);
-  if (result.rows[0] === undefined) {
-    throw new WorkspaceRepositoryError("WORKSPACE_NOT_FOUND", "Workspace not found.");
+// Locks workspace rows before relying on FK cascade for deletion.
+async function lockWorkspacesForDelete(client: PoolClient, workspaceIds: readonly string[], includeMissingWorkspaceIds: boolean): Promise<void> {
+  const result = await client.query<{ id: string }>("SELECT id FROM workspaces WHERE id = ANY($1::text[]) FOR UPDATE", [workspaceIds]);
+  const foundWorkspaceIds = new Set(result.rows.map((row) => row.id));
+  const missingWorkspaceIds = workspaceIds.filter((workspaceId) => !foundWorkspaceIds.has(workspaceId));
+  if (missingWorkspaceIds.length > 0) {
+    throw new WorkspaceRepositoryError(
+      "WORKSPACE_NOT_FOUND",
+      "Workspace not found.",
+      includeMissingWorkspaceIds ? missingWorkspaceIds : undefined
+    );
   }
 }
 

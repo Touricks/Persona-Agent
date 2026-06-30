@@ -24,6 +24,7 @@ export const importQualityPayloadSchema = strictContractObject({
 });
 
 export const workspaceIdSchema = idStringSchema;
+export const maxBulkDeleteWorkspaceCount = 50;
 
 export const workspaceCountsSchema = strictContractObject({
   sourceDocumentCount: z.number().int().nonnegative(),
@@ -74,6 +75,31 @@ export const listWorkspacesResponseSchema = strictContractObject({
 
 export const deleteWorkspaceResponseSchema = strictContractObject({
   workspaceId: workspaceIdSchema,
+  deletedAt: isoDateTimeStringSchema
+});
+
+export const bulkDeleteWorkspacesRequestSchema = strictContractObject({
+  workspaceIds: z
+    .array(workspaceIdSchema)
+    .min(1)
+    .max(maxBulkDeleteWorkspaceCount)
+    .superRefine((workspaceIds, context) => {
+      const seenWorkspaceIds = new Set<string>();
+      for (const [index, workspaceId] of workspaceIds.entries()) {
+        if (seenWorkspaceIds.has(workspaceId)) {
+          context.addIssue({
+            code: "custom",
+            message: "workspaceIds must be unique.",
+            path: [index]
+          });
+        }
+        seenWorkspaceIds.add(workspaceId);
+      }
+    })
+});
+
+export const bulkDeleteWorkspacesResponseSchema = strictContractObject({
+  deletedWorkspaceIds: z.array(workspaceIdSchema).min(1).max(maxBulkDeleteWorkspaceCount),
   deletedAt: isoDateTimeStringSchema
 });
 
@@ -210,6 +236,8 @@ export type WorkspaceResponse = z.infer<typeof workspaceResponseSchema>;
 export type UpdateWorkspaceRequest = z.infer<typeof updateWorkspaceRequestSchema>;
 export type ListWorkspacesResponse = z.infer<typeof listWorkspacesResponseSchema>;
 export type DeleteWorkspaceResponse = z.infer<typeof deleteWorkspaceResponseSchema>;
+export type BulkDeleteWorkspacesRequest = z.infer<typeof bulkDeleteWorkspacesRequestSchema>;
+export type BulkDeleteWorkspacesResponse = z.infer<typeof bulkDeleteWorkspacesResponseSchema>;
 export type SourceDocument = z.infer<typeof sourceDocumentSchema>;
 export type ConversationSourceImportRequest = z.infer<typeof conversationSourceImportRequestSchema>;
 export type SourceSpeaker = z.infer<typeof sourceSpeakerSchema>;

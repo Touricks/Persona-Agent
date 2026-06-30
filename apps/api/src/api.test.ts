@@ -17,6 +17,7 @@ import {
   TraceConsoleRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
+import { maxBulkDeleteWorkspaceCount } from "@persona-memory/contracts";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
@@ -406,6 +407,90 @@ test("workspace route gets updates and deletes a workspace", async () => {
       code: "WORKSPACE_NOT_FOUND",
       message: "Workspace not found."
     });
+  });
+});
+
+test("workspace bulk delete rejects invalid workspaceIds payloads", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const emptyResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces/bulk-delete",
+      payload: { workspaceIds: [] }
+    });
+    const duplicateResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces/bulk-delete",
+      payload: { workspaceIds: ["workspace_duplicate", "workspace_duplicate"] }
+    });
+    const tooManyResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces/bulk-delete",
+      payload: {
+        workspaceIds: Array.from({ length: maxBulkDeleteWorkspaceCount + 1 }, (_, index) => `workspace_${index}`)
+      }
+    });
+
+    expect(emptyResponse.statusCode).toBe(400);
+    expect(duplicateResponse.statusCode).toBe(400);
+    expect(tooManyResponse.statusCode).toBe(400);
+    expect((emptyResponse.json() as { error: { code: string } }).error.code).toBe("API_VALIDATION_ERROR");
+    expect((duplicateResponse.json() as { error: { code: string } }).error.code).toBe("API_VALIDATION_ERROR");
+    expect((tooManyResponse.json() as { error: { code: string } }).error.code).toBe("API_VALIDATION_ERROR");
+  });
+});
+
+test("workspace bulk delete returns missing ids and deletes none when any workspace is missing", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const firstWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Missing First");
+    const secondWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Missing Second");
+    const missingWorkspaceId = "workspace_bulk_missing";
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces/bulk-delete",
+      payload: { workspaceIds: [firstWorkspaceId, missingWorkspaceId, secondWorkspaceId] }
+    });
+    const body = response.json() as { error: { code: string; message: string; issues?: Array<{ message: string }> } };
+    const firstGetResponse = await fixture.app.inject({ method: "GET", url: `/api/workspaces/${firstWorkspaceId}` });
+    const secondGetResponse = await fixture.app.inject({ method: "GET", url: `/api/workspaces/${secondWorkspaceId}` });
+
+    expect(response.statusCode).toBe(404);
+    expect(body.error.code).toBe("WORKSPACE_NOT_FOUND");
+    expect(body.error.message).toContain(missingWorkspaceId);
+    expect(body.error.issues?.[0]?.message).toContain(missingWorkspaceId);
+    expect(firstGetResponse.statusCode).toBe(200);
+    expect(secondGetResponse.statusCode).toBe(200);
+  });
+});
+
+test("workspace bulk delete removes selected workspaces and cascades workspace-scoped rows", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const firstWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Delete First");
+    const secondWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Delete Second");
+    const remainingWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Delete Remaining");
+    await importCanonicalSourceViaApi(fixture, firstWorkspaceId);
+    await importCanonicalSourceViaApi(fixture, secondWorkspaceId);
+    await importCanonicalSourceViaApi(fixture, remainingWorkspaceId);
+
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces/bulk-delete",
+      payload: { workspaceIds: [firstWorkspaceId, secondWorkspaceId] }
+    });
+    const body = response.json() as { deletedWorkspaceIds: string[]; deletedAt: string };
+    const firstGetResponse = await fixture.app.inject({ method: "GET", url: `/api/workspaces/${firstWorkspaceId}` });
+    const secondGetResponse = await fixture.app.inject({ method: "GET", url: `/api/workspaces/${secondWorkspaceId}` });
+    const remainingGetResponse = await fixture.app.inject({ method: "GET", url: `/api/workspaces/${remainingWorkspaceId}` });
+    const deletedSourceCount = await countSourceDocumentsForWorkspaces(fixture.pool, [firstWorkspaceId, secondWorkspaceId]);
+    const remainingSourceCount = await countSourceDocumentsForWorkspaces(fixture.pool, [remainingWorkspaceId]);
+
+    expect(response.statusCode).toBe(200);
+    expect(body.deletedWorkspaceIds).toEqual([firstWorkspaceId, secondWorkspaceId]);
+    expect(body.deletedAt).toBeTruthy();
+    expect(firstGetResponse.statusCode).toBe(404);
+    expect(secondGetResponse.statusCode).toBe(404);
+    expect(remainingGetResponse.statusCode).toBe(200);
+    expect(deletedSourceCount).toBe(0);
+    expect(remainingSourceCount).toBe(1);
   });
 });
 
@@ -968,6 +1053,15 @@ function storageKeyFromLocalUri(storageUri: string): string {
 // Counts all source documents visible to the fixture pool.
 async function countAllSourceDocuments(pool: Pool): Promise<number> {
   const result = await pool.query<{ count: number }>("SELECT count(*)::int AS count FROM source_documents");
+  return result.rows[0]?.count ?? 0;
+}
+
+// Counts source documents for a concrete set of workspaces.
+async function countSourceDocumentsForWorkspaces(pool: Pool, workspaceIds: readonly string[]): Promise<number> {
+  const result = await pool.query<{ count: number }>("SELECT count(*)::int AS count FROM source_documents WHERE workspace_id = ANY($1::text[])", [
+    workspaceIds
+  ]);
+
   return result.rows[0]?.count ?? 0;
 }
 
