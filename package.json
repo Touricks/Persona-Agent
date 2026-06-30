@@ -9,13 +9,20 @@
     "pnpm": ">=9.15.4 <10"
   },
   "scripts": {
+    "db:generate": "pnpm --filter @persona-memory/db db:generate",
+    "db:migrate": "pnpm --filter @persona-memory/db db:migrate",
+    "db:check": "pnpm --filter @persona-memory/db db:check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "lint": "eslint . --max-warnings=0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/node": "^26.0.1",
+    "@types/pg": "^8.20.0",
+    "drizzle-kit": "^0.31.10",
     "eslint": "^10.6.0",
+    "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.62.0",
     "vitest": "^4.1.9"

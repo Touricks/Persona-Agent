@@ -1,0 +1,552 @@
+// Drizzle table schema inventory for PersonaMemory v10 PostgreSQL product truth.
+import { sql } from "drizzle-orm";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+
+const emptyArrayJson = sql`'[]'::jsonb`;
+const emptyObjectJson = sql`'{}'::jsonb`;
+
+export const workspaces = pgTable("workspaces", {
+  id: text("id").primaryKey(),
+  displayName: text("display_name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const workspaceRoles = pgTable(
+  "workspace_roles",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    displayName: text("display_name").notNull(),
+    aliases: jsonb("aliases").notNull().default(emptyArrayJson),
+    profileClass: text("profile_class").notNull(),
+    roleMetadata: jsonb("role_metadata").notNull().default(emptyObjectJson),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("workspace_roles_workspace_display_name_idx").on(table.workspaceId, table.displayName),
+    index("workspace_roles_workspace_idx").on(table.workspaceId),
+    index("workspace_roles_class_idx").on(table.workspaceId, table.profileClass)
+  ]
+);
+
+export const sourceDocuments = pgTable(
+  "source_documents",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceKind: text("source_kind").notNull(),
+    filename: text("filename"),
+    rawTextHash: text("raw_text_hash").notNull(),
+    storageUri: text("storage_uri"),
+    retentionPolicy: text("retention_policy").notNull(),
+    parseStatus: text("parse_status").notNull(),
+    lifecycleStatus: text("lifecycle_status").notNull(),
+    sourceManifest: jsonb("source_manifest").notNull().default(emptyObjectJson),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index("source_documents_workspace_idx").on(table.workspaceId, table.createdAt),
+    index("source_documents_kind_idx").on(table.workspaceId, table.sourceKind)
+  ]
+);
+
+export const sourceSpeakers = pgTable(
+  "source_speakers",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceDocumentId: text("source_document_id").notNull().references(() => sourceDocuments.id, { onDelete: "cascade" }),
+    sourceSpeakerLabel: text("source_speaker_label").notNull(),
+    sampleText: text("sample_text"),
+    messageCount: integer("message_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("source_speakers_source_label_idx").on(table.sourceDocumentId, table.sourceSpeakerLabel),
+    index("source_speakers_workspace_idx").on(table.workspaceId)
+  ]
+);
+
+export const speakerRoleBindings = pgTable(
+  "speaker_role_bindings",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceDocumentId: text("source_document_id").notNull().references(() => sourceDocuments.id, { onDelete: "cascade" }),
+    sourceSpeakerId: text("source_speaker_id").notNull().references(() => sourceSpeakers.id, { onDelete: "cascade" }),
+    workspaceRoleId: text("workspace_role_id").references(() => workspaceRoles.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    status: text("status").notNull(),
+    confirmedByUser: boolean("confirmed_by_user").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("speaker_bindings_source_speaker_status_idx").on(table.sourceDocumentId, table.sourceSpeakerId, table.status),
+    index("speaker_bindings_workspace_source_idx").on(table.workspaceId, table.sourceDocumentId),
+    index("speaker_bindings_role_idx").on(table.workspaceId, table.workspaceRoleId)
+  ]
+);
+
+export const canonicalConversationMessages = pgTable(
+  "canonical_conversation_messages",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceDocumentId: text("source_document_id").notNull().references(() => sourceDocuments.id, { onDelete: "cascade" }),
+    sourceMessageId: text("source_message_id").notNull(),
+    orderIndex: integer("order_index").notNull(),
+    timestamp: timestamp("timestamp", { withTimezone: true }),
+    sourceSpeakerLabel: text("source_speaker_label").notNull(),
+    text: text("text").notNull(),
+    replyTo: jsonb("reply_to").notNull().default(emptyArrayJson),
+    sourceSpan: jsonb("source_span").notNull().default(emptyObjectJson),
+    parserQuality: text("parser_quality"),
+    messageType: text("message_type").notNull(),
+    retentionExpiresAt: timestamp("retention_expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("canonical_messages_source_message_idx").on(table.sourceDocumentId, table.sourceMessageId),
+    index("canonical_messages_workspace_source_idx").on(table.workspaceId, table.sourceDocumentId, table.orderIndex)
+  ]
+);
+
+export const importQualityReports = pgTable(
+  "import_quality_reports",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceDocumentId: text("source_document_id").notNull().references(() => sourceDocuments.id, { onDelete: "cascade" }),
+    report: jsonb("report").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [uniqueIndex("import_quality_reports_source_idx").on(table.sourceDocumentId)]
+);
+
+export const profileBuildRuns = pgTable(
+  "profile_build_runs",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceDocumentIds: jsonb("source_document_ids").notNull(),
+    targetRoleIds: jsonb("target_role_ids").notNull(),
+    contextRoleIds: jsonb("context_role_ids").notNull().default(emptyArrayJson),
+    otherRoleIds: jsonb("other_role_ids").notNull().default(emptyArrayJson),
+    status: text("status").notNull(),
+    policyVersion: text("policy_version").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    modelRef: text("model_ref"),
+    resultSummary: jsonb("result_summary").notNull().default(emptyObjectJson),
+    warnings: jsonb("warnings").notNull().default(emptyArrayJson),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("profile_build_runs_workspace_idx").on(table.workspaceId, table.createdAt)]
+);
+
+export const profileBuildSteps = pgTable(
+  "profile_build_steps",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    profileBuildRunId: text("profile_build_run_id").notNull().references(() => profileBuildRuns.id, { onDelete: "cascade" }),
+    stepName: text("step_name").notNull(),
+    status: text("status").notNull(),
+    inputRef: jsonb("input_ref").notNull().default(emptyObjectJson),
+    outputSummary: jsonb("output_summary").notNull().default(emptyObjectJson),
+    errorSummary: jsonb("error_summary"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("profile_build_steps_run_idx").on(table.profileBuildRunId, table.createdAt)]
+);
+
+export const providerTraces = pgTable(
+  "provider_traces",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    profileBuildRunId: text("profile_build_run_id").references(() => profileBuildRuns.id, { onDelete: "set null" }),
+    providerSurfaceId: text("provider_surface_id").notNull(),
+    promptTemplateId: text("prompt_template_id").notNull(),
+    jsonSchemaId: text("json_schema_id").notNull(),
+    policyVersion: text("policy_version").notNull(),
+    modelRef: text("model_ref"),
+    requestHash: text("request_hash").notNull(),
+    redactedRequest: jsonb("redacted_request").notNull().default(emptyObjectJson),
+    redactedResponse: jsonb("redacted_response"),
+    parseStatus: text("parse_status").notNull(),
+    rejectionReason: text("rejection_reason"),
+    tokenUsage: jsonb("token_usage"),
+    latencyMs: integer("latency_ms"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index("provider_traces_workspace_idx").on(table.workspaceId, table.createdAt),
+    index("provider_traces_run_idx").on(table.profileBuildRunId)
+  ]
+);
+
+export const evidenceRefs = pgTable(
+  "evidence_refs",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceDocumentId: text("source_document_id").notNull().references(() => sourceDocuments.id, { onDelete: "cascade" }),
+    canonicalMessageId: text("canonical_message_id").references(() => canonicalConversationMessages.id, { onDelete: "set null" }),
+    sourceMessageId: text("source_message_id").notNull(),
+    speakerRoleId: text("speaker_role_id").references(() => workspaceRoles.id, { onDelete: "set null" }),
+    quote: text("quote").notNull(),
+    sourceSpan: jsonb("source_span").notNull().default(emptyObjectJson),
+    quoteMatchStatus: text("quote_match_status").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    timestamp: timestamp("timestamp", { withTimezone: true }),
+    retentionExpiresAt: timestamp("retention_expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index("evidence_refs_workspace_idx").on(table.workspaceId, table.sourceDocumentId),
+    index("evidence_refs_dedupe_idx").on(table.workspaceId, table.dedupeKey)
+  ]
+);
+
+export const observationRecords = pgTable(
+  "observation_records",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    profileBuildRunId: text("profile_build_run_id").references(() => profileBuildRuns.id, { onDelete: "set null" }),
+    targetRoleId: text("target_role_id").references(() => workspaceRoles.id, { onDelete: "set null" }),
+    section: text("section").notNull(),
+    claim: text("claim").notNull(),
+    evidenceRefIds: jsonb("evidence_ref_ids").notNull().default(emptyArrayJson),
+    scope: jsonb("scope").notNull().default(emptyObjectJson),
+    validationStatus: text("validation_status").notNull(),
+    rejectionReason: text("rejection_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("observation_records_workspace_role_idx").on(table.workspaceId, table.targetRoleId, table.section)]
+);
+
+export const personEvidenceIndex = pgTable(
+  "person_evidence_index",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    roleId: text("role_id").references(() => workspaceRoles.id, { onDelete: "cascade" }),
+    evidenceRefId: text("evidence_ref_id").references(() => evidenceRefs.id, { onDelete: "cascade" }),
+    observationRecordId: text("observation_record_id").references(() => observationRecords.id, { onDelete: "cascade" }),
+    evidenceRole: text("evidence_role").notNull(),
+    section: text("section"),
+    dedupeKey: text("dedupe_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("person_evidence_index_role_idx").on(table.workspaceId, table.roleId, table.section)]
+);
+
+export const personaVersionCommits = pgTable(
+  "persona_version_commits",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    targetRoleId: text("target_role_id").notNull().references(() => workspaceRoles.id, { onDelete: "cascade" }),
+    commitNumber: integer("commit_number").notNull(),
+    parentCommitId: text("parent_commit_id"),
+    trigger: text("trigger").notNull(),
+    sourceManifestHash: text("source_manifest_hash").notNull(),
+    profileDocumentHash: text("profile_document_hash").notNull(),
+    sourceManifest: jsonb("source_manifest").notNull().default(emptyObjectJson),
+    profileChangeSummary: jsonb("profile_change_summary").notNull().default(emptyObjectJson),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("persona_commits_workspace_role_number_idx").on(table.workspaceId, table.targetRoleId, table.commitNumber),
+    uniqueIndex("persona_commits_workspace_role_hash_idx").on(table.workspaceId, table.targetRoleId, table.profileDocumentHash),
+    index("persona_commits_workspace_role_idx").on(table.workspaceId, table.targetRoleId, table.commitNumber)
+  ]
+);
+
+export const personaDocuments = pgTable(
+  "persona_documents",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    targetRoleId: text("target_role_id").notNull().references(() => workspaceRoles.id, { onDelete: "cascade" }),
+    personaCommitId: text("persona_commit_id").notNull().references(() => personaVersionCommits.id, { onDelete: "cascade" }),
+    documentVersion: text("document_version").notNull(),
+    roleProfile: jsonb("role_profile").notNull(),
+    dialogueStyleProfile: jsonb("dialogue_style_profile").notNull(),
+    decisionActionProfile: jsonb("decision_action_profile").notNull(),
+    relationshipMemories: jsonb("relationship_memories").notNull().default(emptyArrayJson),
+    topicMemories: jsonb("topic_memories").notNull().default(emptyArrayJson),
+    documentHash: text("document_hash").notNull(),
+    generatedAt: timestamp("generated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("persona_documents_workspace_role_commit_idx").on(table.workspaceId, table.targetRoleId, table.personaCommitId),
+    index("persona_documents_workspace_role_idx").on(table.workspaceId, table.targetRoleId, table.generatedAt)
+  ]
+);
+
+export const personaHeads = pgTable(
+  "persona_heads",
+  {
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    targetRoleId: text("target_role_id").notNull().references(() => workspaceRoles.id, { onDelete: "cascade" }),
+    activeCommitId: text("active_commit_id").references(() => personaVersionCommits.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.targetRoleId] })]
+);
+
+export const personaHeadMoveAudits = pgTable(
+  "persona_head_move_audits",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    targetRoleId: text("target_role_id").notNull().references(() => workspaceRoles.id, { onDelete: "cascade" }),
+    fromCommitId: text("from_commit_id").references(() => personaVersionCommits.id, { onDelete: "set null" }),
+    toCommitId: text("to_commit_id").notNull().references(() => personaVersionCommits.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull(),
+    requestedBy: text("requested_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("persona_head_audit_role_idx").on(table.workspaceId, table.targetRoleId, table.createdAt)]
+);
+
+export const personaProfileBlocks = pgTable(
+  "persona_profile_blocks",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    targetRoleId: text("target_role_id").notNull().references(() => workspaceRoles.id, { onDelete: "cascade" }),
+    personaCommitId: text("persona_commit_id").notNull().references(() => personaVersionCommits.id, { onDelete: "cascade" }),
+    section: text("section").notNull(),
+    counterpartRoleId: text("counterpart_role_id").references(() => workspaceRoles.id, { onDelete: "set null" }),
+    topicKey: text("topic_key"),
+    content: text("content").notNull(),
+    contentHash: text("content_hash").notNull(),
+    generatedAt: timestamp("generated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("persona_profile_blocks_lookup_idx").on(table.workspaceId, table.targetRoleId, table.personaCommitId, table.section)]
+);
+
+export const personaAgents = pgTable(
+  "persona_agents",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    targetRoleId: text("target_role_id").notNull().references(() => workspaceRoles.id, { onDelete: "cascade" }),
+    displayName: text("display_name").notNull(),
+    status: text("status").notNull(),
+    settings: jsonb("settings").notNull().default(emptyObjectJson),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [uniqueIndex("persona_agents_workspace_role_idx").on(table.workspaceId, table.targetRoleId)]
+);
+
+export const personaChatSessions = pgTable(
+  "persona_chat_sessions",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    personaAgentId: text("persona_agent_id").notNull().references(() => personaAgents.id, { onDelete: "cascade" }),
+    targetRoleId: text("target_role_id").notNull().references(() => workspaceRoles.id, { onDelete: "cascade" }),
+    defaultCommitId: text("default_commit_id").references(() => personaVersionCommits.id, { onDelete: "set null" }),
+    status: text("status").notNull(),
+    title: text("title"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("chat_sessions_workspace_idx").on(table.workspaceId, table.updatedAt)]
+);
+
+export const personaChatMessages = pgTable(
+  "persona_chat_messages",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull().references(() => personaChatSessions.id, { onDelete: "cascade" }),
+    sender: text("sender").notNull(),
+    text: text("text").notNull(),
+    replyStatus: text("reply_status"),
+    traceId: text("trace_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("chat_messages_session_idx").on(table.sessionId, table.createdAt)]
+);
+
+export const personaChatToolCalls = pgTable(
+  "persona_chat_tool_calls",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull().references(() => personaChatSessions.id, { onDelete: "cascade" }),
+    userMessageId: text("user_message_id").references(() => personaChatMessages.id, { onDelete: "set null" }),
+    toolName: text("tool_name").notNull(),
+    toolKind: text("tool_kind").notNull(),
+    inputSummary: jsonb("input_summary").notNull().default(emptyObjectJson),
+    outputSummary: jsonb("output_summary").notNull().default(emptyObjectJson),
+    status: text("status").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("chat_tool_calls_session_idx").on(table.sessionId, table.createdAt)]
+);
+
+export const personaChatTraces = pgTable(
+  "persona_chat_traces",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull().references(() => personaChatSessions.id, { onDelete: "cascade" }),
+    userMessageId: text("user_message_id").notNull().references(() => personaChatMessages.id, { onDelete: "cascade" }),
+    targetRoleIds: jsonb("target_role_ids").notNull(),
+    usedPersonaCommitIds: jsonb("used_persona_commit_ids").notNull(),
+    usedProfileBlockIds: jsonb("used_profile_block_ids").notNull(),
+    toolCallTraceIds: jsonb("tool_call_trace_ids").notNull(),
+    replyStatus: text("reply_status").notNull(),
+    modelRef: text("model_ref"),
+    promptVersion: text("prompt_version").notNull(),
+    policyVersion: text("policy_version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("chat_traces_session_idx").on(table.sessionId, table.createdAt)]
+);
+
+export const workflowToolCalls = pgTable(
+  "workflow_tool_calls",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    profileBuildRunId: text("profile_build_run_id").references(() => profileBuildRuns.id, { onDelete: "cascade" }),
+    toolName: text("tool_name").notNull(),
+    toolKind: text("tool_kind").notNull(),
+    inputSummary: jsonb("input_summary").notNull().default(emptyObjectJson),
+    outputSummary: jsonb("output_summary").notNull().default(emptyObjectJson),
+    status: text("status").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("workflow_tool_calls_idempotency_idx").on(table.workspaceId, table.idempotencyKey),
+    index("workflow_tool_calls_run_idx").on(table.profileBuildRunId, table.createdAt)
+  ]
+);
+
+export const traceIssues = pgTable(
+  "trace_issues",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    traceScope: text("trace_scope").notNull(),
+    scopeId: text("scope_id").notNull(),
+    severity: text("severity").notNull(),
+    issueCode: text("issue_code").notNull(),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("trace_issues_workspace_idx").on(table.workspaceId, table.createdAt)]
+);
+
+export const queueOutbox = pgTable(
+  "queue_outbox",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
+    queueName: text("queue_name").notNull(),
+    jobName: text("job_name").notNull(),
+    jobId: text("job_id").notNull(),
+    payload: jsonb("payload").notNull(),
+    status: text("status").notNull(),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    lastErrorRedacted: text("last_error_redacted"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("queue_outbox_job_id_idx").on(table.jobId),
+    index("queue_outbox_status_idx").on(table.status, table.nextAttemptAt),
+    index("queue_outbox_workspace_idx").on(table.workspaceId)
+  ]
+);
+
+export const workerRuns = pgTable(
+  "worker_runs",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
+    queueName: text("queue_name").notNull(),
+    jobId: text("job_id").notNull(),
+    workerName: text("worker_name").notNull(),
+    status: text("status").notNull(),
+    attemptNumber: integer("attempt_number").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    redactedError: text("redacted_error"),
+    metrics: jsonb("metrics").notNull().default(emptyObjectJson)
+  },
+  (table) => [
+    uniqueIndex("worker_runs_job_attempt_idx").on(table.jobId, table.attemptNumber),
+    index("worker_runs_workspace_idx").on(table.workspaceId, table.startedAt)
+  ]
+);
+
+export const proactiveMessageProposals = pgTable("proactive_message_proposals", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  personaAgentId: text("persona_agent_id").notNull().references(() => personaAgents.id, { onDelete: "cascade" }),
+  targetRoleId: text("target_role_id").notNull().references(() => workspaceRoles.id, { onDelete: "cascade" }),
+  triggerKind: text("trigger_kind").notNull(),
+  proposalText: text("proposal_text").notNull(),
+  rationaleSummary: text("rationale_summary").notNull(),
+  status: text("status").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const proactiveMessageOutbox = pgTable("proactive_message_outbox", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  proposalId: text("proposal_id").notNull().references(() => proactiveMessageProposals.id, { onDelete: "cascade" }),
+  deliveryStatus: text("delivery_status").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const schemaTableNames = [
+  "workspaces",
+  "workspace_roles",
+  "source_documents",
+  "source_speakers",
+  "speaker_role_bindings",
+  "canonical_conversation_messages",
+  "import_quality_reports",
+  "profile_build_runs",
+  "profile_build_steps",
+  "provider_traces",
+  "evidence_refs",
+  "observation_records",
+  "person_evidence_index",
+  "persona_version_commits",
+  "persona_documents",
+  "persona_heads",
+  "persona_head_move_audits",
+  "persona_profile_blocks",
+  "persona_agents",
+  "persona_chat_sessions",
+  "persona_chat_messages",
+  "persona_chat_tool_calls",
+  "persona_chat_traces",
+  "workflow_tool_calls",
+  "trace_issues",
+  "queue_outbox",
+  "worker_runs",
+  "proactive_message_proposals",
+  "proactive_message_outbox"
+] as const;

@@ -1,3 +1,3 @@
-// Package entrypoint reserved for Drizzle schema, migrations, repositories, and transactions.
-export {};
-
+// Public entrypoint for PersonaMemory v10 Drizzle schema and persistence metadata.
+export * from "./schema";
+export * from "./purge";
