@@ -8,7 +8,12 @@
     "dev": "tsx src/server.ts"
   },
   "dependencies": {
+    "@persona-memory/contracts": "workspace:*",
+    "@persona-memory/db": "workspace:*",
+    "@persona-memory/object-store": "workspace:*",
+    "@persona-memory/persona-core": "workspace:*",
     "fastify": "^5.9.0",
+    "pg": "^8.22.0",
     "pino": "^10.3.1",
     "zod": "^4.4.3"
   }

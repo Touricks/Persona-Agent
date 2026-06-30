@@ -3,9 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "persona-core:check": "vitest run src/source-import.test.ts",
+    "test": "vitest run src/source-import.test.ts"
+  },
   "exports": {
     ".": "./src/index.ts"
   },
   "types": "./src/index.ts"
 }
-

@@ -4,7 +4,13 @@ import {
   agentChatTranscriptSourceSchema,
   backendOwnedDtoContracts,
   candidateObservationSchema,
+  canonicalConversationMessageSchema,
+  conversationSourceImportRequestSchema,
+  conversationSourceImportResponseSchema,
+  createWorkspaceRequestSchema,
+  createWorkspaceResponseSchema,
   headMovementAuditSchema,
+  importQualityReportSchema,
   llmFacingDtoContracts,
   personaChatFinalOutputSchema,
   personaChatMessageSchema,
@@ -20,6 +26,7 @@ import {
   sourceDocumentSchema,
   sourceSpeakerSchema,
   speakerRoleBindingSchema,
+  workspaceRecordSchema,
   workspaceRoleSchema
 } from "./index";
 
@@ -37,18 +44,44 @@ const allowedFieldOwners = new Set([
 
 // Verifies representative valid DTOs parse through the exported Zod schemas.
 function expectCanonicalDtoSchemasToParse(): void {
+  expect(createWorkspaceRequestSchema.parse({ displayName: "Research workspace" })).toMatchObject({
+    displayName: "Research workspace"
+  });
+
+  const workspaceRecord = workspaceRecordSchema.parse({
+    id: "workspace_1",
+    displayName: "Research workspace",
+    createdAt: now,
+    updatedAt: now
+  });
+  expect(createWorkspaceResponseSchema.parse({ workspace: workspaceRecord })).toMatchObject({
+    workspace: { id: "workspace_1" }
+  });
+
   expect(
-    sourceDocumentSchema.parse({
-      id: "src_1",
-      workspaceId: "workspace_1",
+    conversationSourceImportRequestSchema.parse({
       sourceKind: "uploaded_conversation",
+      sourceFormat: "feishu_text",
       filename: "feishu.txt",
-      rawTextHash: "sha256:raw",
-      retentionPolicy: "discard_after_successful_merge",
-      parseStatus: "parsed",
-      lifecycleStatus: "merged",
-      createdAt: now
+      rawText: "speaker 00:01\nhello",
+      retentionPolicy: "discard_after_successful_merge"
     })
+  ).toMatchObject({ sourceFormat: "feishu_text" });
+
+  const sourceDocument = sourceDocumentSchema.parse({
+    id: "src_1",
+    workspaceId: "workspace_1",
+    sourceKind: "uploaded_conversation",
+    filename: "feishu.txt",
+    rawTextHash: "sha256:raw",
+    retentionPolicy: "discard_after_successful_merge",
+    parseStatus: "parsed",
+    lifecycleStatus: "staged",
+    createdAt: now
+  });
+
+  expect(
+    sourceDocument
   ).toMatchObject({ id: "src_1" });
 
   expect(
@@ -62,6 +95,48 @@ function expectCanonicalDtoSchemasToParse(): void {
       createdAt: now
     })
   ).toMatchObject({ sourceSpeakerLabel: "Alice" });
+
+  const importQuality = importQualityReportSchema.parse({
+    id: "quality_1",
+    workspaceId: "workspace_1",
+    sourceDocumentId: "src_1",
+    report: {
+      format: "feishu_text",
+      status: "parsed",
+      messageCount: 1,
+      speakerCount: 1,
+      warnings: []
+    },
+    createdAt: now
+  });
+
+  expect(
+    canonicalConversationMessageSchema.parse({
+      id: "message_1",
+      workspaceId: "workspace_1",
+      sourceDocumentId: "src_1",
+      sourceMessageId: "source-msg-000001",
+      orderIndex: 0,
+      timestamp: now,
+      sourceSpeakerLabel: "Alice",
+      text: "hello",
+      replyTo: [],
+      sourceSpan: { lineNumber: 1 },
+      parserQuality: "exact",
+      messageType: "human_message",
+      createdAt: now
+    })
+  ).toMatchObject({ sourceMessageId: "source-msg-000001" });
+
+  expect(
+    conversationSourceImportResponseSchema.parse({
+      sourceDocument,
+      speakerCount: 1,
+      canonicalMessageCount: 1,
+      storageUri: "artifact://local/workspaces/workspace_1/sources/src_1/feishu.txt",
+      importQuality
+    })
+  ).toMatchObject({ canonicalMessageCount: 1 });
 
   expect(
     workspaceRoleSchema.parse({

@@ -1,3 +1,2 @@
-// Package entrypoint reserved for role, merge, version, status, and profile block policies.
-export {};
-
+// Public persona-core entrypoint for pure PersonaMemory domain policies.
+export * from "./source-import";

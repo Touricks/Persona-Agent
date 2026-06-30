@@ -6,15 +6,17 @@
   "scripts": {
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:check": "tsx scripts/check.ts && vitest run src/schema.test.ts"
+    "db:check": "tsx scripts/check.ts && vitest run src/schema.test.ts src/source-import-repository.test.ts"
   },
   "exports": {
     ".": "./src/index.ts",
     "./purge": "./src/purge.ts",
-    "./schema": "./src/schema.ts"
+    "./schema": "./src/schema.ts",
+    "./source-import-repository": "./src/source-import-repository.ts"
   },
   "types": "./src/index.ts",
   "dependencies": {
+    "@persona-memory/contracts": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "pg": "^8.22.0"
   }

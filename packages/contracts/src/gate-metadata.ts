@@ -67,6 +67,27 @@ export const llmFacingDtoContracts = [
 
 export const backendOwnedDtoContracts = [
   {
+    dtoName: "WorkspaceRecord",
+    topLevelFields: ["id", "displayName", "createdAt", "updatedAt"],
+    fieldOwnership: {
+      id: "db",
+      displayName: "user_action",
+      createdAt: "db",
+      updatedAt: "db"
+    }
+  },
+  {
+    dtoName: "ConversationSourceImportRequest",
+    topLevelFields: ["sourceKind", "sourceFormat", "filename", "rawText", "retentionPolicy"],
+    fieldOwnership: {
+      sourceKind: "user_action",
+      sourceFormat: "user_action",
+      filename: "user_action",
+      rawText: "user_action",
+      retentionPolicy: "policy"
+    }
+  },
+  {
     dtoName: "SourceDocument",
     topLevelFields: [
       "id",
@@ -110,6 +131,61 @@ export const backendOwnedDtoContracts = [
       sampleText: "validator",
       messageCount: "validator",
       createdAt: "db"
+    }
+  },
+  {
+    dtoName: "CanonicalConversationMessage",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "sourceDocumentId",
+      "sourceMessageId",
+      "orderIndex",
+      "timestamp",
+      "sourceSpeakerLabel",
+      "text",
+      "replyTo",
+      "sourceSpan",
+      "parserQuality",
+      "messageType",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      sourceDocumentId: "orchestrator",
+      sourceMessageId: "validator",
+      orderIndex: "validator",
+      timestamp: "validator",
+      sourceSpeakerLabel: "validator",
+      text: "validator",
+      replyTo: "validator",
+      sourceSpan: "validator",
+      parserQuality: "validator",
+      messageType: "validator",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "ImportQualityReport",
+    topLevelFields: ["id", "workspaceId", "sourceDocumentId", "report", "createdAt"],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      sourceDocumentId: "orchestrator",
+      report: "validator",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "ConversationSourceImportResponse",
+    topLevelFields: ["sourceDocument", "speakerCount", "canonicalMessageCount", "storageUri", "importQuality"],
+    fieldOwnership: {
+      sourceDocument: "db",
+      speakerCount: "validator",
+      canonicalMessageCount: "validator",
+      storageUri: "validator",
+      importQuality: "validator"
     }
   },
   {
@@ -353,4 +429,3 @@ export const backendOwnedDtoContracts = [
     }
   }
 ] as const satisfies readonly BackendOwnedDtoContract[];
-

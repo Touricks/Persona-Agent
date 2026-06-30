@@ -4,10 +4,12 @@ import { ZodError, type z } from "zod";
 import { apiErrorFromZodError } from "./errors";
 import type { OpenApiRoute } from "./openapi";
 
-export interface ZodRouteDefinition<Query, Body, Response> extends OpenApiRoute {
+export interface ZodRouteDefinition<Query, Body, Response, Params = Record<string, never>> extends OpenApiRoute {
+  paramsSchema?: z.ZodType<Params>;
   querySchema?: z.ZodType<Query>;
   bodySchema?: z.ZodType<Body>;
   handler: (input: {
+    params: Params;
     query: Query;
     body: Body;
     request: FastifyRequest;
@@ -19,9 +21,9 @@ export interface ZodRouteDefinition<Query, Body, Response> extends OpenApiRoute 
 export const registeredApiRoutes: OpenApiRoute[] = [];
 
 // Registers a route with Zod parsing before the handler receives typed input.
-export function registerZodRoute<Query, Body, Response>(
+export function registerZodRoute<Query, Body, Response, Params = Record<string, never>>(
   app: FastifyInstance,
-  definition: ZodRouteDefinition<Query, Body, Response>,
+  definition: ZodRouteDefinition<Query, Body, Response, Params>,
   routeRegistry: OpenApiRoute[] = registeredApiRoutes
 ): void {
   routeRegistry.push(definition);
@@ -31,6 +33,7 @@ export function registerZodRoute<Query, Body, Response>(
     handler: async (request, reply) => {
       try {
         return await definition.handler({
+          params: definition.paramsSchema === undefined ? ({} as Params) : definition.paramsSchema.parse(request.params),
           query: definition.querySchema === undefined ? ({} as Query) : definition.querySchema.parse(request.query),
           body: definition.bodySchema === undefined ? ({} as Body) : definition.bodySchema.parse(request.body),
           request,

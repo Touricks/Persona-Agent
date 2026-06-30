@@ -1,11 +1,11 @@
 # packages/contracts
 
-Status: Task 2 contracts and DTO implementation.
+Status: Task 8 contracts and DTO implementation.
 
 ## Code Files
 
 - `src/core.ts`: shared id aliases, timestamp schema, core enums, and strict object helper.
-- `src/source-role.ts`: `SourceDocument`, `SourceSpeaker`, `WorkspaceRole`, and `SpeakerRoleBinding` schemas and types.
+- `src/source-role.ts`: workspace, source import request/response, source document, source speaker, canonical message, import quality, workspace role, and speaker binding schemas and types.
 - `src/profile-build.ts`: `ProfileBuildScope`, `CandidateObservation`, `ProfilePatchSignal`, and `ProfileMergePatch` schemas and types.
 - `src/queue.ts`: queue names, job names, payload schemas, task schemas, and queue task types for Redis/BullMQ runtime.
 - `src/persona-document.ts`: five-domain `PersonaDocument` schemas and types.
@@ -18,10 +18,11 @@ Status: Task 2 contracts and DTO implementation.
 ## Implemented Business Logic
 
 - Zod is the runtime parser authority for PersonaMemory v10 DTOs in this package.
+- Workspace/source import schemas cover `CreateWorkspaceRequest`, `WorkspaceRecord`, `ConversationSourceImportRequest`, `CanonicalConversationMessage`, `ImportQualityReport`, and `ConversationSourceImportResponse`.
 - LLM-facing DTO metadata covers `CandidateObservation` and `PersonaChatFinalOutput` and records model-authored string fields, top-level fields, and forbidden backend-owned fields.
 - Strict schemas reject extra fields so model output cannot smuggle backend ids, lifecycle/status fields, role class, reply status, or profile read-model fields into LLM-authored contracts.
 - Queue task schemas bind each architecture queue to exactly one job name and validate payloads before BullMQ publication.
-- Backend-owned DTO registrations document top-level field ownership for source, role, build, document, version, chat, trace, and transcript contracts.
+- Backend-owned DTO registrations document top-level field ownership for workspace, source import, canonical message, quality report, role, build, document, version, chat, trace, and transcript contracts.
 - Deprecated v8/v9 names such as `PersonaSnapshot`, `EvidenceGap`, and `PersonaAnswerMode` are intentionally not exported as product DTOs.
 
 ## Dependencies
@@ -31,6 +32,5 @@ Status: Task 2 contracts and DTO implementation.
 
 ## Consumers
 
-- Current consumers: root `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
-- Current consumers: root `pnpm typecheck`, `pnpm test`, `pnpm lint`, and `apps/worker` queue runtime tests.
-- Future consumers: `apps/web`, `apps/api`, `apps/worker`, `packages/db`, `packages/persona-core`, `packages/provider-surface`, and `packages/deepagent-runtime`.
+- Current consumers: `apps/api`, `apps/worker`, `packages/db`, root `pnpm contracts:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
+- Future consumers: `apps/web`, `packages/persona-core`, `packages/provider-surface`, and `packages/deepagent-runtime`.

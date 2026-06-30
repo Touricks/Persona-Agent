@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 3 PostgreSQL and Drizzle foundation.
+Status: Task 8 PostgreSQL source import persistence.
 
 ## Code Files
 
@@ -12,22 +12,27 @@ Status: Task 3 PostgreSQL and Drizzle foundation.
 - `src/schema.ts`: Drizzle table schema inventory and canonical table-name list.
 - `src/purge.ts`: workspace purge coverage metadata for workspace-scoped product tables.
 - `src/schema.test.ts`: migration parity, purge coverage, local Postgres migration, comment, index, and representative constraint tests.
+- `src/source-import-repository.ts`: pg-backed repository for workspace creation, source document metadata, source speakers, canonical messages, and import quality reports.
+- `src/source-import-repository.test.ts`: isolated-schema repository integration tests for workspace creation and transactional source import row persistence.
 - `src/index.ts`: public re-export entrypoint.
 
 ## Implemented Business Logic
 
 - PostgreSQL is the durable product truth foundation for workspaces, roles, sources, canonical messages, profile build traces, provider traces, internal evidence tables, persona versions/documents/heads/profile blocks, agents, chat sessions/messages/tool calls/traces, workflow tool calls, trace issues, queue outbox, worker runs, and proactive-message future tables.
 - `pnpm db:migrate` applies SQL migrations through the package-local runner and records applied files in `persona_schema_migrations`.
-- `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation tests.
+- `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation plus source import repository tests.
 - Workspace purge coverage metadata lists every workspace-scoped table except the `workspaces` purge root.
 - The migration preserves key v10 boundaries: restore moves heads through audit rows, only `conversation_profile_merge` can create persona commits, `queue_outbox` is durable queue handoff, and Redis/BullMQ is not product truth.
+- `SourceImportRepository` creates workspace rows and persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
+- Source import persistence validates workspace existence before insert and maps durable rows through the contracts package schemas.
 
 ## Dependencies
 
-- Runtime: `drizzle-orm`, `pg`.
+- Runtime: `@persona-memory/contracts`, `drizzle-orm`, `pg`.
 - Root development/tooling: `drizzle-kit`, `tsx`, `@types/node`, `@types/pg`, TypeScript, Vitest, ESLint.
 
 ## Consumers
 
 - Current consumers: root `pnpm db:migrate`, `pnpm db:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
-- Future consumers: `apps/api`, `apps/worker`, repository classes, migration parity checks, queue/outbox runtime, and trace/read-model APIs.
+- Current consumers: `apps/api` source import service and API integration tests.
+- Future consumers: `apps/worker`, queue/outbox runtime, profile build workflow, and trace/read-model APIs.

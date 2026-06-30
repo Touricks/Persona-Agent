@@ -1,3 +1,4 @@
 // Public entrypoint for PersonaMemory v10 Drizzle schema and persistence metadata.
 export * from "./schema";
 export * from "./purge";
+export * from "./source-import-repository";

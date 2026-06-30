@@ -4,10 +4,39 @@ import {
   conversationSourceKindSchema,
   idStringSchema,
   isoDateTimeStringSchema,
+  nonEmptyStringSchema,
   roleProfileClassSchema,
   sourceRetentionPolicySchema,
   strictContractObject
 } from "./core";
+
+export const sourceFormatSchema = z.enum(["feishu_text", "canonical_jsonl"]);
+export const parserQualitySchema = z.enum(["exact", "normalized", "warning"]);
+export const canonicalMessageTypeSchema = z.enum(["human_message", "system_message", "attachment_marker", "unknown"]);
+export const importQualityStatusSchema = z.enum(["parsed", "warning", "failed"]);
+export const importQualityPayloadSchema = strictContractObject({
+  format: sourceFormatSchema,
+  status: importQualityStatusSchema,
+  messageCount: z.number().int().nonnegative(),
+  speakerCount: z.number().int().nonnegative(),
+  warnings: z.array(nonEmptyStringSchema),
+  failureReason: nonEmptyStringSchema.optional()
+});
+
+export const createWorkspaceRequestSchema = strictContractObject({
+  displayName: nonEmptyStringSchema
+});
+
+export const workspaceRecordSchema = strictContractObject({
+  id: idStringSchema,
+  displayName: nonEmptyStringSchema,
+  createdAt: isoDateTimeStringSchema,
+  updatedAt: isoDateTimeStringSchema
+});
+
+export const createWorkspaceResponseSchema = strictContractObject({
+  workspace: workspaceRecordSchema
+});
 
 export const sourceDocumentSchema = strictContractObject({
   id: idStringSchema,
@@ -21,6 +50,14 @@ export const sourceDocumentSchema = strictContractObject({
   createdAt: isoDateTimeStringSchema
 });
 
+export const conversationSourceImportRequestSchema = strictContractObject({
+  sourceKind: conversationSourceKindSchema,
+  sourceFormat: sourceFormatSchema,
+  filename: nonEmptyStringSchema.optional(),
+  rawText: nonEmptyStringSchema,
+  retentionPolicy: sourceRetentionPolicySchema.optional()
+});
+
 export const sourceSpeakerSchema = strictContractObject({
   id: idStringSchema,
   workspaceId: idStringSchema,
@@ -29,6 +66,38 @@ export const sourceSpeakerSchema = strictContractObject({
   sampleText: z.string().min(1).optional(),
   messageCount: z.number().int().nonnegative(),
   createdAt: isoDateTimeStringSchema
+});
+
+export const canonicalConversationMessageSchema = strictContractObject({
+  id: idStringSchema,
+  workspaceId: idStringSchema,
+  sourceDocumentId: idStringSchema,
+  sourceMessageId: nonEmptyStringSchema,
+  orderIndex: z.number().int().nonnegative(),
+  timestamp: isoDateTimeStringSchema.optional(),
+  sourceSpeakerLabel: nonEmptyStringSchema,
+  text: nonEmptyStringSchema,
+  replyTo: z.array(nonEmptyStringSchema),
+  sourceSpan: z.record(z.string(), z.unknown()),
+  parserQuality: parserQualitySchema.optional(),
+  messageType: canonicalMessageTypeSchema,
+  createdAt: isoDateTimeStringSchema
+});
+
+export const importQualityReportSchema = strictContractObject({
+  id: idStringSchema,
+  workspaceId: idStringSchema,
+  sourceDocumentId: idStringSchema,
+  report: importQualityPayloadSchema,
+  createdAt: isoDateTimeStringSchema
+});
+
+export const conversationSourceImportResponseSchema = strictContractObject({
+  sourceDocument: sourceDocumentSchema,
+  speakerCount: z.number().int().nonnegative(),
+  canonicalMessageCount: z.number().int().nonnegative(),
+  storageUri: nonEmptyStringSchema,
+  importQuality: importQualityReportSchema
 });
 
 export const workspaceRoleSchema = strictContractObject({
@@ -53,8 +122,16 @@ export const speakerRoleBindingSchema = strictContractObject({
   updatedAt: isoDateTimeStringSchema
 });
 
+export type SourceFormat = z.infer<typeof sourceFormatSchema>;
+export type ImportQualityPayload = z.infer<typeof importQualityPayloadSchema>;
+export type CreateWorkspaceRequest = z.infer<typeof createWorkspaceRequestSchema>;
+export type WorkspaceRecord = z.infer<typeof workspaceRecordSchema>;
+export type CreateWorkspaceResponse = z.infer<typeof createWorkspaceResponseSchema>;
 export type SourceDocument = z.infer<typeof sourceDocumentSchema>;
+export type ConversationSourceImportRequest = z.infer<typeof conversationSourceImportRequestSchema>;
 export type SourceSpeaker = z.infer<typeof sourceSpeakerSchema>;
+export type CanonicalConversationMessage = z.infer<typeof canonicalConversationMessageSchema>;
+export type ImportQualityReport = z.infer<typeof importQualityReportSchema>;
+export type ConversationSourceImportResponse = z.infer<typeof conversationSourceImportResponseSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 export type SpeakerRoleBinding = z.infer<typeof speakerRoleBindingSchema>;
-

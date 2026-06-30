@@ -14,6 +14,8 @@
     "db:check": "pnpm --filter @persona-memory/db db:check",
     "api:check": "pnpm --filter @persona-memory/api api:check",
     "web:check": "pnpm --filter @persona-memory/web web:check",
+    "contracts:check": "pnpm --filter @persona-memory/contracts contracts:check",
+    "persona-core:check": "pnpm --filter @persona-memory/persona-core persona-core:check",
     "dev:web": "pnpm --filter @persona-memory/web dev",
     "object-store:check": "pnpm --filter @persona-memory/object-store object-store:check",
     "worker:check": "pnpm --filter @persona-memory/worker worker:check",

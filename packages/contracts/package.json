@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "contracts:check": "vitest run src/contracts.test.ts",
+    "test": "vitest run src/contracts.test.ts"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./chat": "./src/chat.ts",
