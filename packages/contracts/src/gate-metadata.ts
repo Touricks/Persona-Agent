@@ -1,0 +1,356 @@
+// DTO gate metadata and field ownership matrices for PersonaMemory v10 contracts.
+export const fieldOwnerValues = [
+  "model",
+  "tool",
+  "orchestrator",
+  "validator",
+  "merger",
+  "db",
+  "user_action",
+  "policy"
+] as const;
+
+export type FieldOwner = (typeof fieldOwnerValues)[number];
+
+export type LlmFacingDtoContract = Readonly<{
+  dtoName: string;
+  topLevelFields: readonly string[];
+  modelAuthoredStringFields: readonly string[];
+  forbiddenFields: readonly string[];
+}>;
+
+export type BackendOwnedDtoContract = Readonly<{
+  dtoName: string;
+  topLevelFields: readonly string[];
+  fieldOwnership: Readonly<Record<string, FieldOwner>>;
+}>;
+
+export const forbiddenModelAuthoredFields = [
+  "id",
+  "workspaceId",
+  "sourceDocumentId",
+  "sourceSpeakerId",
+  "workspaceRoleId",
+  "targetRoleId",
+  "roleId",
+  "personaCommitId",
+  "commitId",
+  "createdAt",
+  "updatedAt",
+  "status",
+  "replyStatus",
+  "profileClass",
+  "validationStatus",
+  "lifecycleStatus",
+  "evidenceRefs",
+  "roleProfile",
+  "dialogueStyleProfile",
+  "decisionActionProfile",
+  "relationshipMemories",
+  "topicMemories"
+] as const;
+
+export const llmFacingDtoContracts = [
+  {
+    dtoName: "CandidateObservation",
+    topLevelFields: ["claim", "evidencePointers", "scopeHint"],
+    modelAuthoredStringFields: ["claim", "evidencePointers.quote", "scopeHint.*Label"],
+    forbiddenFields: forbiddenModelAuthoredFields
+  },
+  {
+    dtoName: "PersonaChatFinalOutput",
+    topLevelFields: ["messageText", "optionalActionHint"],
+    modelAuthoredStringFields: ["messageText"],
+    forbiddenFields: forbiddenModelAuthoredFields
+  }
+] as const satisfies readonly LlmFacingDtoContract[];
+
+export const backendOwnedDtoContracts = [
+  {
+    dtoName: "SourceDocument",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "sourceKind",
+      "filename",
+      "rawTextHash",
+      "retentionPolicy",
+      "parseStatus",
+      "lifecycleStatus",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      sourceKind: "user_action",
+      filename: "user_action",
+      rawTextHash: "validator",
+      retentionPolicy: "policy",
+      parseStatus: "validator",
+      lifecycleStatus: "policy",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "SourceSpeaker",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "sourceDocumentId",
+      "sourceSpeakerLabel",
+      "sampleText",
+      "messageCount",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      sourceDocumentId: "orchestrator",
+      sourceSpeakerLabel: "validator",
+      sampleText: "validator",
+      messageCount: "validator",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "WorkspaceRole",
+    topLevelFields: ["id", "workspaceId", "displayName", "aliases", "profileClass", "createdAt", "updatedAt"],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      displayName: "user_action",
+      aliases: "user_action",
+      profileClass: "user_action",
+      createdAt: "db",
+      updatedAt: "db"
+    }
+  },
+  {
+    dtoName: "SpeakerRoleBinding",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "sourceDocumentId",
+      "sourceSpeakerId",
+      "workspaceRoleId",
+      "action",
+      "status",
+      "confirmedByUser",
+      "updatedAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      sourceDocumentId: "orchestrator",
+      sourceSpeakerId: "orchestrator",
+      workspaceRoleId: "user_action",
+      action: "user_action",
+      status: "user_action",
+      confirmedByUser: "user_action",
+      updatedAt: "db"
+    }
+  },
+  {
+    dtoName: "ProfileBuildScope",
+    topLevelFields: [
+      "workspaceId",
+      "sourceDocumentIds",
+      "targetRoleIds",
+      "contextRoleIds",
+      "otherRoleIds",
+      "policyVersion"
+    ],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      sourceDocumentIds: "orchestrator",
+      targetRoleIds: "orchestrator",
+      contextRoleIds: "orchestrator",
+      otherRoleIds: "orchestrator",
+      policyVersion: "policy"
+    }
+  },
+  {
+    dtoName: "ProfileMergePatch",
+    topLevelFields: [
+      "workspaceId",
+      "profileBuildRunId",
+      "targetRoleId",
+      "verifiedSignalIds",
+      "sectionPatchRefs",
+      "warnings",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      profileBuildRunId: "orchestrator",
+      targetRoleId: "orchestrator",
+      verifiedSignalIds: "validator",
+      sectionPatchRefs: "merger",
+      warnings: "validator",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "PersonaDocument",
+    topLevelFields: [
+      "workspaceId",
+      "targetRoleId",
+      "personaCommitId",
+      "roleProfile",
+      "dialogueStyleProfile",
+      "decisionActionProfile",
+      "relationshipMemories",
+      "topicMemories"
+    ],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      targetRoleId: "orchestrator",
+      personaCommitId: "db",
+      roleProfile: "merger",
+      dialogueStyleProfile: "merger",
+      decisionActionProfile: "merger",
+      relationshipMemories: "merger",
+      topicMemories: "merger"
+    }
+  },
+  {
+    dtoName: "PersonaVersionCommit",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "targetRoleId",
+      "commitNumber",
+      "parentCommitId",
+      "trigger",
+      "sourceManifestHash",
+      "profileDocumentHash",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      targetRoleId: "orchestrator",
+      commitNumber: "db",
+      parentCommitId: "db",
+      trigger: "policy",
+      sourceManifestHash: "validator",
+      profileDocumentHash: "validator",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "PersonaHead",
+    topLevelFields: ["workspaceId", "targetRoleId", "activeCommitId", "updatedAt"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      targetRoleId: "orchestrator",
+      activeCommitId: "db",
+      updatedAt: "db"
+    }
+  },
+  {
+    dtoName: "HeadMovementAudit",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "targetRoleId",
+      "fromCommitId",
+      "toCommitId",
+      "reason",
+      "requestedBy",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      targetRoleId: "orchestrator",
+      fromCommitId: "db",
+      toCommitId: "user_action",
+      reason: "user_action",
+      requestedBy: "user_action",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "ProfileBlock",
+    topLevelFields: ["blockId", "workspaceId", "roleId", "personaCommitId", "section", "content"],
+    fieldOwnership: {
+      blockId: "tool",
+      workspaceId: "orchestrator",
+      roleId: "orchestrator",
+      personaCommitId: "orchestrator",
+      section: "tool",
+      content: "tool"
+    }
+  },
+  {
+    dtoName: "ReplyStatusDecision",
+    topLevelFields: ["status", "reasonCode", "profileBlockIds", "clarificationSlot", "shortBoundaryNote"],
+    fieldOwnership: {
+      status: "tool",
+      reasonCode: "tool",
+      profileBlockIds: "tool",
+      clarificationSlot: "tool",
+      shortBoundaryNote: "tool"
+    }
+  },
+  {
+    dtoName: "PersonaChatMessage",
+    topLevelFields: ["id", "sessionId", "sender", "text", "replyStatus", "createdAt"],
+    fieldOwnership: {
+      id: "db",
+      sessionId: "orchestrator",
+      sender: "orchestrator",
+      text: "user_action",
+      replyStatus: "tool",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "PersonaChatTrace",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "sessionId",
+      "userMessageId",
+      "targetRoleIds",
+      "usedPersonaCommitIds",
+      "usedProfileBlockIds",
+      "toolCallTraceIds",
+      "replyStatus",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      sessionId: "orchestrator",
+      userMessageId: "orchestrator",
+      targetRoleIds: "tool",
+      usedPersonaCommitIds: "tool",
+      usedProfileBlockIds: "tool",
+      toolCallTraceIds: "tool",
+      replyStatus: "tool",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "AgentChatTranscriptSource",
+    topLevelFields: [
+      "sourceKind",
+      "workspaceId",
+      "sessionId",
+      "importPolicy",
+      "allowedUpdateOwnerRoleId",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      sourceKind: "policy",
+      workspaceId: "orchestrator",
+      sessionId: "user_action",
+      importPolicy: "policy",
+      allowedUpdateOwnerRoleId: "user_action",
+      createdAt: "db"
+    }
+  }
+] as const satisfies readonly BackendOwnedDtoContract[];
+

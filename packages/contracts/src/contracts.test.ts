@@ -1,0 +1,363 @@
+// Contract package tests for PersonaMemory v10 DTO parser authority and ownership gates.
+import { expect, test } from "vitest";
+import {
+  agentChatTranscriptSourceSchema,
+  backendOwnedDtoContracts,
+  candidateObservationSchema,
+  headMovementAuditSchema,
+  llmFacingDtoContracts,
+  personaChatFinalOutputSchema,
+  personaChatMessageSchema,
+  personaChatTraceSchema,
+  personaDocumentSchema,
+  personaHeadSchema,
+  personaVersionCommitSchema,
+  profileBlockSchema,
+  profileBuildScopeSchema,
+  profileMergePatchSchema,
+  profilePatchSignalSchema,
+  replyStatusDecisionSchema,
+  sourceDocumentSchema,
+  sourceSpeakerSchema,
+  speakerRoleBindingSchema,
+  workspaceRoleSchema
+} from "./index";
+
+const now = "2026-06-30T00:00:00.000Z";
+const allowedFieldOwners = new Set([
+  "model",
+  "tool",
+  "orchestrator",
+  "validator",
+  "merger",
+  "db",
+  "user_action",
+  "policy"
+]);
+
+// Verifies representative valid DTOs parse through the exported Zod schemas.
+function expectCanonicalDtoSchemasToParse(): void {
+  expect(
+    sourceDocumentSchema.parse({
+      id: "src_1",
+      workspaceId: "workspace_1",
+      sourceKind: "uploaded_conversation",
+      filename: "feishu.txt",
+      rawTextHash: "sha256:raw",
+      retentionPolicy: "discard_after_successful_merge",
+      parseStatus: "parsed",
+      lifecycleStatus: "merged",
+      createdAt: now
+    })
+  ).toMatchObject({ id: "src_1" });
+
+  expect(
+    sourceSpeakerSchema.parse({
+      id: "speaker_1",
+      workspaceId: "workspace_1",
+      sourceDocumentId: "src_1",
+      sourceSpeakerLabel: "Alice",
+      sampleText: "hello",
+      messageCount: 3,
+      createdAt: now
+    })
+  ).toMatchObject({ sourceSpeakerLabel: "Alice" });
+
+  expect(
+    workspaceRoleSchema.parse({
+      id: "role_1",
+      workspaceId: "workspace_1",
+      displayName: "Alice",
+      aliases: ["A"],
+      profileClass: "target",
+      createdAt: now,
+      updatedAt: now
+    })
+  ).toMatchObject({ profileClass: "target" });
+
+  expect(
+    speakerRoleBindingSchema.parse({
+      id: "binding_1",
+      workspaceId: "workspace_1",
+      sourceDocumentId: "src_1",
+      sourceSpeakerId: "speaker_1",
+      workspaceRoleId: "role_1",
+      action: "bind_existing",
+      status: "confirmed",
+      confirmedByUser: true,
+      updatedAt: now
+    })
+  ).toMatchObject({ action: "bind_existing" });
+
+  expect(
+    profileBuildScopeSchema.parse({
+      workspaceId: "workspace_1",
+      sourceDocumentIds: ["src_1"],
+      targetRoleIds: ["role_1"],
+      contextRoleIds: ["role_2"],
+      otherRoleIds: [],
+      policyVersion: "policy.v1"
+    })
+  ).toMatchObject({ targetRoleIds: ["role_1"] });
+
+  expect(
+    candidateObservationSchema.parse({
+      claim: "Alice gives concise answers.",
+      evidencePointers: [{ messageId: "message_1", quote: "短一点就好", role: "support" }],
+      scopeHint: { topicLabel: "communication" }
+    })
+  ).toMatchObject({ claim: "Alice gives concise answers." });
+
+  expect(
+    profilePatchSignalSchema.parse({
+      targetRoleHint: "Alice",
+      section: "dialogue_style",
+      observations: [
+        {
+          claim: "Alice prefers concise replies.",
+          evidencePointers: [{ messageId: "message_1", quote: "短一点就好" }]
+        }
+      ],
+      warnings: ["single-source candidate"]
+    })
+  ).toMatchObject({ section: "dialogue_style" });
+
+  expect(
+    profileMergePatchSchema.parse({
+      workspaceId: "workspace_1",
+      profileBuildRunId: "run_1",
+      targetRoleId: "role_1",
+      verifiedSignalIds: ["signal_1"],
+      sectionPatchRefs: ["patch_1"],
+      warnings: [],
+      createdAt: now
+    })
+  ).toMatchObject({ profileBuildRunId: "run_1" });
+
+  expect(personaDocumentSchema.parse(validPersonaDocument())).toMatchObject({
+    personaCommitId: "commit_1"
+  });
+
+  expect(
+    personaVersionCommitSchema.parse({
+      id: "commit_1",
+      workspaceId: "workspace_1",
+      targetRoleId: "role_1",
+      commitNumber: 1,
+      trigger: "conversation_profile_merge",
+      sourceManifestHash: "sha256:source",
+      profileDocumentHash: "sha256:profile",
+      createdAt: now
+    })
+  ).toMatchObject({ trigger: "conversation_profile_merge" });
+
+  expect(
+    personaHeadSchema.parse({
+      workspaceId: "workspace_1",
+      targetRoleId: "role_1",
+      activeCommitId: "commit_1",
+      updatedAt: now
+    })
+  ).toMatchObject({ activeCommitId: "commit_1" });
+
+  expect(
+    headMovementAuditSchema.parse({
+      id: "head_audit_1",
+      workspaceId: "workspace_1",
+      targetRoleId: "role_1",
+      fromCommitId: "commit_0",
+      toCommitId: "commit_1",
+      reason: "restore",
+      requestedBy: "user",
+      createdAt: now
+    })
+  ).toMatchObject({ reason: "restore" });
+
+  expect(
+    profileBlockSchema.parse({
+      blockId: "block_1",
+      workspaceId: "workspace_1",
+      roleId: "role_1",
+      personaCommitId: "commit_1",
+      section: "role_profile",
+      content: "Role profile block"
+    })
+  ).toMatchObject({ section: "role_profile" });
+
+  expect(
+    replyStatusDecisionSchema.parse({
+      status: "answered",
+      reasonCode: "ok_profile_context",
+      profileBlockIds: ["block_1"]
+    })
+  ).toMatchObject({ status: "answered" });
+
+  expect(
+    personaChatFinalOutputSchema.parse({
+      messageText: "I would answer from the profile.",
+      optionalActionHint: "ask_user_to_clarify"
+    })
+  ).toMatchObject({ optionalActionHint: "ask_user_to_clarify" });
+
+  expect(
+    personaChatMessageSchema.parse({
+      id: "message_1",
+      sessionId: "session_1",
+      sender: "persona_agent",
+      text: "Hello",
+      replyStatus: "answered",
+      createdAt: now
+    })
+  ).toMatchObject({ sender: "persona_agent" });
+
+  expect(
+    personaChatTraceSchema.parse({
+      id: "trace_1",
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      userMessageId: "message_0",
+      targetRoleIds: ["role_1"],
+      usedPersonaCommitIds: ["commit_1"],
+      usedProfileBlockIds: ["block_1"],
+      toolCallTraceIds: ["tool_trace_1"],
+      replyStatus: "answered",
+      createdAt: now
+    })
+  ).toMatchObject({ replyStatus: "answered" });
+
+  expect(
+    agentChatTranscriptSourceSchema.parse({
+      sourceKind: "agent_chat_transcript",
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      importPolicy: "user_messages_only_with_agent_context",
+      allowedUpdateOwnerRoleId: "role_user",
+      createdAt: now
+    })
+  ).toMatchObject({ sourceKind: "agent_chat_transcript" });
+}
+
+// Builds a compact valid PersonaDocument sample for parser tests.
+function validPersonaDocument(): unknown {
+  const fact = { factId: "fact_1", statement: "Alice works in design.", sourceSummary: "source" };
+  const pattern = { patternId: "pattern_1", summary: "Prefers concise discussion." };
+
+  return {
+    workspaceId: "workspace_1",
+    targetRoleId: "role_1",
+    personaCommitId: "commit_1",
+    roleProfile: {
+      summary: "Alice is concise.",
+      identityFacts: [fact],
+      valuesAndMotivations: [pattern],
+      preferencesAndBoundaries: [pattern]
+    },
+    dialogueStyleProfile: {
+      summary: "Concise and direct.",
+      tonePatterns: [pattern],
+      expressionPatterns: [pattern],
+      repairAndBoundaryPatterns: [pattern]
+    },
+    decisionActionProfile: {
+      summary: "Evidence-oriented.",
+      goalPatterns: [pattern],
+      tradeoffPatterns: [pattern],
+      riskAndEvidencePatterns: [pattern]
+    },
+    relationshipMemories: [
+      {
+        counterpartRoleId: "role_2",
+        summary: "Works closely with Bob.",
+        knownFactsAboutCounterpart: [fact],
+        interactionPatterns: [pattern],
+        relationshipBoundaries: [pattern]
+      }
+    ],
+    topicMemories: [
+      {
+        topicKey: "design",
+        normalizedTopic: "Design",
+        summary: "Cares about design quality.",
+        stanceOrPreference: [pattern],
+        ongoingThreads: [pattern]
+      }
+    ]
+  };
+}
+
+// Verifies invalid enum values and deprecated public output fields are rejected.
+function expectInvalidDtoValuesToBeRejected(): void {
+  expect(
+    workspaceRoleSchema.safeParse({
+      id: "role_1",
+      workspaceId: "workspace_1",
+      displayName: "Alice",
+      aliases: [],
+      profileClass: "friend",
+      createdAt: now,
+      updatedAt: now
+    }).success
+  ).toBe(false);
+
+  expect(
+    personaChatFinalOutputSchema.safeParse({
+      messageText: "hello",
+      replyStatus: "answered"
+    }).success
+  ).toBe(false);
+}
+
+// Verifies all registered LLM-facing contracts satisfy v10 width gates.
+function expectLlmFacingDtoWidthGates(): void {
+  expect(llmFacingDtoContracts.length).toBeGreaterThan(0);
+
+  for (const contract of llmFacingDtoContracts) {
+    expect(contract.modelAuthoredStringFields.length, contract.dtoName).toBeLessThanOrEqual(3);
+    expect(contract.topLevelFields.length, contract.dtoName).toBeLessThanOrEqual(8);
+  }
+}
+
+// Verifies strict LLM-facing schemas reject backend-owned or tool-owned fields.
+function expectForbiddenModelFieldsToBeRejected(): void {
+  expect(
+    candidateObservationSchema.safeParse({
+      claim: "Alice is concise.",
+      evidencePointers: [{ messageId: "message_1", quote: "短一点就好" }],
+      workspaceId: "workspace_1"
+    }).success
+  ).toBe(false);
+
+  expect(
+    personaChatFinalOutputSchema.safeParse({
+      messageText: "I can answer.",
+      replyStatus: "answered"
+    }).success
+  ).toBe(false);
+}
+
+// Verifies backend-owned DTO registrations cover every top-level field with an allowed owner.
+function expectBackendOwnershipCoverage(): void {
+  expect(backendOwnedDtoContracts.length).toBeGreaterThan(0);
+
+  for (const contract of backendOwnedDtoContracts) {
+    for (const field of contract.topLevelFields) {
+      expect(contract.fieldOwnership, contract.dtoName).toHaveProperty(field);
+      const fieldOwnership = contract.fieldOwnership as Readonly<Record<string, string>>;
+      expect(allowedFieldOwners.has(fieldOwnership[field] ?? ""), `${contract.dtoName}.${field}`).toBe(true);
+    }
+  }
+}
+
+// Verifies deprecated v8/v9 DTO names are not exported as product contracts.
+function expectDeprecatedDtoNamesToStayUnexported(): void {
+  expect(llmFacingDtoContracts.map((contract) => contract.dtoName)).not.toContain("PersonaSnapshot");
+  expect(backendOwnedDtoContracts.map((contract) => contract.dtoName)).not.toContain("EvidenceGap");
+  expect(backendOwnedDtoContracts.map((contract) => contract.dtoName)).not.toContain("PersonaAnswerMode");
+}
+
+test("parses canonical PersonaMemory v10 DTOs", expectCanonicalDtoSchemasToParse);
+test("rejects invalid DTO values and status overwrite attempts", expectInvalidDtoValuesToBeRejected);
+test("enforces LLM-facing DTO width gates", expectLlmFacingDtoWidthGates);
+test("rejects forbidden backend-owned fields in model outputs", expectForbiddenModelFieldsToBeRejected);
+test("covers backend-owned DTO field ownership", expectBackendOwnershipCoverage);
+test("keeps deprecated DTO names out of product contracts", expectDeprecatedDtoNamesToStayUnexported);

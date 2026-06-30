@@ -1,0 +1,20 @@
+{
+  "name": "@persona-memory/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./chat": "./src/chat.ts",
+    "./core": "./src/core.ts",
+    "./gate-metadata": "./src/gate-metadata.ts",
+    "./persona-document": "./src/persona-document.ts",
+    "./profile-build": "./src/profile-build.ts",
+    "./source-role": "./src/source-role.ts",
+    "./version": "./src/version.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "zod": "^4.4.3"
+  }
+}

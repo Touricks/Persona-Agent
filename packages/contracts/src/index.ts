@@ -1,0 +1,8 @@
+// Public entrypoint for PersonaMemory v10 contract schemas, types, and gate metadata.
+export * from "./core";
+export * from "./source-role";
+export * from "./profile-build";
+export * from "./persona-document";
+export * from "./version";
+export * from "./chat";
+export * from "./gate-metadata";
