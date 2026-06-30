@@ -1,6 +1,6 @@
 # apps/api
 
-Status: Task 18 Fastify Product API with workspace, source import, role registry, speaker binding, profile build, and Agent Chat transcript import routes.
+Status: Task 19 Fastify Product API with workspace, source import, role registry, speaker binding, profile build, Agent Chat transcript import, and Trace Console read routes.
 
 ## Code Files
 
@@ -16,9 +16,11 @@ Status: Task 18 Fastify Product API with workspace, source import, role registry
 - `src/routes/profile-builds.ts`: profile build start route for queued workflow skeleton runs.
 - `src/routes/roles.ts`: workspace role create/list/update routes plus source speaker list and binding confirmation routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
+- `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
 - `src/routes/workspaces.ts`: workspace creation and workspace source import routes with Zod body and path-param parsing.
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
+- `src/trace-console-service.ts`: Trace Console read orchestration over `TraceConsoleRepository` with typed API error mapping.
 - `src/zod-route.ts`: Zod-powered Fastify route registration helper.
 
 ## Implemented Business Logic
@@ -37,6 +39,10 @@ Status: Task 18 Fastify Product API with workspace, source import, role registry
 - `POST /api/workspaces/:workspaceId/profile-builds` validates source readiness, confirmed speaker bindings, and role class buckets before creating a queued build run and durable queue outbox row.
 - `POST /api/workspaces/:workspaceId/chat-transcript-imports` imports an explicit Persona Chat transcript as an `agent_chat_transcript` source, binds user/persona-agent speakers, and queues a Profile Build for only the allowed owner role.
 - Agent Chat transcript import API errors map missing sessions/owner roles to 404 and ownership-policy violations to 400 without exposing internals.
+- `GET /api/workspaces/:workspaceId/trace` returns read-only workspace summaries for imports, profile builds, Persona Chat sessions, queue outbox, worker runs, and trace issues.
+- `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` returns read-only run, step, tool-call, provider-trace, version, head-movement, and issue detail for one profile build.
+- `GET /api/workspaces/:workspaceId/trace/chat/:sessionId` and `GET /api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` return read-only Persona Chat messages, tool calls, saved traces, reply-status audit state, and trace issues.
+- Trace Console routes map missing workspaces, runs, sessions, and user messages to typed 404 API envelopes.
 - The API foundation does not implement auth/session guards yet because local `AUTH_SECRET` is not configured.
 
 ## Dependencies
@@ -48,4 +54,4 @@ Status: Task 18 Fastify Product API with workspace, source import, role registry
 
 - Current consumers: root `pnpm api:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
 - Current consumers: future web route integration through OpenAPI and direct Fastify app tests.
-- Future consumers: `apps/web`, worker task/outbox routes, trace/read-model APIs, and profile build orchestration.
+- Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, and profile build orchestration.

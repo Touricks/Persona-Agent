@@ -51,6 +51,10 @@ import {
   speakerRoleBindingSchema,
   startProfileBuildRequestSchema,
   startProfileBuildResponseSchema,
+  traceConsoleChatDetailResponseSchema,
+  traceConsoleOverviewResponseSchema,
+  traceConsoleProfileBuildDetailResponseSchema,
+  traceIssueSchema,
   updateWorkspaceRoleRequestSchema,
   workflowToolCallSchema,
   assessPersonaReplyStatusInputSchema,
@@ -734,6 +738,117 @@ function expectCanonicalDtoSchemasToParse(): void {
       importPolicy: "user_messages_only_with_agent_context"
     })
   ).toMatchObject({ importPolicy: "user_messages_only_with_agent_context" });
+
+  expect(
+    traceIssueSchema.parse({
+      id: "trace_issue_1",
+      workspaceId: "workspace_1",
+      traceScope: "chat",
+      scopeId: "session_1",
+      severity: "warning",
+      issueCode: "reply_status_missing",
+      message: "Reply status toolcall missing.",
+      createdAt: now
+    })
+  ).toMatchObject({ traceScope: "chat" });
+
+  expect(
+    traceConsoleOverviewResponseSchema.parse({
+      workspaceId: "workspace_1",
+      imports: [
+        {
+          sourceDocumentId: "source_1",
+          sourceKind: "uploaded_conversation",
+          parseStatus: "parsed",
+          lifecycleStatus: "staged",
+          speakerCount: 2,
+          canonicalMessageCount: 4,
+          importQualityStatus: "parsed",
+          createdAt: now
+        }
+      ],
+      profileBuilds: [
+        {
+          profileBuildRunId: "run_1",
+          status: "queued",
+          sourceDocumentIds: ["source_1"],
+          targetRoleIds: ["role_1"],
+          stepCount: 7,
+          workflowToolCallCount: 0,
+          providerTraceCount: 0,
+          createdAt: now,
+          updatedAt: now
+        }
+      ],
+      chatSessions: [
+        {
+          sessionId: "session_1",
+          status: "active",
+          targetRoleId: "role_1",
+          messageCount: 2,
+          toolCallCount: 1,
+          traceCount: 1,
+          updatedAt: now
+        }
+      ],
+      queueOutbox: [
+        {
+          outboxId: "outbox_1",
+          queueName: "profile-build",
+          jobName: "start_profile_build",
+          status: "pending",
+          attemptCount: 0,
+          createdAt: now
+        }
+      ],
+      workerRuns: [],
+      issues: []
+    })
+  ).toMatchObject({ workspaceId: "workspace_1" });
+
+  const profileBuildResponse = startProfileBuildResponseSchema.parse(validStartProfileBuildResponse());
+  expect(
+    traceConsoleProfileBuildDetailResponseSchema.parse({
+      run: profileBuildResponse.run,
+      steps: profileBuildResponse.steps,
+      workflowToolCalls: [],
+      providerTraces: [],
+      versionCommits: [],
+      headMovements: [],
+      issues: []
+    })
+  ).toMatchObject({ workflowToolCalls: [] });
+
+  expect(
+    traceConsoleChatDetailResponseSchema.parse({
+      session: {
+        id: "session_1",
+        workspaceId: "workspace_1",
+        personaAgentId: "agent_1",
+        targetRoleId: "role_1",
+        status: "active",
+        createdAt: now,
+        updatedAt: now
+      },
+      messages: [
+        {
+          id: "message_1",
+          sessionId: "session_1",
+          sender: "user",
+          text: "Question",
+          createdAt: now
+        }
+      ],
+      toolCalls: [],
+      traces: [],
+      replyStatusAudit: {
+        statusToolCallCount: 1,
+        personaMessageCount: 1,
+        statusToolCallSeenBeforePersonaMessage: true
+      },
+      issues: []
+    })
+  ).toMatchObject({ replyStatusAudit: { statusToolCallSeenBeforePersonaMessage: true } });
 }
 
 // Builds a valid queued profile-build response sample for nested parser tests.

@@ -9,8 +9,10 @@ import { registerAgentChatImportRoutes } from "./routes/agent-chat-imports";
 import { registerProfileBuildRoutes } from "./routes/profile-builds";
 import { registerRoleRoutes } from "./routes/roles";
 import { registerSystemRoutes } from "./routes/system";
+import { registerTraceConsoleRoutes } from "./routes/trace-console";
 import { registerWorkspaceRoutes } from "./routes/workspaces";
 import type { SourceImportService } from "./source-import-service";
+import type { TraceConsoleService } from "./trace-console-service";
 
 export interface CreateApiAppOptions {
   logger?: boolean;
@@ -18,6 +20,7 @@ export interface CreateApiAppOptions {
   profileBuildService?: ProfileBuildService;
   roleBindingService?: RoleBindingService;
   sourceImportService?: SourceImportService;
+  traceConsoleService?: TraceConsoleService;
 }
 
 // Creates the Fastify app without binding a network port.
@@ -33,6 +36,7 @@ export async function createApiApp(options: CreateApiAppOptions = {}): Promise<F
   registerRoleRoutes(app, routes, options.roleBindingService);
   registerProfileBuildRoutes(app, routes, options.profileBuildService);
   registerAgentChatImportRoutes(app, routes, options.agentChatTranscriptImportService);
+  registerTraceConsoleRoutes(app, routes, options.traceConsoleService);
   app.get("/openapi.json", async () => buildOpenApiDocument(routes));
 
   await app.ready();

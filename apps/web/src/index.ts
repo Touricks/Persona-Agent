@@ -2,6 +2,8 @@
 
 export { AppShell } from "./shell/AppShell";
 export { getActiveShellRoute, getWorkspaceShellReadModel } from "./shell/read-model";
+export { TraceConsoleWorkspaceView } from "./trace/TraceConsoleWorkspaceView";
+export { getTraceConsoleOverview } from "./trace/trace-console-client";
 export type {
   ChatShellState,
   ProfileDomainShellItem,
@@ -9,4 +11,5 @@ export type {
   ShellReadModel,
   WorkspaceShellRoute
 } from "./shell/read-model";
+export type { TraceConsoleOverviewState } from "./trace/trace-console-client";
 export { shellTheme } from "./shell/theme";

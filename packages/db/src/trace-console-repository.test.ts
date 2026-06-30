@@ -1,0 +1,305 @@
+// Trace Console repository tests for read-only data-backed audit views.
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { PersonaChatTraceRepository } from "./persona-chat-trace-repository";
+import { ProfileBuildRepository } from "./profile-build-repository";
+import { RoleRepository } from "./role-repository";
+import { SourceImportRepository } from "./source-import-repository";
+import { TraceConsoleRepository, TraceConsoleRepositoryError } from "./trace-console-repository";
+
+const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
+const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
+const testSchema = `persona_trace_console_${randomUUID().replaceAll("-", "_")}`;
+const bootstrapClient = new Client({ connectionString: databaseUrl });
+const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
+const sourceRepository = new SourceImportRepository(pool);
+const roleRepository = new RoleRepository(pool);
+const profileBuildRepository = new ProfileBuildRepository(pool);
+const chatRepository = new PersonaChatTraceRepository(pool);
+const traceRepository = new TraceConsoleRepository(pool);
+
+interface TraceConsoleFixture {
+  workspaceId: string;
+  sourceDocumentId: string;
+  targetRoleId: string;
+  profileBuildRunId: string;
+  chatSessionId: string;
+  userMessageId: string;
+}
+
+// Opens an isolated schema for Trace Console repository integration tests.
+beforeAll(async () => {
+  await bootstrapClient.connect();
+  await bootstrapClient.query(`CREATE SCHEMA ${testSchema}`);
+  await bootstrapClient.query(`SET search_path TO ${testSchema}`);
+  await bootstrapClient.query(migrationSql);
+});
+
+// Closes the pool and removes the isolated schema.
+afterAll(async () => {
+  await pool.end();
+  await bootstrapClient.query(`DROP SCHEMA IF EXISTS ${testSchema} CASCADE`);
+  await bootstrapClient.end();
+});
+
+test("reads workspace trace overview from persisted tables", async () => {
+  const fixture = await createTraceConsoleFixture();
+  const overview = await traceRepository.getWorkspaceTraceOverview({ workspaceId: fixture.workspaceId });
+
+  expect(overview.imports).toContainEqual(expect.objectContaining({ sourceDocumentId: fixture.sourceDocumentId }));
+  expect(overview.profileBuilds).toContainEqual(expect.objectContaining({ profileBuildRunId: fixture.profileBuildRunId }));
+  expect(overview.chatSessions).toContainEqual(expect.objectContaining({ sessionId: fixture.chatSessionId, traceCount: 1 }));
+  expect(overview.queueOutbox.length).toBeGreaterThan(0);
+  expect(overview.issues).toContainEqual(expect.objectContaining({ traceScope: "profile_build", scopeId: fixture.profileBuildRunId }));
+});
+
+test("reads profile build detail with steps tool calls and provider traces", async () => {
+  const fixture = await createTraceConsoleFixture();
+  const detail = await traceRepository.getProfileBuildTrace({
+    workspaceId: fixture.workspaceId,
+    profileBuildRunId: fixture.profileBuildRunId
+  });
+
+  expect(detail.run.id).toBe(fixture.profileBuildRunId);
+  expect(detail.steps.map((step) => step.stepName)).toContain("extract_profile_patch");
+  expect(detail.workflowToolCalls.map((toolCall) => toolCall.toolName)).toContain("extract_profile_patch");
+  expect(detail.providerTraces.map((trace) => trace.parseStatus)).toContain("parsed");
+  expect(detail.issues).toContainEqual(expect.objectContaining({ scopeId: fixture.profileBuildRunId }));
+});
+
+test("reads chat detail and reply-status audit", async () => {
+  const fixture = await createTraceConsoleFixture();
+  const detail = await traceRepository.getPersonaChatTrace({
+    workspaceId: fixture.workspaceId,
+    sessionId: fixture.chatSessionId,
+    userMessageId: fixture.userMessageId
+  });
+
+  expect(detail.session.id).toBe(fixture.chatSessionId);
+  expect(detail.messages.map((message) => message.sender).sort()).toEqual(["persona_agent", "user"]);
+  expect(detail.toolCalls.map((toolCall) => toolCall.toolName)).toContain("assess_persona_reply_status");
+  expect(detail.traces).toHaveLength(1);
+  expect(detail.replyStatusAudit).toEqual({
+    statusToolCallCount: 1,
+    personaMessageCount: 1,
+    statusToolCallSeenBeforePersonaMessage: true
+  });
+});
+
+test("Trace Console reads do not change product row counts", async () => {
+  const fixture = await createTraceConsoleFixture();
+  const before = await countTraceFixtureRows(fixture.workspaceId);
+  await traceRepository.getWorkspaceTraceOverview({ workspaceId: fixture.workspaceId });
+  await traceRepository.getProfileBuildTrace({ workspaceId: fixture.workspaceId, profileBuildRunId: fixture.profileBuildRunId });
+  await traceRepository.getPersonaChatTrace({ workspaceId: fixture.workspaceId, sessionId: fixture.chatSessionId });
+  const after = await countTraceFixtureRows(fixture.workspaceId);
+
+  expect(after).toEqual(before);
+});
+
+test("Trace Console returns typed not-found errors", async () => {
+  await expect(
+    traceRepository.getWorkspaceTraceOverview({ workspaceId: "workspace_missing" })
+  ).rejects.toMatchObject({ code: "WORKSPACE_NOT_FOUND" } satisfies Partial<TraceConsoleRepositoryError>);
+});
+
+// Resolves migration SQL whether tests run from repo root or package root.
+function resolveMigrationPath(): string {
+  const packageRootPath = join(process.cwd(), "migrations/0000_persona_memory_v10.sql");
+  if (existsSync(packageRootPath)) {
+    return packageRootPath;
+  }
+
+  return join(process.cwd(), "packages/db/migrations/0000_persona_memory_v10.sql");
+}
+
+// Creates source, profile build, provider trace, issue, chat, and queue rows for read tests.
+async function createTraceConsoleFixture(): Promise<TraceConsoleFixture> {
+  const suffix = randomUUID().slice(0, 8);
+  const workspace = await sourceRepository.createWorkspace({ displayName: `Trace Console ${suffix}` });
+  const source = await sourceRepository.persistImportedSource({
+    workspaceId: workspace.id,
+    sourceKind: "uploaded_conversation",
+    filename: `trace-${suffix}.jsonl`,
+    rawTextHash: `sha256:trace-${suffix}`,
+    storageUri: `artifact://local/workspaces/${workspace.id}/sources/trace-${suffix}.jsonl`,
+    retentionPolicy: "discard_after_successful_merge",
+    parseStatus: "parsed",
+    lifecycleStatus: "staged",
+    sourceManifest: { format: "canonical_jsonl" },
+    speakers: [
+      { sourceSpeakerLabel: `Target ${suffix}`, sampleText: "A sample", messageCount: 1 },
+      { sourceSpeakerLabel: `Context ${suffix}`, sampleText: "B sample", messageCount: 1 }
+    ],
+    messages: [
+      {
+        sourceMessageId: `m1-${suffix}`,
+        orderIndex: 0,
+        sourceSpeakerLabel: `Target ${suffix}`,
+        text: "A sample",
+        replyTo: [],
+        sourceSpan: { lineNumber: 1 },
+        parserQuality: "exact",
+        messageType: "human_message"
+      },
+      {
+        sourceMessageId: `m2-${suffix}`,
+        orderIndex: 1,
+        sourceSpeakerLabel: `Context ${suffix}`,
+        text: "B sample",
+        replyTo: [],
+        sourceSpan: { lineNumber: 2 },
+        parserQuality: "exact",
+        messageType: "human_message"
+      }
+    ],
+    importQualityReport: {
+      format: "canonical_jsonl",
+      status: "parsed",
+      messageCount: 2,
+      speakerCount: 2,
+      warnings: []
+    }
+  });
+  const speakers = await roleRepository.listSourceSpeakers(workspace.id, source.sourceDocument.id);
+  const targetRole = await roleRepository.createWorkspaceRole({
+    workspaceId: workspace.id,
+    displayName: `Target Role ${suffix}`,
+    aliases: [],
+    profileClass: "target"
+  });
+  const contextRole = await roleRepository.createWorkspaceRole({
+    workspaceId: workspace.id,
+    displayName: `Context Role ${suffix}`,
+    aliases: [],
+    profileClass: "context"
+  });
+  await roleRepository.confirmSourceSpeakerBinding({
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: findSpeakerId(speakers, `Target ${suffix}`),
+    action: "bind_existing",
+    workspaceRoleId: targetRole.id
+  });
+  await roleRepository.confirmSourceSpeakerBinding({
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: findSpeakerId(speakers, `Context ${suffix}`),
+    action: "bind_existing",
+    workspaceRoleId: contextRole.id
+  });
+  const queued = await profileBuildRepository.startProfileBuild({
+    workspaceId: workspace.id,
+    sourceDocumentIds: [source.sourceDocument.id],
+    targetRoleIds: [targetRole.id],
+    contextRoleIds: [contextRole.id],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: workspace.id, profileBuildRunId: queued.run.id });
+  await profileBuildRepository.recordProfileExtractionTrace({
+    workspaceId: workspace.id,
+    profileBuildRunId: queued.run.id,
+    providerSurfaceId: "profile.extract.signal.v1",
+    promptTemplateId: "prompt.profile.extract.signal.v1",
+    jsonSchemaId: "schema.profile.extract.signal.output.v1",
+    policyVersion: "policy.v1",
+    requestHash: `hash-${suffix}`,
+    redactedRequest: { sourceDocumentIds: [source.sourceDocument.id] },
+    parseStatus: "parsed",
+    redactedResponse: { signalCount: 1 },
+    signalCount: 1,
+    warningCount: 0
+  });
+  await pool.query(
+    `INSERT INTO trace_issues (id, workspace_id, trace_scope, scope_id, severity, issue_code, message)
+     VALUES ($1, $2, 'profile_build', $3, 'info', 'trace_fixture', 'Trace fixture issue')`,
+    [`trace_issue_${suffix}`, workspace.id, queued.run.id]
+  );
+  const chatSession = await chatRepository.startPersonaChatSession({ workspaceId: workspace.id, targetRoleId: targetRole.id });
+  const chatTurn = await chatRepository.recordPersonaChatTurn({
+    workspaceId: workspace.id,
+    sessionId: chatSession.id,
+    userMessageText: "How would this profile answer?",
+    personaMessageText: "It would answer from stored profile blocks.",
+    targetRoleIds: [targetRole.id],
+    usedPersonaCommitIds: [],
+    usedProfileBlockIds: [],
+    replyStatus: "answered",
+    promptVersion: "prompt.persona.reply.generate.v1",
+    policyVersion: "policy.v1",
+    toolCalls: [
+      {
+        toolName: "assess_persona_reply_status",
+        toolKind: "reply_status",
+        inputSummary: { profileBlockIds: [] },
+        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
+        status: "succeeded"
+      }
+    ]
+  });
+
+  return {
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id,
+    targetRoleId: targetRole.id,
+    profileBuildRunId: queued.run.id,
+    chatSessionId: chatSession.id,
+    userMessageId: chatTurn.userMessage.id
+  };
+}
+
+// Finds a source speaker id by label.
+function findSpeakerId(speakers: Array<{ id: string; sourceSpeakerLabel: string }>, label: string): string {
+  const speaker = speakers.find((item) => item.sourceSpeakerLabel === label);
+  if (speaker === undefined) {
+    throw new Error(`Missing source speaker '${label}'.`);
+  }
+
+  return speaker.id;
+}
+
+// Counts product rows before and after read-only Trace Console calls.
+async function countTraceFixtureRows(workspaceId: string): Promise<{
+  sourceDocuments: number;
+  profileBuildRuns: number;
+  profileBuildSteps: number;
+  workflowToolCalls: number;
+  providerTraces: number;
+  chatMessages: number;
+  chatToolCalls: number;
+  chatTraces: number;
+}> {
+  const result = await pool.query<{
+    sourceDocuments: number;
+    profileBuildRuns: number;
+    profileBuildSteps: number;
+    workflowToolCalls: number;
+    providerTraces: number;
+    chatMessages: number;
+    chatToolCalls: number;
+    chatTraces: number;
+  }>(
+    `SELECT
+       (SELECT count(*)::int FROM source_documents WHERE workspace_id = $1) AS "sourceDocuments",
+       (SELECT count(*)::int FROM profile_build_runs WHERE workspace_id = $1) AS "profileBuildRuns",
+       (SELECT count(*)::int FROM profile_build_steps WHERE workspace_id = $1) AS "profileBuildSteps",
+       (SELECT count(*)::int FROM workflow_tool_calls WHERE workspace_id = $1) AS "workflowToolCalls",
+       (SELECT count(*)::int FROM provider_traces WHERE workspace_id = $1) AS "providerTraces",
+       (SELECT count(*)::int FROM persona_chat_messages WHERE workspace_id = $1) AS "chatMessages",
+       (SELECT count(*)::int FROM persona_chat_tool_calls WHERE workspace_id = $1) AS "chatToolCalls",
+       (SELECT count(*)::int FROM persona_chat_traces WHERE workspace_id = $1) AS "chatTraces"`,
+    [workspaceId]
+  );
+
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new Error("Missing count row.");
+  }
+
+  return row;
+}

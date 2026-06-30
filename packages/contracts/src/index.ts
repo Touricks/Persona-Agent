@@ -6,4 +6,5 @@ export * from "./queue";
 export * from "./persona-document";
 export * from "./version";
 export * from "./chat";
+export * from "./trace-console";
 export * from "./gate-metadata";

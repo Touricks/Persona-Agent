@@ -4,7 +4,7 @@ export type ShellSurfaceStatus = "ready" | "waiting" | "blocked";
 
 export interface WorkspaceShellRoute {
   label: string;
-  href: "/" | "/roles" | "/profile" | "/chat";
+  href: "/" | "/roles" | "/profile" | "/chat" | "/trace";
   description: string;
   status: ShellSurfaceStatus;
 }
@@ -62,6 +62,12 @@ const shellRoutes: readonly WorkspaceShellRoute[] = [
     href: "/chat",
     description: "Profile-grounded Persona Chat entry",
     status: "waiting"
+  },
+  {
+    label: "Trace",
+    href: "/trace",
+    description: "Read-only workflow and chat audit state",
+    status: "ready"
   }
 ];
 

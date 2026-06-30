@@ -7,6 +7,7 @@ import ContactPageIcon from "@mui/icons-material/ContactPage";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
 import MenuBookIcon from "@mui/icons-material/MenuBook";
+import ManageSearchIcon from "@mui/icons-material/ManageSearch";
 import {
   AppBar,
   Box,
@@ -41,7 +42,8 @@ const routeIcons: Record<WorkspaceShellRoute["href"], ReactNode> = {
   "/": <DashboardOutlinedIcon fontSize="small" />,
   "/roles": <GroupsOutlinedIcon fontSize="small" />,
   "/profile": <ContactPageIcon fontSize="small" />,
-  "/chat": <ChatBubbleOutlineOutlinedIcon fontSize="small" />
+  "/chat": <ChatBubbleOutlineOutlinedIcon fontSize="small" />,
+  "/trace": <ManageSearchIcon fontSize="small" />
 };
 
 const statusColors: Record<ShellSurfaceStatus, "success" | "warning" | "default"> = {

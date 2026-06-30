@@ -38,7 +38,7 @@ export default function WorkspacePage(): ReactNode {
 
         <Grid container spacing={2}>
           {readModel.routes.slice(1).map((route) => (
-            <Grid key={route.href} size={{ xs: 12, md: 4 }}>
+            <Grid key={route.href} size={{ xs: 12, sm: 6, lg: 3 }}>
               <Card sx={{ height: "100%" }}>
                 <CardContent>
                   <Stack spacing={2} sx={{ height: "100%" }}>

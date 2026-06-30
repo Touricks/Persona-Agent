@@ -13,7 +13,8 @@ import {
   PersonaChatTraceRepository,
   ProfileBuildRepository,
   RoleRepository,
-  SourceImportRepository
+  SourceImportRepository,
+  TraceConsoleRepository
 } from "@persona-memory/db";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
@@ -21,6 +22,7 @@ import { redactApiErrorMessage } from "./errors";
 import { ProfileBuildService } from "./profile-build-service";
 import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
+import { TraceConsoleService } from "./trace-console-service";
 
 interface SourceImportApiFixture {
   app: Awaited<ReturnType<typeof createApiApp>>;
@@ -31,6 +33,7 @@ interface SourceImportApiFixture {
   profileBuildRepository: ProfileBuildRepository;
   chatRepository: PersonaChatTraceRepository;
   agentChatTranscriptImportRepository: AgentChatTranscriptImportRepository;
+  traceConsoleRepository: TraceConsoleRepository;
   artifactStore: LocalArtifactStore;
   artifactRoot: string;
   testSchema: string;
@@ -66,17 +69,20 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const chatRepository = new PersonaChatTraceRepository(pool);
   const agentChatTranscriptImportRepository = new AgentChatTranscriptImportRepository(pool);
+  const traceConsoleRepository = new TraceConsoleRepository(pool);
   const artifactRoot = await mkdtemp(join(tmpdir(), "persona-api-artifacts-"));
   const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
   const sourceImportService = new SourceImportService({ repository, artifactStore });
   const roleBindingService = new RoleBindingService({ roleRepository });
   const profileBuildService = new ProfileBuildService({ profileBuildRepository });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
+  const traceConsoleService = new TraceConsoleService({ traceConsoleRepository });
   const app = await createApiApp({
     sourceImportService,
     roleBindingService,
     profileBuildService,
-    agentChatTranscriptImportService
+    agentChatTranscriptImportService,
+    traceConsoleService
   });
 
   return {
@@ -88,6 +94,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
     profileBuildRepository,
     chatRepository,
     agentChatTranscriptImportRepository,
+    traceConsoleRepository,
     artifactStore,
     artifactRoot,
     testSchema
@@ -179,6 +186,10 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-builds");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/chat-transcript-imports");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId");
     expect(Object.keys(document.paths)).not.toContain("/test");
   });
 });
@@ -525,6 +536,102 @@ test("agent chat transcript import route queues user-owned profile build", async
   });
 });
 
+test("trace console overview route returns data-backed read-only summaries", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const scope = await prepareTraceConsoleApiScope(fixture);
+    const before = await countApiTraceRows(fixture.pool, scope.workspaceId);
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${scope.workspaceId}/trace?limit=10`
+    });
+    const body = response.json() as {
+      imports: Array<{ sourceDocumentId: string }>;
+      profileBuilds: Array<{ profileBuildRunId: string; providerTraceCount: number }>;
+      chatSessions: Array<{ sessionId: string; traceCount: number }>;
+      queueOutbox: unknown[];
+      issues: Array<{ scopeId: string }>;
+    };
+    const after = await countApiTraceRows(fixture.pool, scope.workspaceId);
+
+    expect(response.statusCode).toBe(200);
+    expect(body.imports).toContainEqual(expect.objectContaining({ sourceDocumentId: scope.sourceDocumentId }));
+    expect(body.profileBuilds).toContainEqual(
+      expect.objectContaining({ profileBuildRunId: scope.profileBuildRunId, providerTraceCount: 1 })
+    );
+    expect(body.chatSessions).toContainEqual(expect.objectContaining({ sessionId: scope.chatSessionId, traceCount: 1 }));
+    expect(body.queueOutbox.length).toBeGreaterThan(0);
+    expect(body.issues).toContainEqual(expect.objectContaining({ scopeId: scope.profileBuildRunId }));
+    expect(after).toEqual(before);
+  });
+});
+
+test("trace console profile build route returns persisted detail rows", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const scope = await prepareTraceConsoleApiScope(fixture);
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${scope.workspaceId}/trace/profile-build/${scope.profileBuildRunId}`
+    });
+    const body = response.json() as {
+      run: { id: string };
+      steps: Array<{ stepName: string }>;
+      workflowToolCalls: Array<{ toolName: string }>;
+      providerTraces: Array<{ parseStatus: string }>;
+    };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.run.id).toBe(scope.profileBuildRunId);
+    expect(body.steps.map((step) => step.stepName)).toContain("extract_profile_patch");
+    expect(body.workflowToolCalls.map((toolCall) => toolCall.toolName)).toContain("extract_profile_patch");
+    expect(body.providerTraces).toContainEqual(expect.objectContaining({ parseStatus: "parsed" }));
+  });
+});
+
+test("trace console chat route returns reply-status audit detail", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const scope = await prepareTraceConsoleApiScope(fixture);
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}`
+    });
+    const body = response.json() as {
+      session: { id: string };
+      messages: Array<{ sender: string }>;
+      toolCalls: Array<{ toolName: string }>;
+      traces: unknown[];
+      replyStatusAudit: {
+        statusToolCallCount: number;
+        personaMessageCount: number;
+        statusToolCallSeenBeforePersonaMessage: boolean;
+      };
+    };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.session.id).toBe(scope.chatSessionId);
+    expect(body.messages.map((message) => message.sender).sort()).toEqual(["persona_agent", "user"]);
+    expect(body.toolCalls.map((toolCall) => toolCall.toolName)).toContain("assess_persona_reply_status");
+    expect(body.traces).toHaveLength(1);
+    expect(body.replyStatusAudit).toEqual({
+      statusToolCallCount: 1,
+      personaMessageCount: 1,
+      statusToolCallSeenBeforePersonaMessage: true
+    });
+  });
+});
+
+test("trace console route returns typed not-found API errors", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: "/api/workspaces/workspace_missing/trace"
+    });
+    const body = response.json() as { error: { code: string } };
+
+    expect(response.statusCode).toBe(404);
+    expect(body.error.code).toBe("WORKSPACE_NOT_FOUND");
+  });
+});
+
 test("API error redaction removes secret-bearing connection details", () => {
   const redacted = redactApiErrorMessage(
     "DATABASE_URL=postgres://user:password@localhost/db TEXT_API_KEY=secret REDIS_URL=redis://:secret@localhost:6380"
@@ -614,6 +721,15 @@ interface AgentChatImportApiScope {
   sessionId: string;
 }
 
+interface TraceConsoleApiScope {
+  workspaceId: string;
+  sourceDocumentId: string;
+  targetRoleId: string;
+  profileBuildRunId: string;
+  chatSessionId: string;
+  userMessageId: string;
+}
+
 // Prepares a source, classified roles, and confirmed bindings through public API routes.
 async function prepareProfileBuildScopeViaApi(fixture: SourceImportApiFixture): Promise<ReadyProfileBuildApiScope> {
   const workspaceId = await createWorkspaceViaApi(fixture, "Profile Build API Workspace");
@@ -667,6 +783,83 @@ async function prepareAgentChatImportScopeViaApi(fixture: SourceImportApiFixture
   });
 
   return { workspaceId, userRoleId, personaTargetRoleId, sessionId: session.id };
+}
+
+// Prepares source, profile build, provider trace, issue, and chat rows for Trace Console routes.
+async function prepareTraceConsoleApiScope(fixture: SourceImportApiFixture): Promise<TraceConsoleApiScope> {
+  const ready = await prepareProfileBuildScopeViaApi(fixture);
+  const response = await fixture.app.inject({
+    method: "POST",
+    url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+    payload: {
+      sourceDocumentIds: [ready.sourceDocumentId],
+      targetRoleIds: [ready.targetRoleId],
+      contextRoleIds: [ready.contextRoleId],
+      otherRoleIds: [ready.otherRoleId],
+      policyVersion: "policy.trace.v1",
+      promptVersion: "prompt.trace.v1"
+    }
+  });
+  const body = response.json() as { run: { id: string } };
+  const profileBuildRunId = body.run.id;
+  const traceId = randomUUID().slice(0, 8);
+
+  expect(response.statusCode).toBe(201);
+  await fixture.profileBuildRepository.markProfileBuildStarted({ workspaceId: ready.workspaceId, profileBuildRunId });
+  await fixture.profileBuildRepository.recordProfileExtractionTrace({
+    workspaceId: ready.workspaceId,
+    profileBuildRunId,
+    providerSurfaceId: "profile.extract.signal.v1",
+    promptTemplateId: "prompt.profile.extract.signal.v1",
+    jsonSchemaId: "schema.profile.extract.signal.output.v1",
+    policyVersion: "policy.trace.v1",
+    requestHash: `hash-${traceId}`,
+    redactedRequest: { sourceDocumentIds: [ready.sourceDocumentId] },
+    parseStatus: "parsed",
+    redactedResponse: { signalCount: 1 },
+    signalCount: 1,
+    warningCount: 0
+  });
+  await fixture.pool.query(
+    `INSERT INTO trace_issues (id, workspace_id, trace_scope, scope_id, severity, issue_code, message)
+     VALUES ($1, $2, 'profile_build', $3, 'info', 'trace_api_fixture', 'Trace API fixture issue')`,
+    [`trace_issue_${traceId}`, ready.workspaceId, profileBuildRunId]
+  );
+  const session = await fixture.chatRepository.startPersonaChatSession({
+    workspaceId: ready.workspaceId,
+    targetRoleId: ready.targetRoleId,
+    title: "Trace Console chat"
+  });
+  const turn = await fixture.chatRepository.recordPersonaChatTurn({
+    workspaceId: ready.workspaceId,
+    sessionId: session.id,
+    userMessageText: "How would this profile answer?",
+    personaMessageText: "It would answer from stored profile blocks.",
+    targetRoleIds: [ready.targetRoleId],
+    usedPersonaCommitIds: [],
+    usedProfileBlockIds: [],
+    replyStatus: "answered",
+    promptVersion: "prompt.persona.reply.generate.v1",
+    policyVersion: "policy.trace.v1",
+    toolCalls: [
+      {
+        toolName: "assess_persona_reply_status",
+        toolKind: "reply_status",
+        inputSummary: { profileBlockIds: [] },
+        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
+        status: "succeeded"
+      }
+    ]
+  });
+
+  return {
+    workspaceId: ready.workspaceId,
+    sourceDocumentId: ready.sourceDocumentId,
+    targetRoleId: ready.targetRoleId,
+    profileBuildRunId,
+    chatSessionId: session.id,
+    userMessageId: turn.userMessage.id
+  };
 }
 
 // Creates a workspace role through the public API and returns its id.
@@ -734,4 +927,45 @@ async function countApiLongTermMemoryRows(pool: Pool, workspaceId: string): Prom
   );
 
   return result.rows[0] ?? { personaDocuments: 0, personaVersionCommits: 0, personaHeads: 0, personaProfileBlocks: 0 };
+}
+
+// Counts rows that Trace Console API calls must not change.
+async function countApiTraceRows(pool: Pool, workspaceId: string): Promise<{
+  sourceDocuments: number;
+  profileBuildRuns: number;
+  profileBuildSteps: number;
+  workflowToolCalls: number;
+  providerTraces: number;
+  chatMessages: number;
+  chatToolCalls: number;
+  chatTraces: number;
+}> {
+  const result = await pool.query<{
+    sourceDocuments: number;
+    profileBuildRuns: number;
+    profileBuildSteps: number;
+    workflowToolCalls: number;
+    providerTraces: number;
+    chatMessages: number;
+    chatToolCalls: number;
+    chatTraces: number;
+  }>(
+    `SELECT
+       (SELECT count(*)::int FROM source_documents WHERE workspace_id = $1) AS "sourceDocuments",
+       (SELECT count(*)::int FROM profile_build_runs WHERE workspace_id = $1) AS "profileBuildRuns",
+       (SELECT count(*)::int FROM profile_build_steps WHERE workspace_id = $1) AS "profileBuildSteps",
+       (SELECT count(*)::int FROM workflow_tool_calls WHERE workspace_id = $1) AS "workflowToolCalls",
+       (SELECT count(*)::int FROM provider_traces WHERE workspace_id = $1) AS "providerTraces",
+       (SELECT count(*)::int FROM persona_chat_messages WHERE workspace_id = $1) AS "chatMessages",
+       (SELECT count(*)::int FROM persona_chat_tool_calls WHERE workspace_id = $1) AS "chatToolCalls",
+       (SELECT count(*)::int FROM persona_chat_traces WHERE workspace_id = $1) AS "chatTraces"`,
+    [workspaceId]
+  );
+
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new Error("Missing trace count row.");
+  }
+
+  return row;
 }
