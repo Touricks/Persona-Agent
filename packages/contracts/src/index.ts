@@ -2,6 +2,7 @@
 export * from "./core";
 export * from "./source-role";
 export * from "./profile-build";
+export * from "./queue";
 export * from "./persona-document";
 export * from "./version";
 export * from "./chat";

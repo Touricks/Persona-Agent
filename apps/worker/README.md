@@ -1,21 +1,37 @@
 # apps/worker
 
-Status: Task 1 foundation module.
+Status: Task 5 Redis/BullMQ/outbox foundation.
 
 ## Code Files
 
-- `src/index.ts`: typed module marker for workspace validation.
+- `src/bullmq-task-client.ts`: typed BullMQ producer client, deterministic enqueue, queue depth, Redis ping, and test queue cleanup helpers.
+- `src/errors.ts`: worker runtime error classes, failure classification, and redaction helpers.
+- `src/index.ts`: public re-export entrypoint for worker runtime infrastructure.
+- `src/outbox-publisher.ts`: durable `queue_outbox` replay into BullMQ through the typed task client.
+- `src/outbox-repository.ts`: Postgres repository for claiming, marking, and inspecting queue outbox rows.
+- `src/queue-registry.ts`: queue names, deterministic idempotency keys, BullMQ-safe job ids, and worker naming helpers.
+- `src/queue-runtime.test.ts`: Redis/Postgres integration tests for queue payloads, deterministic enqueue, outbox replay, worker run idempotency, and readiness.
+- `src/readiness.ts`: Redis ping and BullMQ queue depth readiness aggregation.
+- `src/redis-config.ts`: Redis runtime config loader with repository Docker defaults.
+- `src/worker-run-repository.ts`: Postgres `worker_runs` start/finish logging and duplicate-attempt guard.
+- `src/worker-runtime.ts`: BullMQ worker factory that parses payloads and wraps handlers in worker run logging.
 
 ## Implemented Business Logic
 
-- None yet. Long-running import, profile build, merge, version save, chat import, and trace jobs begin in worker slices.
+- BullMQ is the runtime transport for PersonaMemory jobs; Redis is not product truth.
+- `BullMqTaskClient` parses queue tasks through `@persona-memory/contracts/queue`, builds deterministic job ids, and publishes jobs to BullMQ.
+- `QueueOutboxRepository` and `publishPendingOutbox` replay durable `queue_outbox` rows into BullMQ and mark rows `sent`, `failed_retryable`, or `failed_final`.
+- `WorkerRunRepository` and `runWithWorkerRunLog` write `worker_runs` lifecycle rows and skip duplicate job attempts by `job_id` + `attempt_number`.
+- `createQueueWorker` creates BullMQ workers that parse payloads and use worker run logging before handler execution.
+- Readiness reports Redis ping and queue depth for every registered queue.
 
 ## Dependencies
 
-- No runtime dependencies yet.
-- Target stack: BullMQ, Redis, Pino, typed task client, and Zod queue payloads.
+- Runtime: `bullmq`, `ioredis`, `pg`, `pino`, `@persona-memory/contracts`.
+- Runtime services for integration tests: repository-owned Redis and Postgres from Docker Compose.
+- Test/dev inherited from the root workspace: TypeScript, Vitest, ESLint, and TypeScript ESLint.
 
 ## Consumers
 
-- Root `pnpm typecheck` and `pnpm lint` include this module.
-
+- Current consumers: root `pnpm worker:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
+- Future consumers: `apps/api` command handlers, `apps/worker` domain handlers, source import workflow, profile build workflow, profile extraction, profile merge, persona version save, chat response, and chat transcript import.

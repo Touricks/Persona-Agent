@@ -2,6 +2,15 @@
   "name": "@persona-memory/worker",
   "version": "0.0.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "worker:check": "vitest run src/queue-runtime.test.ts"
+  },
+  "dependencies": {
+    "@persona-memory/contracts": "workspace:^",
+    "bullmq": "^5.79.2",
+    "ioredis": "^5.10.1",
+    "pg": "^8.22.0",
+    "pino": "^10.3.1"
+  }
 }
-

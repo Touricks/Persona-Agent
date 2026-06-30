@@ -10,6 +10,7 @@
     "./gate-metadata": "./src/gate-metadata.ts",
     "./persona-document": "./src/persona-document.ts",
     "./profile-build": "./src/profile-build.ts",
+    "./queue": "./src/queue.ts",
     "./source-role": "./src/source-role.ts",
     "./version": "./src/version.ts"
   },

@@ -13,6 +13,7 @@
     "db:migrate": "pnpm --filter @persona-memory/db db:migrate",
     "db:check": "pnpm --filter @persona-memory/db db:check",
     "object-store:check": "pnpm --filter @persona-memory/object-store object-store:check",
+    "worker:check": "pnpm --filter @persona-memory/worker worker:check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "lint": "eslint . --max-warnings=0"
