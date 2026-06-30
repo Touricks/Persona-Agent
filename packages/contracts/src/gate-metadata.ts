@@ -547,6 +547,50 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "ListWorkspaceRolesToolInput",
+    topLevelFields: ["workspaceId"],
+    fieldOwnership: {
+      workspaceId: "orchestrator"
+    }
+  },
+  {
+    dtoName: "GetRoleProfileBlockInput",
+    topLevelFields: ["workspaceId", "roleId", "personaCommitId", "section"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      roleId: "tool",
+      personaCommitId: "tool",
+      section: "tool"
+    }
+  },
+  {
+    dtoName: "GetRelationshipProfileBlockInput",
+    topLevelFields: ["workspaceId", "ownerRoleId", "counterpartRoleId", "personaCommitId"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      ownerRoleId: "tool",
+      counterpartRoleId: "tool",
+      personaCommitId: "tool"
+    }
+  },
+  {
+    dtoName: "SearchTopicProfileBlockInput",
+    topLevelFields: ["workspaceId", "roleId", "topicHint", "personaCommitId"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      roleId: "tool",
+      topicHint: "tool",
+      personaCommitId: "tool"
+    }
+  },
+  {
+    dtoName: "ProfileReadToolOutput",
+    topLevelFields: ["profileBlock"],
+    fieldOwnership: {
+      profileBlock: "tool"
+    }
+  },
+  {
     dtoName: "PersonaDocument",
     topLevelFields: [
       "workspaceId",

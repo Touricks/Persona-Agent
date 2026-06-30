@@ -2,5 +2,6 @@
 export * from "./schema";
 export * from "./purge";
 export * from "./profile-build-repository";
+export * from "./persona-chat-read-repository";
 export * from "./source-import-repository";
 export * from "./role-repository";

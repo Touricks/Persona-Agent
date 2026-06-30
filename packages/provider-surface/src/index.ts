@@ -240,7 +240,7 @@ export const providerResponseSchemas = [
     },
     additionalProperties: false
   }),
-  schemaEntry("profile.read.workspace_roles.v1", "schema.profile.read.workspace_roles.output.v1", "output", "provider-surface.profileBlockStringSchema", {
+  schemaEntry("profile.read.workspace_roles.v1", "schema.profile.read.workspace_roles.output.v1", "output", "@persona-memory/contracts.profileReadToolOutputSchema", {
     type: "object",
     required: ["profileBlock"],
     properties: {
@@ -259,7 +259,7 @@ export const providerResponseSchemas = [
     },
     additionalProperties: false
   }),
-  schemaEntry("profile.read.role_block.v1", "schema.profile.read.role_block.output.v1", "output", "@persona-memory/contracts.profileBlockSchema", profileBlockOutputSchema()),
+  schemaEntry("profile.read.role_block.v1", "schema.profile.read.role_block.output.v1", "output", "@persona-memory/contracts.profileReadToolOutputSchema", profileBlockOutputSchema()),
   schemaEntry(
     "profile.read.relationship_block.v1",
     "schema.profile.read.relationship_block.input.v1",
@@ -281,7 +281,7 @@ export const providerResponseSchemas = [
     "profile.read.relationship_block.v1",
     "schema.profile.read.relationship_block.output.v1",
     "output",
-    "@persona-memory/contracts.profileBlockSchema",
+    "@persona-memory/contracts.profileReadToolOutputSchema",
     profileBlockOutputSchema()
   ),
   schemaEntry("profile.read.topic_block.v1", "schema.profile.read.topic_block.input.v1", "input", "provider-surface.searchTopicProfileBlockInput", {
@@ -295,7 +295,7 @@ export const providerResponseSchemas = [
     },
     additionalProperties: false
   }),
-  schemaEntry("profile.read.topic_block.v1", "schema.profile.read.topic_block.output.v1", "output", "@persona-memory/contracts.profileBlockSchema", profileBlockOutputSchema()),
+  schemaEntry("profile.read.topic_block.v1", "schema.profile.read.topic_block.output.v1", "output", "@persona-memory/contracts.profileReadToolOutputSchema", profileBlockOutputSchema()),
   schemaEntry(
     "persona.reply_status.assess.v1",
     "schema.persona.reply_status.assess.input.v1",
@@ -504,28 +504,28 @@ export const toolSurfaces = [
     "list_workspace_roles",
     "schema.profile.read.workspace_roles.input.v1",
     "schema.profile.read.workspace_roles.output.v1",
-    "provider-surface.profileBlockStringSchema"
+    "@persona-memory/contracts.profileReadToolOutputSchema"
   ),
   readTool(
     "profile.read.role_block.v1",
     "get_role_profile_block",
     "schema.profile.read.role_block.input.v1",
     "schema.profile.read.role_block.output.v1",
-    "@persona-memory/contracts.profileBlockSchema"
+    "@persona-memory/contracts.profileReadToolOutputSchema"
   ),
   readTool(
     "profile.read.relationship_block.v1",
     "get_relationship_profile_block",
     "schema.profile.read.relationship_block.input.v1",
     "schema.profile.read.relationship_block.output.v1",
-    "@persona-memory/contracts.profileBlockSchema"
+    "@persona-memory/contracts.profileReadToolOutputSchema"
   ),
   readTool(
     "profile.read.topic_block.v1",
     "search_topic_profile_block",
     "schema.profile.read.topic_block.input.v1",
     "schema.profile.read.topic_block.output.v1",
-    "@persona-memory/contracts.profileBlockSchema"
+    "@persona-memory/contracts.profileReadToolOutputSchema"
   ),
   policyTool(
     "persona.reply_status.assess.v1",

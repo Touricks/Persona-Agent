@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 14 PostgreSQL source import, role registry, speaker binding, profile build persistence, extraction trace persistence, PersonaDocument version save, head restore, and retention cleanup.
+Status: Task 15 PostgreSQL source import, role registry, speaker binding, profile build persistence, extraction trace persistence, PersonaDocument version save, head restore, retention cleanup, and Persona Chat profile reads.
 
 ## Code Files
 
@@ -18,13 +18,15 @@ Status: Task 14 PostgreSQL source import, role registry, speaker binding, profil
 - `src/role-repository.test.ts`: isolated-schema repository tests for role profile class updates and binding actions.
 - `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, provider trace/step/toolcall recording, PersonaDocument version save transactions, restore head movement, and discard-after-merge source retention cleanup.
 - `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction trace behavior, changed version save, duplicate no-delta save, invalid-role rollback, restore without new commits, and retention cleanup without deleting PersonaDocuments.
+- `src/persona-chat-read-repository.ts`: pg-backed repository for Persona Chat profile read tools that list workspace roles and retrieve role, relationship, and topic string profile blocks.
+- `src/persona-chat-read-repository.test.ts`: isolated-schema tests for string role blocks, active-head profile block lookup, explicit commit override, relationship memory lookup, topic memory search, and missing-block errors.
 - `src/index.ts`: public re-export entrypoint.
 
 ## Implemented Business Logic
 
 - PostgreSQL is the durable product truth foundation for workspaces, roles, sources, canonical messages, profile build traces, provider traces, internal evidence tables, persona versions/documents/heads/profile blocks, agents, chat sessions/messages/tool calls/traces, workflow tool calls, trace issues, queue outbox, worker runs, and proactive-message future tables.
 - `pnpm db:migrate` applies SQL migrations through the package-local runner and records applied files in `persona_schema_migrations`.
-- `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation, source import repository, role repository, and profile build repository tests.
+- `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation, source import repository, role repository, profile build repository, and Persona Chat read repository tests.
 - Workspace purge coverage metadata lists every workspace-scoped table except the `workspaces` purge root.
 - The migration preserves key v10 boundaries: restore moves heads through audit rows, only `conversation_profile_merge` can create persona commits, `queue_outbox` is durable queue handoff, and Redis/BullMQ is not product truth.
 - `SourceImportRepository` creates workspace rows and persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
@@ -39,6 +41,7 @@ Status: Task 14 PostgreSQL source import, role registry, speaker binding, profil
 - Persona version save validates target-role ownership, hashes PersonaDocument content, creates commit/document/profile block/head/audit rows in one transaction for changed documents, and completes duplicate document hashes as `completed_no_delta` without creating a new commit.
 - Restore moves `persona_heads.active_commit_id` back to an existing target-role commit and appends a `persona_head_move_audits` restore row without inserting `persona_version_commits`, `persona_documents`, or `persona_profile_blocks`.
 - Retention cleanup runs only after successful profile build completion, marks discard-after-merge sources `discarded`, clears raw storage pointers, redacts canonical message text, and preserves PersonaDocument/version history.
+- `PersonaChatReadRepository` returns model-facing string wrappers for role registry and profile block reads, resolves active commits through `persona_heads`, validates explicit commit scope, reads from `persona_profile_blocks`, and does not query `persona_documents`.
 
 ## Dependencies
 
@@ -49,4 +52,4 @@ Status: Task 14 PostgreSQL source import, role registry, speaker binding, profil
 
 - Current consumers: root `pnpm db:migrate`, `pnpm db:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
 - Current consumers: `apps/api` source import, role binding, and profile build services; `apps/worker` profile build handler; API and worker integration tests.
-- Future consumers: `apps/worker`, queue/outbox runtime, profile build workflow, and trace/read-model APIs.
+- Future consumers: `apps/worker`, queue/outbox runtime, profile build workflow, Persona Chat orchestration, and trace/read-model APIs.

@@ -136,7 +136,14 @@ importers:
         specifier: ^8.22.0
         version: 8.22.0
 
-  packages/deepagent-runtime: {}
+  packages/deepagent-runtime:
+    dependencies:
+      '@persona-memory/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@persona-memory/provider-surface':
+        specifier: workspace:*
+        version: link:../provider-surface
 
   packages/object-store:
     dependencies:

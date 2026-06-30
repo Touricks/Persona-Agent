@@ -14,6 +14,9 @@ import {
   createWorkspaceResponseSchema,
   headMovementAuditSchema,
   importQualityReportSchema,
+  getRelationshipProfileBlockInputSchema,
+  getRoleProfileBlockInputSchema,
+  listWorkspaceRolesToolInputSchema,
   llmFacingDtoContracts,
   personaChatFinalOutputSchema,
   personaChatMessageSchema,
@@ -26,6 +29,7 @@ import {
   profileBuildScopeSchema,
   profileBuildStepSchema,
   profileExtractionSignalSetSchema,
+  profileReadToolOutputSchema,
   profileMergePatchSchema,
   profilePatchSignalSchema,
   providerTraceSchema,
@@ -35,6 +39,7 @@ import {
   retentionCleanupResultSchema,
   savePersonaVersionRequestSchema,
   savePersonaVersionResultSchema,
+  searchTopicProfileBlockInputSchema,
   sourceDocumentSchema,
   sourceSpeakerListResponseSchema,
   sourceSpeakerSchema,
@@ -521,6 +526,37 @@ function expectCanonicalDtoSchemasToParse(): void {
       content: "Role profile block"
     })
   ).toMatchObject({ section: "role_profile" });
+
+  expect(listWorkspaceRolesToolInputSchema.parse({ workspaceId: "workspace_1" })).toMatchObject({ workspaceId: "workspace_1" });
+
+  expect(
+    getRoleProfileBlockInputSchema.parse({
+      workspaceId: "workspace_1",
+      roleId: "role_1",
+      personaCommitId: "commit_1",
+      section: "dialogue_style"
+    })
+  ).toMatchObject({ section: "dialogue_style" });
+
+  expect(
+    getRelationshipProfileBlockInputSchema.parse({
+      workspaceId: "workspace_1",
+      ownerRoleId: "role_1",
+      counterpartRoleId: "role_2"
+    })
+  ).toMatchObject({ counterpartRoleId: "role_2" });
+
+  expect(
+    searchTopicProfileBlockInputSchema.parse({
+      workspaceId: "workspace_1",
+      roleId: "role_1",
+      topicHint: "planning"
+    })
+  ).toMatchObject({ topicHint: "planning" });
+
+  expect(profileReadToolOutputSchema.parse({ profileBlock: "[ProfileBlock]\\ncontent\\n[/ProfileBlock]" })).toMatchObject({
+    profileBlock: "[ProfileBlock]\\ncontent\\n[/ProfileBlock]"
+  });
 
   expect(
     replyStatusDecisionSchema.parse({

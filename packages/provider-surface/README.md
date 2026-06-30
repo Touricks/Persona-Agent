@@ -1,6 +1,6 @@
 # packages/provider-surface
 
-Status: Task 11 provider and tool surface registry.
+Status: Task 15 provider and tool surface registry.
 
 ## Code Files
 
@@ -11,6 +11,7 @@ Status: Task 11 provider and tool surface registry.
 
 - Provider prompt templates are repository-controlled for `profile.extract.signal.v1` and `persona.reply.generate.v1`.
 - Provider/tool schema metadata records stable input/output/provider-response schema ids, parser references, model-facing flags, and closed JSON schemas.
+- Profile read tool output schemas use the contracts-owned `ProfileReadToolOutput` wrapper so runtime tools return string blocks instead of raw DTOs or database rows.
 - Tool surface entries cover profile build workflow tools, profile read tools, reply-status assessment, final reply generation, PersonaVersion save/head update workflow controls, trace write, and agent chat import.
 - Caller permissions keep workflow-control surfaces out of ordinary Persona Chat while allowing read/status/final-reply surfaces for chat.
 - DeepAgent config metadata registers Persona Chat and Profile Build workflow routines without owning product truth or mutable external prompt tags.
@@ -24,5 +25,5 @@ Status: Task 11 provider and tool surface registry.
 
 ## Consumers
 
-- Current consumers: root `pnpm provider-surface:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
-- Future consumers: `packages/deepagent-runtime`, `apps/worker` provider-backed extraction, Persona Chat orchestration, and Trace Console read models.
+- Current consumers: `packages/deepagent-runtime`, root `pnpm provider-surface:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
+- Future consumers: `apps/worker` provider-backed extraction, Persona Chat orchestration, and Trace Console read models.

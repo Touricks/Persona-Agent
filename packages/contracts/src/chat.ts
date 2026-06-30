@@ -17,6 +17,37 @@ export const profileBlockSchema = strictContractObject({
   content: z.string().min(1)
 });
 
+export const roleProfileBlockSectionSchema = z.enum(["role_profile", "dialogue_style", "decision_action"]);
+
+export const listWorkspaceRolesToolInputSchema = strictContractObject({
+  workspaceId: idStringSchema
+});
+
+export const getRoleProfileBlockInputSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  roleId: idStringSchema,
+  personaCommitId: idStringSchema.optional(),
+  section: roleProfileBlockSectionSchema
+});
+
+export const getRelationshipProfileBlockInputSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  ownerRoleId: idStringSchema,
+  counterpartRoleId: idStringSchema,
+  personaCommitId: idStringSchema.optional()
+});
+
+export const searchTopicProfileBlockInputSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  roleId: idStringSchema,
+  topicHint: z.string().min(1),
+  personaCommitId: idStringSchema.optional()
+});
+
+export const profileReadToolOutputSchema = strictContractObject({
+  profileBlock: z.string().min(1)
+});
+
 export const replyStatusReasonCodeSchema = z.enum([
   "ok_profile_context",
   "ambiguous_target_role",
@@ -73,10 +104,15 @@ export const agentChatTranscriptSourceSchema = strictContractObject({
 });
 
 export type ProfileBlock = z.infer<typeof profileBlockSchema>;
+export type RoleProfileBlockSection = z.infer<typeof roleProfileBlockSectionSchema>;
+export type ListWorkspaceRolesToolInput = z.infer<typeof listWorkspaceRolesToolInputSchema>;
+export type GetRoleProfileBlockInput = z.infer<typeof getRoleProfileBlockInputSchema>;
+export type GetRelationshipProfileBlockInput = z.infer<typeof getRelationshipProfileBlockInputSchema>;
+export type SearchTopicProfileBlockInput = z.infer<typeof searchTopicProfileBlockInputSchema>;
+export type ProfileReadToolOutput = z.infer<typeof profileReadToolOutputSchema>;
 export type ReplyStatusReasonCode = z.infer<typeof replyStatusReasonCodeSchema>;
 export type ReplyStatusDecision = z.infer<typeof replyStatusDecisionSchema>;
 export type PersonaChatFinalOutput = z.infer<typeof personaChatFinalOutputSchema>;
 export type PersonaChatMessage = z.infer<typeof personaChatMessageSchema>;
 export type PersonaChatTrace = z.infer<typeof personaChatTraceSchema>;
 export type AgentChatTranscriptSource = z.infer<typeof agentChatTranscriptSourceSchema>;
-
