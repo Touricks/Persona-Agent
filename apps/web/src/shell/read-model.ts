@@ -1,10 +1,13 @@
-// Read-only shell selectors for the first PersonaMemory web routes.
+// Read-only shell selectors for PersonaMemory workbench and workspace routes.
 
 export type ShellSurfaceStatus = "ready" | "waiting" | "blocked";
+export type ShellScope = "catalog" | "workspace";
+export type ShellRouteKey = "workbench" | "workspace" | "import" | "roles" | "profile" | "chat" | "trace";
 
 export interface WorkspaceShellRoute {
+  key: ShellRouteKey;
   label: string;
-  href: "/" | "/import" | "/roles" | "/profile" | "/chat" | "/trace";
+  href: string;
   description: string;
   status: ShellSurfaceStatus;
 }
@@ -30,6 +33,8 @@ export interface ChatShellState {
 }
 
 export interface ShellReadModel {
+  scope: ShellScope;
+  workspaceId?: string;
   workspaceName: string;
   routeSummary: string;
   routes: readonly WorkspaceShellRoute[];
@@ -38,41 +43,69 @@ export interface ShellReadModel {
   chatState: ChatShellState;
 }
 
-const shellRoutes: readonly WorkspaceShellRoute[] = [
+interface WorkspaceShellReadModelOptions {
+  workspaceId?: string;
+  workspaceDisplayName?: string;
+}
+
+interface ShellRouteDescriptor {
+  key: ShellRouteKey;
+  label: string;
+  pathSegment?: "import" | "roles" | "profile" | "chat" | "trace";
+  description: string;
+  status: ShellSurfaceStatus;
+}
+
+const workspaceRouteDescriptors: readonly ShellRouteDescriptor[] = [
   {
+    key: "workspace",
     label: "Workspace",
-    href: "/",
     description: "Sources, roles, versions, chats, and trace records",
     status: "ready"
   },
   {
+    key: "import",
     label: "Import",
-    href: "/import",
+    pathSegment: "import",
     description: "Upload Feishu text or canonical JSONL sources",
     status: "ready"
   },
   {
+    key: "roles",
     label: "Roles",
-    href: "/roles",
+    pathSegment: "roles",
     description: "Target, context, and other role policy",
     status: "waiting"
   },
   {
+    key: "profile",
     label: "Profile",
-    href: "/profile",
+    pathSegment: "profile",
     description: "Five-domain PersonaDocument read surface",
     status: "waiting"
   },
   {
+    key: "chat",
     label: "Chat",
-    href: "/chat",
+    pathSegment: "chat",
     description: "Profile-grounded Persona Chat entry",
     status: "waiting"
   },
   {
+    key: "trace",
     label: "Trace",
-    href: "/trace",
+    pathSegment: "trace",
     description: "Read-only workflow and chat audit state",
+    status: "ready"
+  }
+];
+
+const catalogRoutes: readonly WorkspaceShellRoute[] = [
+  {
+    key: "workbench",
+    label: "Workbench",
+    href: "/",
+    description: "Workspace Catalog",
     status: "ready"
   }
 ];
@@ -106,10 +139,11 @@ const profileDomains: readonly ProfileDomainShellItem[] = [
   { domain: "Topics", state: "Awaiting active target", sectionCount: 0 }
 ];
 
-const shellReadModel: ShellReadModel = {
+const catalogReadModel: ShellReadModel = {
+  scope: "catalog",
   workspaceName: "PersonaMemory",
-  routeSummary: "Profile Build and Persona Chat",
-  routes: shellRoutes,
+  routeSummary: "Workspace Catalog",
+  routes: catalogRoutes,
   roleItems,
   profileDomains,
   chatState: {
@@ -120,18 +154,43 @@ const shellReadModel: ShellReadModel = {
   }
 };
 
-// Returns the immutable shell read model used before backend read models are connected.
-export function getWorkspaceShellReadModel(): ShellReadModel {
-  return shellReadModel;
+// Returns the shell read model for the catalog or a selected workspace.
+export function getWorkspaceShellReadModel(options: WorkspaceShellReadModelOptions = {}): ShellReadModel {
+  if (options.workspaceId === undefined) {
+    return catalogReadModel;
+  }
+
+  return {
+    ...catalogReadModel,
+    scope: "workspace",
+    workspaceId: options.workspaceId,
+    workspaceName: options.workspaceDisplayName ?? "PersonaMemory",
+    routeSummary: "Profile Build and Persona Chat",
+    routes: buildWorkspaceRoutes(options.workspaceId)
+  };
 }
 
 // Finds the navigation item for the active route.
-export function getActiveShellRoute(href: WorkspaceShellRoute["href"]): WorkspaceShellRoute {
-  const fallbackRoute = shellRoutes[0];
+export function getActiveShellRoute(activeRoute: ShellRouteKey, readModel: ShellReadModel): WorkspaceShellRoute {
+  const fallbackRoute = readModel.routes[0];
 
   if (!fallbackRoute) {
-    throw new Error("Shell routes must include a workspace route.");
+    throw new Error("Shell routes must include at least one route.");
   }
 
-  return shellRoutes.find((route) => route.href === href) ?? fallbackRoute;
+  return readModel.routes.find((route) => route.key === activeRoute) ?? fallbackRoute;
+}
+
+// Builds workspace-scoped navigation routes from the durable workspace id.
+function buildWorkspaceRoutes(workspaceId: string): readonly WorkspaceShellRoute[] {
+  const encodedWorkspaceId = encodeURIComponent(workspaceId);
+  const workspaceBaseHref = `/workspaces/${encodedWorkspaceId}`;
+
+  return workspaceRouteDescriptors.map((route) => ({
+    key: route.key,
+    label: route.label,
+    href: route.pathSegment === undefined ? workspaceBaseHref : `${workspaceBaseHref}/${route.pathSegment}`,
+    description: route.description,
+    status: route.status
+  }));
 }

@@ -14,6 +14,7 @@ import { registerWorkspaceRoutes } from "./routes/workspaces";
 import type { SystemReadinessCheck } from "./routes/system";
 import type { SourceImportService } from "./source-import-service";
 import type { TraceConsoleService } from "./trace-console-service";
+import type { WorkspaceService } from "./workspace-service";
 
 export interface CreateApiAppOptions {
   logger?: boolean;
@@ -22,6 +23,7 @@ export interface CreateApiAppOptions {
   roleBindingService?: RoleBindingService;
   sourceImportService?: SourceImportService;
   traceConsoleService?: TraceConsoleService;
+  workspaceService?: WorkspaceService;
   readinessChecks?: readonly SystemReadinessCheck[];
 }
 
@@ -34,7 +36,7 @@ export async function createApiApp(options: CreateApiAppOptions = {}): Promise<F
 
   registerApiErrorHandler(app);
   registerSystemRoutes(app, routes, options.readinessChecks);
-  registerWorkspaceRoutes(app, routes, options.sourceImportService);
+  registerWorkspaceRoutes(app, routes, options.workspaceService, options.sourceImportService);
   registerRoleRoutes(app, routes, options.roleBindingService);
   registerProfileBuildRoutes(app, routes, options.profileBuildService);
   registerAgentChatImportRoutes(app, routes, options.agentChatTranscriptImportService);

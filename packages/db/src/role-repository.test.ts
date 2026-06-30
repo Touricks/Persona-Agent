@@ -6,6 +6,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { RoleRepository } from "./role-repository";
 import { SourceImportRepository } from "./source-import-repository";
+import { WorkspaceRepository } from "./workspace-repository";
 import type { SourceSpeaker } from "@persona-memory/contracts";
 
 const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
@@ -15,6 +16,7 @@ const bootstrapClient = new Client({ connectionString: databaseUrl });
 const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
 const sourceRepository = new SourceImportRepository(pool);
 const roleRepository = new RoleRepository(pool);
+const workspaceRepository = new WorkspaceRepository(pool);
 
 // Opens an isolated schema for role repository integration tests.
 beforeAll(async () => {
@@ -43,7 +45,7 @@ function resolveMigrationPath(): string {
 
 // Verifies workspace role creation, listing, and profile class updates.
 async function expectWorkspaceRoleManagement(): Promise<void> {
-  const workspace = await sourceRepository.createWorkspace({ displayName: "Role Registry Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Role Registry Workspace" });
   const role = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
     displayName: "Candidate",
@@ -65,7 +67,7 @@ async function expectWorkspaceRoleManagement(): Promise<void> {
 
 // Verifies source-level binding actions over imported source speakers.
 async function expectSourceSpeakerBindingActions(): Promise<void> {
-  const workspace = await sourceRepository.createWorkspace({ displayName: "Speaker Binding Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Speaker Binding Workspace" });
   const source = await sourceRepository.persistImportedSource({
     workspaceId: workspace.id,
     sourceKind: "uploaded_conversation",

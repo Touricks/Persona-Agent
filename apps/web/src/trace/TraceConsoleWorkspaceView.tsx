@@ -37,7 +37,7 @@ interface MetricCardProps {
 // Renders a workspace-scoped Trace Console view.
 export function TraceConsoleWorkspaceView({ workspaceId, state }: TraceConsoleWorkspaceViewProps): ReactNode {
   return (
-    <AppShell activeHref="/trace">
+    <AppShell activeRoute="trace" workspaceId={workspaceId}>
       <Stack spacing={3}>
         <Stack spacing={0.75}>
           <Typography component="h2" variant="h1">

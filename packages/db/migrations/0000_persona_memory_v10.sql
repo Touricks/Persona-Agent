@@ -2,8 +2,10 @@ CREATE TABLE workspaces (
   id text PRIMARY KEY,
   display_name text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  last_activity_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX workspaces_last_activity_idx ON workspaces(last_activity_at DESC, created_at DESC);
 COMMENT ON TABLE workspaces IS 'Tenant/workspace boundary for all PersonaMemory product state.';
 
 CREATE TABLE workspace_roles (

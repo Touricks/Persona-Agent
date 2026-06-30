@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
-import { SourceImportRepository, TraceConsoleRepository } from "@persona-memory/db";
+import { SourceImportRepository, WorkspaceRepository } from "@persona-memory/db";
 import {
   loadLocalArtifactStoreConfig,
   loadS3ArtifactStoreConfig,
@@ -12,7 +12,7 @@ import {
 } from "@persona-memory/object-store";
 import type { SystemReadinessCheck } from "./routes/system";
 import { SourceImportService } from "./source-import-service";
-import { TraceConsoleService } from "./trace-console-service";
+import { WorkspaceService } from "./workspace-service";
 
 type Env = Record<string, string | undefined>;
 
@@ -27,7 +27,7 @@ export interface CreateApiRuntimeServicesOptions {
 
 export interface ApiRuntimeServices {
   sourceImportService: SourceImportService;
-  traceConsoleService: TraceConsoleService;
+  workspaceService: WorkspaceService;
   readinessChecks: readonly SystemReadinessCheck[];
   close(): Promise<void>;
 }
@@ -64,19 +64,24 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
   const env = options.env ?? process.env;
   const pool = options.pool ?? new Pool({ connectionString: databaseUrlFromEnv(env) });
   const artifactStore = options.artifactStore ?? createRuntimeArtifactStore(env);
-  const sourceImportRepository = new SourceImportRepository(pool);
-  const sourceImportService = new SourceImportService({
-    repository: sourceImportRepository,
-    artifactStore
+  const workspaceService = new WorkspaceService({
+    workspaceRepository: new WorkspaceRepository(pool)
   });
-  const traceConsoleService = new TraceConsoleService({
-    traceConsoleRepository: new TraceConsoleRepository(pool)
+  const sourceImportService = new SourceImportService({
+    repository: new SourceImportRepository(pool),
+    workspaceService,
+    artifactStore
   });
 
   return {
     sourceImportService,
-    traceConsoleService,
+    workspaceService,
     readinessChecks: [
+      {
+        name: "postgres-workspace-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
       {
         name: "postgres-source-import-repository",
         status: "ready",
@@ -88,12 +93,12 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
         source: "runtime-dependency"
       },
       {
-        name: "source-import-service",
+        name: "workspace-service",
         status: "ready",
         source: "runtime-dependency"
       },
       {
-        name: "trace-console-service",
+        name: "source-import-service",
         status: "ready",
         source: "runtime-dependency"
       }

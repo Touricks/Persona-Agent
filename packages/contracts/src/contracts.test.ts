@@ -14,10 +14,12 @@ import {
   createWorkspaceRoleRequestSchema,
   createWorkspaceRequestSchema,
   createWorkspaceResponseSchema,
+  deleteWorkspaceResponseSchema,
   headMovementAuditSchema,
   importQualityReportSchema,
   getRelationshipProfileBlockInputSchema,
   getRoleProfileBlockInputSchema,
+  listWorkspacesResponseSchema,
   listWorkspaceRolesToolInputSchema,
   llmFacingDtoContracts,
   personaChatFinalOutputSchema,
@@ -55,11 +57,14 @@ import {
   traceConsoleOverviewResponseSchema,
   traceConsoleProfileBuildDetailResponseSchema,
   traceIssueSchema,
+  updateWorkspaceRequestSchema,
   updateWorkspaceRoleRequestSchema,
   workflowToolCallSchema,
   assessPersonaReplyStatusInputSchema,
   personaReplyGenerateInputSchema,
   workspaceRecordSchema,
+  workspaceSchema,
+  workspaceSummarySchema,
   workspaceRoleListResponseSchema,
   workspaceRoleResponseSchema,
   workspaceRoleSchema
@@ -87,10 +92,32 @@ function expectCanonicalDtoSchemasToParse(): void {
     id: "workspace_1",
     displayName: "Research workspace",
     createdAt: now,
-    updatedAt: now
+    updatedAt: now,
+    lastActivityAt: now
   });
   expect(createWorkspaceResponseSchema.parse({ workspace: workspaceRecord })).toMatchObject({
     workspace: { id: "workspace_1" }
+  });
+  expect(workspaceSchema.parse(workspaceRecord)).toMatchObject({ lastActivityAt: now });
+  expect(
+    workspaceSummarySchema.parse({
+      ...workspaceRecord,
+      counts: {
+        sourceDocumentCount: 0,
+        workspaceRoleCount: 0,
+        profileBuildRunCount: 0,
+        chatSessionCount: 0
+      }
+    })
+  ).toMatchObject({ counts: { sourceDocumentCount: 0 } });
+  expect(listWorkspacesResponseSchema.parse({ workspaces: [workspaceRecord] })).toMatchObject({
+    workspaces: [{ id: "workspace_1" }]
+  });
+  expect(updateWorkspaceRequestSchema.parse({ displayName: "Updated workspace" })).toMatchObject({
+    displayName: "Updated workspace"
+  });
+  expect(deleteWorkspaceResponseSchema.parse({ workspaceId: "workspace_1", deletedAt: now })).toMatchObject({
+    workspaceId: "workspace_1"
   });
 
   expect(

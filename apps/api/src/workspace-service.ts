@@ -1,0 +1,118 @@
+// Workspace API service for catalog CRUD and activity ownership.
+import {
+  createWorkspaceResponseSchema,
+  deleteWorkspaceResponseSchema,
+  listWorkspacesResponseSchema,
+  workspaceResponseSchema,
+  type CreateWorkspaceRequest,
+  type CreateWorkspaceResponse,
+  type DeleteWorkspaceResponse,
+  type ListWorkspacesResponse,
+  type UpdateWorkspaceRequest,
+  type Workspace,
+  type WorkspaceResponse
+} from "@persona-memory/contracts";
+import { WorkspaceRepository, WorkspaceRepositoryError } from "@persona-memory/db";
+import { ApiError } from "./errors";
+
+export interface WorkspaceServiceDependencies {
+  workspaceRepository: WorkspaceRepository;
+}
+
+export class WorkspaceService {
+  private readonly workspaceRepository: WorkspaceRepository;
+
+  // Creates the workspace service with repository dependencies.
+  constructor(dependencies: WorkspaceServiceDependencies) {
+    this.workspaceRepository = dependencies.workspaceRepository;
+  }
+
+  // Creates a workspace from explicit user input.
+  async createWorkspace(request: CreateWorkspaceRequest): Promise<CreateWorkspaceResponse> {
+    const workspace = await this.workspaceRepository.createWorkspace({
+      displayName: normalizeWorkspaceDisplayName(request.displayName)
+    });
+
+    return createWorkspaceResponseSchema.parse({ workspace });
+  }
+
+  // Lists durable workspaces ordered by recent activity.
+  async listWorkspaces(): Promise<ListWorkspacesResponse> {
+    const workspaces = await this.workspaceRepository.listWorkspaces();
+
+    return listWorkspacesResponseSchema.parse({ workspaces });
+  }
+
+  // Reads one workspace by id.
+  async getWorkspace(workspaceId: string): Promise<WorkspaceResponse> {
+    const workspace = await this.requireWorkspace(workspaceId);
+
+    return workspaceResponseSchema.parse({ workspace });
+  }
+
+  // Updates user-owned workspace metadata.
+  async updateWorkspace(workspaceId: string, request: UpdateWorkspaceRequest): Promise<WorkspaceResponse> {
+    try {
+      const workspace = await this.workspaceRepository.updateWorkspace(
+        workspaceId,
+        request.displayName === undefined
+          ? {}
+          : { displayName: normalizeWorkspaceDisplayName(request.displayName) }
+      );
+
+      return workspaceResponseSchema.parse({ workspace });
+    } catch (error) {
+      throw mapWorkspaceServiceError(error);
+    }
+  }
+
+  // Deletes one workspace and its workspace-scoped product rows.
+  async deleteWorkspace(workspaceId: string): Promise<DeleteWorkspaceResponse> {
+    try {
+      return deleteWorkspaceResponseSchema.parse(await this.workspaceRepository.deleteWorkspaceCascade(workspaceId));
+    } catch (error) {
+      throw mapWorkspaceServiceError(error);
+    }
+  }
+
+  // Requires a workspace for workspace-scoped operations.
+  async requireWorkspace(workspaceId: string): Promise<Workspace> {
+    try {
+      return await this.workspaceRepository.requireWorkspace(workspaceId);
+    } catch (error) {
+      throw mapWorkspaceServiceError(error);
+    }
+  }
+
+  // Touches the workspace activity timestamp after successful product work.
+  async touchActivity(workspaceId: string): Promise<Workspace> {
+    try {
+      return await this.workspaceRepository.touchWorkspaceActivity(workspaceId);
+    } catch (error) {
+      throw mapWorkspaceServiceError(error);
+    }
+  }
+}
+
+// Trims and validates the user-owned workspace display name.
+function normalizeWorkspaceDisplayName(displayName: string): string {
+  const normalized = displayName.trim();
+  if (normalized.length === 0) {
+    throw new ApiError(400, "WORKSPACE_DISPLAY_NAME_INVALID", "Workspace display name is required.");
+  }
+
+  return normalized;
+}
+
+// Maps repository failures into stable public API errors.
+function mapWorkspaceServiceError(error: unknown): ApiError {
+  if (error instanceof ApiError) {
+    return error;
+  }
+
+  if (error instanceof WorkspaceRepositoryError && error.code === "WORKSPACE_NOT_FOUND") {
+    return new ApiError(404, "WORKSPACE_NOT_FOUND", "Workspace not found.");
+  }
+
+  throw error;
+}

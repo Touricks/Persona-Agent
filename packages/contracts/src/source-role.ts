@@ -23,19 +23,58 @@ export const importQualityPayloadSchema = strictContractObject({
   failureReason: nonEmptyStringSchema.optional()
 });
 
-export const createWorkspaceRequestSchema = strictContractObject({
-  displayName: nonEmptyStringSchema
+export const workspaceIdSchema = idStringSchema;
+
+export const workspaceCountsSchema = strictContractObject({
+  sourceDocumentCount: z.number().int().nonnegative(),
+  workspaceRoleCount: z.number().int().nonnegative(),
+  profileBuildRunCount: z.number().int().nonnegative(),
+  chatSessionCount: z.number().int().nonnegative()
+});
+
+export const workspaceSchema = strictContractObject({
+  id: idStringSchema,
+  displayName: nonEmptyStringSchema,
+  createdAt: isoDateTimeStringSchema,
+  updatedAt: isoDateTimeStringSchema,
+  lastActivityAt: isoDateTimeStringSchema
+});
+
+export const workspaceSummarySchema = workspaceSchema.extend({
+  counts: workspaceCountsSchema.optional()
 });
 
 export const workspaceRecordSchema = strictContractObject({
   id: idStringSchema,
   displayName: nonEmptyStringSchema,
   createdAt: isoDateTimeStringSchema,
-  updatedAt: isoDateTimeStringSchema
+  updatedAt: isoDateTimeStringSchema,
+  lastActivityAt: isoDateTimeStringSchema.optional()
+});
+
+export const createWorkspaceRequestSchema = strictContractObject({
+  displayName: z.string()
 });
 
 export const createWorkspaceResponseSchema = strictContractObject({
   workspace: workspaceRecordSchema
+});
+
+export const workspaceResponseSchema = strictContractObject({
+  workspace: workspaceSchema
+});
+
+export const updateWorkspaceRequestSchema = strictContractObject({
+  displayName: z.string().optional()
+});
+
+export const listWorkspacesResponseSchema = strictContractObject({
+  workspaces: z.array(workspaceSummarySchema)
+});
+
+export const deleteWorkspaceResponseSchema = strictContractObject({
+  workspaceId: workspaceIdSchema,
+  deletedAt: isoDateTimeStringSchema
 });
 
 export const sourceDocumentSchema = strictContractObject({
@@ -161,9 +200,16 @@ export const sourceSpeakerListResponseSchema = strictContractObject({
 
 export type SourceFormat = z.infer<typeof sourceFormatSchema>;
 export type ImportQualityPayload = z.infer<typeof importQualityPayloadSchema>;
+export type WorkspaceCounts = z.infer<typeof workspaceCountsSchema>;
+export type Workspace = z.infer<typeof workspaceSchema>;
+export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>;
 export type CreateWorkspaceRequest = z.infer<typeof createWorkspaceRequestSchema>;
 export type WorkspaceRecord = z.infer<typeof workspaceRecordSchema>;
 export type CreateWorkspaceResponse = z.infer<typeof createWorkspaceResponseSchema>;
+export type WorkspaceResponse = z.infer<typeof workspaceResponseSchema>;
+export type UpdateWorkspaceRequest = z.infer<typeof updateWorkspaceRequestSchema>;
+export type ListWorkspacesResponse = z.infer<typeof listWorkspacesResponseSchema>;
+export type DeleteWorkspaceResponse = z.infer<typeof deleteWorkspaceResponseSchema>;
 export type SourceDocument = z.infer<typeof sourceDocumentSchema>;
 export type ConversationSourceImportRequest = z.infer<typeof conversationSourceImportRequestSchema>;
 export type SourceSpeaker = z.infer<typeof sourceSpeakerSchema>;

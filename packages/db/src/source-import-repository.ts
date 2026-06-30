@@ -1,26 +1,19 @@
-// Repository for workspace creation and transactional source import persistence.
+// Repository for transactional source import persistence.
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   importQualityReportSchema,
   sourceDocumentSchema,
   sourceSpeakerSchema,
-  workspaceRecordSchema,
   type ConversationSourceKind,
   type ImportQualityPayload,
   type ImportQualityReport,
   type SourceDocument,
   type SourceRetentionPolicy,
-  type SourceSpeaker,
-  type WorkspaceRecord
+  type SourceSpeaker
 } from "@persona-memory/contracts";
 
 export type SourceImportRepositoryErrorCode = "WORKSPACE_NOT_FOUND";
-
-export interface CreateWorkspaceInput {
-  displayName: string;
-  workspaceId?: string;
-}
 
 export interface PersistSourceSpeakerInput {
   sourceSpeakerLabel: string;
@@ -71,13 +64,6 @@ export interface SourceImportRowCounts {
   importQualityReports: number;
 }
 
-interface WorkspaceRow {
-  id: string;
-  displayName: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
 interface SourceDocumentRow {
   id: string;
   workspaceId: string;
@@ -125,32 +111,6 @@ export class SourceImportRepository {
   // Creates a repository backed by a pg Pool.
   constructor(pool: Pool) {
     this.pool = pool;
-  }
-
-  // Creates a workspace row and returns the durable record.
-  async createWorkspace(input: CreateWorkspaceInput): Promise<WorkspaceRecord> {
-    const id = input.workspaceId ?? prefixedId("workspace");
-    const result = await this.pool.query<WorkspaceRow>(
-      `INSERT INTO workspaces (id, display_name)
-       VALUES ($1, $2)
-       RETURNING id, display_name AS "displayName", created_at AS "createdAt", updated_at AS "updatedAt"`,
-      [id, input.displayName]
-    );
-
-    return mapWorkspaceRow(requiredFirstRow(result.rows, "workspace insert"));
-  }
-
-  // Reads a workspace by id when it exists.
-  async getWorkspaceById(workspaceId: string): Promise<WorkspaceRecord | undefined> {
-    const result = await this.pool.query<WorkspaceRow>(
-      `SELECT id, display_name AS "displayName", created_at AS "createdAt", updated_at AS "updatedAt"
-         FROM workspaces
-        WHERE id = $1`,
-      [workspaceId]
-    );
-    const row = result.rows[0];
-
-    return row === undefined ? undefined : mapWorkspaceRow(row);
   }
 
   // Persists source document, speakers, canonical messages, and import quality in one transaction.
@@ -343,16 +303,6 @@ function requiredFirstRow<Row>(rows: Row[], context: string): Row {
   }
 
   return row;
-}
-
-// Maps a PostgreSQL workspace row into the public workspace DTO.
-function mapWorkspaceRow(row: WorkspaceRow): WorkspaceRecord {
-  return workspaceRecordSchema.parse({
-    id: row.id,
-    displayName: row.displayName,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString()
-  });
 }
 
 // Maps a PostgreSQL source document row into the public source DTO.

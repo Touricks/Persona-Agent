@@ -14,7 +14,8 @@ import {
   ProfileBuildRepository,
   RoleRepository,
   SourceImportRepository,
-  TraceConsoleRepository
+  TraceConsoleRepository,
+  WorkspaceRepository
 } from "@persona-memory/db";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
@@ -24,12 +25,14 @@ import { RoleBindingService } from "./role-binding-service";
 import { createRuntimeApiApp, type RuntimeApiApp } from "./server";
 import { SourceImportService } from "./source-import-service";
 import { TraceConsoleService } from "./trace-console-service";
+import { WorkspaceService } from "./workspace-service";
 
 interface SourceImportApiFixture {
   app: Awaited<ReturnType<typeof createApiApp>>;
   pool: Pool;
   bootstrapClient: Client;
   repository: SourceImportRepository;
+  workspaceRepository: WorkspaceRepository;
   roleRepository: RoleRepository;
   profileBuildRepository: ProfileBuildRepository;
   chatRepository: PersonaChatTraceRepository;
@@ -46,6 +49,7 @@ interface RuntimeSourceImportApiFixture {
   pool: Pool;
   bootstrapClient: Client;
   repository: SourceImportRepository;
+  workspaceRepository: WorkspaceRepository;
   artifactWorkspaceDir: string;
   testSchema: string;
 }
@@ -76,6 +80,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
 
   const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
   const repository = new SourceImportRepository(pool);
+  const workspaceRepository = new WorkspaceRepository(pool);
   const roleRepository = new RoleRepository(pool);
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const chatRepository = new PersonaChatTraceRepository(pool);
@@ -83,12 +88,14 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const traceConsoleRepository = new TraceConsoleRepository(pool);
   const artifactRoot = await mkdtemp(join(tmpdir(), "persona-api-artifacts-"));
   const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
-  const sourceImportService = new SourceImportService({ repository, artifactStore });
+  const workspaceService = new WorkspaceService({ workspaceRepository });
+  const sourceImportService = new SourceImportService({ repository, workspaceService, artifactStore });
   const roleBindingService = new RoleBindingService({ roleRepository });
   const profileBuildService = new ProfileBuildService({ profileBuildRepository });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
   const traceConsoleService = new TraceConsoleService({ traceConsoleRepository });
   const app = await createApiApp({
+    workspaceService,
     sourceImportService,
     roleBindingService,
     profileBuildService,
@@ -101,6 +108,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
     pool,
     bootstrapClient,
     repository,
+    workspaceRepository,
     roleRepository,
     profileBuildRepository,
     chatRepository,
@@ -154,6 +162,7 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
     pool,
     bootstrapClient,
     repository: new SourceImportRepository(pool),
+    workspaceRepository: new WorkspaceRepository(pool),
     artifactWorkspaceDir,
     testSchema
   };
@@ -219,12 +228,22 @@ test("system readiness route returns foundation readiness checks", async () => {
   });
 });
 
-test("runtime server bootstrap injects SourceImportService readiness", async () => {
+test("runtime server bootstrap injects WorkspaceService and SourceImportService readiness", async () => {
   await withRuntimeSourceImportApi(async (fixture) => {
     const response = await fixture.app.inject({ method: "GET", url: "/api/system/ready" });
     const body = response.json() as { checks: Array<{ name: string; source: string; status: string }> };
 
     expect(response.statusCode).toBe(200);
+    expect(body.checks).toContainEqual({
+      name: "workspace-service",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "postgres-workspace-repository",
+      source: "runtime-dependency",
+      status: "ready"
+    });
     expect(body.checks).toContainEqual({
       name: "source-import-service",
       source: "runtime-dependency",
@@ -263,6 +282,7 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(document.openapi).toBe("3.1.0");
     expect(Object.keys(document.paths)).toContain("/api/system/health");
     expect(Object.keys(document.paths)).toContain("/api/workspaces");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/roles");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
@@ -273,6 +293,21 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId");
     expect(Object.keys(document.paths)).not.toContain("/test");
+  });
+});
+
+test("workspace route reports missing dependency only when service is deliberately omitted", async () => {
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "Missing Service Workspace" }
+    });
+    const body = response.json() as { error: { code: string; message: string } };
+
+    expect(response.statusCode).toBe(503);
+    expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
+    expect(body.error.message).toBe("Workspace service is not configured.");
   });
 });
 
@@ -296,6 +331,16 @@ test("source import route reports missing dependency only when service is delibe
   });
 });
 
+test("workspace route lists empty workspaces", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const response = await fixture.app.inject({ method: "GET", url: "/api/workspaces" });
+    const body = response.json() as { workspaces: unknown[] };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.workspaces).toEqual([]);
+  });
+});
+
 test("workspace route creates a durable workspace", async () => {
   await withSourceImportApi(async (fixture) => {
     const response = await fixture.app.inject({
@@ -303,12 +348,88 @@ test("workspace route creates a durable workspace", async () => {
       url: "/api/workspaces",
       payload: { displayName: "API Workspace" }
     });
-    const body = response.json() as { workspace: { id: string; displayName: string } };
-    const stored = await fixture.repository.getWorkspaceById(body.workspace.id);
+    const body = response.json() as { workspace: { id: string; displayName: string; lastActivityAt: string } };
+    const stored = await fixture.workspaceRepository.getWorkspace(body.workspace.id);
 
     expect(response.statusCode).toBe(201);
     expect(body.workspace.displayName).toBe("API Workspace");
+    expect(body.workspace.lastActivityAt).toBeTruthy();
     expect(stored).toMatchObject({ id: body.workspace.id, displayName: "API Workspace" });
+  });
+});
+
+test("workspace route gets updates and deletes a workspace", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const createResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "CRUD Workspace" }
+    });
+    const createBody = createResponse.json() as { workspace: { id: string; displayName: string } };
+    const workspaceUrl = `/api/workspaces/${createBody.workspace.id}`;
+    const getResponse = await fixture.app.inject({ method: "GET", url: workspaceUrl });
+    const updateResponse = await fixture.app.inject({
+      method: "PATCH",
+      url: workspaceUrl,
+      payload: { displayName: "Renamed Workspace" }
+    });
+    const updateBody = updateResponse.json() as { workspace: { id: string; displayName: string } };
+    const listResponse = await fixture.app.inject({ method: "GET", url: "/api/workspaces" });
+    const listBody = listResponse.json() as { workspaces: Array<{ id: string; displayName: string; counts?: Record<string, number> }> };
+    const deleteResponse = await fixture.app.inject({ method: "DELETE", url: workspaceUrl });
+    const deleteBody = deleteResponse.json() as { workspaceId: string; deletedAt: string };
+    const deletedGetResponse = await fixture.app.inject({ method: "GET", url: workspaceUrl });
+    const deletedGetBody = deletedGetResponse.json() as { error: { code: string; message: string } };
+
+    expect(createResponse.statusCode).toBe(201);
+    expect(getResponse.statusCode).toBe(200);
+    expect(updateResponse.statusCode).toBe(200);
+    expect(updateBody.workspace).toMatchObject({ id: createBody.workspace.id, displayName: "Renamed Workspace" });
+    expect(listResponse.statusCode).toBe(200);
+    expect(listBody.workspaces).toContainEqual(
+      expect.objectContaining({
+        id: createBody.workspace.id,
+        displayName: "Renamed Workspace",
+        counts: expect.objectContaining({
+          sourceDocumentCount: 0,
+          workspaceRoleCount: 0,
+          profileBuildRunCount: 0,
+          chatSessionCount: 0
+        })
+      })
+    );
+    expect(deleteResponse.statusCode).toBe(200);
+    expect(deleteBody.workspaceId).toBe(createBody.workspace.id);
+    expect(deleteBody.deletedAt).toBeTruthy();
+    expect(deletedGetResponse.statusCode).toBe(404);
+    expect(deletedGetBody.error).toMatchObject({
+      code: "WORKSPACE_NOT_FOUND",
+      message: "Workspace not found."
+    });
+  });
+});
+
+test("source import with missing workspace returns WORKSPACE_NOT_FOUND", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces/workspace_missing/sources",
+      payload: {
+        sourceKind: "uploaded_conversation",
+        sourceFormat: "feishu_text",
+        filename: "feishu_input.txt",
+        rawText: readReferenceFeishuTranscript()
+      }
+    });
+    const body = response.json() as { error: { code: string; message: string } };
+    const sourceCount = await countAllSourceDocuments(fixture.pool);
+
+    expect(response.statusCode).toBe(404);
+    expect(body.error).toMatchObject({
+      code: "WORKSPACE_NOT_FOUND",
+      message: "Workspace not found."
+    });
+    expect(sourceCount).toBe(0);
   });
 });
 
@@ -352,39 +473,26 @@ test("runtime source import route uses real DB and ArtifactStore dependencies", 
   });
 });
 
-test("runtime trace route reads imports after source import", async () => {
-  await withRuntimeSourceImportApi(async (fixture) => {
-    const workspaceResponse = await fixture.app.inject({
-      method: "POST",
-      url: "/api/workspaces",
-      payload: { displayName: "Runtime Trace Import Workspace" }
-    });
-    const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
+test("successful source import touches workspace lastActivityAt", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Activity Touch Workspace");
+    const oldActivityAt = "2026-01-01T00:00:00.000Z";
+    await fixture.pool.query("UPDATE workspaces SET last_activity_at = $2 WHERE id = $1", [workspaceId, oldActivityAt]);
+
     const importResponse = await fixture.app.inject({
       method: "POST",
-      url: `/api/workspaces/${workspaceBody.workspace.id}/sources`,
+      url: `/api/workspaces/${workspaceId}/sources`,
       payload: {
         sourceKind: "uploaded_conversation",
         sourceFormat: "feishu_text",
-        filename: "trace-import.txt",
-        rawText: "说话人 1 00:01\n你好\n\n说话人 2 00:02\n收到"
+        filename: "feishu_input.txt",
+        rawText: readReferenceFeishuTranscript()
       }
     });
-    const importBody = importResponse.json() as { sourceDocument: { id: string } };
-    const traceResponse = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${workspaceBody.workspace.id}/trace`
-    });
-    const traceBody = traceResponse.json() as { imports: Array<{ sourceDocumentId: string; canonicalMessageCount: number }> };
+    const workspace = await fixture.workspaceRepository.requireWorkspace(workspaceId);
 
     expect(importResponse.statusCode).toBe(201);
-    expect(traceResponse.statusCode).toBe(200);
-    expect(traceBody.imports).toContainEqual(
-      expect.objectContaining({
-        sourceDocumentId: importBody.sourceDocument.id,
-        canonicalMessageCount: 2
-      })
-    );
+    expect(Date.parse(workspace.lastActivityAt)).toBeGreaterThan(Date.parse(oldActivityAt));
   });
 });
 

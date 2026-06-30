@@ -6,14 +6,16 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 
 - `drizzle.config.ts`: Drizzle Kit configuration for schema generation.
 - `migrations/0000_persona_memory_v10.sql`: initial PostgreSQL migration for PersonaMemory v10 product truth tables, comments, indexes, constraints, and foreign keys.
-- `migrations/meta/_journal.json`: Drizzle migration journal metadata for the initial migration.
+- `migrations/0001_workspace_last_activity.sql`: idempotent migration that backfills and enforces `workspaces.last_activity_at`.
+- `migrations/meta/_journal.json`: Drizzle migration journal metadata for SQL migrations.
 - `scripts/migrate.ts`: SQL migration runner for local/dev Postgres using `DATABASE_URL` or the repository Docker default.
 - `scripts/check.ts`: schema/migration parity check for the initial migration.
 - `src/schema.ts`: Drizzle table schema inventory and canonical table-name list.
 - `src/purge.ts`: workspace purge coverage metadata for workspace-scoped product tables.
 - `src/schema.test.ts`: migration parity, purge coverage, local Postgres migration, comment, index, and representative constraint tests.
-- `src/source-import-repository.ts`: pg-backed repository for workspace creation, source document metadata, source speakers, canonical messages, and import quality reports.
-- `src/source-import-repository.test.ts`: isolated-schema repository integration tests for workspace creation and transactional source import row persistence.
+- `src/workspace-repository.ts`: pg-backed repository for workspace catalog create/list/get/update/activity-touch/delete behavior.
+- `src/source-import-repository.ts`: pg-backed repository for source document metadata, source speakers, canonical messages, and import quality reports.
+- `src/source-import-repository.test.ts`: isolated-schema repository integration tests for transactional source import row persistence.
 - `src/role-repository.ts`: pg-backed repository for workspace role creation/list/update and per-source speaker binding confirmation.
 - `src/role-repository.test.ts`: isolated-schema repository tests for role profile class updates and binding actions.
 - `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, provider trace/step/toolcall recording, PersonaDocument version save transactions, restore head movement, and discard-after-merge source retention cleanup.
@@ -33,7 +35,8 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 - `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation, source import repository, role repository, profile build repository, Persona Chat read repository, Persona Chat trace repository, and Agent Chat transcript import repository tests.
 - Workspace purge coverage metadata lists every workspace-scoped table except the `workspaces` purge root.
 - The migration preserves key v10 boundaries: restore moves heads through audit rows, only `conversation_profile_merge` can create persona commits, `queue_outbox` is durable queue handoff, and Redis/BullMQ is not product truth.
-- `SourceImportRepository` creates workspace rows and persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
+- `WorkspaceRepository` owns workspace catalog rows, activity ordering, last-activity touch, and workspace deletion through the `workspaces` cascade root.
+- `SourceImportRepository` persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
 - Source import persistence validates workspace existence before insert and maps durable rows through the contracts package schemas.
 - `RoleRepository` manages `workspace_roles` and `speaker_role_bindings`, including role class updates and confirmed source-speaker binding actions.
 - Speaker binding updates the current confirmed row for a source speaker so the source has at most one confirmed binding.

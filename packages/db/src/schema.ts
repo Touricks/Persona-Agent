@@ -5,12 +5,17 @@ import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, u
 const emptyArrayJson = sql`'[]'::jsonb`;
 const emptyObjectJson = sql`'{}'::jsonb`;
 
-export const workspaces = pgTable("workspaces", {
-  id: text("id").primaryKey(),
-  displayName: text("display_name").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
-});
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: text("id").primaryKey(),
+    displayName: text("display_name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("workspaces_last_activity_idx").on(table.lastActivityAt, table.createdAt)]
+);
 
 export const workspaceRoles = pgTable(
   "workspace_roles",

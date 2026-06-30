@@ -11,7 +11,6 @@ import {
   Card,
   CardContent,
   Chip,
-  Divider,
   FormControl,
   Grid,
   InputLabel,
@@ -19,13 +18,11 @@ import {
   Select,
   Stack,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Typography
 } from "@mui/material";
 import Link from "next/link";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { AppShell } from "../shell/AppShell";
 import {
@@ -34,39 +31,21 @@ import {
   sourceFormatOptions,
   submitConversationImport,
   type ImportFormState,
-  type ImportSubmissionResult,
-  type ImportWorkspaceMode
+  type ImportSubmissionResult
 } from "./import-client";
 
 type ImportRequestState = "idle" | "submitting";
 
+interface ImportConversationPageProps {
+  workspaceId: string;
+}
+
 // Renders the Import page workflow.
-export function ImportConversationPage(): ReactNode {
+export function ImportConversationPage({ workspaceId }: ImportConversationPageProps): ReactNode {
   const [form, setForm] = useState<ImportFormState>(() => createInitialImportFormState());
   const [requestState, setRequestState] = useState<ImportRequestState>("idle");
   const [result, setResult] = useState<ImportSubmissionResult | undefined>(undefined);
   const selectedFormat = sourceFormatOptions.find((option) => option.value === form.sourceFormat) ?? sourceFormatOptions[0];
-
-  // Applies a workspaceId query parameter from a prior Workspace-page creation.
-  function applyWorkspaceIdFromUrl(): void {
-    const workspaceId = new URLSearchParams(window.location.search).get("workspaceId");
-    if (workspaceId !== null && workspaceId.trim().length > 0) {
-      setForm((current) => ({
-        ...current,
-        workspaceMode: "existing",
-        workspaceId: workspaceId.trim()
-      }));
-    }
-  }
-
-  useEffect(applyWorkspaceIdFromUrl, []);
-
-  // Updates whether the import creates a workspace or targets an existing workspace id.
-  function handleWorkspaceModeChange(_: unknown, mode: ImportWorkspaceMode | null): void {
-    if (mode !== null) {
-      setForm((current) => ({ ...current, workspaceMode: mode }));
-    }
-  }
 
   // Updates the selected parser format.
   function handleSourceFormatChange(event: { target: { value: string } }): void {
@@ -74,11 +53,6 @@ export function ImportConversationPage(): ReactNode {
       ...current,
       sourceFormat: event.target.value === "canonical_jsonl" ? "canonical_jsonl" : "feishu_text"
     }));
-  }
-
-  // Updates the existing workspace id field.
-  function handleWorkspaceIdChange(event: ChangeEvent<HTMLInputElement>): void {
-    setForm((current) => ({ ...current, workspaceId: event.target.value }));
   }
 
   // Updates the stored filename for paste and upload imports.
@@ -113,13 +87,13 @@ export function ImportConversationPage(): ReactNode {
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setRequestState("submitting");
-    const submissionResult = await submitConversationImport(form);
+    const submissionResult = await submitConversationImport(workspaceId, form);
     setResult(submissionResult);
     setRequestState("idle");
   }
 
   return (
-    <AppShell activeHref="/import">
+    <AppShell activeRoute="import" workspaceId={workspaceId}>
       <Stack spacing={3}>
         <Stack spacing={0.75}>
           <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1 }}>
@@ -129,7 +103,7 @@ export function ImportConversationPage(): ReactNode {
             </Typography>
           </Box>
           <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Add Feishu transcript text or canonical JSONL as a durable workspace source.
+            Add Feishu transcript text or canonical JSONL as a durable source for workspace {workspaceId}.
           </Typography>
         </Stack>
 
@@ -139,38 +113,6 @@ export function ImportConversationPage(): ReactNode {
               <CardContent>
                 <Box component="form" onSubmit={handleSubmit}>
                   <Stack spacing={2.25}>
-                    <Stack spacing={1}>
-                      <Typography component="h3" variant="h3">
-                        Workspace
-                      </Typography>
-                      <ToggleButtonGroup
-                        exclusive
-                        aria-label="workspace mode"
-                        color="primary"
-                        onChange={handleWorkspaceModeChange}
-                        size="small"
-                        value={form.workspaceMode}
-                      >
-                        <ToggleButton value="new">Create workspace</ToggleButton>
-                        <ToggleButton value="existing">Existing ID</ToggleButton>
-                      </ToggleButtonGroup>
-                      {form.workspaceMode === "existing" ? (
-                        <TextField
-                          fullWidth
-                          label="Workspace ID"
-                          onChange={handleWorkspaceIdChange}
-                          size="small"
-                          value={form.workspaceId}
-                        />
-                      ) : (
-                        <Alert severity="info">
-                          A workspace is created through the Product API before the source import starts.
-                        </Alert>
-                      )}
-                    </Stack>
-
-                    <Divider />
-
                     <Stack spacing={1.5}>
                       <Typography component="h3" variant="h3">
                         Source
@@ -292,25 +234,17 @@ export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode
           <ResultRow label="messages" value={`${result.importResponse.canonicalMessageCount} canonical messages`} />
           <ResultRow label="speakers" value={speakerLabel} />
           <ResultRow label="quality" value={`${importQuality.status}, ${importQuality.warnings.length} warnings`} />
-          <Alert severity="success">
-            <Typography component="p" sx={{ fontWeight: 800 }}>
-              Next action
-            </Typography>
-            <Typography component="p">
-              Review import in Trace, then continue to Speaker Binding when the imported speakers look correct.
-            </Typography>
-          </Alert>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+            <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(result.workspaceId)}/roles`} size="small" variant="contained">
+              Go to Roles
+            </Button>
             <Button
               LinkComponent={Link}
               href={`/workspaces/${encodeURIComponent(result.workspaceId)}/trace`}
               size="small"
-              variant="contained"
+              variant="outlined"
             >
-              Review import in Trace
-            </Button>
-            <Button LinkComponent={Link} href="/roles" size="small" variant="outlined">
-              Speaker Binding
+              Open Trace
             </Button>
           </Stack>
         </Stack>

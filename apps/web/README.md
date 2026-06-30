@@ -1,45 +1,59 @@
 # apps/web
 
-Status: Task 19 Next.js/MUI web shell with Trace Console read-only overview.
+Status: Task 22 Phase 2 Next.js/MUI workbench landing and workspace-scoped module routes.
 
 ## Code Files
 
 - `app/layout.tsx`: root App Router document layout and metadata.
-- `app/page.tsx`: workspace route with product-surface navigation and a first-run create-workspace action backed by `POST /api/workspaces`.
-- `app/import/page.tsx`: workbench Import route for Feishu text and canonical JSONL source import.
-- `app/api/workspaces/route.ts`: same-origin Next proxy for Product API workspace creation.
+- `app/page.tsx`: Workbench Landing route with workspace catalog entry point.
+- `app/import/page.tsx`: root-level Import blocker that requires a selected workspace.
+- `app/api/workspaces/route.ts`: same-origin Next proxy for Product API workspace catalog reads and creation.
+- `app/api/workspaces/[workspaceId]/route.ts`: same-origin Next proxy for Product API workspace read, rename, and delete routes.
 - `app/api/workspaces/[workspaceId]/sources/route.ts`: same-origin Next proxy for Product API source imports.
-- `app/roles/page.tsx`: read-only role registry shell route.
-- `app/profile/page.tsx`: read-only profile review shell route.
-- `app/chat/page.tsx`: read-only Persona Chat shell route.
-- `app/trace/page.tsx`: read-only Trace Console shell route.
+- `app/roles/page.tsx`: root-level Roles blocker that requires a selected workspace.
+- `app/profile/page.tsx`: root-level Profile blocker that requires a selected workspace.
+- `app/chat/page.tsx`: root-level Chat blocker that requires a selected workspace.
+- `app/trace/page.tsx`: root-level Trace blocker that requires a selected workspace.
+- `app/workspaces/[workspaceId]/page.tsx`: workspace detail route with Workspace Control module cards.
+- `app/workspaces/[workspaceId]/import/page.tsx`: workspace-scoped Import route for Feishu text and canonical JSONL source import.
+- `app/workspaces/[workspaceId]/roles/page.tsx`: workspace-scoped read-only role registry shell route.
+- `app/workspaces/[workspaceId]/profile/page.tsx`: workspace-scoped read-only profile review shell route.
+- `app/workspaces/[workspaceId]/chat/page.tsx`: workspace-scoped read-only Persona Chat shell route.
 - `app/workspaces/[workspaceId]/trace/page.tsx`: workspace-scoped Trace Console page backed by Product API read models.
 - `app/globals.css`: global document and base link styles.
 - `src/index.ts`: public exports for shell code.
-- `src/import/ImportConversationPage.tsx`: client-rendered MUI Import workflow with upload, paste, loading, success, validation, dependency, and failure states.
-- `src/import/ImportConversationPage.test.tsx`: server-rendered React tests for Import entry, form, result, dependency error, and Trace non-import surface.
-- `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON POSTs to the Fastify Product API.
-- `src/import/import-client.ts`: contract-backed import payload, workspace creation, API submission, response parsing, and error-state helpers.
-- `src/import/import-client.test.ts`: Vitest coverage for import payload submission, API dependency error mapping, and client validation.
-- `src/shell/AppShell.tsx`: shared MUI app frame, navigation, and mobile route controls.
-- `src/shell/read-model.ts`: read-only shell route, role, profile, and chat selectors.
+- `src/import/ImportConversationPage.tsx`: client-rendered MUI Import workflow for a route-param workspace with upload, paste, loading, success, validation, dependency, and failure states.
+- `src/import/ImportConversationPage.test.tsx`: server-rendered React tests for Workbench Landing, workspace detail, scoped Import, root blocker pages, result links, dependency errors, and Trace non-import surface.
+- `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
+- `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
+- `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
+- `src/shell/AppShell.tsx`: shared MUI app frame, catalog/workspace navigation, Back to Workbench control, and mobile route controls.
+- `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route, role, profile, and chat selectors.
 - `src/shell/theme.ts`: MUI theme tokens for the operational shell.
 - `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered MUI view for contract-validated Trace Console overview data.
 - `src/trace/trace-console-client.ts`: server-side fetch client for `GET /api/workspaces/:workspaceId/trace`.
-- `src/trace/trace-console-client.test.ts`: Vitest coverage for the default Fastify Product API base URL used by workspace Trace pages.
+- `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, and delete states.
+- `src/workspaces/WorkspaceControlPage.tsx`: client-rendered workspace detail shell that loads one workspace by route param and renders workspace-scoped module cards.
+- `src/workspaces/WorkspaceModulePages.tsx`: workspace-scoped placeholder pages for Roles, Profile, and Chat.
+- `src/workspaces/WorkspaceRequiredPage.tsx`: root-level blocker page for module routes without workspace context.
+- `src/workspaces/workspace-client.ts`: browser-side Workspace API client for list, create, get, rename, delete, and catalog state helpers.
+- `src/workspaces/workspace-client.test.ts`: Vitest coverage for workspace API client requests and catalog deletion state.
 - `next.config.mjs`: Next.js config with typed routes.
 - `next-env.d.ts`: Next.js generated type references.
 
 ## Implemented Business Logic
 
-- Defines the first workspace shell for PersonaMemory v10.
-- Provides App Router pages for workspace, import, roles, profile, chat, and Trace Console.
-- The Workspace page can create a durable workspace before import, displays the created workspace id, and links into `/import?workspaceId=...`.
-- Adds `/import` as the product import surface. It creates a real workspace through `POST /api/workspaces` by default, or submits to an existing workspace id when selected.
+- Defines the Workbench Landing page at `/` as the workspace catalog entry point.
+- Lists durable workspaces through `GET /api/workspaces` and displays id, displayName, createdAt, updatedAt, lastActivityAt, and counts when available.
+- Creates workspaces through explicit user action with `POST /api/workspaces` and a `displayName` payload.
+- Enters workspace detail at `/workspaces/[workspaceId]`, loads the workspace by route param, and shows a not-found state with a Workbench link when missing.
+- Provides workspace-scoped App Router pages for Import, Roles, Profile, Chat, and Trace Console.
+- Root-level `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are blockers that send users back to the Workbench instead of acting as workspace product surfaces.
+- Keeps Import workspace-scoped under `/workspaces/[workspaceId]/import`; it never creates a workspace during import.
 - Supports Feishu text and canonical JSONL using the current `sourceFormat` enum values: `feishu_text` and `canonical_jsonl`.
 - Submits source import payloads to `POST /api/workspaces/:workspaceId/sources` through same-origin Next proxy routes, which forward to the Fastify Product API.
 - Shows loading, success metadata, Zod/API validation failures, `API_DEPENDENCY_MISSING`, import failures, and an empty result state.
-- On success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and a next-action panel linking to workspace-scoped Trace and Speaker Binding.
+- On import success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and next links to workspace-scoped Roles and read-only Trace.
 - Uses read-only shell selectors for route state so browser pages do not create product DTOs.
 - Keeps role/profile/chat surfaces display-only until API-backed read models and runtime workflows are implemented in later slices.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
@@ -58,7 +72,7 @@ Status: Task 19 Next.js/MUI web shell with Trace Console read-only overview.
 - Root `pnpm web:check` runs `next build` for this module.
 - Root `pnpm typecheck` and `pnpm lint` include this module.
 - Root `pnpm test` includes the import client and render tests.
-- The Product API `POST /api/workspaces` and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Import page through same-origin proxy routes.
+- The Product API `GET /api/workspaces`, `POST /api/workspaces`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/trace` endpoint supplies the workspace Trace Console page.
 - Future product UI slices will add source import, role binding, profile build, Persona Chat runtime, and deeper Trace Console detail pages on this shell.
 
@@ -68,4 +82,4 @@ Status: Task 19 Next.js/MUI web shell with Trace Console read-only overview.
 2. Apply migrations with `npx -y pnpm@9.15.4 db:migrate`.
 3. Start the API with `npx -y pnpm@9.15.4 --filter @persona-memory/api dev`.
 4. Start web with `npx -y pnpm@9.15.4 dev:web`.
-5. Open `http://127.0.0.1:3000/import`, upload or paste a Feishu text transcript, and submit. The default flow creates a workspace first and then imports the source.
+5. Open `http://127.0.0.1:3000`, create or enter a workspace, open Import from the workspace sidebar, upload or paste a Feishu text transcript, and submit. Import uses the selected workspace id from `/workspaces/[workspaceId]/import`.

@@ -1,9 +1,9 @@
-// Workbench Import App Router page.
+// Root-level Import blocker page.
 import type { ReactNode } from "react";
 
-import { ImportConversationPage } from "../../src/import/ImportConversationPage";
+import { WorkspaceRequiredPage } from "../../src/workspaces/WorkspaceRequiredPage";
 
-// Renders the source import workflow route.
+// Blocks source import until the user selects a workspace.
 export default function ImportPage(): ReactNode {
-  return <ImportConversationPage />;
+  return <WorkspaceRequiredPage surfaceName="Import" />;
 }

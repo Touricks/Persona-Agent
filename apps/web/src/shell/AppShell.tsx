@@ -14,7 +14,6 @@ import {
   Box,
   Button,
   Chip,
-  CssBaseline,
   Divider,
   Drawer,
   List,
@@ -32,20 +31,21 @@ import type { ReactNode } from "react";
 import {
   getActiveShellRoute,
   getWorkspaceShellReadModel,
-  type ShellSurfaceStatus,
-  type WorkspaceShellRoute
+  type ShellRouteKey,
+  type ShellSurfaceStatus
 } from "./read-model";
 import { shellTheme } from "./theme";
 
 const drawerWidth = 264;
 
-const routeIcons: Record<WorkspaceShellRoute["href"], ReactNode> = {
-  "/": <DashboardOutlinedIcon fontSize="small" />,
-  "/import": <UploadFileIcon fontSize="small" />,
-  "/roles": <GroupsOutlinedIcon fontSize="small" />,
-  "/profile": <ContactPageIcon fontSize="small" />,
-  "/chat": <ChatBubbleOutlineOutlinedIcon fontSize="small" />,
-  "/trace": <ManageSearchIcon fontSize="small" />
+const routeIcons: Record<ShellRouteKey, ReactNode> = {
+  workbench: <DashboardOutlinedIcon fontSize="small" />,
+  workspace: <DashboardOutlinedIcon fontSize="small" />,
+  import: <UploadFileIcon fontSize="small" />,
+  roles: <GroupsOutlinedIcon fontSize="small" />,
+  profile: <ContactPageIcon fontSize="small" />,
+  chat: <ChatBubbleOutlineOutlinedIcon fontSize="small" />,
+  trace: <ManageSearchIcon fontSize="small" />
 };
 
 const statusColors: Record<ShellSurfaceStatus, "success" | "warning" | "default"> = {
@@ -55,18 +55,22 @@ const statusColors: Record<ShellSurfaceStatus, "success" | "warning" | "default"
 };
 
 interface AppShellProps {
-  activeHref: WorkspaceShellRoute["href"];
+  activeRoute: ShellRouteKey;
   children: ReactNode;
+  workspaceDisplayName?: string;
+  workspaceId?: string;
 }
 
 // Renders the application frame and active page content.
-export function AppShell({ activeHref, children }: AppShellProps): ReactNode {
-  const readModel = getWorkspaceShellReadModel();
-  const activeRoute = getActiveShellRoute(activeHref);
+export function AppShell({ activeRoute, children, workspaceDisplayName, workspaceId }: AppShellProps): ReactNode {
+  const readModel = getWorkspaceShellReadModel({
+    ...(workspaceDisplayName === undefined ? {} : { workspaceDisplayName }),
+    ...(workspaceId === undefined ? {} : { workspaceId })
+  });
+  const activeRouteItem = getActiveShellRoute(activeRoute, readModel);
 
   return (
     <ThemeProvider theme={shellTheme}>
-      <CssBaseline />
       <Box sx={{ minHeight: "100vh", bgcolor: "background.default", display: "flex" }}>
         <AppBar
           elevation={0}
@@ -96,10 +100,10 @@ export function AppShell({ activeHref, children }: AppShellProps): ReactNode {
                   {readModel.routeSummary}
                 </Typography>
                 <Typography component="h1" variant="h2">
-                  {activeRoute.label}
+                  {activeRouteItem.label}
                 </Typography>
               </Box>
-              <Chip color={statusColors[activeRoute.status]} label={activeRoute.status} size="small" />
+              <Chip color={statusColors[activeRouteItem.status]} label={activeRouteItem.status} size="small" />
             </Box>
           </Toolbar>
         </AppBar>
@@ -143,25 +147,45 @@ export function AppShell({ activeHref, children }: AppShellProps): ReactNode {
                   {readModel.workspaceName}
                 </Typography>
                 <Typography component="p" sx={{ color: "text.secondary", fontSize: "0.76rem" }}>
-                  v10 shell
+                  {readModel.scope === "workspace" && readModel.workspaceId !== undefined ? readModel.workspaceId : "v10 shell"}
                 </Typography>
               </Box>
             </Box>
           </Toolbar>
           <Divider />
           <List sx={{ px: 1.2, py: 1.5 }}>
+            {readModel.scope === "workspace" ? (
+              <ListItem disablePadding sx={{ mb: 1 }}>
+                <ListItemButton
+                  LinkComponent={Link}
+                  href="/"
+                  sx={{
+                    borderRadius: 2,
+                    minHeight: 44
+                  }}
+                >
+                  <ListItemIcon sx={{ minWidth: 38 }}>{routeIcons.workbench}</ListItemIcon>
+                  <ListItemText
+                    primary="Back to Workbench"
+                    slotProps={{
+                      primary: { sx: { fontWeight: 800 } }
+                    }}
+                  />
+                </ListItemButton>
+              </ListItem>
+            ) : null}
             {readModel.routes.map((route) => (
               <ListItem key={route.href} disablePadding sx={{ mb: 0.5 }}>
                 <ListItemButton
                   LinkComponent={Link}
                   href={route.href}
-                  selected={route.href === activeHref}
+                  selected={route.key === activeRouteItem.key}
                   sx={{
                     borderRadius: 2,
                     minHeight: 48
                   }}
                 >
-                  <ListItemIcon sx={{ minWidth: 38 }}>{routeIcons[route.href]}</ListItemIcon>
+                  <ListItemIcon sx={{ minWidth: 38 }}>{routeIcons[route.key]}</ListItemIcon>
                   <ListItemText
                     primary={route.label}
                     secondary={route.description}
@@ -191,14 +215,19 @@ export function AppShell({ activeHref, children }: AppShellProps): ReactNode {
           }}
         >
           <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "row", flexWrap: "wrap", gap: 1, mb: 2 }}>
+            {readModel.scope === "workspace" ? (
+              <Button LinkComponent={Link} href="/" size="small" startIcon={routeIcons.workbench} variant="outlined">
+                Workbench
+              </Button>
+            ) : null}
             {readModel.routes.map((route) => (
               <Button
                 key={route.href}
                 LinkComponent={Link}
                 href={route.href}
                 size="small"
-                startIcon={routeIcons[route.href]}
-                variant={route.href === activeHref ? "contained" : "outlined"}
+                startIcon={routeIcons[route.key]}
+                variant={route.key === activeRouteItem.key ? "contained" : "outlined"}
               >
                 {route.label}
               </Button>

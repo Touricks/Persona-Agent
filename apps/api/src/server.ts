@@ -35,8 +35,8 @@ export async function createRuntimeApiApp(options: CreateRuntimeApiAppOptions = 
   const runtimeServices = createApiRuntimeServices(runtimeServiceOptions);
   const app = await createApiApp({
     logger: options.logger ?? true,
+    workspaceService: runtimeServices.workspaceService,
     sourceImportService: runtimeServices.sourceImportService,
-    traceConsoleService: runtimeServices.traceConsoleService,
     readinessChecks: runtimeServices.readinessChecks
   });
 

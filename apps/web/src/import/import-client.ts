@@ -1,18 +1,13 @@
 // Client-side source import helpers for the PersonaMemory workbench.
 import {
   conversationSourceImportResponseSchema,
-  createWorkspaceResponseSchema,
   type ConversationSourceImportRequest,
   type ConversationSourceImportResponse,
-  type SourceFormat,
-  type WorkspaceRecord
+  type SourceFormat
 } from "@persona-memory/contracts";
-
-export type ImportWorkspaceMode = "new" | "existing";
+import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
 
 export interface ImportFormState {
-  workspaceMode: ImportWorkspaceMode;
-  workspaceId: string;
   sourceFormat: SourceFormat;
   filename: string;
   rawText: string;
@@ -21,7 +16,6 @@ export interface ImportFormState {
 export interface ImportSuccessState {
   status: "success";
   workspaceId: string;
-  workspace?: WorkspaceRecord;
   importResponse: ConversationSourceImportResponse;
 }
 
@@ -38,7 +32,6 @@ export type ImportSubmissionResult = ImportSuccessState | ImportErrorState;
 export interface SubmitConversationImportOptions {
   fetcher?: typeof fetch;
   apiBaseUrl?: string;
-  now?: () => Date;
 }
 
 interface ApiErrorEnvelope {
@@ -83,34 +76,29 @@ export const sourceFormatOptions: ReadonlyArray<{
 
 // Submits a source import through the workbench API surface.
 export async function submitConversationImport(
+  workspaceId: string,
   form: ImportFormState,
   options: SubmitConversationImportOptions = {}
 ): Promise<ImportSubmissionResult> {
-  const validationError = validateImportForm(form);
+  const validationError = validateImportForm(workspaceId, form);
   if (validationError !== undefined) {
     return validationError;
   }
 
   const fetcher = options.fetcher ?? fetch;
-  const apiBaseUrl = options.apiBaseUrl ?? resolvePersonaMemoryApiBaseUrl();
-  const now = options.now ?? (() => new Date());
+  const apiBaseUrl = options.apiBaseUrl ?? resolvePersonaMemoryWebApiBaseUrl();
   const filename = normalizedFilename(form.filename, form.sourceFormat);
-  const workspaceResult =
-    form.workspaceMode === "new"
-      ? await createImportWorkspace(fetcher, apiBaseUrl, filename, now)
-      : { status: "existing" as const, workspaceId: form.workspaceId.trim() };
-
-  if ("status" in workspaceResult && workspaceResult.status === "error") {
-    return workspaceResult;
-  }
-
-  const workspaceId = workspaceResult.status === "existing" ? workspaceResult.workspaceId : workspaceResult.workspace.id;
-  const importResult = await postJson(fetcher, buildApiUrl(`/api/workspaces/${encodeURIComponent(workspaceId)}/sources`, apiBaseUrl), {
-    sourceKind: "uploaded_conversation",
-    sourceFormat: form.sourceFormat,
-    filename,
-    rawText: form.rawText
-  } satisfies ConversationSourceImportRequest);
+  const normalizedWorkspaceId = workspaceId.trim();
+  const importResult = await postJson(
+    fetcher,
+    buildWebApiUrl(`/api/workspaces/${encodeURIComponent(normalizedWorkspaceId)}/sources`, apiBaseUrl),
+    {
+      sourceKind: "uploaded_conversation",
+      sourceFormat: form.sourceFormat,
+      filename,
+      rawText: form.rawText
+    } satisfies ConversationSourceImportRequest
+  );
 
   if (!importResult.ok) {
     return importResult.error;
@@ -119,8 +107,7 @@ export async function submitConversationImport(
   try {
     return {
       status: "success",
-      workspaceId,
-      ...(workspaceResult.status === "created" ? { workspace: workspaceResult.workspace } : {}),
+      workspaceId: normalizedWorkspaceId,
       importResponse: conversationSourceImportResponseSchema.parse(importResult.body)
     };
   } catch (error) {
@@ -131,8 +118,6 @@ export async function submitConversationImport(
 // Builds a default form state for the import page.
 export function createInitialImportFormState(): ImportFormState {
   return {
-    workspaceMode: "new",
-    workspaceId: "",
     sourceFormat: "feishu_text",
     filename: "feishu_input.txt",
     rawText: ""
@@ -144,27 +129,13 @@ export function inferSourceFormatFromFilename(filename: string): SourceFormat {
   return filename.toLowerCase().endsWith(".jsonl") ? "canonical_jsonl" : "feishu_text";
 }
 
-// Resolves the browser API base URL, defaulting to same-origin Next proxy routes.
-export function resolvePersonaMemoryApiBaseUrl(env: Record<string, string | undefined> = process.env): string {
-  return env.NEXT_PUBLIC_PERSONA_MEMORY_API_BASE_URL ?? "";
-}
-
-// Builds an absolute or same-origin API URL from a route path.
-export function buildApiUrl(path: string, apiBaseUrl: string): string {
-  if (apiBaseUrl.length === 0) {
-    return path;
-  }
-
-  return new URL(path, apiBaseUrl).toString();
-}
-
 // Validates browser-side required fields before hitting the API.
-function validateImportForm(form: ImportFormState): ImportErrorState | undefined {
-  if (form.workspaceMode === "existing" && form.workspaceId.trim().length === 0) {
+function validateImportForm(workspaceId: string, form: ImportFormState): ImportErrorState | undefined {
+  if (workspaceId.trim().length === 0) {
     return {
       status: "error",
       errorCode: "CLIENT_VALIDATION_ERROR",
-      message: "Enter a workspace id or switch to creating a new workspace."
+      message: "Select a workspace before importing a source."
     };
   }
 
@@ -177,31 +148,6 @@ function validateImportForm(form: ImportFormState): ImportErrorState | undefined
   }
 
   return undefined;
-}
-
-// Creates a durable workspace for first-run imports.
-async function createImportWorkspace(
-  fetcher: typeof fetch,
-  apiBaseUrl: string,
-  filename: string,
-  now: () => Date
-): Promise<{ status: "created"; workspace: WorkspaceRecord } | ImportErrorState> {
-  const response = await postJson(fetcher, buildApiUrl("/api/workspaces", apiBaseUrl), {
-    displayName: `Import ${filename} ${now().toISOString()}`
-  });
-
-  if (!response.ok) {
-    return response.error;
-  }
-
-  try {
-    return {
-      status: "created",
-      workspace: createWorkspaceResponseSchema.parse(response.body).workspace
-    };
-  } catch (error) {
-    return responseParseError(error);
-  }
 }
 
 // Posts JSON to the Product API and maps non-2xx responses into UI errors.

@@ -1,10 +1,11 @@
-// Source import repository tests for workspace creation and transactional source persistence.
+// Source import repository tests for transactional source persistence.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { SourceImportRepository } from "./source-import-repository";
+import { WorkspaceRepository } from "./workspace-repository";
 
 const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
@@ -12,6 +13,7 @@ const testSchema = `persona_import_${randomUUID().replaceAll("-", "_")}`;
 const bootstrapClient = new Client({ connectionString: databaseUrl });
 const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
 const repository = new SourceImportRepository(pool);
+const workspaceRepository = new WorkspaceRepository(pool);
 
 // Opens an isolated schema for repository integration tests.
 beforeAll(async () => {
@@ -38,18 +40,9 @@ function resolveMigrationPath(): string {
   return join(process.cwd(), "packages/db/migrations/0000_persona_memory_v10.sql");
 }
 
-// Verifies workspace create/read through repository mapping.
-async function expectWorkspaceCreateAndRead(): Promise<void> {
-  const workspace = await repository.createWorkspace({ displayName: "Task 8 Repository Workspace" });
-  const found = await repository.getWorkspaceById(workspace.id);
-
-  expect(workspace.displayName).toBe("Task 8 Repository Workspace");
-  expect(found).toMatchObject({ id: workspace.id, displayName: workspace.displayName });
-}
-
 // Verifies source import rows are persisted in a single durable transaction.
 async function expectSourceImportTransactionToPersistRows(): Promise<void> {
-  const workspace = await repository.createWorkspace({ displayName: "Task 8 Source Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Task 8 Source Workspace" });
   const result = await repository.persistImportedSource({
     workspaceId: workspace.id,
     sourceKind: "uploaded_conversation",
@@ -122,5 +115,4 @@ async function expectSourceImportTransactionToPersistRows(): Promise<void> {
   });
 }
 
-test("creates and reads workspaces", expectWorkspaceCreateAndRead);
 test("persists imported source rows transactionally", expectSourceImportTransactionToPersistRows);

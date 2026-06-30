@@ -1,31 +1,69 @@
 // Import page render tests for the PersonaMemory workbench.
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import WorkspacePage from "../../app/page";
+import ImportPage from "../../app/import/page";
+import HomePage from "../../app/page";
 import TracePage from "../../app/trace/page";
+import type { Workspace, WorkspaceSummary } from "@persona-memory/contracts";
 import { ImportConversationPage, ImportResultPanel } from "./ImportConversationPage";
 import type { ImportSubmissionResult } from "./import-client";
+import { WorkbenchLandingPage } from "../workspaces/WorkbenchLandingPage";
+import { WorkspaceControlPage } from "../workspaces/WorkspaceControlPage";
 
-test("home page renders a visible Import entry", () => {
-  const html = renderToStaticMarkup(<WorkspacePage />);
+test("root renders Workbench Landing instead of Workspace Control", () => {
+  const html = renderToStaticMarkup(<HomePage />);
 
-  expect(html).toContain("Import");
-  expect(html).toContain("/import");
+  expect(html).toContain("PersonaMemory Workbench");
+  expect(html).toContain("Loading workspaces");
+  expect(html).not.toContain("Workspace Control");
 });
 
-test("home page renders a create workspace action before import", () => {
-  const html = renderToStaticMarkup(<WorkspacePage />);
+test("empty workbench state shows Create Workspace CTA", () => {
+  const html = renderToStaticMarkup(<WorkbenchLandingPage initialState={{ status: "ready", workspaces: [] }} />);
 
-  expect(html).toContain("Create workspace");
+  expect(html).toContain("Create Workspace");
+  expect(html).toContain("No workspaces yet");
+});
+
+test("workspace catalog displays workspace identity and timestamps", () => {
+  const html = renderToStaticMarkup(<WorkbenchLandingPage initialState={{ status: "ready", workspaces: [workspaceSummary()] }} />);
+
+  expect(html).toContain("Web Test Workspace");
+  expect(html).toContain("workspace_web_test");
+  expect(html).toContain("2026-06-30T08:00:00.000Z");
+  expect(html).toContain("2026-06-30T08:15:00.000Z");
+  expect(html).toContain("2026-06-30T08:30:00.000Z");
+  expect(html).toContain("/workspaces/workspace_web_test");
 });
 
 test("import page renders file upload and raw text form controls", () => {
-  const html = renderToStaticMarkup(<ImportConversationPage />);
+  const html = renderToStaticMarkup(<ImportConversationPage workspaceId="workspace_web_test" />);
 
   expect(html).toContain("Import Conversation");
   expect(html).toContain("Upload file");
   expect(html).toContain("Paste raw text");
   expect(html).toContain("Source format");
+});
+
+test("root-level import page blocks import without workspace id", () => {
+  const html = renderToStaticMarkup(<ImportPage />);
+
+  expect(html).toContain("Select a workspace first");
+  expect(html).not.toContain("Import source");
+  expect(html).not.toContain("Paste raw text");
+});
+
+test("workspace detail renders Workspace Control and scoped module links", () => {
+  const html = renderToStaticMarkup(
+    <WorkspaceControlPage initialState={{ status: "ready", workspace: workspace() }} workspaceId="workspace_web_test" />
+  );
+
+  expect(html).toContain("Workspace Control");
+  expect(html).toContain("/workspaces/workspace_web_test/import");
+  expect(html).toContain("/workspaces/workspace_web_test/roles");
+  expect(html).toContain("/workspaces/workspace_web_test/profile");
+  expect(html).toContain("/workspaces/workspace_web_test/chat");
+  expect(html).toContain("/workspaces/workspace_web_test/trace");
 });
 
 test("import result panel renders successful import metadata and next actions", () => {
@@ -35,9 +73,8 @@ test("import result panel renders successful import metadata and next actions", 
   expect(html).toContain("source_web_test");
   expect(html).toContain("feishu_input.txt");
   expect(html).toContain("12 canonical messages");
-  expect(html).toContain("Next action");
-  expect(html).toContain("Review import in Trace");
-  expect(html).toContain("Speaker Binding");
+  expect(html).toContain("Go to Roles");
+  expect(html).toContain("/workspaces/workspace_web_test/roles");
 });
 
 test("import result panel renders dependency errors clearly", () => {
@@ -98,6 +135,30 @@ function successResult(): ImportSubmissionResult {
         },
         createdAt: "2026-06-30T08:00:00.000Z"
       }
+    }
+  };
+}
+
+// Builds a workspace fixture for render tests.
+function workspace(): Workspace {
+  return {
+    id: "workspace_web_test",
+    displayName: "Web Test Workspace",
+    createdAt: "2026-06-30T08:00:00.000Z",
+    updatedAt: "2026-06-30T08:15:00.000Z",
+    lastActivityAt: "2026-06-30T08:30:00.000Z"
+  };
+}
+
+// Builds a workspace summary fixture for catalog render tests.
+function workspaceSummary(): WorkspaceSummary {
+  return {
+    ...workspace(),
+    counts: {
+      sourceDocumentCount: 1,
+      workspaceRoleCount: 2,
+      profileBuildRunCount: 3,
+      chatSessionCount: 4
     }
   };
 }

@@ -1,98 +1,50 @@
-<!--
-Sync Impact Report
-Version change: 2.0.0 -> 3.0.0
-Modified principles:
-- Product-Level Specs And Contract-First Delivery -> Docs/PRD Source Authority And Reference Routing
-- Material UI Form Interaction Standard -> MUI-First Frontend Delivery
-- Testable Evidence Quality Gates -> Contract-First And Testable Delivery
-Added sections:
-- External Model Availability Gate
-- Module README Inventory Discipline
-Removed sections:
-- None
-Templates requiring updates:
-- ✅ .specify/templates/plan-template.md
-- ✅ .specify/templates/spec-template.md
-- ✅ .specify/templates/tasks-template.md
-- ⚠ .specify/templates/commands/*.md not present in this checkout
-Runtime guidance requiring updates:
-- ✅ AGENTS.md
-- ✅ README.md
-- ✅ docs/README.md
-Follow-up TODOs:
-- None
--->
-# Persona Agent Constitution
+# [PROJECT_NAME] Constitution
+<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
 
 ## Core Principles
 
+### [PRINCIPLE_1_NAME]
+<!-- Example: I. Library-First -->
+[PRINCIPLE_1_DESCRIPTION]
+<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
 
-### I. External Model Availability Gate
+### [PRINCIPLE_2_NAME]
+<!-- Example: II. CLI Interface -->
+[PRINCIPLE_2_DESCRIPTION]
+<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
 
-Before starting implementation tasks, agents and developers MUST test every
-external model/provider referenced by  `.env.local`, or documented local
-runtime configuration. This includes, but is not limited to, `TEXT_BASE_URL`,
-`TEXT_ENDPOINT_ID`, and `TEXT_API_KEY`. If any required provider is missing,
-unhealthy, unauthorized, or unreachable, implementation MUST pause and request
-user assistance. Provider-backed work MUST NOT silently fall back to hardcoded
-mock responses unless the active spec explicitly defines an offline mock mode.
+### [PRINCIPLE_3_NAME]
+<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
+[PRINCIPLE_3_DESCRIPTION]
+<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
 
-### II. MUI-First Frontend Delivery
+### [PRINCIPLE_4_NAME]
+<!-- Example: IV. Integration Testing -->
+[PRINCIPLE_4_DESCRIPTION]
+<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
 
-Before developing frontend UI components, developers MUST consider whether
-Material UI components can accelerate delivery while preserving product quality.
-All new or materially changed frontend form surfaces MUST use MUI components for
-controls, menus, loading, empty, disabled, validation, and error states.
-Transfer, reorder, or compare interactions MUST provide accessible
-MUI-compatible interaction patterns before custom controls are introduced.
+### [PRINCIPLE_5_NAME]
+<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
+[PRINCIPLE_5_DESCRIPTION]
+<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
 
-### V. Module README Inventory Discipline
+## [SECTION_2_NAME]
+<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
 
-Every module directory directly under `apps/` and `packages/` MUST maintain a
-local `README.md`. Each README MUST record the current code files stored in that
-module, the business logic each file implements, module dependencies, and known
-consumers. After editing code in a module directory, the same change MUST verify
-that module's README is current and update it when file inventory, behavior,
-dependencies, or consumers change.
+[SECTION_2_CONTENT]
+<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
 
-### VI. Contract-First And Testable Delivery
+## [SECTION_3_NAME]
+<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
 
-Shared API, job, UI, and persistence shapes MUST be represented in
-`packages/contracts` before route, worker, DB, or UI code depends on them. Each
-delivered slice MUST include relevant contract, unit, integration, browser, or
-eval checks. Evidence flows MUST test unsupported evidence, ambiguous speakers,
-unconfirmed bindings, invalid provider output, incorrect quote references, and
-snapshot reproducibility when those states are in scope.
-
-## Product Constraints
-
-- This `person-agent/` directory is an independent TypeScript implementation.
-- Parent-directory Python, GraphRAG, Neo4j, Qdrant, and legacy modules are not
-  implementation authority unless explicitly requested.
-- P0 remains text-first and does not add vector DB, graph DB, simulation engine,
-  reward training, or separate environment-model services.
-- P1/P2 and experimental concepts must live behind explicit specs or paths.
-
-## Development Workflow
-
-- Work follows Spec Kit: specify, plan, tasks, implementation, validation, then
-  analysis or issue creation as needed.
-- Plans must include a Constitution Check.
-- Tasks that touch Feishu input parsing or provider calls must cite the relevant
-  `docs/reference/` material.
-- Before implementation starts, external provider availability must be checked
-  from the active environment. Unavailable providers block implementation until
-  the user resolves configuration or explicitly changes scope.
-- Code edits under `apps/*` or `packages/*` must be paired with a README
-  freshness check for that module.
-- Exceptions must be documented with mitigation.
-- Before implementation completion, relevant validation commands must pass or the
-  failure must be reported.
+[SECTION_3_CONTENT]
+<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
 
 ## Governance
+<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-This constitution supersedes conflicting generated plans and local conventions.
-Amendments require updating this file and affected templates or runtime guidance
-in the same change.
+[GOVERNANCE_RULES]
+<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
 
-**Version**: 3.0.0 | **Ratified**: 2026-06-26 | **Last Amended**: 2026-06-27
+**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
+<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->

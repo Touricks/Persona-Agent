@@ -68,12 +68,13 @@ export const llmFacingDtoContracts = [
 export const backendOwnedDtoContracts = [
   {
     dtoName: "WorkspaceRecord",
-    topLevelFields: ["id", "displayName", "createdAt", "updatedAt"],
+    topLevelFields: ["id", "displayName", "createdAt", "updatedAt", "lastActivityAt"],
     fieldOwnership: {
       id: "db",
       displayName: "user_action",
       createdAt: "db",
-      updatedAt: "db"
+      updatedAt: "db",
+      lastActivityAt: "db"
     }
   },
   {

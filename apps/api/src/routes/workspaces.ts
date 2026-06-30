@@ -4,14 +4,20 @@ import { z } from "zod";
 import {
   conversationSourceImportRequestSchema,
   createWorkspaceRequestSchema,
+  updateWorkspaceRequestSchema,
   type ConversationSourceImportRequest,
   type ConversationSourceImportResponse,
   type CreateWorkspaceRequest,
-  type CreateWorkspaceResponse
+  type CreateWorkspaceResponse,
+  type DeleteWorkspaceResponse,
+  type ListWorkspacesResponse,
+  type UpdateWorkspaceRequest,
+  type WorkspaceResponse
 } from "@persona-memory/contracts";
 import { ApiError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
 import type { SourceImportService } from "../source-import-service";
+import type { WorkspaceService } from "../workspace-service";
 import { registerZodRoute } from "../zod-route";
 
 const workspaceParamsSchema = z
@@ -26,8 +32,24 @@ type WorkspaceParams = z.infer<typeof workspaceParamsSchema>;
 export function registerWorkspaceRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
+  workspaceService: WorkspaceService | undefined,
   sourceImportService: SourceImportService | undefined
 ): void {
+  registerZodRoute<Record<string, never>, Record<string, never>, ListWorkspacesResponse>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces",
+      operationId: "listWorkspaces",
+      summary: "List workspaces",
+      tags: ["workspaces"],
+      responseDescription: "Workspace catalog",
+      // Lists durable workspace catalog rows.
+      handler: () => requireWorkspaceService(workspaceService).listWorkspaces()
+    },
+    routes
+  );
+
   registerZodRoute<Record<string, never>, CreateWorkspaceRequest, CreateWorkspaceResponse>(
     app,
     {
@@ -40,10 +62,59 @@ export function registerWorkspaceRoutes(
       bodySchema: createWorkspaceRequestSchema,
       // Creates a workspace and marks the HTTP response as created.
       handler: async ({ body, reply }) => {
-        const response = await requireSourceImportService(sourceImportService).createWorkspace(body.displayName);
+        const response = await requireWorkspaceService(workspaceService).createWorkspace(body);
         reply.status(201);
         return response;
       }
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, WorkspaceResponse, WorkspaceParams>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces/:workspaceId",
+      operationId: "getWorkspace",
+      summary: "Get a workspace",
+      tags: ["workspaces"],
+      responseDescription: "Workspace",
+      paramsSchema: workspaceParamsSchema,
+      // Reads one durable workspace catalog row.
+      handler: ({ params }) => requireWorkspaceService(workspaceService).getWorkspace(params.workspaceId)
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, UpdateWorkspaceRequest, WorkspaceResponse, WorkspaceParams>(
+    app,
+    {
+      method: "patch",
+      url: "/api/workspaces/:workspaceId",
+      operationId: "updateWorkspace",
+      summary: "Update a workspace",
+      tags: ["workspaces"],
+      responseDescription: "Updated workspace",
+      paramsSchema: workspaceParamsSchema,
+      bodySchema: updateWorkspaceRequestSchema,
+      // Updates user-owned workspace catalog fields.
+      handler: ({ params, body }) => requireWorkspaceService(workspaceService).updateWorkspace(params.workspaceId, body)
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, DeleteWorkspaceResponse, WorkspaceParams>(
+    app,
+    {
+      method: "delete",
+      url: "/api/workspaces/:workspaceId",
+      operationId: "deleteWorkspace",
+      summary: "Delete a workspace",
+      tags: ["workspaces"],
+      responseDescription: "Deleted workspace",
+      paramsSchema: workspaceParamsSchema,
+      // Deletes the workspace and workspace-scoped product rows.
+      handler: ({ params }) => requireWorkspaceService(workspaceService).deleteWorkspace(params.workspaceId)
     },
     routes
   );
@@ -68,6 +139,15 @@ export function registerWorkspaceRoutes(
     },
     routes
   );
+}
+
+// Resolves the configured workspace service or returns a typed readiness error.
+function requireWorkspaceService(workspaceService: WorkspaceService | undefined): WorkspaceService {
+  if (workspaceService === undefined) {
+    throw new ApiError(503, "API_DEPENDENCY_MISSING", "Workspace service is not configured.");
+  }
+
+  return workspaceService;
 }
 
 // Resolves the configured source import service or returns a typed readiness error.

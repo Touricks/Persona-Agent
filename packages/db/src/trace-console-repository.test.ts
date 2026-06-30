@@ -9,6 +9,7 @@ import { ProfileBuildRepository } from "./profile-build-repository";
 import { RoleRepository } from "./role-repository";
 import { SourceImportRepository } from "./source-import-repository";
 import { TraceConsoleRepository, TraceConsoleRepositoryError } from "./trace-console-repository";
+import { WorkspaceRepository } from "./workspace-repository";
 
 const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
@@ -20,6 +21,7 @@ const roleRepository = new RoleRepository(pool);
 const profileBuildRepository = new ProfileBuildRepository(pool);
 const chatRepository = new PersonaChatTraceRepository(pool);
 const traceRepository = new TraceConsoleRepository(pool);
+const workspaceRepository = new WorkspaceRepository(pool);
 
 interface TraceConsoleFixture {
   workspaceId: string;
@@ -119,7 +121,7 @@ function resolveMigrationPath(): string {
 // Creates source, profile build, provider trace, issue, chat, and queue rows for read tests.
 async function createTraceConsoleFixture(): Promise<TraceConsoleFixture> {
   const suffix = randomUUID().slice(0, 8);
-  const workspace = await sourceRepository.createWorkspace({ displayName: `Trace Console ${suffix}` });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: `Trace Console ${suffix}` });
   const source = await sourceRepository.persistImportedSource({
     workspaceId: workspace.id,
     sourceKind: "uploaded_conversation",

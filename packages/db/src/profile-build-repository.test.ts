@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { ProfileBuildRepository, ProfileBuildRepositoryError } from "./profile-build-repository";
 import { RoleRepository } from "./role-repository";
 import { SourceImportRepository } from "./source-import-repository";
+import { WorkspaceRepository } from "./workspace-repository";
 
 const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
@@ -16,6 +17,7 @@ const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=
 const sourceRepository = new SourceImportRepository(pool);
 const roleRepository = new RoleRepository(pool);
 const profileBuildRepository = new ProfileBuildRepository(pool);
+const workspaceRepository = new WorkspaceRepository(pool);
 
 interface ReadyBuildScope {
   workspaceId: string;
@@ -90,7 +92,7 @@ async function expectStartBuildCreatesRunStepsAndOutbox(): Promise<void> {
 
 // Verifies missing speaker bindings block build start before outbox creation.
 async function expectStartBuildRejectsIncompleteBindings(): Promise<void> {
-  const workspace = await sourceRepository.createWorkspace({ displayName: "Incomplete Build Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Incomplete Build Workspace" });
   const source = await createImportedSource(workspace.id);
   const role = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
@@ -602,7 +604,7 @@ async function countProductMemoryRows(profileBuildRunId: string): Promise<{
 
 // Creates a source, roles, and confirmed bindings ready for profile build.
 async function createReadyBuildScope(): Promise<ReadyBuildScope> {
-  const workspace = await sourceRepository.createWorkspace({ displayName: "Ready Build Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Ready Build Workspace" });
   const source = await createImportedSource(workspace.id);
   const sourceSpeakers = await roleRepository.listSourceSpeakers(workspace.id, source.sourceDocument.id);
   const targetRole = await roleRepository.createWorkspaceRole({

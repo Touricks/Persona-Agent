@@ -1,35 +1,26 @@
 // Import client tests for payload construction and API state handling.
 import { expect, test, vi } from "vitest";
-import type { ConversationSourceImportResponse, CreateWorkspaceResponse } from "@persona-memory/contracts";
+import type { ConversationSourceImportResponse } from "@persona-memory/contracts";
 import { submitConversationImport, type ImportFormState } from "./import-client";
 
-test("submits create-workspace and source-import payloads through current contracts", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce(jsonResponse(createWorkspaceResponse()))
-    .mockResolvedValueOnce(jsonResponse(conversationImportResponse()));
+test("submits source import payloads through the scoped workspace contract", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(conversationImportResponse()));
   const result = await submitConversationImport(
+    "workspace_web_test",
     {
-      workspaceMode: "new",
-      workspaceId: "",
       sourceFormat: "feishu_text",
       filename: "feishu_input.txt",
       rawText: "说话人 1 00:01\n你好"
     },
     {
       apiBaseUrl: "http://api.test",
-      fetcher,
-      now: () => new Date("2026-06-30T08:00:00.000Z")
+      fetcher
     }
   );
-  const createCall = fetcher.mock.calls[0];
-  const importCall = fetcher.mock.calls[1];
-  const createPayload = JSON.parse((createCall?.[1] as RequestInit).body as string) as { displayName: string };
+  const importCall = fetcher.mock.calls[0];
   const importPayload = JSON.parse((importCall?.[1] as RequestInit).body as string) as Record<string, unknown>;
 
   expect(result.status).toBe("success");
-  expect(createCall?.[0]).toBe("http://api.test/api/workspaces");
-  expect(createPayload.displayName).toBe("Import feishu_input.txt 2026-06-30T08:00:00.000Z");
   expect(importCall?.[0]).toBe("http://api.test/api/workspaces/workspace_web_test/sources");
   expect(importPayload).toEqual({
     sourceKind: "uploaded_conversation",
@@ -40,22 +31,19 @@ test("submits create-workspace and source-import payloads through current contra
 });
 
 test("displays API_DEPENDENCY_MISSING as a dependency error state", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce(jsonResponse(createWorkspaceResponse()))
-    .mockResolvedValueOnce(
-      jsonResponse(
-        {
-          error: {
-            code: "API_DEPENDENCY_MISSING",
-            message: "Source import service is not configured.",
-            requestId: "req_web_test"
-          }
-        },
-        503
-      )
-    );
-  const result = await submitConversationImport(validFormState(), {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse(
+      {
+        error: {
+          code: "API_DEPENDENCY_MISSING",
+          message: "Source import service is not configured.",
+          requestId: "req_web_test"
+        }
+      },
+      503
+    )
+  );
+  const result = await submitConversationImport("workspace_web_test", validFormState(), {
     apiBaseUrl: "http://api.test",
     fetcher
   });
@@ -71,6 +59,7 @@ test("displays API_DEPENDENCY_MISSING as a dependency error state", async () => 
 test("returns client validation state before empty text import", async () => {
   const fetcher = vi.fn();
   const result = await submitConversationImport(
+    "workspace_web_test",
     {
       ...validFormState(),
       rawText: " "
@@ -85,26 +74,24 @@ test("returns client validation state before empty text import", async () => {
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+test("returns client validation state before importing without workspace id", async () => {
+  const fetcher = vi.fn();
+  const result = await submitConversationImport(" ", validFormState(), { fetcher });
+
+  expect(result).toMatchObject({
+    status: "error",
+    errorCode: "CLIENT_VALIDATION_ERROR",
+    message: "Select a workspace before importing a source."
+  });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 // Builds a valid import form fixture for client tests.
 function validFormState(): ImportFormState {
   return {
-    workspaceMode: "new",
-    workspaceId: "",
     sourceFormat: "feishu_text",
     filename: "feishu_input.txt",
     rawText: "说话人 1 00:01\n你好"
-  };
-}
-
-// Builds a typed workspace creation response fixture.
-function createWorkspaceResponse(): CreateWorkspaceResponse {
-  return {
-    workspace: {
-      id: "workspace_web_test",
-      displayName: "Web Test Workspace",
-      createdAt: "2026-06-30T08:00:00.000Z",
-      updatedAt: "2026-06-30T08:00:00.000Z"
-    }
   };
 }
 

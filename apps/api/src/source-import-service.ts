@@ -1,11 +1,9 @@
-// Source import API service for workspace creation, raw artifact storage, and canonical persistence.
+// Source import API service for raw artifact storage and canonical persistence.
 import { randomUUID } from "node:crypto";
 import {
   conversationSourceImportResponseSchema,
-  createWorkspaceResponseSchema,
   type ConversationSourceImportRequest,
-  type ConversationSourceImportResponse,
-  type CreateWorkspaceResponse
+  type ConversationSourceImportResponse
 } from "@persona-memory/contracts";
 import { normalizeConversationSource, ConversationSourceNormalizationError } from "@persona-memory/persona-core";
 import { sha256Hex, type ArtifactStore } from "@persona-memory/object-store";
@@ -16,27 +14,24 @@ import {
   type PersistSourceSpeakerInput
 } from "@persona-memory/db";
 import { ApiError } from "./errors";
+import type { WorkspaceService } from "./workspace-service";
 
 export interface SourceImportServiceDependencies {
   repository: SourceImportRepository;
+  workspaceService: WorkspaceService;
   artifactStore: ArtifactStore;
 }
 
 export class SourceImportService {
   private readonly repository: SourceImportRepository;
+  private readonly workspaceService: WorkspaceService;
   private readonly artifactStore: ArtifactStore;
 
   // Creates the source import service with repository and artifact dependencies.
   constructor(dependencies: SourceImportServiceDependencies) {
     this.repository = dependencies.repository;
+    this.workspaceService = dependencies.workspaceService;
     this.artifactStore = dependencies.artifactStore;
-  }
-
-  // Creates a workspace through the repository and returns an API response DTO.
-  async createWorkspace(displayName: string): Promise<CreateWorkspaceResponse> {
-    const workspace = await this.repository.createWorkspace({ displayName });
-
-    return createWorkspaceResponseSchema.parse({ workspace });
   }
 
   // Imports a conversation source for an existing workspace.
@@ -44,7 +39,7 @@ export class SourceImportService {
     workspaceId: string,
     request: ConversationSourceImportRequest
   ): Promise<ConversationSourceImportResponse> {
-    await this.assertWorkspaceExists(workspaceId);
+    await this.workspaceService.requireWorkspace(workspaceId);
     const normalized = this.normalizeRequest(request);
     const sourceDocumentId = prefixedApiId("source");
     const filename = request.filename ?? defaultFilename(request.sourceFormat);
@@ -56,47 +51,43 @@ export class SourceImportService {
       contentType: contentTypeForSourceFormat(request.sourceFormat)
     });
 
-    try {
-      const persisted = await this.repository.persistImportedSource({
-        workspaceId,
-        sourceDocumentId,
-        sourceKind: request.sourceKind,
-        filename,
-        rawTextHash: `sha256:${sha256Hex(rawBytes)}`,
-        storageUri: artifactReference.storageUri,
-        retentionPolicy: request.retentionPolicy ?? "discard_after_successful_merge",
-        parseStatus: normalized.qualityReport.status === "warning" ? "warning" : "parsed",
-        lifecycleStatus: "staged",
-        sourceManifest: {
-          sourceFormat: request.sourceFormat,
-          storageKey: artifactReference.storageKey,
-          byteLength: artifactReference.byteLength,
-          contentType: artifactReference.contentType
-        },
-        speakers: normalized.speakers.map(toPersistSourceSpeaker),
-        messages: normalized.messages.map(toPersistCanonicalMessage),
-        importQualityReport: normalized.qualityReport
-      });
+    const persisted = await (async () => {
+      try {
+        return await this.repository.persistImportedSource({
+          workspaceId,
+          sourceDocumentId,
+          sourceKind: request.sourceKind,
+          filename,
+          rawTextHash: `sha256:${sha256Hex(rawBytes)}`,
+          storageUri: artifactReference.storageUri,
+          retentionPolicy: request.retentionPolicy ?? "discard_after_successful_merge",
+          parseStatus: normalized.qualityReport.status === "warning" ? "warning" : "parsed",
+          lifecycleStatus: "staged",
+          sourceManifest: {
+            sourceFormat: request.sourceFormat,
+            storageKey: artifactReference.storageKey,
+            byteLength: artifactReference.byteLength,
+            contentType: artifactReference.contentType
+          },
+          speakers: normalized.speakers.map(toPersistSourceSpeaker),
+          messages: normalized.messages.map(toPersistCanonicalMessage),
+          importQualityReport: normalized.qualityReport
+        });
+      } catch (error) {
+        await safelyDeleteArtifact(this.artifactStore, storageKey);
+        throw mapSourceImportServiceError(error);
+      }
+    })();
 
-      return conversationSourceImportResponseSchema.parse({
-        sourceDocument: persisted.sourceDocument,
-        speakerCount: persisted.speakers.length,
-        canonicalMessageCount: persisted.canonicalMessageCount,
-        storageUri: persisted.storageUri,
-        importQuality: persisted.importQuality
-      });
-    } catch (error) {
-      await safelyDeleteArtifact(this.artifactStore, storageKey);
-      throw mapSourceImportServiceError(error);
-    }
-  }
+    await this.workspaceService.touchActivity(workspaceId);
 
-  // Confirms a workspace exists before writing source artifacts.
-  private async assertWorkspaceExists(workspaceId: string): Promise<void> {
-    const workspace = await this.repository.getWorkspaceById(workspaceId);
-    if (workspace === undefined) {
-      throw new ApiError(404, "WORKSPACE_NOT_FOUND", `Workspace '${workspaceId}' was not found.`);
-    }
+    return conversationSourceImportResponseSchema.parse({
+      sourceDocument: persisted.sourceDocument,
+      speakerCount: persisted.speakers.length,
+      canonicalMessageCount: persisted.canonicalMessageCount,
+      storageUri: persisted.storageUri,
+      importQuality: persisted.importQuality
+    });
   }
 
   // Normalizes request text and maps parser failures into typed API errors.
@@ -175,7 +166,7 @@ function mapSourceImportServiceError(error: unknown): ApiError {
   }
 
   if (error instanceof SourceImportRepositoryError && error.code === "WORKSPACE_NOT_FOUND") {
-    return new ApiError(404, "WORKSPACE_NOT_FOUND", error.message);
+    return new ApiError(404, "WORKSPACE_NOT_FOUND", "Workspace not found.");
   }
 
   throw error;

@@ -18,7 +18,8 @@
     "./purge": "./src/purge.ts",
     "./schema": "./src/schema.ts",
     "./source-import-repository": "./src/source-import-repository.ts",
-    "./trace-console-repository": "./src/trace-console-repository.ts"
+    "./trace-console-repository": "./src/trace-console-repository.ts",
+    "./workspace-repository": "./src/workspace-repository.ts"
   },
   "types": "./src/index.ts",
   "dependencies": {
