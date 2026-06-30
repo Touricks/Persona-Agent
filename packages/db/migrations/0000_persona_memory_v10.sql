@@ -12,6 +12,7 @@ CREATE TABLE workspace_roles (
   id text PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   display_name text NOT NULL,
+  note text NOT NULL DEFAULT '',
   aliases jsonb NOT NULL DEFAULT '[]'::jsonb,
   profile_class text NOT NULL CHECK (profile_class IN ('target','context','other')),
   role_metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -23,6 +24,7 @@ CREATE INDEX workspace_roles_workspace_idx ON workspace_roles(workspace_id);
 CREATE INDEX workspace_roles_class_idx ON workspace_roles(workspace_id, profile_class);
 COMMENT ON TABLE workspace_roles IS 'Workspace-level role registry. profile_class is profile participation policy, not identity fact.';
 COMMENT ON COLUMN workspace_roles.profile_class IS 'target owns PersonaDocument/Agent; context can appear in target RelationshipMemory; other excluded.';
+COMMENT ON COLUMN workspace_roles.note IS 'User-owned role note shown in Role Registry; not a profile fact.';
 
 CREATE TABLE source_documents (
   id text PRIMARY KEY,
@@ -62,7 +64,7 @@ CREATE TABLE speaker_role_bindings (
   source_document_id text NOT NULL REFERENCES source_documents(id) ON DELETE CASCADE,
   source_speaker_id text NOT NULL REFERENCES source_speakers(id) ON DELETE CASCADE,
   workspace_role_id text REFERENCES workspace_roles(id) ON DELETE SET NULL,
-  action text NOT NULL CHECK (action IN ('bind_existing','create_new','unknown','ignore')),
+  action text NOT NULL CHECK (action IN ('bind_existing','create_new','unknown','ignore','bind_existing_target','create_new_target','bind_existing_context','create_new_context','other')),
   status text NOT NULL CHECK (status IN ('suggested','confirmed','rejected')),
   confirmed_by_user boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -71,7 +73,7 @@ CREATE TABLE speaker_role_bindings (
 );
 CREATE INDEX speaker_bindings_workspace_source_idx ON speaker_role_bindings(workspace_id, source_document_id);
 CREATE INDEX speaker_bindings_role_idx ON speaker_role_bindings(workspace_id, workspace_role_id);
-COMMENT ON TABLE speaker_role_bindings IS 'Per-source speaker binding to workspace role, unknown, or ignore. Binding does not create profile facts by itself.';
+COMMENT ON TABLE speaker_role_bindings IS 'Per-source speaker binding decision. Legacy action values are retained for migration safety, but public APIs accept only target/context/other decisions.';
 
 CREATE TABLE canonical_conversation_messages (
   id text PRIMARY KEY,

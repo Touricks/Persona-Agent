@@ -150,7 +150,7 @@ export function countRolesByProfileClass(roles: readonly WorkspaceRole[]): Recor
       counts[role.profileClass] += 1;
       return counts;
     },
-    { target: 0, context: 0, other: 0 }
+    { target: 0, context: 0 }
   );
 }
 

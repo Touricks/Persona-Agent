@@ -170,28 +170,20 @@ async function createTraceConsoleFixture(): Promise<TraceConsoleFixture> {
   const targetRole = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
     displayName: `Target Role ${suffix}`,
-    aliases: [],
     profileClass: "target"
   });
   const contextRole = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
     displayName: `Context Role ${suffix}`,
-    aliases: [],
     profileClass: "context"
   });
-  await roleRepository.confirmSourceSpeakerBinding({
+  await roleRepository.commitSourceSpeakerBindings({
     workspaceId: workspace.id,
     sourceDocumentId: source.sourceDocument.id,
-    sourceSpeakerId: findSpeakerId(speakers, `Target ${suffix}`),
-    action: "bind_existing",
-    workspaceRoleId: targetRole.id
-  });
-  await roleRepository.confirmSourceSpeakerBinding({
-    workspaceId: workspace.id,
-    sourceDocumentId: source.sourceDocument.id,
-    sourceSpeakerId: findSpeakerId(speakers, `Context ${suffix}`),
-    action: "bind_existing",
-    workspaceRoleId: contextRole.id
+    decisions: [
+      { sourceSpeakerId: findSpeakerId(speakers, `Target ${suffix}`), decision: "bind_existing_target", roleId: targetRole.id },
+      { sourceSpeakerId: findSpeakerId(speakers, `Context ${suffix}`), decision: "bind_existing_context", roleId: contextRole.id }
+    ]
   });
   const queued = await profileBuildRepository.startProfileBuild({
     workspaceId: workspace.id,

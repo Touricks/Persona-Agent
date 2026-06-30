@@ -24,7 +24,6 @@ interface ReadyBuildScope {
   sourceDocumentId: string;
   targetRoleId: string;
   contextRoleId: string;
-  otherRoleId: string;
 }
 
 // Opens an isolated schema for profile build repository integration tests.
@@ -60,7 +59,7 @@ async function expectStartBuildCreatesRunStepsAndOutbox(): Promise<void> {
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1",
     modelRef: "model.v1"
@@ -75,7 +74,7 @@ async function expectStartBuildCreatesRunStepsAndOutbox(): Promise<void> {
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId]
+    otherRoleIds: []
   });
   expect(result.steps.map((step) => step.stepName)).toEqual([
     "prepare_build",
@@ -97,7 +96,6 @@ async function expectStartBuildRejectsIncompleteBindings(): Promise<void> {
   const role = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
     displayName: "Target",
-    aliases: [],
     profileClass: "target"
   });
 
@@ -122,7 +120,7 @@ async function expectMarkStartedIsIdempotent(): Promise<void> {
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -159,7 +157,7 @@ async function expectPrepareExtractionInputReadsCanonicalContext(): Promise<void
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -194,7 +192,7 @@ async function expectRecordExtractionTraceWritesTraceOnly(): Promise<void> {
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1",
     modelRef: "model.v1"
@@ -246,7 +244,7 @@ async function expectRejectedExtractionTraceWritesNoMemory(): Promise<void> {
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -290,7 +288,7 @@ async function expectSavePersonaVersionCreatesCommitDocumentAndHead(): Promise<v
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -327,7 +325,7 @@ async function expectSavePersonaVersionDuplicateHashCompletesNoDelta(): Promise<
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -347,7 +345,7 @@ async function expectSavePersonaVersionDuplicateHashCompletesNoDelta(): Promise<
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -378,7 +376,7 @@ async function expectSavePersonaVersionRejectsContextRoleWithoutPartialRows(): P
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -411,7 +409,7 @@ async function expectRestorePersonaHeadMovesHeadWithoutNewCommit(): Promise<void
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -431,7 +429,7 @@ async function expectRestorePersonaHeadMovesHeadWithoutNewCommit(): Promise<void
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -479,7 +477,7 @@ async function expectRetentionCleanupDiscardsSourceWithoutDeletingDocuments(): P
     sourceDocumentIds: [scope.sourceDocumentId],
     targetRoleIds: [scope.targetRoleId],
     contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [scope.otherRoleId],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
@@ -610,50 +608,28 @@ async function createReadyBuildScope(): Promise<ReadyBuildScope> {
   const targetRole = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
     displayName: "Target",
-    aliases: ["Speaker A"],
     profileClass: "target"
   });
   const contextRole = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
     displayName: "Context",
-    aliases: ["Speaker B"],
     profileClass: "context"
   });
-  const otherRole = await roleRepository.createWorkspaceRole({
-    workspaceId: workspace.id,
-    displayName: "Other",
-    aliases: ["Speaker C"],
-    profileClass: "other"
-  });
-
-  await roleRepository.confirmSourceSpeakerBinding({
+  await roleRepository.commitSourceSpeakerBindings({
     workspaceId: workspace.id,
     sourceDocumentId: source.sourceDocument.id,
-    sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker A"),
-    action: "bind_existing",
-    workspaceRoleId: targetRole.id
-  });
-  await roleRepository.confirmSourceSpeakerBinding({
-    workspaceId: workspace.id,
-    sourceDocumentId: source.sourceDocument.id,
-    sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker B"),
-    action: "bind_existing",
-    workspaceRoleId: contextRole.id
-  });
-  await roleRepository.confirmSourceSpeakerBinding({
-    workspaceId: workspace.id,
-    sourceDocumentId: source.sourceDocument.id,
-    sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker C"),
-    action: "bind_existing",
-    workspaceRoleId: otherRole.id
+    decisions: [
+      { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker A"), decision: "bind_existing_target", roleId: targetRole.id },
+      { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker B"), decision: "bind_existing_context", roleId: contextRole.id },
+      { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker C"), decision: "other" }
+    ]
   });
 
   return {
     workspaceId: workspace.id,
     sourceDocumentId: source.sourceDocument.id,
     targetRoleId: targetRole.id,
-    contextRoleId: contextRole.id,
-    otherRoleId: otherRole.id
+    contextRoleId: contextRole.id
   };
 }
 

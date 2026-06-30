@@ -42,8 +42,7 @@ interface RoleRegistryContentProps {
 
 const roleClassOptions: ReadonlyArray<{ profileClass: WorkspaceRole["profileClass"]; label: string }> = [
   { profileClass: "target", label: "Create target" },
-  { profileClass: "context", label: "Create context" },
-  { profileClass: "other", label: "Create other" }
+  { profileClass: "context", label: "Create context" }
 ];
 
 // Renders the stateful Role Registry page inside the workspace shell.
@@ -192,8 +191,8 @@ function RoleRegistryReadyContent({
   return (
     <Stack spacing={2}>
       <Grid container spacing={2}>
-        {(["target", "context", "other"] as const).map((profileClass) => (
-          <Grid key={profileClass} size={{ xs: 12, md: 4 }}>
+        {(["target", "context"] as const).map((profileClass) => (
+          <Grid key={profileClass} size={{ xs: 12, md: 6 }}>
             <Card sx={{ height: "100%" }}>
               <CardContent>
                 <Stack spacing={1}>
@@ -347,13 +346,13 @@ function SourceSpeakerBindingRow({
               key={option.profileClass}
               onClick={() =>
                 onConfirmBinding(sourceSpeaker, {
-                  sourceSpeakerId: sourceSpeaker.id,
-                  action: "create_new",
-                  newRole: {
-                    displayName: sourceSpeaker.sourceSpeakerLabel,
-                    aliases: [sourceSpeaker.sourceSpeakerLabel],
-                    profileClass: option.profileClass
-                  }
+                  decisions: [
+                    {
+                      sourceSpeakerId: sourceSpeaker.id,
+                      decision: option.profileClass === "target" ? "create_new_target" : "create_new_context",
+                      displayName: sourceSpeaker.sourceSpeakerLabel
+                    }
+                  ]
                 })
               }
               size="small"
@@ -364,19 +363,11 @@ function SourceSpeakerBindingRow({
           ))}
           <Button
             disabled={disabled}
-            onClick={() => onConfirmBinding(sourceSpeaker, { sourceSpeakerId: sourceSpeaker.id, action: "unknown" })}
+            onClick={() => onConfirmBinding(sourceSpeaker, { decisions: [{ sourceSpeakerId: sourceSpeaker.id, decision: "other" }] })}
             size="small"
             variant="outlined"
           >
-            Unknown
-          </Button>
-          <Button
-            disabled={disabled}
-            onClick={() => onConfirmBinding(sourceSpeaker, { sourceSpeakerId: sourceSpeaker.id, action: "ignore" })}
-            size="small"
-            variant="outlined"
-          >
-            Ignore
+            Other
           </Button>
         </Stack>
 
@@ -388,9 +379,13 @@ function SourceSpeakerBindingRow({
                 key={role.id}
                 onClick={() =>
                   onConfirmBinding(sourceSpeaker, {
-                    sourceSpeakerId: sourceSpeaker.id,
-                    action: "bind_existing",
-                    workspaceRoleId: role.id
+                    decisions: [
+                      {
+                        sourceSpeakerId: sourceSpeaker.id,
+                        decision: role.profileClass === "target" ? "bind_existing_target" : "bind_existing_context",
+                        roleId: role.id
+                      }
+                    ]
                   })
                 }
                 size="small"

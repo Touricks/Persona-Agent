@@ -17,7 +17,7 @@ import {
   TraceConsoleRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
-import { maxBulkDeleteWorkspaceCount } from "@persona-memory/contracts";
+import { maxBulkDeleteWorkspaceCount, type SpeakerBindingDecisionRequest } from "@persona-memory/contracts";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
@@ -92,7 +92,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
   const workspaceService = new WorkspaceService({ workspaceRepository });
   const sourceImportService = new SourceImportService({ repository, workspaceService, artifactStore });
-  const roleBindingService = new RoleBindingService({ roleRepository });
+  const roleBindingService = new RoleBindingService({ roleRepository, artifactStore, workspaceService });
   const profileBuildService = new ProfileBuildService({ profileBuildRepository });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
   const traceConsoleService = new TraceConsoleService({ traceConsoleRepository });
@@ -730,44 +730,55 @@ test("role registry routes create list and update workspace roles", async () => 
       url: `/api/workspaces/${workspaceId}/roles`,
       payload: {
         displayName: "Candidate",
-        aliases: ["Speaker 1"],
+        note: "Initial note",
         profileClass: "target"
       }
     });
-    const createBody = createResponse.json() as { role: { id: string; profileClass: string } };
+    const createBody = createResponse.json() as { role: { id: string; note: string; profileClass: string } };
 
     const listResponse = await fixture.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspaceId}/roles`
     });
-    const listBody = listResponse.json() as { roles: Array<{ id: string; displayName: string }> };
+    const listBody = listResponse.json() as { roles: Array<{ id: string; displayName: string; note: string }> };
 
     const updateResponse = await fixture.app.inject({
       method: "PATCH",
       url: `/api/workspaces/${workspaceId}/roles/${createBody.role.id}`,
       payload: {
-        aliases: ["Candidate", "Speaker 1"],
-        profileClass: "context"
+        displayName: "Updated Candidate",
+        note: "Updated note"
       }
     });
-    const updateBody = updateResponse.json() as { role: { id: string; aliases: string[]; profileClass: string } };
+    const updateBody = updateResponse.json() as { role: { id: string; displayName: string; note: string; profileClass: string } };
+    const tooLongNoteResponse = await fixture.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspaceId}/roles/${createBody.role.id}`,
+      payload: {
+        note: "x".repeat(501)
+      }
+    });
+    const tooLongNoteBody = tooLongNoteResponse.json() as { error: { code: string } };
     const storedRoles = await fixture.roleRepository.listWorkspaceRoles(workspaceId);
 
     expect(createResponse.statusCode).toBe(201);
-    expect(createBody.role.profileClass).toBe("target");
+    expect(createBody.role).toMatchObject({ profileClass: "target", note: "Initial note" });
     expect(listResponse.statusCode).toBe(200);
     expect(listBody.roles.map((role) => role.id)).toContain(createBody.role.id);
     expect(updateResponse.statusCode).toBe(200);
     expect(updateBody.role).toMatchObject({
       id: createBody.role.id,
-      aliases: ["Candidate", "Speaker 1"],
-      profileClass: "context"
+      displayName: "Updated Candidate",
+      note: "Updated note",
+      profileClass: "target"
     });
-    expect(storedRoles).toContainEqual(expect.objectContaining({ id: createBody.role.id, profileClass: "context" }));
+    expect(tooLongNoteResponse.statusCode).toBe(400);
+    expect(tooLongNoteBody.error.code).toBe("ROLE_NOTE_TOO_LONG");
+    expect(storedRoles).toContainEqual(expect.objectContaining({ id: createBody.role.id, note: "Updated note" }));
   });
 });
 
-test("speaker binding routes confirm existing create-new unknown and ignore actions", async () => {
+test("speaker binding routes commit five-decision source bindings", async () => {
   await withSourceImportApi(async (fixture) => {
     const workspaceId = await createWorkspaceViaApi(fixture, "Binding Route Workspace");
     const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
@@ -786,57 +797,68 @@ test("speaker binding routes confirm existing create-new unknown and ignore acti
       method: "POST",
       url: `/api/workspaces/${workspaceId}/roles`,
       payload: {
-        displayName: "Existing Role",
-        aliases: [],
+        displayName: "Existing Target",
         profileClass: "target"
       }
     });
     const roleBody = roleResponse.json() as { role: { id: string } };
+    const contextRoleResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/roles`,
+      payload: {
+        displayName: "Existing Context",
+        profileClass: "context"
+      }
+    });
+    const contextRoleBody = contextRoleResponse.json() as { role: { id: string } };
 
-    const existingResponse = await fixture.app.inject({
+    const wrongClassResponse = await fixture.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
       payload: {
-        sourceSpeakerId: speakerA.id,
-        action: "bind_existing",
-        workspaceRoleId: roleBody.role.id
+        decisions: [
+          { sourceSpeakerId: speakerA.id, decision: "bind_existing_target", roleId: contextRoleBody.role.id },
+          { sourceSpeakerId: speakerB.id, decision: "other" },
+          { sourceSpeakerId: speakerC.id, decision: "other" }
+        ]
       }
     });
-    const existingBody = existingResponse.json() as { binding: { id: string; workspaceRoleId: string; action: string } };
-    const unknownResponse = await fixture.app.inject({
+    const bindingResponse = await fixture.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
       payload: {
-        sourceSpeakerId: speakerA.id,
-        action: "unknown"
+        decisions: [
+          { sourceSpeakerId: speakerA.id, decision: "bind_existing_target", roleId: roleBody.role.id },
+          { sourceSpeakerId: speakerB.id, decision: "create_new_context", displayName: "Created Context", note: "Created note" },
+          { sourceSpeakerId: speakerC.id, decision: "other" }
+        ]
       }
     });
-    const unknownBody = unknownResponse.json() as { binding: { id: string; action: string; workspaceRoleId?: string } };
-    const createNewResponse = await fixture.app.inject({
-      method: "POST",
-      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
-      payload: {
-        sourceSpeakerId: speakerB.id,
-        action: "create_new",
-        newRole: {
-          displayName: "Created Role",
-          aliases: ["Speaker B"],
-          profileClass: "context"
-        }
-      }
-    });
-    const createNewBody = createNewResponse.json() as {
-      binding: { action: string; workspaceRoleId: string };
-      workspaceRole: { id: string; profileClass: string };
+    const bindingBody = bindingResponse.json() as {
+      bindings: Array<{ id: string; workspaceRoleId?: string; action: string }>;
+      workspaceRoles: Array<{ id: string; displayName: string; note: string; profileClass: string }>;
     };
-    const ignoreResponse = await fixture.app.inject({
+    const legacyResponse = await fixture.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
       payload: {
-        sourceSpeakerId: speakerC.id,
+        sourceSpeakerId: speakerA.id,
         action: "ignore"
       }
     });
+    const legacyBody = legacyResponse.json() as { error: { code: string } };
+    const missingExistingRoleResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
+      payload: {
+        decisions: [
+          { sourceSpeakerId: speakerA.id, decision: "bind_existing_target" },
+          { sourceSpeakerId: speakerB.id, decision: "other" },
+          { sourceSpeakerId: speakerC.id, decision: "other" }
+        ]
+      }
+    });
+    const missingExistingRoleBody = missingExistingRoleResponse.json() as { error: { code: string } };
     const finalSpeakersResponse = await fixture.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`
@@ -851,33 +873,82 @@ test("speaker binding routes confirm existing create-new unknown and ignore acti
     const summariesBody = summariesResponse.json() as {
       sources: Array<{
         sourceDocumentId: string;
+        bindingStatus: string;
+        canDelete: boolean;
         speakerCount: number;
         confirmedBindingCount: number;
         canonicalMessageCount: number;
       }>;
     };
+    const sourceRawPointer = await fixture.pool.query<{ storageUri: string | null; hasStorageKey: boolean }>(
+      `SELECT storage_uri AS "storageUri", source_manifest ? 'storageKey' AS "hasStorageKey"
+         FROM source_documents
+        WHERE id = $1`,
+      [sourceDocumentId]
+    );
+    const deleteProcessedResponse = await fixture.app.inject({
+      method: "DELETE",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}`
+    });
 
     expect(speakersResponse.statusCode).toBe(200);
     expect(speakersBody.bindings).toHaveLength(0);
-    expect(existingResponse.statusCode).toBe(201);
-    expect(existingBody.binding).toMatchObject({ action: "bind_existing", workspaceRoleId: roleBody.role.id });
-    expect(unknownResponse.statusCode).toBe(201);
-    expect(unknownBody.binding).toMatchObject({ id: existingBody.binding.id, action: "unknown" });
-    expect(unknownBody.binding.workspaceRoleId).toBeUndefined();
-    expect(createNewResponse.statusCode).toBe(201);
-    expect(createNewBody.workspaceRole).toMatchObject({ profileClass: "context" });
-    expect(createNewBody.binding).toMatchObject({ action: "create_new", workspaceRoleId: createNewBody.workspaceRole.id });
-    expect(ignoreResponse.statusCode).toBe(201);
+    expect(roleResponse.statusCode).toBe(201);
+    expect(contextRoleResponse.statusCode).toBe(201);
+    expect(bindingResponse.statusCode).toBe(201);
+    expect(bindingBody.bindings).toContainEqual(expect.objectContaining({ action: "bind_existing_target", workspaceRoleId: roleBody.role.id }));
+    expect(bindingBody.bindings).toContainEqual(expect.objectContaining({ action: "create_new_context" }));
+    expect(bindingBody.bindings).toContainEqual(expect.objectContaining({ action: "other" }));
+    expect(bindingBody.workspaceRoles).toContainEqual(expect.objectContaining({ displayName: "Created Context", note: "Created note", profileClass: "context" }));
+    expect(legacyResponse.statusCode).toBe(400);
+    expect(legacyBody.error.code).toBe("BINDING_DECISION_INVALID");
+    expect(missingExistingRoleResponse.statusCode).toBe(400);
+    expect(missingExistingRoleBody.error.code).toBe("BINDING_EXISTING_ROLE_REQUIRED");
+    expect(wrongClassResponse.statusCode).toBe(400);
+    expect(deleteProcessedResponse.statusCode).toBe(409);
     expect(finalSpeakersBody.bindings.filter((binding) => binding.status === "confirmed")).toHaveLength(3);
+    expect(sourceRawPointer.rows[0]).toMatchObject({ storageUri: null, hasStorageKey: false });
     expect(summariesResponse.statusCode).toBe(200);
     expect(summariesBody.sources).toContainEqual(
       expect.objectContaining({
         sourceDocumentId,
+        bindingStatus: "processed",
+        canDelete: false,
         speakerCount: 3,
         confirmedBindingCount: 3,
         canonicalMessageCount: 3
       })
     );
+  });
+});
+
+test("source route deletes pending unbound source only", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Pending Source Delete Workspace");
+    const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
+    const rawPointer = await fixture.pool.query<{ storageUri: string | null }>(
+      `SELECT storage_uri AS "storageUri" FROM source_documents WHERE id = $1`,
+      [sourceDocumentId]
+    );
+    const storageUri = rawPointer.rows[0]?.storageUri;
+    if (storageUri === undefined || storageUri === null) {
+      throw new Error("Expected imported source to have storageUri.");
+    }
+    const storageKey = storageKeyFromLocalUri(storageUri);
+
+    const deleteResponse = await fixture.app.inject({
+      method: "DELETE",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}`
+    });
+    const deleteBody = deleteResponse.json() as { sourceDocumentId: string; deletedAt: string };
+    const countResponse = await fixture.pool.query<{ count: number }>("SELECT count(*)::int AS count FROM source_documents WHERE id = $1", [
+      sourceDocumentId
+    ]);
+
+    expect(deleteResponse.statusCode).toBe(200);
+    expect(deleteBody.sourceDocumentId).toBe(sourceDocumentId);
+    expect(countResponse.rows[0]?.count).toBe(0);
+    await expect(fixture.artifactStore.get(storageKey)).rejects.toThrow();
   });
 });
 
@@ -891,7 +962,7 @@ test("profile build route starts queued run after source binding and role classi
         sourceDocumentIds: [ready.sourceDocumentId],
         targetRoleIds: [ready.targetRoleId],
         contextRoleIds: [ready.contextRoleId],
-        otherRoleIds: [ready.otherRoleId],
+        otherRoleIds: [],
         policyVersion: "policy.v1",
         promptVersion: "prompt.v1",
         modelRef: "model.v1"
@@ -923,7 +994,6 @@ test("profile build route rejects incomplete source speaker bindings", async () 
       url: `/api/workspaces/${workspaceId}/roles`,
       payload: {
         displayName: "Target",
-        aliases: [],
         profileClass: "target"
       }
     });
@@ -1176,7 +1246,6 @@ interface ReadyProfileBuildApiScope {
   sourceDocumentId: string;
   targetRoleId: string;
   contextRoleId: string;
-  otherRoleId: string;
 }
 
 interface AgentChatImportApiScope {
@@ -1206,13 +1275,14 @@ async function prepareProfileBuildScopeViaApi(fixture: SourceImportApiFixture): 
   const speakersBody = speakersResponse.json() as { sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string }> };
   const targetRoleId = await createRoleViaApi(fixture, workspaceId, "Target", "target");
   const contextRoleId = await createRoleViaApi(fixture, workspaceId, "Context", "context");
-  const otherRoleId = await createRoleViaApi(fixture, workspaceId, "Other", "other");
 
-  await bindSpeakerViaApi(fixture, workspaceId, sourceDocumentId, findApiSpeaker(speakersBody.sourceSpeakers, "Speaker A").id, targetRoleId);
-  await bindSpeakerViaApi(fixture, workspaceId, sourceDocumentId, findApiSpeaker(speakersBody.sourceSpeakers, "Speaker B").id, contextRoleId);
-  await bindSpeakerViaApi(fixture, workspaceId, sourceDocumentId, findApiSpeaker(speakersBody.sourceSpeakers, "Speaker C").id, otherRoleId);
+  await bindSpeakersViaApi(fixture, workspaceId, sourceDocumentId, [
+    { sourceSpeakerId: findApiSpeaker(speakersBody.sourceSpeakers, "Speaker A").id, decision: "bind_existing_target", roleId: targetRoleId },
+    { sourceSpeakerId: findApiSpeaker(speakersBody.sourceSpeakers, "Speaker B").id, decision: "bind_existing_context", roleId: contextRoleId },
+    { sourceSpeakerId: findApiSpeaker(speakersBody.sourceSpeakers, "Speaker C").id, decision: "other" }
+  ]);
 
-  return { workspaceId, sourceDocumentId, targetRoleId, contextRoleId, otherRoleId };
+  return { workspaceId, sourceDocumentId, targetRoleId, contextRoleId };
 }
 
 // Prepares a Persona Chat transcript and separate user-owned target role for import route tests.
@@ -1260,7 +1330,7 @@ async function prepareTraceConsoleApiScope(fixture: SourceImportApiFixture): Pro
       sourceDocumentIds: [ready.sourceDocumentId],
       targetRoleIds: [ready.targetRoleId],
       contextRoleIds: [ready.contextRoleId],
-      otherRoleIds: [ready.otherRoleId],
+      otherRoleIds: [],
       policyVersion: "policy.trace.v1",
       promptVersion: "prompt.trace.v1"
     }
@@ -1332,14 +1402,13 @@ async function createRoleViaApi(
   fixture: SourceImportApiFixture,
   workspaceId: string,
   displayName: string,
-  profileClass: "target" | "context" | "other"
+  profileClass: "target" | "context"
 ): Promise<string> {
   const response = await fixture.app.inject({
     method: "POST",
     url: `/api/workspaces/${workspaceId}/roles`,
     payload: {
       displayName,
-      aliases: [],
       profileClass
     }
   });
@@ -1349,21 +1418,18 @@ async function createRoleViaApi(
   return body.role.id;
 }
 
-// Binds a source speaker to an existing role through the public API.
-async function bindSpeakerViaApi(
+// Binds every source speaker decision through the public API.
+async function bindSpeakersViaApi(
   fixture: SourceImportApiFixture,
   workspaceId: string,
   sourceDocumentId: string,
-  sourceSpeakerId: string,
-  workspaceRoleId: string
+  decisions: SpeakerBindingDecisionRequest[]
 ): Promise<void> {
   const response = await fixture.app.inject({
     method: "POST",
     url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
     payload: {
-      sourceSpeakerId,
-      action: "bind_existing",
-      workspaceRoleId
+      decisions
     }
   });
 

@@ -75,7 +75,9 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     artifactStore
   });
   const roleBindingService = new RoleBindingService({
-    roleRepository: new RoleRepository(pool)
+    roleRepository: new RoleRepository(pool),
+    artifactStore,
+    workspaceService
   });
 
   return {

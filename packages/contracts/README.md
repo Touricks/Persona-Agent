@@ -19,7 +19,7 @@ Status: Task 18 contracts and DTO implementation.
 
 - Zod is the runtime parser authority for PersonaMemory v10 DTOs in this package.
 - Workspace/source import schemas cover `CreateWorkspaceRequest`, `WorkspaceRecord`, `BulkDeleteWorkspacesRequest`, `BulkDeleteWorkspacesResponse`, `ConversationSourceImportRequest`, `CanonicalConversationMessage`, `ImportQualityReport`, and `ConversationSourceImportResponse`.
-- Role registry and binding schemas cover `SourceBindingSummary`, `SourceBindingSummaryListResponse`, `CreateWorkspaceRoleRequest`, `UpdateWorkspaceRoleRequest`, `WorkspaceRoleResponse`, `WorkspaceRoleListResponse`, `ConfirmSpeakerBindingRequest`, `ConfirmSpeakerBindingResponse`, and `SourceSpeakerListResponse`.
+- Role registry and binding schemas cover `SourceBindingSummary`, `SourceBindingSummaryListResponse`, target/context `WorkspaceRole` rows with `note`, `CreateWorkspaceRoleRequest`, `UpdateWorkspaceRoleRequest`, `WorkspaceRoleResponse`, `WorkspaceRoleListResponse`, bulk `ConfirmSpeakerBindingRequest` decisions, `ConfirmSpeakerBindingResponse`, and `SourceSpeakerListResponse`.
 - Profile build schemas cover queued build start requests, durable run state, step trace rows, workflow toolcall rows, provider trace rows, outbox summaries, and start-build responses.
 - Provider extraction schemas parse narrow candidate signal sets and reject backend-owned fields before output can move toward verification.
 - Save Persona version schemas wrap backend-owned PersonaDocument version-save requests and completed/completed-no-delta results.

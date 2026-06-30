@@ -220,12 +220,14 @@ function expectCanonicalDtoSchemasToParse(): void {
       filename: "feishu.txt",
       parseStatus: "parsed",
       lifecycleStatus: "staged",
+      bindingStatus: "pending",
+      canDelete: true,
       speakerCount: 1,
       confirmedBindingCount: 0,
       canonicalMessageCount: 1,
       createdAt: now
     })
-  ).toMatchObject({ sourceDocumentId: "src_1", confirmedBindingCount: 0 });
+  ).toMatchObject({ sourceDocumentId: "src_1", bindingStatus: "pending", canDelete: true });
   expect(
     sourceBindingSummaryListResponseSchema.parse({
       sources: [
@@ -234,6 +236,8 @@ function expectCanonicalDtoSchemasToParse(): void {
           filename: "feishu.txt",
           parseStatus: "parsed",
           lifecycleStatus: "staged",
+          bindingStatus: "pending",
+          canDelete: true,
           speakerCount: 1,
           confirmedBindingCount: 0,
           canonicalMessageCount: 1,
@@ -248,6 +252,7 @@ function expectCanonicalDtoSchemasToParse(): void {
       id: "role_1",
       workspaceId: "workspace_1",
       displayName: "Alice",
+      note: "Target role note",
       aliases: ["A"],
       profileClass: "target",
       createdAt: now,
@@ -258,22 +263,23 @@ function expectCanonicalDtoSchemasToParse(): void {
   expect(
     createWorkspaceRoleRequestSchema.parse({
       displayName: "Alice",
-      aliases: ["A"],
+      note: "Target role note",
       profileClass: "target"
     })
   ).toMatchObject({ profileClass: "target" });
 
   expect(
     updateWorkspaceRoleRequestSchema.parse({
-      aliases: ["Alice M."],
-      profileClass: "context"
+      displayName: "Alice M.",
+      note: "Updated note"
     })
-  ).toMatchObject({ profileClass: "context" });
+  ).toMatchObject({ displayName: "Alice M.", note: "Updated note" });
 
   const workspaceRole = workspaceRoleSchema.parse({
     id: "role_1",
     workspaceId: "workspace_1",
     displayName: "Alice",
+    note: "Target role note",
     aliases: ["A"],
     profileClass: "target",
     createdAt: now,
@@ -294,12 +300,12 @@ function expectCanonicalDtoSchemasToParse(): void {
       sourceDocumentId: "src_1",
       sourceSpeakerId: "speaker_1",
       workspaceRoleId: "role_1",
-      action: "bind_existing",
+      action: "bind_existing_target",
       status: "confirmed",
       confirmedByUser: true,
       updatedAt: now
     })
-  ).toMatchObject({ action: "bind_existing" });
+  ).toMatchObject({ action: "bind_existing_target" });
 
   const speakerBinding = speakerRoleBindingSchema.parse({
     id: "binding_1",
@@ -307,7 +313,7 @@ function expectCanonicalDtoSchemasToParse(): void {
     sourceDocumentId: "src_1",
     sourceSpeakerId: "speaker_1",
     workspaceRoleId: "role_1",
-    action: "bind_existing",
+    action: "bind_existing_target",
     status: "confirmed",
     confirmedByUser: true,
     updatedAt: now
@@ -315,22 +321,32 @@ function expectCanonicalDtoSchemasToParse(): void {
 
   expect(
     confirmSpeakerBindingRequestSchema.parse({
-      sourceSpeakerId: "speaker_1",
-      action: "create_new",
-      newRole: {
-        displayName: "Alice",
-        aliases: [],
-        profileClass: "target"
-      }
+      decisions: [
+        {
+          sourceSpeakerId: "speaker_1",
+          decision: "create_new_target",
+          displayName: "Alice",
+          note: "Created from source speaker"
+        },
+        {
+          sourceSpeakerId: "speaker_2",
+          decision: "bind_existing_context",
+          roleId: "role_context"
+        },
+        {
+          sourceSpeakerId: "speaker_3",
+          decision: "other"
+        }
+      ]
     })
-  ).toMatchObject({ action: "create_new" });
+  ).toMatchObject({ decisions: [{ decision: "create_new_target" }, { decision: "bind_existing_context" }, { decision: "other" }] });
 
   expect(
     confirmSpeakerBindingResponseSchema.parse({
-      binding: speakerBinding,
-      workspaceRole
+      bindings: [speakerBinding],
+      workspaceRoles: [workspaceRole]
     })
-  ).toMatchObject({ binding: { status: "confirmed" } });
+  ).toMatchObject({ bindings: [{ status: "confirmed" }] });
 
   expect(
     sourceSpeakerListResponseSchema.parse({
@@ -797,7 +813,7 @@ function expectCanonicalDtoSchemasToParse(): void {
           sourceDocumentId: "source_chat_1",
           sourceSpeakerId: "speaker_user",
           workspaceRoleId: "role_user",
-          action: "bind_existing",
+          action: "bind_existing_target",
           status: "confirmed",
           confirmedByUser: true,
           updatedAt: now
@@ -1027,10 +1043,33 @@ function expectInvalidDtoValuesToBeRejected(): void {
       id: "role_1",
       workspaceId: "workspace_1",
       displayName: "Alice",
-      aliases: [],
+      note: "",
       profileClass: "friend",
       createdAt: now,
       updatedAt: now
+    }).success
+  ).toBe(false);
+
+  expect(
+    workspaceRoleSchema.safeParse({
+      id: "role_1",
+      workspaceId: "workspace_1",
+      displayName: "Alice",
+      note: "",
+      profileClass: "other",
+      createdAt: now,
+      updatedAt: now
+    }).success
+  ).toBe(false);
+
+  expect(
+    confirmSpeakerBindingRequestSchema.safeParse({
+      decisions: [
+        {
+          sourceSpeakerId: "speaker_1",
+          action: "ignore"
+        }
+      ]
     }).success
   ).toBe(false);
 

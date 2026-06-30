@@ -1,13 +1,14 @@
 // Zod-powered Fastify route registration helper for Product API parser authority.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { ZodError, type z } from "zod";
-import { apiErrorFromZodError } from "./errors";
+import { apiErrorFromZodError, type ApiError } from "./errors";
 import type { OpenApiRoute } from "./openapi";
 
 export interface ZodRouteDefinition<Query, Body, Response, Params = Record<string, never>> extends OpenApiRoute {
   paramsSchema?: z.ZodType<Params>;
   querySchema?: z.ZodType<Query>;
   bodySchema?: z.ZodType<Body>;
+  validationErrorMapper?: (error: ZodError) => ApiError;
   handler: (input: {
     params: Params;
     query: Query;
@@ -41,7 +42,7 @@ export function registerZodRoute<Query, Body, Response, Params = Record<string, 
         });
       } catch (error) {
         if (error instanceof ZodError) {
-          throw apiErrorFromZodError(error);
+          throw definition.validationErrorMapper?.(error) ?? apiErrorFromZodError(error);
         }
         throw error;
       }

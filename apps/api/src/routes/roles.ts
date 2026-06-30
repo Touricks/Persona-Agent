@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   confirmSpeakerBindingRequestSchema,
   createWorkspaceRoleRequestSchema,
+  maxWorkspaceRoleNoteLength,
   updateWorkspaceRoleRequestSchema,
   type ConfirmSpeakerBindingRequest,
   type ConfirmSpeakerBindingResponse,
@@ -14,9 +15,9 @@ import {
   type WorkspaceRoleListResponse,
   type WorkspaceRoleResponse
 } from "@persona-memory/contracts";
-import { ApiError } from "../errors";
+import { ApiError, apiErrorFromZodError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
-import type { RoleBindingService } from "../role-binding-service";
+import type { DeleteSourceResponse, RoleBindingService } from "../role-binding-service";
 import { registerZodRoute } from "../zod-route";
 
 const workspaceParamsSchema = z
@@ -60,6 +61,7 @@ export function registerRoleRoutes(
       responseDescription: "Created workspace role",
       paramsSchema: workspaceParamsSchema,
       bodySchema: createWorkspaceRoleRequestSchema,
+      validationErrorMapper: mapRoleValidationError,
       // Creates a workspace role and marks the HTTP response as created.
       handler: async ({ params, body, reply }) => {
         const response = await requireRoleBindingService(roleBindingService).createWorkspaceRole(params.workspaceId, body);
@@ -97,7 +99,8 @@ export function registerRoleRoutes(
       responseDescription: "Updated workspace role",
       paramsSchema: roleParamsSchema,
       bodySchema: updateWorkspaceRoleRequestSchema,
-      // Updates user-owned role fields and role profile class.
+      validationErrorMapper: mapRoleValidationError,
+      // Updates user-owned role display fields.
       handler: ({ params, body }) =>
         requireRoleBindingService(roleBindingService).updateWorkspaceRole(params.workspaceId, params.roleId, body)
     },
@@ -148,6 +151,7 @@ export function registerRoleRoutes(
       responseDescription: "Confirmed speaker binding",
       paramsSchema: sourceParamsSchema,
       bodySchema: confirmSpeakerBindingRequestSchema,
+      validationErrorMapper: mapSpeakerBindingValidationError,
       // Confirms a source speaker binding and marks the HTTP response as created.
       handler: async ({ params, body, reply }) => {
         const response = await requireRoleBindingService(roleBindingService).confirmSpeakerBinding(
@@ -161,6 +165,23 @@ export function registerRoleRoutes(
     },
     routes
   );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, DeleteSourceResponse, SourceParams>(
+    app,
+    {
+      method: "delete",
+      url: "/api/workspaces/:workspaceId/sources/:sourceDocumentId",
+      operationId: "deletePendingSource",
+      summary: "Delete a pending unbound source",
+      tags: ["roles", "sources"],
+      responseDescription: "Deleted pending source",
+      paramsSchema: sourceParamsSchema,
+      // Deletes only pending unbound sources while preserving processed source history.
+      handler: ({ params }) =>
+        requireRoleBindingService(roleBindingService).deletePendingSource(params.workspaceId, params.sourceDocumentId)
+    },
+    routes
+  );
 }
 
 // Resolves the configured role binding service or returns a typed readiness error.
@@ -170,4 +191,41 @@ function requireRoleBindingService(roleBindingService: RoleBindingService | unde
   }
 
   return roleBindingService;
+}
+
+// Maps role DTO validation failures that have product-level error codes.
+function mapRoleValidationError(error: z.ZodError): ApiError {
+  if (hasIssuePathSegment(error, "note")) {
+    return mappedValidationError(error, "ROLE_NOTE_TOO_LONG", `Role note must be at most ${maxWorkspaceRoleNoteLength} characters.`);
+  }
+
+  return apiErrorFromZodError(error);
+}
+
+// Maps speaker-binding DTO validation failures that have product-level error codes.
+function mapSpeakerBindingValidationError(error: z.ZodError): ApiError {
+  if (hasIssuePathSegment(error, "note")) {
+    return mappedValidationError(error, "ROLE_NOTE_TOO_LONG", `Role note must be at most ${maxWorkspaceRoleNoteLength} characters.`);
+  }
+  if (hasIssuePathSegment(error, "displayName")) {
+    return mappedValidationError(error, "BINDING_DISPLAY_NAME_REQUIRED", "create_new decisions require displayName.");
+  }
+  if (hasIssuePathSegment(error, "roleId")) {
+    return mappedValidationError(error, "BINDING_EXISTING_ROLE_REQUIRED", "bind_existing decisions require roleId.");
+  }
+  if (hasIssuePathSegment(error, "decision") || hasIssuePathSegment(error, "decisions")) {
+    return mappedValidationError(error, "BINDING_DECISION_INVALID", "Speaker binding request must use the five public decisions.");
+  }
+
+  return apiErrorFromZodError(error);
+}
+
+// Checks whether any Zod issue path contains a named field segment.
+function hasIssuePathSegment(error: z.ZodError, pathSegment: string): boolean {
+  return error.issues.some((issue) => issue.path.some((segment) => segment === pathSegment));
+}
+
+// Wraps a validation failure in a route-specific API code while preserving field issues.
+function mappedValidationError(error: z.ZodError, code: string, message: string): ApiError {
+  return new ApiError(400, code, message, apiErrorFromZodError(error).issues);
 }

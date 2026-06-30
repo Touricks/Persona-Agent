@@ -7,6 +7,7 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 - `drizzle.config.ts`: Drizzle Kit configuration for schema generation.
 - `migrations/0000_persona_memory_v10.sql`: initial PostgreSQL migration for PersonaMemory v10 product truth tables, comments, indexes, constraints, and foreign keys.
 - `migrations/0001_workspace_last_activity.sql`: idempotent migration that backfills and enforces `workspaces.last_activity_at`.
+- `migrations/0002_role_registry_binding_clarification.sql`: additive role-registry migration for `workspace_roles.note` and speaker-binding action compatibility.
 - `migrations/meta/_journal.json`: Drizzle migration journal metadata for SQL migrations.
 - `scripts/migrate.ts`: SQL migration runner for local/dev Postgres using `DATABASE_URL` or the repository Docker default.
 - `scripts/check.ts`: schema/migration parity check for the initial migration.
@@ -16,8 +17,8 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 - `src/workspace-repository.ts`: pg-backed repository for workspace catalog create/list/get/update/activity-touch/single-delete/bulk-delete behavior.
 - `src/source-import-repository.ts`: pg-backed repository for source document metadata, source speakers, canonical messages, and import quality reports.
 - `src/source-import-repository.test.ts`: isolated-schema repository integration tests for transactional source import row persistence.
-- `src/role-repository.ts`: pg-backed repository for workspace role creation/list/update, imported source binding summaries, and per-source speaker binding confirmation.
-- `src/role-repository.test.ts`: isolated-schema repository tests for role profile class updates, source binding summaries, and binding actions.
+- `src/role-repository.ts`: pg-backed repository for target/context workspace role creation/list/update, imported source binding summaries, full-source speaker binding confirmation, pending source deletion, and raw artifact pointer clearing.
+- `src/role-repository.test.ts`: isolated-schema repository tests for role note CRUD, target/context registry filtering, source binding summaries, five-decision binding actions, pending source deletion, and raw artifact pointer clearing.
 - `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, provider trace/step/toolcall recording, PersonaDocument version save transactions, restore head movement, and discard-after-merge source retention cleanup.
 - `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction trace behavior, changed version save, duplicate no-delta save, invalid-role rollback, restore without new commits, and retention cleanup without deleting PersonaDocuments.
 - `src/persona-chat-read-repository.ts`: pg-backed repository for Persona Chat profile read tools that list workspace roles and retrieve role, relationship, and topic string profile blocks.
@@ -38,8 +39,8 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 - `WorkspaceRepository` owns workspace catalog rows, activity ordering, last-activity touch, and single or bulk workspace deletion through the `workspaces` cascade root.
 - `SourceImportRepository` persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
 - Source import persistence validates workspace existence before insert and maps durable rows through the contracts package schemas.
-- `RoleRepository` manages `workspace_roles` and `speaker_role_bindings`, including imported source binding summaries, role class updates, and confirmed source-speaker binding actions.
-- Speaker binding updates the current confirmed row for a source speaker so the source has at most one confirmed binding.
+- `RoleRepository` manages `workspace_roles` and `speaker_role_bindings`, including target/context Role Registry rows with notes, imported source binding summaries, full-source speaker decisions, pending source deletion, and raw artifact pointer clearing.
+- Speaker binding requires exactly one decision for every source speaker, supports `bind_existing_target`, `create_new_target`, `bind_existing_context`, `create_new_context`, and `other`, and keeps `other` rows detached from `workspace_roles`.
 - `ProfileBuildRepository` validates source documents, confirmed speaker bindings, and role classes before creating queued build runs.
 - Profile build start writes `profile_build_runs`, initial `profile_build_steps`, and pending `queue_outbox` intent in one transaction.
 - Worker skeleton start marks runs `running` and upserts deterministic `profile_build_steps` plus `workflow_tool_calls` rows without writing provider traces or profile memory.

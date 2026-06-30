@@ -83,7 +83,7 @@ interface SpeakerBindingRow {
   sourceDocumentId: string;
   sourceSpeakerId: string;
   workspaceRoleId: string | null;
-  action: "bind_existing";
+  action: "bind_existing_target" | "bind_existing_context";
   status: "confirmed";
   confirmedByUser: boolean;
   updatedAt: Date;
@@ -486,10 +486,10 @@ async function insertChatTranscriptBindings(
   if (userSpeaker === undefined) {
     throw new AgentChatTranscriptImportRepositoryError("CHAT_TRANSCRIPT_EMPTY", "Agent chat transcript import requires a user speaker.");
   }
-  const bindings = [await insertConfirmedBinding(client, sourceDocument, userSpeaker.id, allowedOwnerRoleId)];
+  const bindings = [await insertConfirmedBinding(client, sourceDocument, userSpeaker.id, allowedOwnerRoleId, "bind_existing_target")];
   const personaAgentSpeaker = speakers.get("persona_agent");
   if (personaAgentSpeaker !== undefined) {
-    bindings.push(await insertConfirmedBinding(client, sourceDocument, personaAgentSpeaker.id, sessionTargetRoleId));
+    bindings.push(await insertConfirmedBinding(client, sourceDocument, personaAgentSpeaker.id, sessionTargetRoleId, "bind_existing_context"));
   }
 
   return bindings;
@@ -500,12 +500,13 @@ async function insertConfirmedBinding(
   client: PoolClient,
   sourceDocument: SourceDocument,
   sourceSpeakerId: string,
-  workspaceRoleId: string
+  workspaceRoleId: string,
+  action: "bind_existing_target" | "bind_existing_context"
 ): Promise<SpeakerRoleBinding> {
   const result = await client.query<SpeakerBindingRow>(
     `INSERT INTO speaker_role_bindings
        (id, workspace_id, source_document_id, source_speaker_id, workspace_role_id, action, status, confirmed_by_user)
-     VALUES ($1, $2, $3, $4, $5, 'bind_existing', 'confirmed', true)
+     VALUES ($1, $2, $3, $4, $5, $6, 'confirmed', true)
      RETURNING
        id,
        workspace_id AS "workspaceId",
@@ -516,7 +517,7 @@ async function insertConfirmedBinding(
        status,
        confirmed_by_user AS "confirmedByUser",
        updated_at AS "updatedAt"`,
-    [prefixedId("speaker_binding"), sourceDocument.workspaceId, sourceDocument.id, sourceSpeakerId, workspaceRoleId]
+    [prefixedId("speaker_binding"), sourceDocument.workspaceId, sourceDocument.id, sourceSpeakerId, workspaceRoleId, action]
   );
 
   return mapSpeakerBindingRow(requiredFirstRow(result.rows, "agent chat speaker binding insert"));

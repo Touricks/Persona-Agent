@@ -14,19 +14,32 @@ import {
   type WorkspaceRoleListResponse,
   type WorkspaceRoleResponse
 } from "@persona-memory/contracts";
-import { RoleRepository, RoleRepositoryError, type ConfirmSourceSpeakerBindingInput } from "@persona-memory/db";
+import { RoleRepository, RoleRepositoryError, type SourceRawArtifactReference } from "@persona-memory/db";
+import type { ArtifactStore } from "@persona-memory/object-store";
 import { ApiError } from "./errors";
+import type { WorkspaceService } from "./workspace-service";
 
 export interface RoleBindingServiceDependencies {
   roleRepository: RoleRepository;
+  artifactStore: ArtifactStore;
+  workspaceService: WorkspaceService;
+}
+
+export interface DeleteSourceResponse {
+  sourceDocumentId: string;
+  deletedAt: string;
 }
 
 export class RoleBindingService {
   private readonly roleRepository: RoleRepository;
+  private readonly artifactStore: ArtifactStore;
+  private readonly workspaceService: WorkspaceService;
 
-  // Creates the role binding service with repository dependencies.
+  // Creates the role binding service with repository and artifact dependencies.
   constructor(dependencies: RoleBindingServiceDependencies) {
     this.roleRepository = dependencies.roleRepository;
+    this.artifactStore = dependencies.artifactStore;
+    this.workspaceService = dependencies.workspaceService;
   }
 
   // Creates a workspace role from explicit user-confirmed role policy.
@@ -35,9 +48,10 @@ export class RoleBindingService {
       const role = await this.roleRepository.createWorkspaceRole({
         workspaceId,
         displayName: request.displayName,
-        aliases: request.aliases ?? [],
+        note: request.note ?? "",
         profileClass: request.profileClass
       });
+      await this.workspaceService.touchActivity(workspaceId);
 
       return workspaceRoleResponseSchema.parse({ role });
     } catch (error) {
@@ -67,18 +81,19 @@ export class RoleBindingService {
     }
   }
 
-  // Updates user-owned role fields and role profile class.
+  // Updates user-owned role display fields.
   async updateWorkspaceRole(
     workspaceId: string,
     roleId: string,
     request: UpdateWorkspaceRoleRequest
   ): Promise<WorkspaceRoleResponse> {
-    if (request.displayName === undefined && request.aliases === undefined && request.profileClass === undefined) {
-      throw new ApiError(400, "ROLE_UPDATE_EMPTY", "Role update must include at least one field.");
+    if (request.displayName === undefined && request.note === undefined) {
+      throw new ApiError(400, "ROLE_UPDATE_EMPTY", "Role update must include displayName or note.");
     }
 
     try {
       const role = await this.roleRepository.updateWorkspaceRole(buildUpdateWorkspaceRoleInput(workspaceId, roleId, request));
+      await this.workspaceService.touchActivity(workspaceId);
 
       return workspaceRoleResponseSchema.parse({ role });
     } catch (error) {
@@ -100,20 +115,71 @@ export class RoleBindingService {
     }
   }
 
-  // Confirms a source speaker binding action.
+  // Commits all source speaker binding decisions for one source.
   async confirmSpeakerBinding(
     workspaceId: string,
     sourceDocumentId: string,
     request: ConfirmSpeakerBindingRequest
   ): Promise<ConfirmSpeakerBindingResponse> {
     try {
-      const result = await this.roleRepository.confirmSourceSpeakerBinding(
-        buildConfirmSourceSpeakerBindingInput(workspaceId, sourceDocumentId, request)
-      );
+      const result = await this.roleRepository.commitSourceSpeakerBindings({
+        workspaceId,
+        sourceDocumentId,
+        decisions: request.decisions
+      });
+      await this.discardRawArtifactIfNeeded(result.rawArtifactToDiscard);
+      await this.workspaceService.touchActivity(workspaceId);
 
-      return confirmSpeakerBindingResponseSchema.parse(result);
+      return confirmSpeakerBindingResponseSchema.parse({
+        bindings: result.bindings,
+        workspaceRoles: result.workspaceRoles
+      });
     } catch (error) {
       throw mapRoleBindingServiceError(error);
+    }
+  }
+
+  // Deletes a pending unbound source after deleting its raw artifact.
+  async deletePendingSource(workspaceId: string, sourceDocumentId: string): Promise<DeleteSourceResponse> {
+    try {
+      const deletionTarget = await this.roleRepository.getPendingSourceDeletionTarget(workspaceId, sourceDocumentId);
+      await this.deleteRawArtifactIfPresent(deletionTarget.rawArtifact);
+      await this.roleRepository.deletePendingSource(workspaceId, sourceDocumentId);
+      await this.workspaceService.touchActivity(workspaceId);
+
+      return { sourceDocumentId, deletedAt: new Date().toISOString() };
+    } catch (error) {
+      throw mapRoleBindingServiceError(error);
+    }
+  }
+
+  // Deletes and clears a raw artifact reference produced by source import.
+  private async discardRawArtifactIfNeeded(rawArtifact: SourceRawArtifactReference | undefined): Promise<void> {
+    if (rawArtifact === undefined) {
+      return;
+    }
+
+    await this.deleteRawArtifactIfPresent(rawArtifact);
+    await this.roleRepository.clearSourceRawArtifactReference(rawArtifact.workspaceId, rawArtifact.sourceDocumentId);
+  }
+
+  // Deletes a raw artifact when the DB still has a storage reference.
+  private async deleteRawArtifactIfPresent(rawArtifact: SourceRawArtifactReference | undefined): Promise<void> {
+    if (rawArtifact === undefined) {
+      return;
+    }
+    if (rawArtifact.storageKey === undefined) {
+      if (rawArtifact.storageUri === undefined) {
+        return;
+      }
+      throw new ApiError(500, "SOURCE_RAW_DISCARD_FAILED", `Source '${rawArtifact.sourceDocumentId}' has no deletable storage key.`);
+    }
+
+    try {
+      await this.artifactStore.delete(rawArtifact.storageKey);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Raw source artifact deletion failed.";
+      throw new ApiError(500, "SOURCE_RAW_DISCARD_FAILED", message);
     }
   }
 }
@@ -129,38 +195,8 @@ function buildUpdateWorkspaceRoleInput(
   if (request.displayName !== undefined) {
     input.displayName = request.displayName;
   }
-  if (request.aliases !== undefined) {
-    input.aliases = request.aliases;
-  }
-  if (request.profileClass !== undefined) {
-    input.profileClass = request.profileClass;
-  }
-
-  return input;
-}
-
-// Builds an exact-optional repository binding input from a parsed API request.
-function buildConfirmSourceSpeakerBindingInput(
-  workspaceId: string,
-  sourceDocumentId: string,
-  request: ConfirmSpeakerBindingRequest
-): ConfirmSourceSpeakerBindingInput {
-  const input: ConfirmSourceSpeakerBindingInput = {
-    workspaceId,
-    sourceDocumentId,
-    sourceSpeakerId: request.sourceSpeakerId,
-    action: request.action
-  };
-
-  if (request.workspaceRoleId !== undefined) {
-    input.workspaceRoleId = request.workspaceRoleId;
-  }
-  if (request.newRole !== undefined) {
-    input.newRole = {
-      displayName: request.newRole.displayName,
-      aliases: request.newRole.aliases ?? [],
-      profileClass: request.newRole.profileClass
-    };
+  if (request.note !== undefined) {
+    input.note = request.note;
   }
 
   return input;
@@ -173,8 +209,18 @@ function mapRoleBindingServiceError(error: unknown): ApiError {
   }
 
   if (error instanceof RoleRepositoryError) {
-    if (error.code === "INVALID_BINDING_REQUEST") {
+    if (
+      error.code === "BINDING_DECISION_INVALID" ||
+      error.code === "BINDING_EXISTING_ROLE_REQUIRED" ||
+      error.code === "BINDING_ROLE_CLASS_MISMATCH" ||
+      error.code === "BINDING_DISPLAY_NAME_REQUIRED" ||
+      error.code === "INVALID_BINDING_REQUEST" ||
+      error.code === "ROLE_PROFILE_CLASS_NOT_ALLOWED"
+    ) {
       return new ApiError(400, error.code, error.message);
+    }
+    if (error.code === "SOURCE_ALREADY_PROCESSED" || error.code === "SOURCE_DELETE_NOT_ALLOWED") {
+      return new ApiError(409, error.code, error.message);
     }
 
     return new ApiError(404, error.code, error.message);

@@ -14,7 +14,7 @@ export interface WorkspaceShellRoute {
 
 export interface RoleShellItem {
   label: string;
-  profileClass: "target" | "context" | "other";
+  profileClass: "target" | "context";
   status: string;
   sourceCount: number;
 }
@@ -74,7 +74,7 @@ const workspaceRouteDescriptors: readonly ShellRouteDescriptor[] = [
     key: "roles",
     label: "Roles",
     pathSegment: "roles",
-    description: "Target, context, and other role policy",
+    description: "Target and context role registry",
     status: "waiting"
   },
   {
@@ -121,12 +121,6 @@ const roleItems: readonly RoleShellItem[] = [
     label: "Context roles",
     profileClass: "context",
     status: "No counterpart role loaded",
-    sourceCount: 0
-  },
-  {
-    label: "Other roles",
-    profileClass: "other",
-    status: "No excluded role loaded",
     sourceCount: 0
   }
 ];

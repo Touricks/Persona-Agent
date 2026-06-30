@@ -23,6 +23,7 @@ export const workspaceRoles = pgTable(
     id: text("id").primaryKey(),
     workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     displayName: text("display_name").notNull(),
+    note: text("note").notNull().default(""),
     aliases: jsonb("aliases").notNull().default(emptyArrayJson),
     profileClass: text("profile_class").notNull(),
     roleMetadata: jsonb("role_metadata").notNull().default(emptyObjectJson),

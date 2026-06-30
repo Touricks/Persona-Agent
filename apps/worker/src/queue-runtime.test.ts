@@ -469,42 +469,21 @@ async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["
   const targetRole = await roleRepository.createWorkspaceRole({
     workspaceId: "workspace_test",
     displayName: `Target ${suffix}`,
-    aliases: [],
     profileClass: "target"
   });
   const contextRole = await roleRepository.createWorkspaceRole({
     workspaceId: "workspace_test",
     displayName: `Context ${suffix}`,
-    aliases: [],
     profileClass: "context"
   });
-  const otherRole = await roleRepository.createWorkspaceRole({
-    workspaceId: "workspace_test",
-    displayName: `Other ${suffix}`,
-    aliases: [],
-    profileClass: "other"
-  });
-
-  await roleRepository.confirmSourceSpeakerBinding({
+  await roleRepository.commitSourceSpeakerBindings({
     workspaceId: "workspace_test",
     sourceDocumentId: source.sourceDocument.id,
-    sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`),
-    action: "bind_existing",
-    workspaceRoleId: targetRole.id
-  });
-  await roleRepository.confirmSourceSpeakerBinding({
-    workspaceId: "workspace_test",
-    sourceDocumentId: source.sourceDocument.id,
-    sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`),
-    action: "bind_existing",
-    workspaceRoleId: contextRole.id
-  });
-  await roleRepository.confirmSourceSpeakerBinding({
-    workspaceId: "workspace_test",
-    sourceDocumentId: source.sourceDocument.id,
-    sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`),
-    action: "bind_existing",
-    workspaceRoleId: otherRole.id
+    decisions: [
+      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`), decision: "bind_existing_target", roleId: targetRole.id },
+      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`), decision: "bind_existing_context", roleId: contextRole.id },
+      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`), decision: "other" }
+    ]
   });
 
   return profileBuildRepository.startProfileBuild({
@@ -512,7 +491,7 @@ async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["
     sourceDocumentIds: [source.sourceDocument.id],
     targetRoleIds: [targetRole.id],
     contextRoleIds: [contextRole.id],
-    otherRoleIds: [otherRole.id],
+    otherRoleIds: [],
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });

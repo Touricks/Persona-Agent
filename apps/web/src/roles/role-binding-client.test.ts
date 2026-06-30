@@ -24,7 +24,7 @@ test("loads source summaries roles and active source speakers", async () => {
     status: "ready",
     selectedSourceDocumentId: "source_web_test",
     sourceSpeakers: [{ sourceSpeakerLabel: "Alice" }],
-    bindings: [{ action: "bind_existing" }]
+    bindings: [{ action: "bind_existing_target" }]
   });
 });
 
@@ -38,17 +38,20 @@ test("confirms source speaker binding through POST", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(
     jsonResponse(
       {
-        binding: {
-          id: "binding_web_test",
-          workspaceId: "workspace_web_test",
-          sourceDocumentId: "source_web_test",
-          sourceSpeakerId: "speaker_alice",
-          workspaceRoleId: "role_alice",
-          action: "bind_existing",
-          status: "confirmed",
-          confirmedByUser: true,
-          updatedAt: "2026-06-30T08:10:00.000Z"
-        }
+        bindings: [
+          {
+            id: "binding_web_test",
+            workspaceId: "workspace_web_test",
+            sourceDocumentId: "source_web_test",
+            sourceSpeakerId: "speaker_alice",
+            workspaceRoleId: "role_alice",
+            action: "bind_existing_target",
+            status: "confirmed",
+            confirmedByUser: true,
+            updatedAt: "2026-06-30T08:10:00.000Z"
+          }
+        ],
+        workspaceRoles: []
       },
       201
     )
@@ -56,7 +59,7 @@ test("confirms source speaker binding through POST", async () => {
   const result = await confirmSpeakerBinding(
     "workspace_web_test",
     "source_web_test",
-    { sourceSpeakerId: "speaker_alice", action: "bind_existing", workspaceRoleId: "role_alice" },
+    { decisions: [{ sourceSpeakerId: "speaker_alice", decision: "bind_existing_target", roleId: "role_alice" }] },
     { apiBaseUrl: "http://api.test", fetcher }
   );
   const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
@@ -64,11 +67,9 @@ test("confirms source speaker binding through POST", async () => {
   expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_web_test/sources/source_web_test/speaker-bindings");
   expect(requestInit.method).toBe("POST");
   expect(JSON.parse(requestInit.body as string)).toEqual({
-    sourceSpeakerId: "speaker_alice",
-    action: "bind_existing",
-    workspaceRoleId: "role_alice"
+    decisions: [{ sourceSpeakerId: "speaker_alice", decision: "bind_existing_target", roleId: "role_alice" }]
   });
-  expect(result).toMatchObject({ binding: { action: "bind_existing", workspaceRoleId: "role_alice" } });
+  expect(result).toMatchObject({ bindings: [{ action: "bind_existing_target", workspaceRoleId: "role_alice" }] });
 });
 
 test("maps RoleBindingService dependency errors", async () => {
@@ -102,6 +103,8 @@ function sourceSummaryResponse(): SourceBindingSummaryListResponse {
         filename: "feishu_input.txt",
         parseStatus: "parsed",
         lifecycleStatus: "staged",
+        bindingStatus: "pending",
+        canDelete: false,
         speakerCount: 2,
         confirmedBindingCount: 1,
         canonicalMessageCount: 12,
@@ -119,6 +122,7 @@ function roleListResponse(): WorkspaceRoleListResponse {
         id: "role_alice",
         workspaceId: "workspace_web_test",
         displayName: "Alice",
+        note: "Alice note",
         aliases: ["Alice"],
         profileClass: "target",
         createdAt: "2026-06-30T08:00:00.000Z",
@@ -149,7 +153,7 @@ function sourceSpeakerListResponse(): SourceSpeakerListResponse {
         sourceDocumentId: "source_web_test",
         sourceSpeakerId: "speaker_alice",
         workspaceRoleId: "role_alice",
-        action: "bind_existing",
+        action: "bind_existing_target",
         status: "confirmed",
         confirmedByUser: true,
         updatedAt: "2026-06-30T08:10:00.000Z"

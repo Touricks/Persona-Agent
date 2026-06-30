@@ -68,7 +68,7 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - Shows loading, success metadata, Zod/API validation failures, `API_DEPENDENCY_MISSING`, import failures, and an empty result state.
 - On import success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and next links to workspace-scoped Roles with the imported `sourceDocumentId` query and read-only Trace.
 - Uses read-only shell selectors for route state so browser pages do not create product DTOs.
-- Replaces the workspace-scoped Roles shell with a data-backed Role Registry that lists imported sources, opens the selected source from `sourceDocumentId`, shows source speakers, and confirms `create_new`, `bind_existing`, `unknown`, or `ignore` binding actions without free text role creation.
+- Keeps the existing workspace-scoped Roles page compiling against the Phase 1 target/context role and five-decision speaker-binding DTOs while full bulk-binding, role editing, and source-history UX remain later frontend work.
 - Keeps profile/chat surfaces display-only until API-backed read models and runtime workflows are implemented in later slices.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
@@ -90,7 +90,7 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - Root `pnpm typecheck` and `pnpm lint` include this module.
 - Root `pnpm test` includes the import client and render tests.
 - The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.
-- The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, and `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` endpoints supply the workspace Role Registry and source speaker binding UI through same-origin proxy routes.
+- The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings`, and `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` endpoints supply the workspace Role Registry compatibility client through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/trace` endpoint supplies the workspace Trace Console page.
 - Future product UI slices will add source import, role binding, profile build, Persona Chat runtime, and deeper Trace Console detail pages on this shell.
 
@@ -110,4 +110,4 @@ Manual equivalent:
 3. Start the API with `npx -y pnpm@9.15.4 --filter @persona-memory/api dev`.
 4. Start web with `npx -y pnpm@9.15.4 dev:web`.
 5. Open `http://127.0.0.1:3000`, create or enter a workspace, open Import from the workspace sidebar, upload or paste a Feishu text transcript, and submit. Import uses the selected workspace id from `/workspaces/[workspaceId]/import`.
-6. Click `Go to Roles` from the import result, verify the imported source is selected, and bind each detected source speaker to a new role, existing role, `unknown`, or `ignore`.
+6. Click `Go to Roles` from the import result and verify the imported source is selected; complete source-level bulk binding remains a later frontend UX slice even though the Product API contract is in place.
