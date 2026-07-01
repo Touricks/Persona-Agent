@@ -18,6 +18,8 @@ test("role registry renders target and context people with editable fields", () 
 
   expect(html).toContain("Target people");
   expect(html).toContain("Context people");
+  expect(html).toContain("data-testid=\"role-class-chip-target\"");
+  expect(html).toContain("data-testid=\"role-class-chip-context\"");
   expect(html).toContain("Alice Persona");
   expect(html).toContain("Alice owns the persona profile");
   expect(html).toContain("Bob Context");
@@ -32,11 +34,15 @@ test("role registry splits pending sources from processed source history", () =>
   const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
   const split = splitSourcesByBindingStatus(readyState().sources);
 
-  expect(html).toContain("Pending sources");
+  expect(html).toContain("Pending source queue");
+  expect(html).toContain("data-testid=\"source-list-item-source_pending\"");
+  expect(html).toContain("data-testid=\"processed-source-card-source_processed\"");
   expect(html).toContain("pending_feishu.txt");
   expect(html).toContain("Delete pending source");
-  expect(html).toContain("Processed sources / Source history");
+  expect(html).toContain("Processed source history");
   expect(html).toContain("processed_feishu.txt");
+  expect(html).not.toContain(">source_pending<");
+  expect(html).not.toContain(">source_processed<");
   expect(split.pendingSources.map((source) => source.sourceDocumentId)).toEqual(["source_pending"]);
   expect(split.processedSources.map((source) => source.sourceDocumentId)).toEqual(["source_processed"]);
 });
@@ -53,6 +59,7 @@ test("processed source panel shows source history metadata without raw text", ()
   expect(html).toContain("Processed source history");
   expect(html).toContain("processed_feishu.txt");
   expect(html).toContain("Processed source metadata remains in history");
+  expect(html).toContain("Binding locked");
   expect(html).not.toContain("sample 1");
   expect(html).not.toContain("sample 2");
 });
@@ -60,6 +67,7 @@ test("processed source panel shows source history metadata without raw text", ()
 test("speaker panel renders five decisions and removes legacy action buttons", () => {
   const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
 
+  expect(html).toContain("data-testid=\"binding-decision-control-speaker_one\"");
   expect(html).toContain("Existing target");
   expect(html).toContain("New target");
   expect(html).toContain("Existing context");

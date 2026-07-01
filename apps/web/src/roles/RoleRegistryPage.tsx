@@ -486,7 +486,7 @@ function RoleClassCard({
             <Typography component="h3" variant="h3">
               {title}
             </Typography>
-            <Chip label={profileClass} size="small" />
+            <RoleClassChip profileClass={profileClass} />
           </Box>
           {roles.length === 0 ? (
             <Typography sx={{ color: "text.secondary" }}>No {profileClass} people</Typography>
@@ -503,6 +503,19 @@ function RoleClassCard({
   );
 }
 
+// Renders the target/context role-class marker used across the registry.
+export function RoleClassChip({ profileClass }: { profileClass: WorkspaceRole["profileClass"] }): ReactNode {
+  return (
+    <Chip
+      color={profileClass === "target" ? "primary" : "secondary"}
+      data-testid={`role-class-chip-${profileClass}`}
+      label={profileClass}
+      size="small"
+      sx={{ width: "fit-content" }}
+    />
+  );
+}
+
 // Renders one target or context role row with editable user-owned fields.
 function RoleListItem({ role, onStartRoleEdit }: { role: WorkspaceRole; onStartRoleEdit(role: WorkspaceRole): void }): ReactNode {
   return (
@@ -511,7 +524,7 @@ function RoleListItem({ role, onStartRoleEdit }: { role: WorkspaceRole; onStartR
         <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5} sx={{ minWidth: 0 }}>
             <Typography sx={{ fontWeight: 900, wordBreak: "break-word" }}>{role.displayName}</Typography>
-            <Chip label={role.profileClass} size="small" sx={{ width: "fit-content" }} />
+            <RoleClassChip profileClass={role.profileClass} />
           </Stack>
           <Button onClick={() => onStartRoleEdit(role)} size="small" startIcon={<EditOutlinedIcon />} variant="outlined">
             Edit
@@ -555,13 +568,13 @@ function SourceLists({
         <CardContent>
           <Stack spacing={1.5}>
             <Typography component="h3" variant="h3">
-              Pending sources
+              Pending source queue
             </Typography>
             {pendingSources.length === 0 ? (
               <Alert severity="info">No pending sources.</Alert>
             ) : (
               pendingSources.map((source) => (
-                <SourceSummaryCard
+                <SourceListItem
                   key={source.sourceDocumentId}
                   onRequestDeleteSource={onRequestDeleteSource}
                   onSelectSource={onSelectSource}
@@ -578,13 +591,13 @@ function SourceLists({
         <CardContent>
           <Stack spacing={1.5}>
             <Typography component="h3" variant="h3">
-              Processed sources / Source history
+              Processed source history
             </Typography>
             {processedSources.length === 0 ? (
               <Typography sx={{ color: "text.secondary" }}>No processed sources.</Typography>
             ) : (
               processedSources.map((source) => (
-                <SourceSummaryCard
+                <ProcessedSourceCard
                   key={source.sourceDocumentId}
                   onSelectSource={onSelectSource}
                   selected={source.sourceDocumentId === selectedSourceDocumentId}
@@ -599,8 +612,8 @@ function SourceLists({
   );
 }
 
-// Renders one imported source summary with binding progress and optional delete action.
-function SourceSummaryCard({
+// Renders one pending imported source summary with binding progress and optional delete action.
+export function SourceListItem({
   source,
   selected,
   onSelectSource,
@@ -614,13 +627,16 @@ function SourceSummaryCard({
   const progress = source.speakerCount === 0 ? 0 : (source.confirmedBindingCount / source.speakerCount) * 100;
 
   return (
-    <Box sx={{ border: 1, borderColor: selected ? "primary.main" : "divider", borderRadius: 1, p: 1.25 }}>
+    <Box
+      data-testid={`source-list-item-${source.sourceDocumentId}`}
+      sx={{ border: 1, borderColor: selected ? "primary.main" : "divider", borderRadius: 1, p: 1.25 }}
+    >
       <Stack spacing={1}>
         <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? source.sourceDocumentId}</Typography>
+            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? "Untitled source"}</Typography>
             <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
-              {source.sourceDocumentId}
+              Imported {source.createdAt}
             </Typography>
           </Stack>
           <Chip color={source.bindingStatus === "processed" ? "success" : "warning"} label={source.bindingStatus} size="small" />
@@ -647,6 +663,48 @@ function SourceSummaryCard({
             </Button>
           ) : null}
         </Box>
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders one processed source as immutable source history.
+export function ProcessedSourceCard({
+  source,
+  selected,
+  onSelectSource
+}: {
+  source: SourceBindingSummary;
+  selected: boolean;
+  onSelectSource(sourceDocumentId: string): void;
+}): ReactNode {
+  const progress = source.speakerCount === 0 ? 0 : (source.confirmedBindingCount / source.speakerCount) * 100;
+
+  return (
+    <Box
+      data-testid={`processed-source-card-${source.sourceDocumentId}`}
+      sx={{ border: 1, borderColor: selected ? "primary.main" : "divider", borderRadius: 1, p: 1.25 }}
+    >
+      <Stack spacing={1}>
+        <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
+          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? "Untitled source"}</Typography>
+            <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
+              Imported {source.createdAt}
+            </Typography>
+          </Stack>
+          <Chip color="success" label="processed" size="small" />
+        </Box>
+        <LinearProgress value={progress} variant="determinate" />
+        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          <Chip label={source.parseStatus} size="small" />
+          <Chip label={`${source.confirmedBindingCount}/${source.speakerCount} bound`} size="small" />
+          <Chip label={`${source.canonicalMessageCount} messages`} size="small" />
+          <Chip label="Binding locked" size="small" />
+        </Box>
+        <Button onClick={() => onSelectSource(source.sourceDocumentId)} size="small" variant={selected ? "contained" : "outlined"}>
+          View history
+        </Button>
       </Stack>
     </Box>
   );
@@ -698,9 +756,9 @@ function SpeakerBindingPanel({
             <Typography component="h3" variant="h3">
               Processed source history
             </Typography>
-            <Typography sx={{ color: "text.secondary" }}>{activeSource.filename ?? activeSource.sourceDocumentId}</Typography>
+            <Typography sx={{ color: "text.secondary" }}>{activeSource.filename ?? "Untitled source"}</Typography>
             <Chip color="success" label={`${activeSource.confirmedBindingCount}/${activeSource.speakerCount} speakers processed`} size="small" sx={{ width: "fit-content" }} />
-            <Alert severity="info">Processed source metadata remains in history. Binding is locked for this P0 view.</Alert>
+            <Alert severity="info">Processed source metadata remains in history. Binding locked for this P0 view.</Alert>
           </Stack>
         </CardContent>
       </Card>
@@ -732,7 +790,7 @@ function SpeakerBindingPanel({
           ) : (
             <Stack spacing={1.5}>
               {sourceSpeakers.map((sourceSpeaker) => (
-                <SourceSpeakerDecisionCard
+                <BindingDecisionControl
                   key={sourceSpeaker.id}
                   binding={findConfirmedBinding(bindings, sourceSpeaker.id)}
                   contextRoles={contextRoles}
@@ -760,7 +818,7 @@ function SpeakerBindingPanel({
 }
 
 // Renders one source speaker and its draft decision controls.
-function SourceSpeakerDecisionCard({
+export function BindingDecisionControl({
   sourceSpeaker,
   binding,
   decision,
@@ -778,7 +836,7 @@ function SourceSpeakerDecisionCard({
   const selectedKind = decision?.kind ?? "";
 
   return (
-    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.5 }}>
+    <Box data-testid={`binding-decision-control-${sourceSpeaker.id}`} sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.5 }}>
       <Stack spacing={1.5}>
         <Box sx={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5} sx={{ minWidth: 0 }}>

@@ -11,13 +11,11 @@ import {
   Card,
   CardContent,
   Chip,
-  FormControl,
   Grid,
-  InputLabel,
-  MenuItem,
-  Select,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography
 } from "@mui/material";
 import Link from "next/link";
@@ -48,10 +46,14 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
   const selectedFormat = sourceFormatOptions.find((option) => option.value === form.sourceFormat) ?? sourceFormatOptions[0];
 
   // Updates the selected parser format.
-  function handleSourceFormatChange(event: { target: { value: string } }): void {
+  function handleSourceFormatChange(nextValue: string | null): void {
+    if (nextValue === null) {
+      return;
+    }
+
     setForm((current) => ({
       ...current,
-      sourceFormat: event.target.value === "canonical_jsonl" ? "canonical_jsonl" : "feishu_text"
+      sourceFormat: nextValue === "canonical_jsonl" ? "canonical_jsonl" : "feishu_text"
     }));
   }
 
@@ -103,43 +105,49 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
             </Typography>
           </Box>
           <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Add Feishu transcript text or canonical JSONL as a durable source for workspace {workspaceId}.
+            Add Feishu transcript text or canonical JSONL as a durable source, then bind speakers from the generated read model.
           </Typography>
         </Stack>
 
         <Grid container spacing={2.5}>
           <Grid size={{ xs: 12, lg: 7 }}>
-            <Card>
+            <Card data-testid="import-source-intake">
               <CardContent>
                 <Box component="form" onSubmit={handleSubmit}>
                   <Stack spacing={2.25}>
                     <Stack spacing={1.5}>
                       <Typography component="h3" variant="h3">
-                        Source
+                        Source Intake
                       </Typography>
+                      <Typography sx={{ color: "text.secondary" }}>
+                        Raw transcript text is accepted only here as the source input. Parsed source state is persisted by the Product API.
+                      </Typography>
+                      <Stack spacing={1}>
+                        <Typography component="p" sx={{ fontWeight: 800 }}>
+                          Parser contract
+                        </Typography>
+                        <ToggleButtonGroup
+                          aria-label="Source parser format"
+                          color="primary"
+                          exclusive
+                          fullWidth
+                          onChange={(_event, nextValue: string | null) => handleSourceFormatChange(nextValue)}
+                          size="small"
+                          value={form.sourceFormat}
+                        >
+                          {sourceFormatOptions.map((option) => (
+                            <ToggleButton aria-label={option.label} key={option.value} value={option.value}>
+                              {option.label}
+                            </ToggleButton>
+                          ))}
+                        </ToggleButtonGroup>
+                        <Typography sx={{ color: "text.secondary" }}>{selectedFormat?.helperText}</Typography>
+                      </Stack>
                       <Grid container spacing={1.5}>
-                        <Grid size={{ xs: 12, sm: 5 }}>
-                          <FormControl fullWidth size="small">
-                            <InputLabel id="source-format-label">Source format</InputLabel>
-                            <Select
-                              label="Source format"
-                              labelId="source-format-label"
-                              onChange={handleSourceFormatChange}
-                              value={form.sourceFormat}
-                            >
-                              {sourceFormatOptions.map((option) => (
-                                <MenuItem key={option.value} value={option.value}>
-                                  {option.label}
-                                </MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        </Grid>
                         <Grid size={{ xs: 12, sm: 7 }}>
                           <TextField fullWidth label="Filename" onChange={handleFilenameChange} size="small" value={form.filename} />
                         </Grid>
                       </Grid>
-                      <Typography sx={{ color: "text.secondary" }}>{selectedFormat?.helperText}</Typography>
                       <Stack
                         data-testid="import-action-row"
                         direction={{ xs: "column", sm: "row" }}
@@ -170,7 +178,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                       </Stack>
                       <TextField
                         fullWidth
-                        label="Paste raw text"
+                        label="Paste transcript text"
                         minRows={10}
                         multiline
                         onChange={handleRawTextChange}
@@ -200,11 +208,11 @@ interface ImportResultPanelProps {
 export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode {
   if (result === undefined) {
     return (
-      <Card>
+      <Card data-testid="import-result-panel">
         <CardContent>
           <Stack spacing={1.2}>
             <Typography component="h3" variant="h3">
-              Import result
+              Result & next steps
             </Typography>
             <Typography sx={{ color: "text.secondary" }}>No source imported in this browser session.</Typography>
           </Stack>
@@ -221,11 +229,12 @@ export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode
   const importQuality = result.importResponse.importQuality.report;
   const speakerLabel =
     result.importResponse.speakerCount > 0
-      ? `${result.importResponse.speakerCount} source speakers`
+      ? `${result.importResponse.speakerCount} speakers detected`
       : "speaker detection unavailable";
+  const qualityWarnings = importQuality.warnings;
 
   return (
-    <Card>
+    <Card data-testid="import-result-panel">
       <CardContent>
         <Stack spacing={1.5}>
           <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
@@ -234,12 +243,26 @@ export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode
             </Typography>
             <Chip color={sourceDocument.parseStatus === "warning" ? "warning" : "success"} label={sourceDocument.parseStatus} size="small" />
           </Box>
-          <ResultRow label="sourceDocumentId" value={sourceDocument.id} />
-          <ResultRow label="filename" value={sourceDocument.filename ?? "filename unavailable"} />
-          <ResultRow label="workspaceId" value={result.workspaceId} />
-          <ResultRow label="messages" value={`${result.importResponse.canonicalMessageCount} canonical messages`} />
-          <ResultRow label="speakers" value={speakerLabel} />
-          <ResultRow label="quality" value={`${importQuality.status}, ${importQuality.warnings.length} warnings`} />
+          <ResultRow label="Filename" value={sourceDocument.filename ?? "filename unavailable"} />
+          <ResultRow label="Source status" value={sourceDocument.lifecycleStatus} />
+          <ResultRow label="Parse status" value={sourceDocument.parseStatus} />
+          <ResultRow label="Messages" value={`${result.importResponse.canonicalMessageCount} canonical messages`} />
+          <ResultRow label="Speakers" value={speakerLabel} />
+          <ResultRow label="Quality" value={`${importQuality.status}, ${qualityWarnings.length} warnings`} />
+          {qualityWarnings.length === 0 ? null : (
+            <Alert severity="warning">
+              <Typography component="p" sx={{ fontWeight: 800 }}>
+                Quality warnings
+              </Typography>
+              <Box component="ul" sx={{ mb: 0, mt: 0.75, pl: 2.5 }}>
+                {qualityWarnings.map((warning) => (
+                  <Typography component="li" key={warning}>
+                    {warning}
+                  </Typography>
+                ))}
+              </Box>
+            </Alert>
+          )}
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
             <Button
               LinkComponent={Link}

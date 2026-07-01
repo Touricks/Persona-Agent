@@ -1,6 +1,6 @@
 # apps/web
 
-Status: UI Migration Phase 1 AppShell, Workbench, and Workspace Home.
+Status: UI Migration Phase 2 Import and Roles / Speaker Binding.
 
 ## Code Files
 
@@ -53,8 +53,8 @@ Status: UI Migration Phase 1 AppShell, Workbench, and Workspace Home.
 - `src/chat/persona-chat-client.ts`: contract-backed Persona Chat API client for session list/detail/start, workspace role owner selection, message list/send, response status, and explicit transcript import.
 - `src/chat/persona-chat-client.test.ts`: Vitest coverage for Persona Chat route path construction, session/detail/message/status/import request parsing, payloads, and error envelopes.
 - `src/chat/persona-chat-import-proxy.test.ts`: Vitest coverage for the same-origin transcript import proxy route.
-- `src/import/ImportConversationPage.tsx`: client-rendered MUI Import workflow for a route-param workspace with upload, paste, loading, success, validation, dependency, and failure states.
-- `src/import/ImportConversationPage.test.tsx`: server-rendered React tests for Workbench Landing, workspace detail, scoped Import, root blocker pages, result links, dependency errors, and Trace non-import surface.
+- `src/import/ImportConversationPage.tsx`: client-rendered MUI Import workflow for a route-param workspace with Observatory source intake, segmented parser selection, upload/paste input, loading, success, validation, dependency, quality warning, and failure states.
+- `src/import/ImportConversationPage.test.tsx`: server-rendered React tests for Workbench Landing, workspace detail, scoped Import, root blocker pages, target-state source intake/result panels, result links, quality warnings, dependency errors, and Trace non-import surface.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
@@ -70,8 +70,8 @@ Status: UI Migration Phase 1 AppShell, Workbench, and Workspace Home.
 - `src/profile/profile-build-trace-proxy.test.ts`: Vitest coverage for the Next trace detail proxy, Fastify route reuse, response preservation, and missing-run error pass-through.
 - `src/profile/profile-preview-client.ts`: contract-backed Profile Preview API client and target/commit query path builder.
 - `src/profile/profile-preview-client.test.ts`: Vitest coverage for Profile Preview API path construction, response parsing, and error envelope mapping.
-- `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for target/context people, role display-field editing, pending and processed source lists, pending source deletion, and full-source speaker binding decisions.
-- `src/roles/RoleRegistryPage.test.tsx`: server-rendered React and helper tests for target/context registry rendering, source history split, five-decision speaker binding, and legacy action removal.
+- `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for target/context people, role display-field editing, pending source queue, processed source history, pending source deletion, and full-source speaker binding decisions using shared role-class, source-card, processed-source, and decision-control primitives.
+- `src/roles/RoleRegistryPage.test.tsx`: server-rendered React and helper tests for target/context registry rendering, shared primitive markers, source history split, processed-source lock state, five-decision speaker binding, and legacy action removal.
 - `src/roles/role-binding-client.ts`: contract-backed Role Registry API client for source summaries, roles, role updates, source speakers, binding confirmation, and pending source deletion.
 - `src/roles/role-binding-client.test.ts`: Vitest coverage for Role Registry API requests, pending source selection fallback, role updates, pending source deletion, binding submission, and API dependency errors.
 - `scripts/check-hydration.ts`: Playwright browser check that loads `/`, fails on React hydration mismatch console/page errors, and verifies Emotion style tags are not inserted into `body`.
@@ -110,14 +110,14 @@ Status: UI Migration Phase 1 AppShell, Workbench, and Workspace Home.
 - Root-level `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are blockers that send users back to the Workbench instead of acting as workspace product surfaces.
 - Keeps Import workspace-scoped under `/workspaces/[workspaceId]/import`; it never creates a workspace during import.
 - Supports Feishu text and canonical JSONL using the current `sourceFormat` enum values: `feishu_text` and `canonical_jsonl`.
-- Keeps Import upload and submit actions above the raw text editor so long pasted or uploaded documents do not push submission controls below the fold.
+- Keeps Import as a workspace-scoped source intake screen with segmented parser selection, upload, submit actions, and the transcript text editor in the same Product API-backed form.
 - Submits source import payloads to `POST /api/workspaces/:workspaceId/sources` through same-origin Next proxy routes, which forward to the Fastify Product API.
-- Shows loading, success metadata, Zod/API validation failures, `API_DEPENDENCY_MISSING`, import failures, and an empty result state.
-- On import success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and next links to workspace-scoped Roles with the imported `sourceDocumentId` query and read-only Trace.
+- Shows loading, success metadata, parser quality warnings, Zod/API validation failures, `API_DEPENDENCY_MISSING`, import failures, and an empty result state.
+- On import success, shows filename, source status, parse status, message count, source speaker count, quality summary, and next links to workspace-scoped Roles with the imported `sourceDocumentId` query and read-only Trace without rendering raw id labels as result metadata.
 - Uses read-only shell selectors for route state and Product API Workspace Home summaries so browser pages do not create product DTOs.
 - Lists workspace Role Registry people as target and context roles only, including displayName, note, createdAt, and updatedAt.
 - Updates target/context role displayName and note through `PATCH /api/workspaces/:workspaceId/roles/:roleId`.
-- Splits imported sources into Pending sources and Processed sources / Source history, with processed history showing metadata only.
+- Splits imported sources into Pending source queue and Processed source history, with processed history showing metadata only and explicit binding-locked state.
 - Deletes pending unbound sources through `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` after confirmation.
 - Requires every active source speaker to have exactly one valid draft decision before enabling one source-level `Commit bindings` action.
 - Supports the five public binding decisions: existing target, new target, existing context, new context, and other.

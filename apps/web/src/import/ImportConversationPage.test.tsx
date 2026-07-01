@@ -80,15 +80,19 @@ test("bulk delete confirmation dialog shows selected count names and warning", (
   expect(html).toContain("workspace-scoped product data");
 });
 
-test("import page renders file upload and raw text form controls", () => {
+test("import page renders Observatory source intake and result panels", () => {
   const html = renderToStaticMarkup(<ImportConversationPage workspaceId="workspace_web_test" />);
 
   expect(html).toContain("Import Conversation");
+  expect(html).toContain("data-testid=\"import-source-intake\"");
+  expect(html).toContain("data-testid=\"import-result-panel\"");
+  expect(html).toContain("Feishu text");
+  expect(html).toContain("Canonical JSONL");
   expect(html).toContain("Upload file");
   expect(html).toContain("Import source");
   expect(html).toContain("import-action-row");
-  expect(html).toContain("Paste raw text");
-  expect(html).toContain("Source format");
+  expect(html).toContain("Paste transcript text");
+  expect(html).not.toContain("durable source for workspace workspace_web_test");
 });
 
 test("root-level import page blocks import without workspace id", () => {
@@ -120,11 +124,28 @@ test("import result panel renders successful import metadata and next actions", 
   const html = renderToStaticMarkup(<ImportResultPanel result={successResult()} />);
 
   expect(html).toContain("Import complete");
-  expect(html).toContain("source_web_test");
   expect(html).toContain("feishu_input.txt");
   expect(html).toContain("12 canonical messages");
+  expect(html).toContain("2 speakers detected");
+  expect(html).toContain("Parse status");
   expect(html).toContain("Go to Roles");
   expect(html).toContain("/workspaces/workspace_web_test/roles?sourceDocumentId=source_web_test");
+  expect(html).not.toContain("workspaceId");
+  expect(html).not.toContain(">sourceDocumentId<");
+});
+
+test("import result panel renders parser quality warnings", () => {
+  const result = successResult();
+  if (result.status !== "success") {
+    throw new Error("Expected success import fixture.");
+  }
+
+  result.importResponse.importQuality.report.warnings = ["Timestamp timezone missing", "One speaker label was normalized"];
+  const html = renderToStaticMarkup(<ImportResultPanel result={result} />);
+
+  expect(html).toContain("Quality warnings");
+  expect(html).toContain("Timestamp timezone missing");
+  expect(html).toContain("One speaker label was normalized");
 });
 
 test("import result panel renders dependency errors clearly", () => {
