@@ -222,6 +222,7 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
     workflowToolCalls: [],
     providerTraces: [],
     candidateDetail: emptyCandidateDetail(),
+    mergeSummary: {},
     versionCommits: [],
     headMovements: [],
     issues: [],

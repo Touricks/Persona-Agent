@@ -475,6 +475,7 @@ function expectCanonicalDtoSchemasToParse(): void {
       summaries: [],
       candidatesByTargetRole: []
     },
+    mergeSummary: {},
     versionCommits: [],
     headMovements: [],
     issues: [],
@@ -1044,6 +1045,7 @@ function expectCanonicalDtoSchemasToParse(): void {
           }
         ]
       },
+      mergeSummary: {},
       versionCommits: [],
       headMovements: [],
       issues: []

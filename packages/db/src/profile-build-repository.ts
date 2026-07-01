@@ -154,6 +154,61 @@ export interface MarkProfileBuildMergePendingResult {
   workflowToolCall: WorkflowToolCall;
 }
 
+export interface GetProfileMergeInputInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  targetRoleId: string;
+}
+
+export interface ProfileMergeTargetInput {
+  acceptedObservations: ProfileCandidateObservationView[];
+  previousDocument?: PersonaDocument;
+  rejectedObservationCount: number;
+  run: ProfileBuildRun;
+  targetRoleId: string;
+  totalObservationCount: number;
+}
+
+export interface MarkProfileBuildMergeSucceededInput {
+  changedSections: ProfileSection[];
+  documentCandidateHash?: string;
+  mergeSummary: Record<string, unknown>;
+  profileBuildRunId: string;
+  targetRoleId: string;
+  verifiedObservationCount: number;
+  warnings: string[];
+  workspaceId: string;
+}
+
+export interface MarkProfileBuildMergeSucceededResult {
+  step: ProfileBuildStep;
+  workflowToolCall: WorkflowToolCall;
+}
+
+export interface CompleteProfileBuildNoDeltaInput {
+  profileBuildRunId: string;
+  reason: string;
+  resultSummary: Record<string, unknown>;
+  targetRoleId: string;
+  workspaceId: string;
+}
+
+export interface CompleteProfileBuildNoDeltaResult {
+  run: ProfileBuildRun;
+}
+
+export interface FinalizeProfileBuildTraceInput {
+  profileBuildRunId: string;
+  summary: Record<string, unknown>;
+  workspaceId: string;
+}
+
+export interface FinalizeProfileBuildTraceResult {
+  run: ProfileBuildRun;
+  step: ProfileBuildStep;
+  workflowToolCall: WorkflowToolCall;
+}
+
 interface Queryable {
   query<Row extends QueryResultRow>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>;
 }
@@ -488,6 +543,50 @@ export class ProfileBuildRepository {
     }
   }
 
+  // Reads one profile build run for worker orchestration without mutating state.
+  async getProfileBuildRun(input: MarkProfileBuildStartedInput): Promise<ProfileBuildRun> {
+    const client = await this.pool.connect();
+    try {
+      return await getProfileBuildRun(client, input);
+    } finally {
+      client.release();
+    }
+  }
+
+  // Reads verified observations and the previous active document for deterministic merge.
+  async getProfileMergeInput(input: GetProfileMergeInputInput): Promise<ProfileMergeTargetInput> {
+    const client = await this.pool.connect();
+    try {
+      const run = await getProfileBuildRun(client, input);
+      if (!run.targetRoleIds.includes(input.targetRoleId)) {
+        throw new ProfileBuildRepositoryError("ROLE_CLASS_MISMATCH", `Role '${input.targetRoleId}' is not selected as a build target.`);
+      }
+      await assertRoleClass(client, input.workspaceId, [input.targetRoleId], "target");
+      const candidateDetail = await listProfileBuildCandidateDetail(client, input.workspaceId, input.profileBuildRunId);
+      const targetObservations = candidateDetail.candidatesByTargetRole
+        .find((group) => group.targetRoleId === input.targetRoleId)
+        ?.sections.flatMap((section) => section.observations) ?? [];
+      const acceptedObservations = targetObservations.filter((observation) => observation.verification.validationStatus === "accepted");
+      const rejectedObservationCount = targetObservations.filter((observation) => observation.verification.validationStatus === "rejected").length;
+      const head = await getPersonaHead(client, input.workspaceId, input.targetRoleId);
+      const previousDocument =
+        head?.activeCommitId === undefined
+          ? undefined
+          : await getPersonaDocumentByCommit(client, input.workspaceId, input.targetRoleId, head.activeCommitId);
+
+      return {
+        run,
+        targetRoleId: input.targetRoleId,
+        acceptedObservations,
+        rejectedObservationCount,
+        totalObservationCount: targetObservations.length,
+        ...(previousDocument === undefined ? {} : { previousDocument })
+      };
+    } finally {
+      client.release();
+    }
+  }
+
   // Marks merge as pending for a later phase without writing PersonaDocument state.
   async markProfileBuildMergePending(input: MarkProfileBuildMergePendingInput): Promise<MarkProfileBuildMergePendingResult> {
     const client = await this.pool.connect();
@@ -527,6 +626,103 @@ export class ProfileBuildRepository {
     }
   }
 
+  // Marks deterministic merge as succeeded without moving the Persona head.
+  async markProfileBuildMergeSucceeded(input: MarkProfileBuildMergeSucceededInput): Promise<MarkProfileBuildMergeSucceededResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      await assertRoleClass(client, input.workspaceId, [input.targetRoleId], "target");
+      const outputSummary = {
+        targetRoleId: input.targetRoleId,
+        verifiedObservationCount: input.verifiedObservationCount,
+        changedSections: input.changedSections,
+        warningCount: input.warnings.length,
+        mergeSummary: input.mergeSummary,
+        ...(input.documentCandidateHash === undefined ? {} : { documentCandidateHash: input.documentCandidateHash })
+      };
+      const step = await upsertProfileBuildStep(client, {
+        id: deterministicStepId(run.id, "merge_profile_patch"),
+        run,
+        stepName: "merge_profile_patch",
+        status: "succeeded",
+        inputRef: { profileBuildRunId: run.id, targetRoleId: input.targetRoleId },
+        outputSummary,
+        markFinished: true
+      });
+      const workflowToolCall = await upsertWorkflowToolCall(client, run, {
+        toolName: "merge_profile_patch",
+        toolKind: "merge",
+        status: "succeeded",
+        outputSummary
+      });
+      await client.query("COMMIT");
+
+      return { step, workflowToolCall };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Completes a build run without creating a PersonaVersionCommit when merge has no valid delta.
+  async completeProfileBuildNoDelta(input: CompleteProfileBuildNoDeltaInput): Promise<CompleteProfileBuildNoDeltaResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      const updatedRun = await updateProfileBuildRunFinalStatus(client, run, "completed_no_delta", input.resultSummary);
+      await upsertVersionSaveTrace(client, updatedRun, "skipped", {
+        ...input.resultSummary,
+        targetRoleId: input.targetRoleId,
+        reason: input.reason
+      });
+      await client.query("COMMIT");
+
+      return { run: updatedRun };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Finalizes the Profile Build trace summary after merge/version/retention state is durable.
+  async finalizeProfileBuildTrace(input: FinalizeProfileBuildTraceInput): Promise<FinalizeProfileBuildTraceResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      const updatedRun = await updateProfileBuildRunResultSummary(client, run, input.summary);
+      const step = await upsertProfileBuildStep(client, {
+        id: deterministicStepId(updatedRun.id, "write_trace"),
+        run: updatedRun,
+        stepName: "write_trace",
+        status: "succeeded",
+        inputRef: { profileBuildRunId: updatedRun.id },
+        outputSummary: input.summary,
+        markFinished: true
+      });
+      const workflowToolCall = await upsertWorkflowToolCall(client, updatedRun, {
+        toolName: "write_trace",
+        toolKind: "trace",
+        status: "succeeded",
+        outputSummary: input.summary
+      });
+      await client.query("COMMIT");
+
+      return { run: updatedRun, step, workflowToolCall };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   // Saves a merged PersonaDocument version and moves the active head transactionally.
   async savePersonaVersion(input: SavePersonaVersionRequest): Promise<SavePersonaVersionResult> {
     const client = await this.pool.connect();
@@ -544,6 +740,7 @@ export class ProfileBuildRepository {
           reason: "duplicate_document_hash"
         });
         await upsertVersionSaveTrace(client, updatedRun, "skipped", {
+          ...input.profileChangeSummary,
           targetRoleId: input.targetRoleId,
           documentHash,
           reason: "duplicate_document_hash"
@@ -572,6 +769,7 @@ export class ProfileBuildRepository {
         documentHash
       });
       await upsertVersionSaveTrace(client, updatedRun, "succeeded", {
+        ...input.profileChangeSummary,
         targetRoleId: input.targetRoleId,
         commitId: commit.id,
         documentHash
@@ -2014,6 +2212,38 @@ async function updateProfileBuildRunFinalStatus(
   return mapProfileBuildRunRow(requiredFirstRow(result.rows, "profile build run final status update"));
 }
 
+// Updates the run summary without changing its final status.
+async function updateProfileBuildRunResultSummary(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  resultSummary: Record<string, unknown>
+): Promise<ProfileBuildRun> {
+  const result = await client.query<ProfileBuildRunRow>(
+    `UPDATE profile_build_runs
+        SET result_summary = $1::jsonb,
+            updated_at = now()
+      WHERE workspace_id = $2 AND id = $3
+      RETURNING
+        id,
+        workspace_id AS "workspaceId",
+        source_document_ids AS "sourceDocumentIds",
+        target_role_ids AS "targetRoleIds",
+        context_role_ids AS "contextRoleIds",
+        other_role_ids AS "otherRoleIds",
+        status,
+        policy_version AS "policyVersion",
+        prompt_version AS "promptVersion",
+        model_ref AS "modelRef",
+        result_summary AS "resultSummary",
+        warnings,
+        created_at AS "createdAt",
+        updated_at AS "updatedAt"`,
+    [JSON.stringify(resultSummary), run.workspaceId, run.id]
+  );
+
+  return mapProfileBuildRunRow(requiredFirstRow(result.rows, "profile build run summary update"));
+}
+
 // Upserts save-version step and toolcall summaries for Trace Console.
 async function upsertVersionSaveTrace(
   client: PoolClient,
@@ -2134,6 +2364,7 @@ async function upsertWorkflowToolCallSkeleton(client: PoolClient, run: ProfileBu
     { toolName: "verify_candidate_signals", toolKind: "trace", status: "queued", outputSummary: {} },
     { toolName: "merge_profile_patch", toolKind: "merge", status: "queued", outputSummary: {} },
     { toolName: "save_persona_version", toolKind: "version_save", status: "queued", outputSummary: {} },
+    { toolName: "retention_cleanup", toolKind: "trace", status: "queued", outputSummary: {} },
     { toolName: "write_trace", toolKind: "trace", status: "queued", outputSummary: {} }
   ];
   const rows: WorkflowToolCall[] = [];

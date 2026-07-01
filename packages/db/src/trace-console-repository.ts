@@ -282,13 +282,14 @@ export class TraceConsoleRepository {
       this.listWorkflowToolCalls(input.workspaceId, input.profileBuildRunId),
       this.listProviderTraces(input.workspaceId, input.profileBuildRunId),
       this.getProfileBuildCandidateDetail(input.workspaceId, input.profileBuildRunId),
-      this.listVersionCommits(input.workspaceId, run.targetRoleIds),
-      this.listHeadMovements(input.workspaceId, run.targetRoleIds),
+      this.listVersionCommits(input.workspaceId, input.profileBuildRunId, run.targetRoleIds),
+      this.listHeadMovements(input.workspaceId, input.profileBuildRunId, run.targetRoleIds),
       this.listTraceIssuesForScopes(input.workspaceId, ["profile_build", "merge", "version"], [
         input.profileBuildRunId,
         ...run.targetRoleIds
       ])
     ]);
+    const retentionResult = extractRetentionResult(run, steps);
 
     return traceConsoleProfileBuildDetailResponseSchema.parse({
       run,
@@ -296,8 +297,10 @@ export class TraceConsoleRepository {
       workflowToolCalls,
       providerTraces,
       candidateDetail,
+      mergeSummary: extractMergeSummary(steps),
       versionCommits,
       headMovements,
+      ...(retentionResult === undefined ? {} : { retentionResult }),
       issues
     });
   }
@@ -676,7 +679,7 @@ export class TraceConsoleRepository {
   }
 
   // Lists version commits for target roles in one profile build run.
-  private async listVersionCommits(workspaceId: string, targetRoleIds: string[]): Promise<PersonaVersionCommit[]> {
+  private async listVersionCommits(workspaceId: string, profileBuildRunId: string, targetRoleIds: string[]): Promise<PersonaVersionCommit[]> {
     if (targetRoleIds.length === 0) {
       return [];
     }
@@ -692,33 +695,41 @@ export class TraceConsoleRepository {
          profile_document_hash AS "profileDocumentHash",
          created_at AS "createdAt"
        FROM persona_version_commits
-       WHERE workspace_id = $1 AND target_role_id = ANY($2::text[])
+       WHERE workspace_id = $1
+         AND target_role_id = ANY($2::text[])
+         AND profile_change_summary->>'profileBuildRunId' = $3
        ORDER BY created_at DESC`,
-      [workspaceId, targetRoleIds]
+      [workspaceId, targetRoleIds, profileBuildRunId]
     );
 
     return result.rows.map(mapPersonaVersionCommitRow);
   }
 
   // Lists head movement audits for target roles in one profile build run.
-  private async listHeadMovements(workspaceId: string, targetRoleIds: string[]): Promise<HeadMovementAudit[]> {
+  private async listHeadMovements(workspaceId: string, profileBuildRunId: string, targetRoleIds: string[]): Promise<HeadMovementAudit[]> {
     if (targetRoleIds.length === 0) {
       return [];
     }
     const result = await this.pool.query<HeadMovementAuditRow>(
       `SELECT
-         id,
-         workspace_id AS "workspaceId",
-         target_role_id AS "targetRoleId",
-         from_commit_id AS "fromCommitId",
-         to_commit_id AS "toCommitId",
-         reason,
-         requested_by AS "requestedBy",
-         created_at AS "createdAt"
-       FROM persona_head_move_audits
-       WHERE workspace_id = $1 AND target_role_id = ANY($2::text[])
-       ORDER BY created_at DESC`,
-      [workspaceId, targetRoleIds]
+         phma.id,
+         phma.workspace_id AS "workspaceId",
+         phma.target_role_id AS "targetRoleId",
+         phma.from_commit_id AS "fromCommitId",
+         phma.to_commit_id AS "toCommitId",
+         phma.reason,
+         phma.requested_by AS "requestedBy",
+         phma.created_at AS "createdAt"
+       FROM persona_head_move_audits phma
+       JOIN persona_version_commits pvc
+         ON pvc.workspace_id = phma.workspace_id
+        AND pvc.target_role_id = phma.target_role_id
+        AND pvc.id = phma.to_commit_id
+       WHERE phma.workspace_id = $1
+         AND phma.target_role_id = ANY($2::text[])
+         AND pvc.profile_change_summary->>'profileBuildRunId' = $3
+       ORDER BY phma.created_at DESC`,
+      [workspaceId, targetRoleIds, profileBuildRunId]
     );
 
     return result.rows.map(mapHeadMovementAuditRow);
@@ -847,6 +858,38 @@ export class TraceConsoleRepository {
 
     return result.rows.map(mapChatTraceRow);
   }
+}
+
+// Extracts a compact merge summary from the persisted merge step.
+function extractMergeSummary(steps: ProfileBuildStep[]): Record<string, unknown> {
+  const mergeStep = steps.find((step) => step.stepName === "merge_profile_patch");
+  if (mergeStep === undefined) {
+    return {};
+  }
+
+  const nestedSummary = parseRecord(mergeStep.outputSummary.mergeSummary);
+  return Object.keys(nestedSummary).length === 0 ? mergeStep.outputSummary : nestedSummary;
+}
+
+// Extracts retention cleanup output into a typed run-scoped read model when available.
+function extractRetentionResult(
+  run: ProfileBuildRun,
+  steps: ProfileBuildStep[]
+): TraceConsoleProfileBuildDetailResponse["retentionResult"] {
+  const retentionStep = steps.find((step) => step.stepName === "retention_cleanup" && step.status === "succeeded");
+  if (retentionStep === undefined) {
+    return undefined;
+  }
+
+  return {
+    workspaceId: run.workspaceId,
+    profileBuildRunId: run.id,
+    discardedSourceDocumentIds: parseStringArray(retentionStep.outputSummary.discardedSourceDocumentIds),
+    redactedCanonicalMessageCount:
+      typeof retentionStep.outputSummary.redactedCanonicalMessageCount === "number"
+        ? retentionStep.outputSummary.redactedCanonicalMessageCount
+        : 0
+  };
 }
 
 // Normalizes overview list limits to a bounded read-only value.

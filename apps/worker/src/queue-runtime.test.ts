@@ -240,7 +240,7 @@ test("worker run wrapper records attempts and skips duplicate execution", async 
   expect(runs[0]?.status).toBe("succeeded");
 });
 
-test("profile build handler orchestrates extraction verification and merge pending idempotently", async () => {
+test("profile build handler orchestrates extraction verification merge version retention and trace idempotently", async () => {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const started = await createReadyProfileBuildRun();
   const provider = providerReturningAcceptedSignal(started.run.id);
@@ -264,23 +264,86 @@ test("profile build handler orchestrates extraction verification and merge pendi
     "SELECT status, output_summary FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'merge_profile_patch'",
     [started.run.id]
   );
+  const finalSteps = await pool.query<{ step_name: string; status: string }>(
+    `SELECT step_name, status
+       FROM profile_build_steps
+      WHERE profile_build_run_id = $1
+        AND step_name = ANY($2::text[])
+      ORDER BY step_name ASC`,
+    [started.run.id, ["merge_profile_patch", "save_persona_version", "retention_cleanup", "write_trace"]]
+  );
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
+  const retainedMessages = await pool.query<{ text: string }>(
+    `SELECT text
+       FROM canonical_conversation_messages
+      WHERE source_document_id = $1
+      ORDER BY order_index ASC`,
+    [started.run.sourceDocumentIds[0]]
+  );
 
   expect(first.started.run.status).toBe("running");
   expect(first.extraction?.step).toMatchObject({ stepName: "extract_profile_patch", status: "succeeded" });
   expect(first.verification?.step).toMatchObject({ stepName: "verify_candidate_signals", status: "succeeded" });
-  expect(first.mergePending.step).toMatchObject({ stepName: "merge_profile_patch", status: "queued" });
-  expect(second.started.run.status).toBe("running");
-  expect(second.skippedReason).toBe("verification_already_succeeded");
+  expect(first.merge?.mergeResults[0]).toMatchObject({ changedSections: ["dialogue_style"], completedNoDelta: false });
+  expect(second.started.run.status).toBe("completed");
+  expect(second.skippedReason).toBe("trace_already_finalized");
   expect(provider.callCount()).toBe(1);
-  expect(toolCallCount.rows[0]?.count).toBe(8);
-  expect(runStatus.rows[0]?.status).toBe("running");
+  expect(toolCallCount.rows[0]?.count).toBe(9);
+  expect(runStatus.rows[0]?.status).toBe("completed");
   expect(mergeStep.rows[0]).toMatchObject({
-    status: "queued",
-    output_summary: expect.objectContaining({ nextPhase: "phase_4_merge_policy" })
+    status: "succeeded",
+    output_summary: expect.objectContaining({ changedSections: ["dialogue_style"] })
   });
+  expect(finalSteps.rows).toEqual([
+    { step_name: "merge_profile_patch", status: "succeeded" },
+    { step_name: "retention_cleanup", status: "succeeded" },
+    { step_name: "save_persona_version", status: "succeeded" },
+    { step_name: "write_trace", status: "succeeded" }
+  ]);
   expect(memoryCounts).toMatchObject({
     evidenceRefs: 1,
+    observationRecords: 1,
+    personaDocuments: 1,
+    personaVersionCommits: 1,
+    personaHeads: 1
+  });
+  expect(retainedMessages.rows.map((row) => row.text)).toEqual([
+    "[discarded after successful merge]",
+    "[discarded after successful merge]",
+    "[discarded after successful merge]"
+  ]);
+});
+
+test("profile build handler completes no delta without saving a persona version when all candidates are rejected", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  const provider = providerReturningRejectedSignal(started.run.id);
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: {
+      workspaceId: "workspace_test",
+      profileBuildRunId: started.run.id
+    }
+  });
+
+  const result = await handleProfileBuildTask({ repository: profileBuildRepository, provider, task });
+  const runStatus = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+  const saveStep = await pool.query<{ status: string; output_summary: Record<string, unknown> }>(
+    "SELECT status, output_summary FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'save_persona_version'",
+    [started.run.id]
+  );
+  const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
+
+  expect(result.merge?.mergeResults[0]).toMatchObject({ completedNoDelta: true, changedSections: [] });
+  expect(provider.callCount()).toBe(1);
+  expect(runStatus.rows[0]?.status).toBe("completed_no_delta");
+  expect(saveStep.rows[0]).toMatchObject({
+    status: "skipped",
+    output_summary: expect.objectContaining({ reason: "no_valid_delta" })
+  });
+  expect(memoryCounts).toEqual({
+    evidenceRefs: 0,
     observationRecords: 1,
     personaDocuments: 0,
     personaVersionCommits: 0,
@@ -577,6 +640,49 @@ function providerReturningAcceptedSignal(expectedRunId: string): ProfileExtracti
   };
 }
 
+// Creates an external provider boundary fake whose candidate fails backend quote verification.
+function providerReturningRejectedSignal(expectedRunId: string): ProfileExtractionProvider & { callCount(): number } {
+  let calls = 0;
+
+  return {
+    callCount: () => calls,
+    generateProfileExtraction: async (request) => {
+      calls += 1;
+      expect(request.providerInput.profileBuildRunId).toBe(expectedRunId);
+      const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
+      const messages = request.providerInput.messages as Array<{ messageId: string }>;
+      const targetRoleId = targetRoles[0]?.id;
+      const message = messages[0];
+      if (targetRoleId === undefined || message === undefined) {
+        throw new Error("Expected rejected extraction request to include target role and message scope.");
+      }
+
+      return {
+        responseId: "resp_orchestrated_rejected",
+        modelRef: "model.test",
+        parsedJson: {
+          signals: [
+            {
+              targetRoleHint: targetRoleId,
+              section: "dialogue_style",
+              observations: [
+                {
+                  claim: "Target prefers unsupported replies.",
+                  evidencePointers: [{ messageId: message.messageId, quote: "not in canonical text" }]
+                }
+              ]
+            }
+          ]
+        },
+        outputTextLength: 120,
+        redactedResponse: { responseId: "resp_orchestrated_rejected", outputTextLength: 120 },
+        tokenUsage: { total_tokens: 42 },
+        latencyMs: 25
+      };
+    }
+  };
+}
+
 // Creates a ready profile build run using source import and role binding repositories.
 async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["startProfileBuild"]> {
   const suffix = randomUUID().slice(0, 8);
@@ -753,9 +859,32 @@ async function countWorkerProductMemoryRows(profileBuildRunId: string): Promise<
     pool.query<{ count: number }>("SELECT count(*)::int AS count FROM observation_records WHERE profile_build_run_id = $1", [
       profileBuildRunId
     ]),
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_documents"),
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_version_commits"),
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_heads")
+    pool.query<{ count: number }>(
+      `SELECT count(DISTINCT pd.id)::int AS count
+       FROM persona_documents pd
+       JOIN persona_version_commits pvc
+         ON pvc.workspace_id = pd.workspace_id
+        AND pvc.target_role_id = pd.target_role_id
+        AND pvc.id = pd.persona_commit_id
+      WHERE pvc.profile_change_summary->>'profileBuildRunId' = $1`,
+      [profileBuildRunId]
+    ),
+    pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM persona_version_commits
+      WHERE profile_change_summary->>'profileBuildRunId' = $1`,
+      [profileBuildRunId]
+    ),
+    pool.query<{ count: number }>(
+      `SELECT count(DISTINCT ph.target_role_id)::int AS count
+       FROM persona_heads ph
+       JOIN persona_version_commits pvc
+         ON pvc.workspace_id = ph.workspace_id
+        AND pvc.target_role_id = ph.target_role_id
+        AND pvc.id = ph.active_commit_id
+      WHERE pvc.profile_change_summary->>'profileBuildRunId' = $1`,
+      [profileBuildRunId]
+    )
   ]);
 
   return {

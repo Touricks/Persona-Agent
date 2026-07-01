@@ -123,6 +123,7 @@ function rawTraceDetail(): TraceConsoleProfileBuildDetailResponse {
       summaries: [],
       candidatesByTargetRole: []
     },
+    mergeSummary: {},
     versionCommits: [],
     headMovements: [],
     issues: []

@@ -574,8 +574,10 @@ export const backendOwnedDtoContracts = [
       "workflowToolCalls",
       "providerTraces",
       "candidateDetail",
+      "mergeSummary",
       "versionCommits",
       "headMovements",
+      "retentionResult",
       "issues",
       "stepViews",
       "domainProgress"
@@ -586,8 +588,10 @@ export const backendOwnedDtoContracts = [
       workflowToolCalls: "db",
       providerTraces: "validator",
       candidateDetail: "validator",
+      mergeSummary: "orchestrator",
       versionCommits: "db",
       headMovements: "db",
+      retentionResult: "db",
       issues: "validator",
       stepViews: "orchestrator",
       domainProgress: "validator"

@@ -96,7 +96,7 @@ Status: Task 34 Profile Build candidate verification read-model display.
 - Polls persisted Profile Build trace detail through `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` after start instead of treating the browser start response as durable truth.
 - Shows persisted Profile Build run id, status, source documents, target roles, provider trace counts, all seven logical step labels/descriptions/statuses, and five-domain progress.
 - Derives Profile Build five-domain candidate counts from durable trace `candidateDetail.summaries` when verification rows exist; empty persisted detail still renders honest empty states instead of fake claims.
-- Preserves trace `candidateDetail` through the same-origin Profile Build trace proxy so later UI slices can render extracted, accepted, and rejected candidates without reading provider output as product truth.
+- Preserves trace `candidateDetail`, `mergeSummary`, run-scoped version/head movement rows, and retention result through the same-origin Profile Build trace proxy so later UI slices can render extracted, accepted, rejected, merged, and saved state without reading provider output as product truth.
 - Keeps Profile Preview as a placeholder until a successful PersonaDocument version exists; it does not implement the five-domain dashboard in Phase 1.
 - Does not call provider extraction, verifier, merge, version save, retention cleanup, or PersonaDocument generation from the Profile Build UI.
 - Does not implement Profile Preview dashboard rendering in this phase; active PersonaDocument display remains a later product slice.

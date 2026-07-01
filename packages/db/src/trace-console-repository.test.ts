@@ -72,6 +72,44 @@ test("reads profile build detail with steps tool calls and provider traces", asy
   expect(detail.issues).toContainEqual(expect.objectContaining({ scopeId: fixture.profileBuildRunId }));
 });
 
+test("profile build detail scopes version commits and head movements to the selected run", async () => {
+  const fixture = await createTraceConsoleFixture();
+  const previousRun = await profileBuildRepository.startProfileBuild({
+    workspaceId: fixture.workspaceId,
+    sourceDocumentIds: [fixture.sourceDocumentId],
+    targetRoleIds: [fixture.targetRoleId],
+    contextRoleIds: [],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: fixture.workspaceId,
+    profileBuildRunId: previousRun.run.id,
+    targetRoleId: fixture.targetRoleId,
+    documentVersion: "persona-document.v10",
+    personaDocument: buildTracePersonaDocument(fixture.workspaceId, fixture.targetRoleId, "persona_commit_previous", "Previous run fact."),
+    sourceManifest: { profileBuildRunId: previousRun.run.id, sourceDocumentIds: [fixture.sourceDocumentId] },
+    profileChangeSummary: { profileBuildRunId: previousRun.run.id, changedSections: ["role_profile"] }
+  });
+  const currentSave = await profileBuildRepository.savePersonaVersion({
+    workspaceId: fixture.workspaceId,
+    profileBuildRunId: fixture.profileBuildRunId,
+    targetRoleId: fixture.targetRoleId,
+    documentVersion: "persona-document.v10",
+    personaDocument: buildTracePersonaDocument(fixture.workspaceId, fixture.targetRoleId, "persona_commit_current", "Current run fact."),
+    sourceManifest: { profileBuildRunId: fixture.profileBuildRunId, sourceDocumentIds: [fixture.sourceDocumentId] },
+    profileChangeSummary: { profileBuildRunId: fixture.profileBuildRunId, changedSections: ["role_profile"] }
+  });
+  const detail = await traceRepository.getProfileBuildTrace({
+    workspaceId: fixture.workspaceId,
+    profileBuildRunId: fixture.profileBuildRunId
+  });
+
+  expect(detail.versionCommits.map((commit) => commit.id)).toEqual([currentSave.commit?.id]);
+  expect(detail.headMovements.map((movement) => movement.toCommitId)).toEqual([currentSave.commit?.id]);
+});
+
 test("reads chat detail and reply-status audit", async () => {
   const fixture = await createTraceConsoleFixture();
   const detail = await traceRepository.getPersonaChatTrace({
@@ -255,6 +293,35 @@ function findSpeakerId(speakers: Array<{ id: string; sourceSpeakerLabel: string 
   }
 
   return speaker.id;
+}
+
+// Builds a minimal valid PersonaDocument for run-scoping trace tests.
+function buildTracePersonaDocument(workspaceId: string, targetRoleId: string, personaCommitId: string, statement: string) {
+  return {
+    workspaceId,
+    targetRoleId,
+    personaCommitId,
+    roleProfile: {
+      summary: "1 verified role profile observation.",
+      identityFacts: [{ factId: `fact_${personaCommitId}`, statement }],
+      valuesAndMotivations: [],
+      preferencesAndBoundaries: []
+    },
+    dialogueStyleProfile: {
+      summary: "No verified dialogue style observations yet.",
+      tonePatterns: [],
+      expressionPatterns: [],
+      repairAndBoundaryPatterns: []
+    },
+    decisionActionProfile: {
+      summary: "No verified decision and action observations yet.",
+      goalPatterns: [],
+      tradeoffPatterns: [],
+      riskAndEvidencePatterns: []
+    },
+    relationshipMemories: [],
+    topicMemories: []
+  };
 }
 
 // Counts product rows before and after read-only Trace Console calls.

@@ -1,8 +1,7 @@
-// Profile Build worker orchestrator for start, extraction, and verification phases.
+// Profile Build worker orchestrator for extraction, verification, merge, version, retention, and trace phases.
 import {
   ProfileBuildRepository,
   ProfileBuildRepositoryError,
-  type MarkProfileBuildMergePendingResult,
   type MarkProfileBuildStartedResult,
   type VerifyProfileExtractionCandidatesResult
 } from "@persona-memory/db";
@@ -10,6 +9,7 @@ import { startProfileBuildTaskSchema, type QueueTask } from "@persona-memory/con
 import { WorkerFinalInvariantError, WorkerFinalValidationError } from "./errors";
 import { runProfileExtraction, type RunProfileExtractionResult } from "./profile-extraction-service";
 import type { ProfileExtractionProvider } from "./profile-extraction-provider";
+import { runProfileMergeAndVersion, type RunProfileMergeAndVersionResult } from "./profile-merge-service";
 
 export interface HandleProfileBuildTaskInput {
   provider: ProfileExtractionProvider;
@@ -19,15 +19,13 @@ export interface HandleProfileBuildTaskInput {
 
 export interface HandleProfileBuildTaskResult {
   extraction?: RunProfileExtractionResult;
-  mergePending: MarkProfileBuildMergePendingResult;
-  skippedReason?: "verification_already_succeeded";
+  merge?: RunProfileMergeAndVersionResult;
+  skippedReason?: "trace_already_finalized" | "verification_already_succeeded";
   started: MarkProfileBuildStartedResult;
   verification?: VerifyProfileExtractionCandidatesResult;
 }
 
-const phase3MergePendingReason = "merge_profile_patch is pending Phase 4 merge policy implementation.";
-
-// Handles profile-build queue tasks by orchestrating durable start, extraction, and verification state.
+// Handles profile-build queue tasks by orchestrating durable Profile Build state.
 export async function handleProfileBuildTask(input: HandleProfileBuildTaskInput): Promise<HandleProfileBuildTaskResult> {
   try {
     const task = startProfileBuildTaskSchema.parse(input.task);
@@ -35,6 +33,15 @@ export async function handleProfileBuildTask(input: HandleProfileBuildTaskInput)
       workspaceId: task.payload.workspaceId,
       profileBuildRunId: task.payload.profileBuildRunId
     });
+    const existingFinalTrace = await input.repository.getProfileBuildStep({
+      workspaceId: task.payload.workspaceId,
+      profileBuildRunId: task.payload.profileBuildRunId,
+      stepName: "write_trace"
+    });
+    if (existingFinalTrace?.status === "succeeded") {
+      return { started, skippedReason: "trace_already_finalized" };
+    }
+
     const existingVerification = await input.repository.getProfileBuildStep({
       workspaceId: task.payload.workspaceId,
       profileBuildRunId: task.payload.profileBuildRunId,
@@ -42,12 +49,12 @@ export async function handleProfileBuildTask(input: HandleProfileBuildTaskInput)
     });
 
     if (existingVerification?.status === "succeeded") {
-      const mergePending = await input.repository.markProfileBuildMergePending({
+      const merge = await runProfileMergeAndVersion({
+        repository: input.repository,
         workspaceId: task.payload.workspaceId,
-        profileBuildRunId: task.payload.profileBuildRunId,
-        reason: phase3MergePendingReason
+        profileBuildRunId: task.payload.profileBuildRunId
       });
-      return { started, mergePending, skippedReason: "verification_already_succeeded" };
+      return { started, merge, skippedReason: "verification_already_succeeded" };
     }
 
     const extraction = await runProfileExtraction({
@@ -62,13 +69,13 @@ export async function handleProfileBuildTask(input: HandleProfileBuildTaskInput)
       signalSet: extraction.signalSet,
       providerTraceId: extraction.providerTrace.id
     });
-    const mergePending = await input.repository.markProfileBuildMergePending({
+    const merge = await runProfileMergeAndVersion({
+      repository: input.repository,
       workspaceId: task.payload.workspaceId,
-      profileBuildRunId: task.payload.profileBuildRunId,
-      reason: phase3MergePendingReason
+      profileBuildRunId: task.payload.profileBuildRunId
     });
 
-    return { started, extraction, verification, mergePending };
+    return { started, extraction, verification, merge };
   } catch (error) {
     if (error instanceof ProfileBuildRepositoryError) {
       throw new WorkerFinalInvariantError(error.message);

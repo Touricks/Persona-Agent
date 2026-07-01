@@ -147,9 +147,9 @@ async function expectMarkStartedIsIdempotent(): Promise<void> {
 
   expect(first.run.status).toBe("running");
   expect(second.run.status).toBe("running");
-  expect(first.workflowToolCalls).toHaveLength(8);
-  expect(second.workflowToolCalls).toHaveLength(8);
-  expect(toolCallCount.rows[0]?.count).toBe(8);
+  expect(first.workflowToolCalls).toHaveLength(9);
+  expect(second.workflowToolCalls).toHaveLength(9);
+  expect(toolCallCount.rows[0]?.count).toBe(9);
   expect(startStepCount.rows[0]?.count).toBe(1);
 }
 

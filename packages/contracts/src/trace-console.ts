@@ -19,6 +19,7 @@ import {
   profileBuildStepSchema,
   profileBuildStepViewStatusSchema,
   providerTraceSchema,
+  retentionCleanupResultSchema,
   workflowToolCallSchema
 } from "./profile-build";
 import { headMovementAuditSchema, personaVersionCommitSchema } from "./version";
@@ -103,8 +104,10 @@ export const traceConsoleProfileBuildDetailResponseSchema = strictContractObject
   workflowToolCalls: z.array(workflowToolCallSchema),
   providerTraces: z.array(providerTraceSchema),
   candidateDetail: profileBuildCandidateDetailResponseSchema,
+  mergeSummary: z.record(z.string(), z.unknown()),
   versionCommits: z.array(personaVersionCommitSchema),
   headMovements: z.array(headMovementAuditSchema),
+  retentionResult: retentionCleanupResultSchema.optional(),
   issues: z.array(traceIssueSchema)
 });
 

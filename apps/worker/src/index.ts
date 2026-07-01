@@ -7,6 +7,7 @@ export * from "./outbox-repository";
 export * from "./profile-extraction-provider";
 export * from "./profile-extraction-service";
 export * from "./profile-build-handler";
+export * from "./profile-merge-service";
 export * from "./queue-registry";
 export * from "./readiness";
 export * from "./redis-config";

@@ -224,6 +224,7 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
       summaries: [],
       candidatesByTargetRole: []
     },
+    mergeSummary: {},
     versionCommits: [],
     headMovements: [],
     issues: [],
