@@ -143,5 +143,5 @@ Single product-domain docs package under `docs/persona_memory_v10/`, with ADRs i
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/032-chat-trace-detail-ui/plan.md
+at specs/033-chat-transcript-import-runtime-ui/plan.md
 <!-- SPECKIT END -->

@@ -1,6 +1,6 @@
 # apps/web
 
-Status: Task 43 Persona Chat Trace Console detail UI.
+Status: Task 44 Persona Chat transcript import runtime UI.
 
 ## Code Files
 
@@ -19,6 +19,7 @@ Status: Task 43 Persona Chat Trace Console detail UI.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/route.ts`: same-origin Next proxy for Product API Persona Chat session detail reads.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/messages/route.ts`: same-origin Next proxy for Product API Persona Chat message list and user-message sends.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/messages/[userMessageId]/response-status/route.ts`: same-origin Next proxy for Product API Persona Chat response-status reads.
+- `app/api/workspaces/[workspaceId]/chat-transcript-imports/route.ts`: same-origin Next proxy for explicit Product API Persona Chat transcript imports.
 - `app/api/workspaces/[workspaceId]/trace/route.ts`: same-origin Next proxy for Product API Trace Console overview reads.
 - `app/api/workspaces/[workspaceId]/trace/chat/[sessionId]/route.ts`: same-origin Next proxy for Product API Persona Chat session trace detail reads.
 - `app/api/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/route.ts`: same-origin Next proxy for Product API Persona Chat message trace detail reads.
@@ -46,10 +47,11 @@ Status: Task 43 Persona Chat Trace Console detail UI.
 - `src/index.ts`: public exports for shell code.
 - `src/chat/PersonaChatPage.tsx`: client-rendered Persona Chat entry page that lists target roles with active PersonaDocuments, starts durable chat sessions, and links primary next action to the chat session detail page.
 - `src/chat/PersonaChatPage.test.tsx`: server-rendered React tests for target discovery, active/no-profile states, started session display, and API errors.
-- `src/chat/PersonaChatSessionPage.tsx`: client-rendered durable Persona Chat session detail page that loads session detail, messages, response statuses, sends user messages, renders pending reply state, and displays worker-persisted Persona Agent replies without browser-generated fake replies.
-- `src/chat/PersonaChatSessionPage.test.tsx`: server-rendered React tests for empty sessions, pending user-message state, persisted persona replies, and API errors.
-- `src/chat/persona-chat-client.ts`: contract-backed Persona Chat API client for session list/detail/start, message list/send, and response status.
-- `src/chat/persona-chat-client.test.ts`: Vitest coverage for Persona Chat route path construction, session/detail/message/status request parsing, payloads, and error envelopes.
+- `src/chat/PersonaChatSessionPage.tsx`: client-rendered durable Persona Chat session detail page that loads session detail, messages, response statuses, sends user messages, renders pending reply state, displays worker-persisted Persona Agent replies without browser-generated fake replies, and offers explicit chat transcript import into source/Profile Build workflow for non-empty sessions.
+- `src/chat/PersonaChatSessionPage.test.tsx`: server-rendered React tests for empty sessions, pending user-message state, persisted persona replies, explicit import action states, and API errors.
+- `src/chat/persona-chat-client.ts`: contract-backed Persona Chat API client for session list/detail/start, workspace role owner selection, message list/send, response status, and explicit transcript import.
+- `src/chat/persona-chat-client.test.ts`: Vitest coverage for Persona Chat route path construction, session/detail/message/status/import request parsing, payloads, and error envelopes.
+- `src/chat/persona-chat-import-proxy.test.ts`: Vitest coverage for the same-origin transcript import proxy route.
 - `src/import/ImportConversationPage.tsx`: client-rendered MUI Import workflow for a route-param workspace with upload, paste, loading, success, validation, dependency, and failure states.
 - `src/import/ImportConversationPage.test.tsx`: server-rendered React tests for Workbench Landing, workspace detail, scoped Import, root blocker pages, result links, dependency errors, and Trace non-import surface.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
@@ -141,13 +143,15 @@ Status: Task 43 Persona Chat Trace Console detail UI.
 - Displays persisted user messages and a durable pending Persona Agent reply state after send or refresh, without generating or synthesizing Persona Agent replies in the browser.
 - Displays worker-persisted Persona Agent replies after refresh or status reload when durable `persona_chat_messages` and `persona_chat_traces` rows exist.
 - Adds a secondary message-level `Open Trace` link for completed Persona Chat replies when durable trace evidence exists.
+- Shows `Import this chat to memory` only for non-empty chat sessions, requires a data-backed non-agent target role as memory owner, explains that ordinary chat does not update memory automatically, and calls `POST /api/workspaces/:workspaceId/chat-transcript-imports` only after confirmation.
+- On chat transcript import success, shows the returned `sourceDocumentId`, `agent_chat_transcript` kind, queued Profile Build run id, and links to Profile Build and Trace.
 - Does not generate Persona Chat replies, proactive messages, or provider-backed chat content from the web UI; generation is owned by the `chat-response` worker.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]` as a read-only Persona Chat session trace detail route for session metadata, target role id, default commit id, message counts, tool-call counts, trace counts, and reply-status audit summary.
 - Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]` as a read-only Persona Chat message trace detail route that shows the selected user message, saved Persona Agent reply, target role ids, used commit ids, used profile block ids, tool calls in order, reply-status tool output, final response provider summary, saved replyStatus, and status-order proof.
 - Links Trace Console Persona Chat overview rows to session-level chat trace detail.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
-- Avoids `/test` routes, rerun buttons, transcript import actions, manual DTO builders, and keeps Trace Console read-only.
+- Avoids `/test` routes, rerun buttons, transcript import actions, manual DTO builders, and keeps Trace Console read-only; the transcript import write action exists only on the chat session page.
 
 ## Dependencies
 

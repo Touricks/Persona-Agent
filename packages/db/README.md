@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 43 Persona Chat Trace Console detail read models.
+Status: Task 44 Persona Chat transcript import idempotency support.
 
 ## Code Files
 
@@ -27,8 +27,8 @@ Status: Task 43 Persona Chat Trace Console detail read models.
 - `src/persona-chat-read-repository.test.ts`: isolated-schema tests for string role blocks, active-head profile block lookup, explicit commit override, relationship memory lookup, topic memory search, and missing-block errors.
 - `src/persona-chat-trace-repository.ts`: pg-backed repository for Persona Chat agent/session creation, session list/detail reads, immutable message list reads, atomic user-message plus `chat-response` outbox persistence, response-status reads, complete user/persona message persistence, existing-user-message persona reply persistence, tool call trace rows, saved chat traces, and duplicate reply idempotency.
 - `src/persona-chat-trace-repository.test.ts`: isolated-schema tests for session detail and message list reads, user-message plus outbox persistence, no long-term memory mutation from ordinary chat, response-status derivation, complete chat turn persistence, worker reply idempotency for existing user messages, and rollback when reply status tool output is missing or mismatched.
-- `src/agent-chat-transcript-import-repository.ts`: pg-backed repository for explicit Persona Chat transcript import into source, binding, import quality, profile build, and queue outbox rows.
-- `src/agent-chat-transcript-import-repository.test.ts`: isolated-schema tests for user-owned chat transcript import and rejection of simulated target profile updates.
+- `src/agent-chat-transcript-import-repository.ts`: pg-backed repository for explicit Persona Chat transcript import into source, binding, import quality, profile build, queue outbox rows, and idempotent duplicate-session import reads.
+- `src/agent-chat-transcript-import-repository.test.ts`: isolated-schema tests for user-owned chat transcript import, duplicate-session idempotency, and rejection of simulated target profile updates.
 - `src/trace-console-repository.ts`: read-only repository for workspace trace overview, run-scoped Profile Build trace detail, candidate observation detail, version/head movement detail, Persona Chat session trace detail, and message-scoped Persona Chat trace detail.
 - `src/trace-console-repository.test.ts`: isolated-schema tests for read-only Trace Console overview/detail responses, run-scoped Profile Build version/head reads, message-scoped Persona Chat trace reads, reply-status audit, and not-found errors.
 - `src/index.ts`: public re-export entrypoint.
@@ -74,6 +74,7 @@ Status: Task 43 Persona Chat Trace Console detail read models.
 - Ordinary Persona Chat user-message sends do not write `persona_documents`, `persona_version_commits`, `persona_heads`, `persona_profile_blocks`, source rows, or canonical conversation messages.
 - Chat turn persistence rejects and rolls back when `assess_persona_reply_status` is missing or its output status does not match the saved reply status.
 - `AgentChatTranscriptImportRepository` converts explicit Persona Chat imports into `agent_chat_transcript` source documents, source speakers, canonical transcript messages, import quality reports, confirmed speaker bindings, queued profile build runs, and pending profile-build outbox rows in one transaction.
+- Repeated Agent Chat transcript import for the same session and owner role returns the existing source/profile-build result instead of silently creating duplicate product-truth rows.
 - Agent Chat transcript import targets only the allowed user-owned role, uses the Persona Agent target role as context, rejects attempts to update the simulated target profile, and does not write PersonaDocument, PersonaVersionCommit, PersonaHead, or profile block rows.
 
 ## Dependencies

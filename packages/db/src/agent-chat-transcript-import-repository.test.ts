@@ -43,6 +43,10 @@ test("imports a chat transcript into user-owned profile build workflow state", a
   await expectChatTranscriptImportQueuesUserOwnedProfileBuild();
 });
 
+test("returns existing chat transcript import for duplicate session requests", async () => {
+  await expectDuplicateChatTranscriptImportToBeIdempotent();
+});
+
 test("rejects imports that would update the simulated target profile", async () => {
   await expectSimulatedTargetImportToRollback();
 });
@@ -120,6 +124,42 @@ async function expectChatTranscriptImportQueuesUserOwnedProfileBuild(): Promise<
     personaVersionCommits: 0,
     personaHeads: 0,
     personaProfileBlocks: 0
+  });
+}
+
+// Verifies duplicate imports for one session return the existing durable source/build rows.
+async function expectDuplicateChatTranscriptImportToBeIdempotent(): Promise<void> {
+  const fixture = await createAgentChatImportFixture();
+  const sourceDocumentId = `source_chat_import_idempotent_${randomUUID()}`;
+  const firstResult = await importRepository.importAgentChatTranscript({
+    workspaceId: fixture.workspaceId,
+    sessionId: fixture.sessionId,
+    sourceDocumentId,
+    allowedUpdateOwnerRoleId: fixture.userRoleId,
+    policyVersion: "persona-memory-v10-p0",
+    promptVersion: "prompt.agent-chat-import.v1"
+  });
+  const secondResult = await importRepository.importAgentChatTranscript({
+    workspaceId: fixture.workspaceId,
+    sessionId: fixture.sessionId,
+    allowedUpdateOwnerRoleId: fixture.userRoleId,
+    policyVersion: "persona-memory-v10-p0",
+    promptVersion: "prompt.agent-chat-import.v1"
+  });
+  const sourceRows = await countImportedSourceRows(sourceDocumentId);
+  const importedSessionRows = await countImportedSessionRows(fixture.workspaceId, fixture.sessionId);
+
+  expect(secondResult.sourceDocument.id).toBe(firstResult.sourceDocument.id);
+  expect(secondResult.profileBuild.run.id).toBe(firstResult.profileBuild.run.id);
+  expect(secondResult.profileBuild.outbox.jobId).toBe(firstResult.profileBuild.outbox.jobId);
+  expect(secondResult.speakerBindings.map((binding) => binding.id).sort()).toEqual(
+    firstResult.speakerBindings.map((binding) => binding.id).sort()
+  );
+  expect(sourceRows).toMatchObject({ sourceDocuments: 1, profileBuildRuns: 1, queueOutbox: 1 });
+  expect(importedSessionRows).toEqual({
+    sourceDocuments: 1,
+    profileBuildRuns: 1,
+    queueOutbox: 1
   });
 }
 
@@ -235,6 +275,46 @@ async function countImportedSourceRows(sourceDocumentId: string): Promise<{
   );
 
   return requiredFirstRow(result.rows, "imported source row count");
+}
+
+// Counts imported sources and queued builds for one chat session.
+async function countImportedSessionRows(
+  workspaceId: string,
+  sessionId: string
+): Promise<{
+  sourceDocuments: number;
+  profileBuildRuns: number;
+  queueOutbox: number;
+}> {
+  const result = await pool.query<{
+    sourceDocuments: number;
+    profileBuildRuns: number;
+    queueOutbox: number;
+  }>(
+    `WITH imported_sources AS (
+       SELECT id
+       FROM source_documents
+       WHERE workspace_id = $1
+         AND source_kind = 'agent_chat_transcript'
+         AND source_manifest->>'sessionId' = $2
+     )
+     SELECT
+       (SELECT count(*)::int FROM imported_sources) AS "sourceDocuments",
+       (SELECT count(*)::int
+          FROM profile_build_runs pbr
+          JOIN imported_sources imported
+            ON pbr.source_document_ids = to_jsonb(ARRAY[imported.id]::text[])) AS "profileBuildRuns",
+       (SELECT count(*)::int
+          FROM queue_outbox qo
+          JOIN profile_build_runs pbr
+            ON pbr.workspace_id = qo.workspace_id
+           AND (qo.payload->>'profileBuildRunId') = pbr.id
+          JOIN imported_sources imported
+            ON pbr.source_document_ids = to_jsonb(ARRAY[imported.id]::text[])) AS "queueOutbox"`,
+    [workspaceId, sessionId]
+  );
+
+  return requiredFirstRow(result.rows, "imported session row count");
 }
 
 // Counts long-term memory rows that chat import must not write directly.

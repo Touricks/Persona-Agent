@@ -3,6 +3,7 @@
 "use client";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import LibraryAddOutlinedIcon from "@mui/icons-material/LibraryAddOutlined";
 import SendOutlinedIcon from "@mui/icons-material/SendOutlined";
 import {
   Alert,
@@ -12,7 +13,16 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  type SelectChangeEvent,
   Stack,
   TextField,
   Typography
@@ -20,15 +30,19 @@ import {
 import Link from "next/link";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type {
+  AgentChatTranscriptImportResult,
   PersonaChatMessage,
   PersonaChatResponseStatus,
-  PersonaChatSessionDetailResponse
+  PersonaChatSessionDetailResponse,
+  WorkspaceRole
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
 import {
   getPersonaChatResponseStatus,
   getPersonaChatSessionDetail,
+  importPersonaChatTranscript,
   listPersonaChatMessages,
+  listWorkspaceRolesForChat,
   sendPersonaChatMessage,
   type PersonaChatApiErrorState
 } from "./persona-chat-client";
@@ -39,10 +53,16 @@ interface PersonaChatSessionPageProps {
 }
 
 interface PersonaChatSessionContentProps {
+  importState: PersonaChatImportRequestState;
   messageText: string;
+  onCancelImport(): void;
+  onConfirmImport(): void;
+  onImportOwnerRoleIdChange(roleId: string): void;
   onMessageTextChange(messageText: string): void;
+  onOpenImport(): void;
   onSubmit(event: FormEvent<HTMLFormElement>): void;
   requestState: PersonaChatSessionRequestState;
+  selectedImportOwnerRoleId: string;
   sessionId: string;
   state: PersonaChatSessionViewState;
   workspaceId: string;
@@ -50,20 +70,39 @@ interface PersonaChatSessionContentProps {
 
 type PersonaChatSessionViewState =
   | { status: "loading" }
-  | { status: "ready"; detail: PersonaChatSessionDetailResponse; messages: PersonaChatMessage[]; responseStatuses: Record<string, PersonaChatResponseStatus> }
+  | {
+      status: "ready";
+      detail: PersonaChatSessionDetailResponse;
+      importOwnerRoles: WorkspaceRole[];
+      messages: PersonaChatMessage[];
+      responseStatuses: Record<string, PersonaChatResponseStatus>;
+    }
   | PersonaChatApiErrorState;
 
 type PersonaChatSessionRequestState = { status: "idle" } | { status: "submitting" } | PersonaChatApiErrorState;
+type PersonaChatImportRequestState =
+  | { status: "idle" }
+  | { status: "confirming" }
+  | { status: "submitting" }
+  | { status: "succeeded"; result: AgentChatTranscriptImportResult }
+  | PersonaChatApiErrorState;
+
+const chatImportPolicyVersion = "persona-memory-v10-p0";
+const chatImportPromptVersion = "prompt.agent-chat-import.v1";
 
 // Renders the stateful Persona Chat session detail page inside the workspace shell.
 export function PersonaChatSessionPage({ sessionId, workspaceId }: PersonaChatSessionPageProps): ReactNode {
   const [viewState, setViewState] = useState<PersonaChatSessionViewState>({ status: "loading" });
   const [requestState, setRequestState] = useState<PersonaChatSessionRequestState>({ status: "idle" });
+  const [importState, setImportState] = useState<PersonaChatImportRequestState>({ status: "idle" });
   const [messageText, setMessageText] = useState("");
+  const [selectedImportOwnerRoleId, setSelectedImportOwnerRoleId] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     setViewState({ status: "loading" });
+    setImportState({ status: "idle" });
+    setSelectedImportOwnerRoleId("");
     void loadSessionView(workspaceId, sessionId).then((nextState) => {
       if (!cancelled) {
         setViewState(nextState);
@@ -74,6 +113,20 @@ export function PersonaChatSessionPage({ sessionId, workspaceId }: PersonaChatSe
       cancelled = true;
     };
   }, [sessionId, workspaceId]);
+
+  useEffect(() => {
+    if (viewState.status !== "ready") {
+      return;
+    }
+    const eligibleRoles = getEligibleImportOwnerRoles(viewState.detail, viewState.importOwnerRoles);
+    if (eligibleRoles.length === 0) {
+      setSelectedImportOwnerRoleId("");
+      return;
+    }
+    if (!eligibleRoles.some((role) => role.id === selectedImportOwnerRoleId)) {
+      setSelectedImportOwnerRoleId(eligibleRoles[0]?.id ?? "");
+    }
+  }, [selectedImportOwnerRoleId, viewState]);
 
   // Submits one user-authored message and keeps the page on durable pending state.
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -108,15 +161,60 @@ export function PersonaChatSessionPage({ sessionId, workspaceId }: PersonaChatSe
     });
   }
 
+  // Opens the explicit import confirmation dialog for a non-empty persisted session.
+  function handleOpenImport(): void {
+    if (viewState.status !== "ready" || viewState.messages.length === 0 || importState.status === "submitting") {
+      return;
+    }
+
+    setImportState({ status: "confirming" });
+  }
+
+  // Closes the import confirmation dialog without writing product state.
+  function handleCancelImport(): void {
+    if (importState.status === "confirming") {
+      setImportState({ status: "idle" });
+    }
+  }
+
+  // Confirms explicit chat transcript import through the Product API.
+  async function handleConfirmImport(): Promise<void> {
+    if (viewState.status !== "ready" || selectedImportOwnerRoleId.length === 0 || importState.status === "submitting") {
+      return;
+    }
+
+    setImportState({ status: "submitting" });
+    const result = await importPersonaChatTranscript(workspaceId, {
+      sessionId,
+      allowedUpdateOwnerRoleId: selectedImportOwnerRoleId,
+      policyVersion: chatImportPolicyVersion,
+      promptVersion: chatImportPromptVersion
+    });
+    if (isPersonaChatApiErrorState(result)) {
+      setImportState(result);
+      return;
+    }
+
+    setImportState({ status: "succeeded", result });
+  }
+
   return (
     <AppShell activeRoute="chat" workspaceId={workspaceId}>
       <PersonaChatSessionContent
+        importState={importState}
         messageText={messageText}
+        onCancelImport={handleCancelImport}
+        onConfirmImport={() => {
+          void handleConfirmImport();
+        }}
+        onImportOwnerRoleIdChange={setSelectedImportOwnerRoleId}
         onMessageTextChange={setMessageText}
+        onOpenImport={handleOpenImport}
         onSubmit={(event) => {
           void handleSubmit(event);
         }}
         requestState={requestState}
+        selectedImportOwnerRoleId={selectedImportOwnerRoleId}
         sessionId={sessionId}
         state={viewState}
         workspaceId={workspaceId}
@@ -127,10 +225,16 @@ export function PersonaChatSessionPage({ sessionId, workspaceId }: PersonaChatSe
 
 // Renders the session detail content states.
 export function PersonaChatSessionContent({
+  importState,
   messageText,
+  onCancelImport,
+  onConfirmImport,
+  onImportOwnerRoleIdChange,
   onMessageTextChange,
+  onOpenImport,
   onSubmit,
   requestState,
+  selectedImportOwnerRoleId,
   sessionId,
   state,
   workspaceId
@@ -163,6 +267,18 @@ export function PersonaChatSessionContent({
       </Stack>
 
       {renderViewState(state, workspaceId)}
+      {state.status === "ready"
+        ? renderTranscriptImport({
+            importState,
+            onCancelImport,
+            onConfirmImport,
+            onImportOwnerRoleIdChange,
+            onOpenImport,
+            selectedImportOwnerRoleId,
+            state,
+            workspaceId
+          })
+        : null}
       {requestState.status === "error" ? renderRequestError(requestState) : null}
       {renderComposer({ canSubmit, messageText, onMessageTextChange, onSubmit, requestState })}
     </Stack>
@@ -179,11 +295,16 @@ async function loadSessionView(workspaceId: string, sessionId: string): Promise<
   if (isPersonaChatApiErrorState(messages)) {
     return messages;
   }
+  const roles = await listWorkspaceRolesForChat(workspaceId);
+  if (isPersonaChatApiErrorState(roles)) {
+    return roles;
+  }
   const responseStatuses = await loadResponseStatuses(workspaceId, sessionId, messages.messages);
 
   return {
     status: "ready",
     detail,
+    importOwnerRoles: roles.roles.filter((role) => role.profileClass === "target"),
     messages: messages.messages,
     responseStatuses
   };
@@ -240,6 +361,135 @@ function renderViewState(state: PersonaChatSessionViewState, workspaceId: string
       {renderMessages(state.messages, state.responseStatuses, workspaceId, state.detail.session.id)}
     </Stack>
   );
+}
+
+// Renders the explicit transcript import action outside Trace Console.
+function renderTranscriptImport({
+  importState,
+  onCancelImport,
+  onConfirmImport,
+  onImportOwnerRoleIdChange,
+  onOpenImport,
+  selectedImportOwnerRoleId,
+  state,
+  workspaceId
+}: {
+  importState: PersonaChatImportRequestState;
+  onCancelImport(): void;
+  onConfirmImport(): void;
+  onImportOwnerRoleIdChange(roleId: string): void;
+  onOpenImport(): void;
+  selectedImportOwnerRoleId: string;
+  state: Extract<PersonaChatSessionViewState, { status: "ready" }>;
+  workspaceId: string;
+}): ReactNode {
+  if (state.messages.length === 0) {
+    return null;
+  }
+
+  const eligibleOwnerRoles = getEligibleImportOwnerRoles(state.detail, state.importOwnerRoles);
+  const selectedOwnerRole = eligibleOwnerRoles.find((role) => role.id === selectedImportOwnerRoleId);
+
+  return (
+    <Card>
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Typography component="h3" variant="h3">
+            Memory import
+          </Typography>
+          <Typography sx={{ color: "text.secondary", maxWidth: 880 }}>
+            Ordinary chat does not update memory automatically. Importing this chat creates a new conversation source and can update only your
+            own profile or your relationship memory.
+          </Typography>
+          {eligibleOwnerRoles.length === 0 ? (
+            <Alert severity="warning">
+              Create or select a separate target role for your own memory before importing this chat. The Persona Agent target cannot import its
+              own generated replies into its profile.
+            </Alert>
+          ) : (
+            <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1.25 }}>
+              <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 280 } }}>
+                <InputLabel id="chat-import-owner-label">Memory owner</InputLabel>
+                <Select
+                  label="Memory owner"
+                  labelId="chat-import-owner-label"
+                  onChange={(event: SelectChangeEvent) => onImportOwnerRoleIdChange(event.target.value)}
+                  value={selectedImportOwnerRoleId}
+                >
+                  {eligibleOwnerRoles.map((role) => (
+                    <MenuItem key={role.id} value={role.id}>
+                      {role.displayName}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <Button
+                disabled={selectedImportOwnerRoleId.length === 0 || importState.status === "submitting"}
+                onClick={onOpenImport}
+                startIcon={<LibraryAddOutlinedIcon />}
+                variant="contained"
+              >
+                Import this chat to memory
+              </Button>
+            </Box>
+          )}
+          {importState.status === "error" ? renderRequestError(importState) : null}
+          {importState.status === "succeeded" ? renderImportSuccess(importState.result, workspaceId) : null}
+        </Stack>
+      </CardContent>
+      <Dialog disablePortal fullWidth maxWidth="sm" onClose={onCancelImport} open={importState.status === "confirming"}>
+        <DialogTitle>Import chat to memory?</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ pt: 1 }}>
+            <Typography>
+              Ordinary chat does not update memory automatically. Importing this chat creates a new conversation source and can update only your
+              own profile or your relationship memory.
+            </Typography>
+            <Typography sx={{ color: "text.secondary" }}>
+              Memory owner: {selectedOwnerRole?.displayName ?? "Select a target role"}
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onCancelImport} variant="outlined">
+            Cancel
+          </Button>
+          <Button disabled={selectedImportOwnerRoleId.length === 0} onClick={onConfirmImport} variant="contained">
+            Confirm import
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Card>
+  );
+}
+
+// Renders the durable source/profile-build result returned by explicit import.
+function renderImportSuccess(result: AgentChatTranscriptImportResult, workspaceId: string): ReactNode {
+  return (
+    <Alert severity="success">
+      <Stack spacing={1}>
+        <Typography sx={{ fontWeight: 800 }}>Chat transcript import created sourceDocumentId {result.sourceDocument.id}</Typography>
+        <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+          <Chip label={result.sourceDocument.sourceKind} size="small" />
+          <Chip label={`Profile build ${result.profileBuild.run.id}`} size="small" />
+          <Chip label={result.importPolicy} size="small" />
+        </Box>
+        <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+          <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} size="small" variant="outlined">
+            Open Profile Build
+          </Button>
+          <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`} size="small" variant="outlined">
+            Open Trace
+          </Button>
+        </Box>
+      </Stack>
+    </Alert>
+  );
+}
+
+// Returns target roles that can own imported user memory for this chat session.
+function getEligibleImportOwnerRoles(detail: PersonaChatSessionDetailResponse, roles: readonly WorkspaceRole[]): WorkspaceRole[] {
+  return roles.filter((role) => role.profileClass === "target" && role.id !== detail.session.targetRoleId);
 }
 
 // Renders immutable session metadata and target commit context.

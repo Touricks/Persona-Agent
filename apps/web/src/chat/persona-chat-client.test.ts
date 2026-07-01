@@ -1,14 +1,18 @@
 // Persona Chat client tests for session start request wiring and response parsing.
 import { expect, test, vi } from "vitest";
 import {
+  buildChatTranscriptImportPath,
   buildPersonaChatMessagesPath,
   buildPersonaChatResponseStatusPath,
   buildPersonaChatSessionDetailPath,
   buildPersonaChatSessionPath,
+  buildWorkspaceRolesPath,
   getPersonaChatResponseStatus,
   getPersonaChatSessionDetail,
+  importPersonaChatTranscript,
   listPersonaChatMessages,
   listPersonaChatSessions,
+  listWorkspaceRolesForChat,
   sendPersonaChatMessage,
   startPersonaChatSession
 } from "./persona-chat-client";
@@ -24,6 +28,8 @@ test("builds persona chat session path", () => {
   expect(buildPersonaChatResponseStatusPath("workspace chat", "session 1", "message 1")).toBe(
     "/api/workspaces/workspace%20chat/persona-chat/sessions/session%201/messages/message%201/response-status"
   );
+  expect(buildWorkspaceRolesPath("workspace chat")).toBe("/api/workspaces/workspace%20chat/roles");
+  expect(buildChatTranscriptImportPath("workspace chat")).toBe("/api/workspaces/workspace%20chat/chat-transcript-imports");
 });
 
 test("starts persona chat session through same-origin API", async () => {
@@ -134,6 +140,57 @@ test("sends persona chat message and reads response status", async () => {
   expect(status).toMatchObject({ status: "pending" });
 });
 
+test("loads workspace roles for explicit chat import owner selection", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse({
+      roles: [
+        {
+          id: "role_owner",
+          workspaceId: "workspace_chat_test",
+          displayName: "User Owner",
+          aliases: [],
+          profileClass: "target",
+          note: "Owns memory",
+          createdAt: "2026-07-01T00:00:00.000Z",
+          updatedAt: "2026-07-01T00:00:00.000Z"
+        }
+      ]
+    })
+  );
+  const result = await listWorkspaceRolesForChat("workspace_chat_test", { apiBaseUrl: "http://api.test", fetcher });
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_chat_test/roles");
+  expect((fetcher.mock.calls[0]?.[1] as RequestInit).method).toBe("GET");
+  expect(result).toMatchObject({ roles: [{ id: "role_owner", profileClass: "target" }] });
+});
+
+test("imports persona chat transcript through same-origin API", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(chatTranscriptImportResponse()));
+  const result = await importPersonaChatTranscript(
+    "workspace_chat_test",
+    {
+      sessionId: "chat_session_1",
+      allowedUpdateOwnerRoleId: "role_owner",
+      policyVersion: "persona-memory-v10-p0",
+      promptVersion: "prompt.agent-chat-import.v1"
+    },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_chat_test/chat-transcript-imports");
+  expect(JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
+    sessionId: "chat_session_1",
+    allowedUpdateOwnerRoleId: "role_owner",
+    policyVersion: "persona-memory-v10-p0",
+    promptVersion: "prompt.agent-chat-import.v1"
+  });
+  expect(result).toMatchObject({
+    transcriptSource: { sourceKind: "agent_chat_transcript", allowedUpdateOwnerRoleId: "role_owner" },
+    sourceDocument: { id: "source_chat_import_1", sourceKind: "agent_chat_transcript" },
+    profileBuild: { run: { status: "queued", targetRoleIds: ["role_owner"] } }
+  });
+});
+
 // Builds a successful Persona Chat session start response fixture.
 function startSessionResponse() {
   const now = "2026-07-01T00:00:00.000Z";
@@ -189,6 +246,83 @@ function sendMessageResponse() {
       jobId: "pm_chat_response_hash",
       idempotencyKey: "chat:chat_session_1:chat_message_1"
     }
+  };
+}
+
+// Builds a successful explicit chat transcript import response fixture.
+function chatTranscriptImportResponse() {
+  const now = "2026-07-01T00:00:00.000Z";
+
+  return {
+    transcriptSource: {
+      sourceKind: "agent_chat_transcript",
+      workspaceId: "workspace_chat_test",
+      sessionId: "chat_session_1",
+      importPolicy: "user_messages_only_with_agent_context",
+      allowedUpdateOwnerRoleId: "role_owner",
+      createdAt: now
+    },
+    sourceDocument: {
+      id: "source_chat_import_1",
+      workspaceId: "workspace_chat_test",
+      sourceKind: "agent_chat_transcript",
+      filename: "chat-chat_session_1.jsonl",
+      rawTextHash: "sha256:abc",
+      retentionPolicy: "discard_after_successful_merge",
+      parseStatus: "parsed",
+      lifecycleStatus: "staged",
+      createdAt: now
+    },
+    speakerBindings: [
+      {
+        id: "speaker_binding_1",
+        workspaceId: "workspace_chat_test",
+        sourceDocumentId: "source_chat_import_1",
+        sourceSpeakerId: "source_speaker_user",
+        workspaceRoleId: "role_owner",
+        action: "bind_existing_target",
+        status: "confirmed",
+        confirmedByUser: true,
+        updatedAt: now
+      }
+    ],
+    canonicalMessageCount: 2,
+    profileBuild: {
+      run: {
+        id: "profile_build_run_1",
+        workspaceId: "workspace_chat_test",
+        sourceDocumentIds: ["source_chat_import_1"],
+        targetRoleIds: ["role_owner"],
+        contextRoleIds: ["role_target"],
+        otherRoleIds: [],
+        status: "queued",
+        policyVersion: "persona-memory-v10-p0",
+        promptVersion: "prompt.agent-chat-import.v1",
+        resultSummary: {},
+        warnings: [],
+        createdAt: now,
+        updatedAt: now
+      },
+      steps: [
+        {
+          id: "profile_step_prepare",
+          workspaceId: "workspace_chat_test",
+          profileBuildRunId: "profile_build_run_1",
+          stepName: "prepare_build",
+          status: "succeeded",
+          inputRef: {},
+          outputSummary: {},
+          createdAt: now
+        }
+      ],
+      outbox: {
+        id: "outbox_1",
+        queueName: "profile-build",
+        jobName: "start_profile_build",
+        jobId: "pm_profile_build_hash"
+      }
+    },
+    importPolicy: "user_messages_only_with_agent_context"
   };
 }
 

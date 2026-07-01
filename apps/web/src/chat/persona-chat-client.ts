@@ -1,17 +1,22 @@
 // Browser-side Persona Chat API client for active-profile session starts.
 import {
+  agentChatTranscriptImportResultSchema,
   personaChatMessageListResponseSchema,
   personaChatResponseStatusSchema,
   personaChatSessionDetailResponseSchema,
   personaChatSessionListResponseSchema,
   sendPersonaChatMessageResponseSchema,
   startPersonaChatSessionResponseSchema,
+  workspaceRoleListResponseSchema,
+  type AgentChatTranscriptImportResult,
   type PersonaChatMessageListResponse,
   type PersonaChatResponseStatus,
   type PersonaChatSessionDetailResponse,
   type PersonaChatSessionListResponse,
   type SendPersonaChatMessageResponse,
-  type StartPersonaChatSessionResponse
+  type SourceRetentionPolicy,
+  type StartPersonaChatSessionResponse,
+  type WorkspaceRole
 } from "@persona-memory/contracts";
 import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
 
@@ -29,6 +34,8 @@ export type GetPersonaChatSessionDetailResult = PersonaChatSessionDetailResponse
 export type ListPersonaChatMessagesResult = PersonaChatMessageListResponse | PersonaChatApiErrorState;
 export type SendPersonaChatMessageResult = SendPersonaChatMessageResponse | PersonaChatApiErrorState;
 export type GetPersonaChatResponseStatusResult = PersonaChatResponseStatus | PersonaChatApiErrorState;
+export type ImportPersonaChatTranscriptResult = AgentChatTranscriptImportResult | PersonaChatApiErrorState;
+export type ListWorkspaceRolesForChatResult = { roles: WorkspaceRole[] } | PersonaChatApiErrorState;
 
 export interface PersonaChatApiClientOptions {
   apiBaseUrl?: string;
@@ -42,6 +49,15 @@ export interface StartPersonaChatSessionParams {
 
 export interface SendPersonaChatMessageParams {
   messageText: string;
+}
+
+export interface ImportPersonaChatTranscriptParams {
+  allowedUpdateOwnerRoleId: string;
+  modelRef?: string;
+  policyVersion: string;
+  promptVersion: string;
+  retentionPolicy?: SourceRetentionPolicy;
+  sessionId: string;
 }
 
 interface ApiErrorEnvelope {
@@ -81,6 +97,28 @@ export async function listPersonaChatSessions(
 
   try {
     return personaChatSessionListResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Lists workspace roles for data-backed chat import owner selection.
+export async function listWorkspaceRolesForChat(
+  workspaceId: string,
+  options: PersonaChatApiClientOptions = {}
+): Promise<ListWorkspaceRolesForChatResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  if (normalizedWorkspaceId.length === 0) {
+    return clientValidationError("Select a workspace before importing Persona Chat.");
+  }
+
+  const result = await requestJson("GET", buildWorkspaceRolesPath(normalizedWorkspaceId), undefined, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return workspaceRoleListResponseSchema.parse(result.body);
   } catch (error) {
     return responseParseError(error);
   }
@@ -226,9 +264,52 @@ export async function getPersonaChatResponseStatus(
   }
 }
 
+// Imports one explicit chat transcript into the source/Profile Build workflow.
+export async function importPersonaChatTranscript(
+  workspaceId: string,
+  params: ImportPersonaChatTranscriptParams,
+  options: PersonaChatApiClientOptions = {}
+): Promise<ImportPersonaChatTranscriptResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  const normalizedSessionId = params.sessionId.trim();
+  const normalizedOwnerRoleId = params.allowedUpdateOwnerRoleId.trim();
+  if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0 || normalizedOwnerRoleId.length === 0) {
+    return clientValidationError("Select a workspace, chat session, and memory owner before importing Persona Chat.");
+  }
+
+  const payload = {
+    sessionId: normalizedSessionId,
+    allowedUpdateOwnerRoleId: normalizedOwnerRoleId,
+    policyVersion: params.policyVersion,
+    promptVersion: params.promptVersion,
+    ...(params.retentionPolicy === undefined ? {} : { retentionPolicy: params.retentionPolicy }),
+    ...(params.modelRef === undefined ? {} : { modelRef: params.modelRef })
+  };
+  const result = await requestJson("POST", buildChatTranscriptImportPath(normalizedWorkspaceId), payload, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return agentChatTranscriptImportResultSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
 // Builds the same-origin Persona Chat session start path.
 export function buildPersonaChatSessionPath(workspaceId: string): string {
   return `/api/workspaces/${encodeURIComponent(workspaceId)}/persona-chat/sessions`;
+}
+
+// Builds the same-origin workspace role list path used by chat import owner selection.
+export function buildWorkspaceRolesPath(workspaceId: string): string {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/roles`;
+}
+
+// Builds the same-origin explicit chat transcript import path.
+export function buildChatTranscriptImportPath(workspaceId: string): string {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/chat-transcript-imports`;
 }
 
 // Builds the same-origin Persona Chat session detail path.

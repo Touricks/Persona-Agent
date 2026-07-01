@@ -1,6 +1,6 @@
 # apps/api
 
-Status: Task 41 Persona Chat session detail and message API skeleton.
+Status: Task 44 Persona Chat transcript import runtime injection and UI support.
 
 ## Code Files
 
@@ -22,7 +22,7 @@ Status: Task 41 Persona Chat session detail and message API skeleton.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
 - `src/routes/workspaces.ts`: workspace catalog, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing.
-- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed workspace/source/role/profile-build/profile-preview/persona-chat/trace repositories, injecting runtime services, and selecting the configured `ArtifactStore`.
+- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed workspace/source/role/profile-build/profile-preview/persona-chat/agent-chat-import/trace repositories, injecting runtime services, and selecting the configured `ArtifactStore`.
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
 - `src/trace-console-service.ts`: Trace Console read orchestration over `TraceConsoleRepository` with typed API error mapping.
@@ -38,7 +38,7 @@ Status: Task 41 Persona Chat session detail and message API skeleton.
 - `POST /api/workspaces` creates durable workspace rows through `WorkspaceService`.
 - `POST /api/workspaces/bulk-delete` deletes selected workspaces all-or-nothing through `WorkspaceService` and the repository cascade root.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
-- `src/server.ts` now injects real `SourceImportService`, `RoleBindingService`, `ProfileBuildService`, `ProfilePreviewService`, `PersonaChatService`, and `TraceConsoleService` instances for normal dev/runtime API startup instead of leaving workspace, role, profile-build, profile-preview, persona-chat, and trace routes dependency-empty.
+- `src/server.ts` now injects real `SourceImportService`, `RoleBindingService`, `ProfileBuildService`, `ProfilePreviewService`, `PersonaChatService`, `AgentChatTranscriptImportService`, and `TraceConsoleService` instances for normal dev/runtime API startup instead of leaving workspace, role, profile-build, profile-preview, persona-chat, agent-chat-import, and trace routes dependency-empty.
 - Runtime source import uses `DATABASE_URL` or the local Docker Postgres default, and stores source artifacts through `S3ArtifactStore` when S3/MinIO settings are present or `LocalArtifactStore` when `PERSONA_LOCAL_WORKSPACE_DIR` is configured.
 - Parser failures return `SOURCE_IMPORT_PARSE_ERROR` without writing source document rows.
 - `POST /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/roles`, and `PATCH /api/workspaces/:workspaceId/roles/:roleId` manage the target/context Role Registry with user-owned `displayName` and `note`; `other` is excluded from registry responses.
@@ -58,6 +58,7 @@ Status: Task 41 Persona Chat session detail and message API skeleton.
 - `GET /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages/:userMessageId/response-status` returns durable pending/completed/failed response status for a user message.
 - Persona Chat message send does not create Persona Agent replies, call providers, update profile memory, move PersonaHeads, or import chat transcripts in this API slice.
 - `POST /api/workspaces/:workspaceId/chat-transcript-imports` imports an explicit Persona Chat transcript as an `agent_chat_transcript` source, binds user/persona-agent speakers, and queues a Profile Build for only the allowed owner role.
+- Normal runtime readiness includes `postgres-agent-chat-transcript-import-repository` and `agent-chat-transcript-import-service`, so the chat transcript import route no longer returns `API_DEPENDENCY_MISSING` outside deliberate DI tests.
 - Agent Chat transcript import API errors map missing sessions/owner roles to 404 and ownership-policy violations to 400 without exposing internals.
 - `GET /api/workspaces/:workspaceId/trace` returns read-only workspace summaries for imports, profile builds, Persona Chat sessions, queue outbox, worker runs, and trace issues.
 - `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` returns read-only run, step, tool-call, provider-trace, version, head-movement, issue, and durable candidate observation detail for one profile build.

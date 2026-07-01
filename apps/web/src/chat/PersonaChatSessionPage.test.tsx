@@ -2,9 +2,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type {
+  AgentChatTranscriptImportResult,
   PersonaChatMessage,
   PersonaChatResponseStatus,
-  PersonaChatSessionDetailResponse
+  PersonaChatSessionDetailResponse,
+  WorkspaceRole
 } from "@persona-memory/contracts";
 import { PersonaChatSessionContent } from "./PersonaChatSessionPage";
 
@@ -13,6 +15,7 @@ test("persona chat session content renders empty durable session state", () => {
     state: {
       status: "ready",
       detail: sessionDetail(),
+      importOwnerRoles: workspaceRoles(),
       messages: [],
       responseStatuses: {}
     }
@@ -25,6 +28,7 @@ test("persona chat session content renders empty durable session state", () => {
   expect(html).toContain("Message");
   expect(html).toContain("Send message");
   expect(html).not.toContain("Persona reply.");
+  expect(html).not.toContain("Import this chat to memory");
 });
 
 test("persona chat session content renders user message and pending status without fake reply", () => {
@@ -33,6 +37,7 @@ test("persona chat session content renders user message and pending status witho
     state: {
       status: "ready",
       detail: sessionDetail(),
+      importOwnerRoles: workspaceRoles(),
       messages: [userMessage],
       responseStatuses: {
         [userMessage.id]: {
@@ -47,6 +52,11 @@ test("persona chat session content renders user message and pending status witho
   expect(html).toContain("You");
   expect(html).toContain("How would Alice respond?");
   expect(html).toContain("Persona Agent reply pending");
+  expect(html).toContain("Memory import");
+  expect(html).toContain("Ordinary chat does not update memory automatically.");
+  expect(html).toContain("Memory owner");
+  expect(html).toContain("User Owner");
+  expect(html).toContain("Import this chat to memory");
   expect(html).not.toContain("Persona reply.");
 });
 
@@ -64,6 +74,7 @@ test("persona chat session content renders completed persona reply when persiste
     state: {
       status: "ready",
       detail: sessionDetail(),
+      importOwnerRoles: workspaceRoles(),
       messages: [userMessage, personaMessage],
       responseStatuses: {
         [userMessage.id]: responseStatus
@@ -75,6 +86,45 @@ test("persona chat session content renders completed persona reply when persiste
   expect(html).toContain("Persona reply.");
   expect(html).toContain("Persona Agent reply completed");
   expect(html).toContain("/workspaces/workspace_chat_test/trace/chat/chat_session_1/chat_message_user");
+  expect(html).toContain("Open Trace");
+});
+
+test("persona chat session content renders import confirmation policy dialog", () => {
+  const userMessage = chatMessage({ sender: "user", text: "Hello" });
+  const html = renderPersonaChatSessionContent({
+    importState: { status: "confirming" },
+    state: {
+      status: "ready",
+      detail: sessionDetail(),
+      importOwnerRoles: workspaceRoles(),
+      messages: [userMessage],
+      responseStatuses: {}
+    }
+  });
+
+  expect(html).toContain("Import chat to memory?");
+  expect(html).toContain("can update only your own profile or your relationship memory");
+  expect(html).toContain("Memory owner: User Owner");
+  expect(html).toContain("Confirm import");
+});
+
+test("persona chat session content renders import success source and workflow links", () => {
+  const userMessage = chatMessage({ sender: "user", text: "Hello" });
+  const html = renderPersonaChatSessionContent({
+    importState: { status: "succeeded", result: chatTranscriptImportResult() },
+    state: {
+      status: "ready",
+      detail: sessionDetail(),
+      importOwnerRoles: workspaceRoles(),
+      messages: [userMessage],
+      responseStatuses: {}
+    }
+  });
+
+  expect(html).toContain("sourceDocumentId source_chat_import_1");
+  expect(html).toContain("agent_chat_transcript");
+  expect(html).toContain("Open Profile Build");
+  expect(html).toContain("/workspaces/workspace_chat_test/profile/build");
   expect(html).toContain("Open Trace");
 });
 
@@ -94,25 +144,117 @@ test("persona chat session content renders API error state", () => {
 
 // Renders Persona Chat session content with default no-op callbacks.
 function renderPersonaChatSessionContent({
+  importState = { status: "idle" },
   messageText = "",
   requestState = { status: "idle" },
+  selectedImportOwnerRoleId = "role_user_owner",
   state
 }: {
+  importState?: Parameters<typeof PersonaChatSessionContent>[0]["importState"];
   messageText?: string;
   requestState?: Parameters<typeof PersonaChatSessionContent>[0]["requestState"];
+  selectedImportOwnerRoleId?: string;
   state: Parameters<typeof PersonaChatSessionContent>[0]["state"];
 }): string {
   return renderToStaticMarkup(
     <PersonaChatSessionContent
+      importState={importState}
       messageText={messageText}
+      onCancelImport={vi.fn()}
+      onConfirmImport={vi.fn()}
+      onImportOwnerRoleIdChange={vi.fn()}
       onMessageTextChange={vi.fn()}
+      onOpenImport={vi.fn()}
       onSubmit={vi.fn()}
       requestState={requestState}
+      selectedImportOwnerRoleId={selectedImportOwnerRoleId}
       sessionId="chat_session_1"
       state={state}
       workspaceId="workspace_chat_test"
     />
   );
+}
+
+// Builds workspace role fixtures for import owner selection.
+function workspaceRoles(): WorkspaceRole[] {
+  const now = "2026-07-01T00:00:00.000Z";
+
+  return [
+    {
+      id: "role_target",
+      workspaceId: "workspace_chat_test",
+      displayName: "Alice Target",
+      aliases: [],
+      profileClass: "target",
+      note: "Persona target",
+      createdAt: now,
+      updatedAt: now
+    },
+    {
+      id: "role_user_owner",
+      workspaceId: "workspace_chat_test",
+      displayName: "User Owner",
+      aliases: [],
+      profileClass: "target",
+      note: "Owns user memory",
+      createdAt: now,
+      updatedAt: now
+    }
+  ];
+}
+
+// Builds one successful chat transcript import result fixture.
+function chatTranscriptImportResult(): AgentChatTranscriptImportResult {
+  const now = "2026-07-01T00:00:00.000Z";
+
+  return {
+    transcriptSource: {
+      sourceKind: "agent_chat_transcript",
+      workspaceId: "workspace_chat_test",
+      sessionId: "chat_session_1",
+      importPolicy: "user_messages_only_with_agent_context",
+      allowedUpdateOwnerRoleId: "role_user_owner",
+      createdAt: now
+    },
+    sourceDocument: {
+      id: "source_chat_import_1",
+      workspaceId: "workspace_chat_test",
+      sourceKind: "agent_chat_transcript",
+      filename: "chat-chat_session_1.jsonl",
+      rawTextHash: "sha256:abc",
+      retentionPolicy: "discard_after_successful_merge",
+      parseStatus: "parsed",
+      lifecycleStatus: "staged",
+      createdAt: now
+    },
+    speakerBindings: [],
+    canonicalMessageCount: 2,
+    profileBuild: {
+      run: {
+        id: "profile_build_run_1",
+        workspaceId: "workspace_chat_test",
+        sourceDocumentIds: ["source_chat_import_1"],
+        targetRoleIds: ["role_user_owner"],
+        contextRoleIds: ["role_target"],
+        otherRoleIds: [],
+        status: "queued",
+        policyVersion: "persona-memory-v10-p0",
+        promptVersion: "prompt.agent-chat-import.v1",
+        resultSummary: {},
+        warnings: [],
+        createdAt: now,
+        updatedAt: now
+      },
+      steps: [],
+      outbox: {
+        id: "outbox_1",
+        queueName: "profile-build",
+        jobName: "start_profile_build",
+        jobId: "pm_profile_build_hash"
+      }
+    },
+    importPolicy: "user_messages_only_with_agent_context"
+  };
 }
 
 // Builds one session detail fixture.

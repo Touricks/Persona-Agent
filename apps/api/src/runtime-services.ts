@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
 import {
+  AgentChatTranscriptImportRepository,
   ProfileBuildRepository,
   ProfilePreviewRepository,
   PersonaChatTraceRepository,
@@ -19,6 +20,7 @@ import {
   type ArtifactStore
 } from "@persona-memory/object-store";
 import type { SystemReadinessCheck } from "./routes/system";
+import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { ProfileBuildService } from "./profile-build-service";
 import { PersonaChatService } from "./persona-chat-service";
 import { ProfilePreviewService } from "./profile-preview-service";
@@ -39,6 +41,7 @@ export interface CreateApiRuntimeServicesOptions {
 }
 
 export interface ApiRuntimeServices {
+  agentChatTranscriptImportService: AgentChatTranscriptImportService;
   profileBuildService: ProfileBuildService;
   personaChatService: PersonaChatService;
   profilePreviewService: ProfilePreviewService;
@@ -105,11 +108,15 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     personaChatTraceRepository: new PersonaChatTraceRepository(pool),
     profilePreviewService
   });
+  const agentChatTranscriptImportService = new AgentChatTranscriptImportService({
+    agentChatTranscriptImportRepository: new AgentChatTranscriptImportRepository(pool)
+  });
   const traceConsoleService = new TraceConsoleService({
     traceConsoleRepository: new TraceConsoleRepository(pool)
   });
 
   return {
+    agentChatTranscriptImportService,
     profileBuildService,
     personaChatService,
     profilePreviewService,
@@ -145,6 +152,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "postgres-persona-chat-trace-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "postgres-agent-chat-transcript-import-repository",
         status: "ready",
         source: "runtime-dependency"
       },
@@ -185,6 +197,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "persona-chat-service",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "agent-chat-transcript-import-service",
         status: "ready",
         source: "runtime-dependency"
       },

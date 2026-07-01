@@ -25,6 +25,7 @@ import { startProfileBuildTaskSchema } from "@persona-memory/contracts/queue";
 export type AgentChatTranscriptImportRepositoryErrorCode =
   | "CHAT_SESSION_NOT_FOUND"
   | "CHAT_SESSION_NOT_IMPORTABLE"
+  | "CHAT_TRANSCRIPT_ALREADY_IMPORTED"
   | "ALLOWED_OWNER_ROLE_NOT_FOUND"
   | "ALLOWED_OWNER_ROLE_NOT_TARGET"
   | "SIMULATED_TARGET_IMPORT_FORBIDDEN"
@@ -65,6 +66,10 @@ interface SourceDocumentRow {
   parseStatus: "parsed" | "warning";
   lifecycleStatus: "staged";
   createdAt: Date;
+}
+
+interface ExistingSourceDocumentRow extends SourceDocumentRow {
+  sourceManifest: Record<string, unknown>;
 }
 
 interface SourceSpeakerRow {
@@ -171,6 +176,11 @@ export class AgentChatTranscriptImportRepository {
       const ownerRole = await getAllowedOwnerRole(client, input.workspaceId, input.allowedUpdateOwnerRoleId);
       assertOwnerCanReceiveChatImport(ownerRole, session);
       await assertSessionTargetCanBeContext(client, input.workspaceId, session.targetRoleId);
+      const existingImport = await readExistingAgentChatTranscriptImport(client, input);
+      if (existingImport !== undefined) {
+        await client.query("COMMIT");
+        return existingImport;
+      }
       const chatMessages = await listChatMessages(client, input.workspaceId, input.sessionId);
       const transcript = buildTranscriptMessages(input.workspaceId, input.sessionId, chatMessages);
       const sourceDocument = await insertChatTranscriptSourceDocument(client, input, session, transcript);
@@ -203,6 +213,171 @@ export class AgentChatTranscriptImportRepository {
       client.release();
     }
   }
+}
+
+// Reads an existing import for the same chat session so retries are idempotent.
+async function readExistingAgentChatTranscriptImport(
+  client: PoolClient,
+  input: ImportAgentChatTranscriptInput
+): Promise<AgentChatTranscriptImportResult | undefined> {
+  const sourceResult = await client.query<ExistingSourceDocumentRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       source_kind AS "sourceKind",
+       filename,
+       raw_text_hash AS "rawTextHash",
+       retention_policy AS "retentionPolicy",
+       parse_status AS "parseStatus",
+       lifecycle_status AS "lifecycleStatus",
+       source_manifest AS "sourceManifest",
+       created_at AS "createdAt"
+     FROM source_documents
+     WHERE workspace_id = $1
+       AND source_kind = 'agent_chat_transcript'
+       AND source_manifest->>'sessionId' = $2
+       AND source_manifest->>'importPolicy' = 'user_messages_only_with_agent_context'
+     ORDER BY created_at ASC, id ASC
+     LIMIT 1`,
+    [input.workspaceId, input.sessionId]
+  );
+  const sourceRow = sourceResult.rows[0];
+  if (sourceRow === undefined) {
+    return undefined;
+  }
+
+  const existingOwnerRoleId = typeof sourceRow.sourceManifest.allowedUpdateOwnerRoleId === "string" ? sourceRow.sourceManifest.allowedUpdateOwnerRoleId : "";
+  if (existingOwnerRoleId !== input.allowedUpdateOwnerRoleId) {
+    throw new AgentChatTranscriptImportRepositoryError(
+      "CHAT_TRANSCRIPT_ALREADY_IMPORTED",
+      `Persona Chat session '${input.sessionId}' was already imported for a different owner role.`
+    );
+  }
+
+  const sourceDocument = mapSourceDocumentRow(sourceRow);
+  const speakerBindings = await listExistingSpeakerBindings(client, input.workspaceId, sourceDocument.id);
+  const canonicalMessageCount = await countExistingCanonicalMessages(client, input.workspaceId, sourceDocument.id);
+  const profileBuild = await readExistingProfileBuild(client, input.workspaceId, sourceDocument.id);
+
+  return agentChatTranscriptImportResultSchema.parse({
+    transcriptSource: agentChatTranscriptSourceSchema.parse({
+      sourceKind: "agent_chat_transcript",
+      workspaceId: input.workspaceId,
+      sessionId: input.sessionId,
+      importPolicy: "user_messages_only_with_agent_context",
+      allowedUpdateOwnerRoleId: input.allowedUpdateOwnerRoleId,
+      createdAt: sourceDocument.createdAt
+    }),
+    sourceDocument,
+    speakerBindings,
+    canonicalMessageCount,
+    profileBuild,
+    importPolicy: "user_messages_only_with_agent_context"
+  });
+}
+
+// Lists existing confirmed transcript speaker bindings for an idempotent import response.
+async function listExistingSpeakerBindings(client: PoolClient, workspaceId: string, sourceDocumentId: string): Promise<SpeakerRoleBinding[]> {
+  const result = await client.query<SpeakerBindingRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       source_document_id AS "sourceDocumentId",
+       source_speaker_id AS "sourceSpeakerId",
+       workspace_role_id AS "workspaceRoleId",
+       action,
+       status,
+       confirmed_by_user AS "confirmedByUser",
+       updated_at AS "updatedAt"
+     FROM speaker_role_bindings
+     WHERE workspace_id = $1 AND source_document_id = $2
+     ORDER BY updated_at ASC, id ASC`,
+    [workspaceId, sourceDocumentId]
+  );
+
+  return result.rows.map(mapSpeakerBindingRow);
+}
+
+// Counts existing canonical transcript messages for an idempotent import response.
+async function countExistingCanonicalMessages(client: PoolClient, workspaceId: string, sourceDocumentId: string): Promise<number> {
+  const result = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+     FROM canonical_conversation_messages
+     WHERE workspace_id = $1 AND source_document_id = $2`,
+    [workspaceId, sourceDocumentId]
+  );
+
+  return requiredFirstRow(result.rows, "existing agent chat canonical message count").count;
+}
+
+// Reads the queued profile build created for an existing transcript import.
+async function readExistingProfileBuild(
+  client: PoolClient,
+  workspaceId: string,
+  sourceDocumentId: string
+): Promise<AgentChatTranscriptImportResult["profileBuild"]> {
+  const runResult = await client.query<ProfileBuildRunRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       source_document_ids AS "sourceDocumentIds",
+       target_role_ids AS "targetRoleIds",
+       context_role_ids AS "contextRoleIds",
+       other_role_ids AS "otherRoleIds",
+       status,
+       policy_version AS "policyVersion",
+       prompt_version AS "promptVersion",
+       model_ref AS "modelRef",
+       result_summary AS "resultSummary",
+       warnings,
+       created_at AS "createdAt",
+       updated_at AS "updatedAt"
+     FROM profile_build_runs
+     WHERE workspace_id = $1 AND source_document_ids = to_jsonb(ARRAY[$2]::text[])
+     ORDER BY created_at ASC, id ASC
+     LIMIT 1`,
+    [workspaceId, sourceDocumentId]
+  );
+  const run = mapProfileBuildRunRow(requiredFirstRow(runResult.rows, "existing agent chat profile build run"));
+  const stepsResult = await client.query<ProfileBuildStepRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       step_name AS "stepName",
+       status,
+       input_ref AS "inputRef",
+       output_summary AS "outputSummary",
+       error_summary AS "errorSummary",
+       started_at AS "startedAt",
+       finished_at AS "finishedAt",
+       created_at AS "createdAt"
+     FROM profile_build_steps
+     WHERE workspace_id = $1 AND profile_build_run_id = $2
+     ORDER BY created_at ASC, id ASC`,
+    [workspaceId, run.id]
+  );
+  const outboxResult = await client.query<ProfileBuildOutboxRow>(
+    `SELECT
+       id,
+       queue_name AS "queueName",
+       job_name AS "jobName",
+       job_id AS "jobId"
+     FROM queue_outbox
+     WHERE workspace_id = $1
+       AND queue_name = 'profile-build'
+       AND job_name = 'start_profile_build'
+       AND payload->>'profileBuildRunId' = $2
+     ORDER BY created_at ASC, id ASC
+     LIMIT 1`,
+    [workspaceId, run.id]
+  );
+
+  return {
+    run,
+    steps: stepsResult.rows.map(mapProfileBuildStepRow),
+    outbox: profileBuildOutboxSummarySchema.parse(requiredFirstRow(outboxResult.rows, "existing agent chat profile build outbox"))
+  };
 }
 
 // Reads an importable Persona Chat session in the requested workspace.

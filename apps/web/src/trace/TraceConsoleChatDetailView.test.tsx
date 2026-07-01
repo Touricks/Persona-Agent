@@ -29,6 +29,7 @@ test("message-level chat trace renders ordered tool calls and status proof", () 
   expect(html).toContain("Saved replyStatus matches tool output");
   expect(html).toContain("profile_block_role");
   expect(html).not.toContain("Rerun");
+  expect(html).not.toContain("Import this chat to memory");
   expect(html).not.toContain("Import transcript");
   expect(html).not.toContain("manual DTO");
 });

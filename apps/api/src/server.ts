@@ -35,6 +35,7 @@ export async function createRuntimeApiApp(options: CreateRuntimeApiAppOptions = 
   const runtimeServices = createApiRuntimeServices(runtimeServiceOptions);
   const app = await createApiApp({
     logger: options.logger ?? true,
+    agentChatTranscriptImportService: runtimeServices.agentChatTranscriptImportService,
     personaChatService: runtimeServices.personaChatService,
     profileBuildService: runtimeServices.profileBuildService,
     profilePreviewService: runtimeServices.profilePreviewService,

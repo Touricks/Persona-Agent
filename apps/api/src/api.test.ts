@@ -57,6 +57,7 @@ interface RuntimeSourceImportApiFixture {
   workspaceRepository: WorkspaceRepository;
   roleRepository: RoleRepository;
   profileBuildRepository: ProfileBuildRepository;
+  chatRepository: PersonaChatTraceRepository;
   artifactWorkspaceDir: string;
   testSchema: string;
 }
@@ -182,6 +183,7 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
     workspaceRepository: new WorkspaceRepository(pool),
     profileBuildRepository: new ProfileBuildRepository(pool),
     roleRepository: new RoleRepository(pool),
+    chatRepository: new PersonaChatTraceRepository(pool),
     artifactWorkspaceDir,
     testSchema
   };
@@ -314,7 +316,17 @@ test("runtime server bootstrap injects workspace source import role binding and 
       status: "ready"
     });
     expect(body.checks).toContainEqual({
+      name: "postgres-agent-chat-transcript-import-repository",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
       name: "trace-console-service",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "agent-chat-transcript-import-service",
       source: "runtime-dependency",
       status: "ready"
     });
@@ -416,6 +428,26 @@ test("persona chat session route reports missing dependency only when service is
     expect(response.statusCode).toBe(503);
     expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
     expect(body.error.message).toBe("Persona Chat service is not configured.");
+  });
+});
+
+test("agent chat transcript import route reports missing dependency only when service is deliberately omitted", async () => {
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/workspaces/workspace_missing/chat-transcript-imports",
+      payload: {
+        sessionId: "chat_session_missing",
+        allowedUpdateOwnerRoleId: "role_owner",
+        policyVersion: "persona-memory-v10-p0",
+        promptVersion: "prompt.agent-chat-import.v1"
+      }
+    });
+    const body = response.json() as { error: { code: string; message: string } };
+
+    expect(response.statusCode).toBe(503);
+    expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
+    expect(body.error.message).toBe("Agent Chat transcript import service is not configured.");
   });
 });
 
@@ -718,6 +750,36 @@ test("runtime profile preview route uses real ProfilePreviewService dependencies
     expect(previewResponse.statusCode).toBe(200);
     expect(previewBody).not.toMatchObject({ error: { code: "API_DEPENDENCY_MISSING" } });
     expect(previewBody).toMatchObject({ emptyStateReason: "no_target_roles", targetRoles: [] });
+  });
+});
+
+test("runtime agent chat transcript import route uses real AgentChatTranscriptImportService dependencies", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const scope = await prepareAgentChatImportScopeViaApi(fixture);
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${scope.workspaceId}/chat-transcript-imports`,
+      payload: {
+        sessionId: scope.sessionId,
+        allowedUpdateOwnerRoleId: scope.userRoleId,
+        policyVersion: "persona-memory-v10-p0",
+        promptVersion: "prompt.agent-chat-import.v1"
+      }
+    });
+    const body = response.json() as {
+      error?: { code: string };
+      sourceDocument?: { sourceKind: string };
+      profileBuild?: { run: { targetRoleIds: string[]; contextRoleIds: string[]; status: string } };
+    };
+
+    expect(response.statusCode).toBe(201);
+    expect(body).not.toMatchObject({ error: { code: "API_DEPENDENCY_MISSING" } });
+    expect(body.sourceDocument).toMatchObject({ sourceKind: "agent_chat_transcript" });
+    expect(body.profileBuild?.run).toMatchObject({
+      targetRoleIds: [scope.userRoleId],
+      contextRoleIds: [scope.personaTargetRoleId],
+      status: "queued"
+    });
   });
 });
 
@@ -1716,6 +1778,10 @@ interface ReadyProfileBuildApiScope {
   contextRoleId: string;
 }
 
+interface AgentChatImportApiFixture extends ApiInjectFixture {
+  chatRepository: PersonaChatTraceRepository;
+}
+
 interface AgentChatImportApiScope {
   workspaceId: string;
   userRoleId: string;
@@ -1755,7 +1821,7 @@ async function prepareProfileBuildScopeViaApi(fixture: ApiInjectFixture): Promis
 }
 
 // Prepares a Persona Chat transcript and separate user-owned target role for import route tests.
-async function prepareAgentChatImportScopeViaApi(fixture: SourceImportApiFixture): Promise<AgentChatImportApiScope> {
+async function prepareAgentChatImportScopeViaApi(fixture: AgentChatImportApiFixture): Promise<AgentChatImportApiScope> {
   const workspaceId = await createWorkspaceViaApi(fixture, "Agent Chat Import API Workspace");
   const userRoleId = await createRoleViaApi(fixture, workspaceId, "User Owner", "target");
   const personaTargetRoleId = await createRoleViaApi(fixture, workspaceId, "Persona Target", "target");
