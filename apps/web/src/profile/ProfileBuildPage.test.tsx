@@ -96,7 +96,7 @@ test("profile build content renders persisted run explainability", () => {
   expect(html).toContain("version #4");
   expect(html).toContain("1 source discarded");
   expect(html).toContain("7 canonical messages redacted");
-  expect(html).toContain("/api/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web");
+  expect(html).toContain("/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web");
   expect(html).not.toContain("Alice prefers concise replies");
 });
 

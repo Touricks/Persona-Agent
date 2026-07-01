@@ -588,7 +588,7 @@ function PersistedBuildRun({
   const sourceById = new Map(sources.map((source) => [source.sourceDocumentId, source]));
   const roleById = new Map(roles.map((role) => [role.id, role]));
   const providerTraceSummary = summarizeProviderTraces(detail);
-  const traceDetailHref = `/api/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(detail.run.id)}`;
+  const traceDetailHref = `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(detail.run.id)}`;
 
   return (
     <Stack spacing={2}>
@@ -668,7 +668,7 @@ function PersistedBuildRun({
           Open Trace Console
         </Button>
         <Button LinkComponent={Link} href={traceDetailHref} variant="outlined">
-          Open trace detail JSON
+          Open profile-build trace
         </Button>
       </Stack>
     </Stack>

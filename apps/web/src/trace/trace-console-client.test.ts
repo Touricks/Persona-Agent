@@ -4,9 +4,11 @@ import {
   buildTraceConsoleChatMessagePath,
   buildTraceConsoleChatSessionPath,
   buildTraceConsoleOverviewPath,
+  buildTraceConsoleProfileBuildPath,
   getTraceConsoleChatMessageDetail,
   getTraceConsoleChatSessionDetail,
-  getTraceConsoleOverview
+  getTraceConsoleOverview,
+  getTraceConsoleProfileBuildDetail
 } from "./trace-console-client";
 
 const now = "2026-07-01T00:00:00.000Z";
@@ -18,6 +20,9 @@ test("builds same-origin Trace Console paths", () => {
   );
   expect(buildTraceConsoleChatMessagePath("workspace trace", "session 1", "message 1")).toBe(
     "/api/workspaces/workspace%20trace/trace/chat/session%201/message%201"
+  );
+  expect(buildTraceConsoleProfileBuildPath("workspace trace", "profile build 1")).toBe(
+    "/api/workspaces/workspace%20trace/trace/profile-build/profile%20build%201"
   );
 });
 
@@ -46,6 +51,25 @@ test("loads chat session and message trace details through configured base URL",
   );
   expect(session).toMatchObject({ status: "ready", data: { session: { id: "chat_session_1" } } });
   expect(message).toMatchObject({ status: "ready", data: { traces: [{ replyStatus: "answered" }] } });
+});
+
+test("loads profile-build trace detail through configured base URL", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(profileBuildTraceResponse()));
+  const result = await getTraceConsoleProfileBuildDetail("workspace_trace_test", "profile_build_run_1", {
+    apiBaseUrl: "http://web.test",
+    fetcher
+  });
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    "http://web.test/api/workspaces/workspace_trace_test/trace/profile-build/profile_build_run_1"
+  );
+  expect(result).toMatchObject({
+    status: "ready",
+    data: {
+      run: { id: "profile_build_run_1" },
+      stepViews: [{ label: "Prepare build" }]
+    }
+  });
 });
 
 test("maps Trace Console error envelopes", async () => {
@@ -156,6 +180,60 @@ function chatTraceResponse() {
       statusToolCallSeenBeforePersonaMessage: true
     },
     issues: []
+  };
+}
+
+// Builds a minimal Profile Build trace explainability fixture.
+function profileBuildTraceResponse() {
+  return {
+    run: {
+      id: "profile_build_run_1",
+      workspaceId: "workspace_trace_test",
+      sourceDocumentIds: ["source_document_1"],
+      targetRoleIds: ["role_target"],
+      contextRoleIds: [],
+      otherRoleIds: [],
+      status: "completed",
+      policyVersion: "persona-memory-v10-p0",
+      promptVersion: "prompt.profile-build.p0",
+      resultSummary: {},
+      warnings: [],
+      createdAt: now,
+      updatedAt: now
+    },
+    steps: [],
+    workflowToolCalls: [],
+    providerTraces: [],
+    candidateDetail: {
+      workspaceId: "workspace_trace_test",
+      profileBuildRunId: "profile_build_run_1",
+      summaries: [],
+      candidatesByTargetRole: []
+    },
+    mergeSummary: {},
+    versionCommits: [],
+    headMovements: [],
+    issues: [],
+    stepViews: [
+      {
+        stepName: "prepare_build",
+        label: "Prepare build",
+        description: "Validate source readiness, speaker bindings, target roles, and build policy before queued work starts.",
+        status: "succeeded",
+        hasPersistedRow: true,
+        outputSummary: {}
+      }
+    ],
+    domainProgress: [
+      {
+        section: "role_profile",
+        label: "Role & Identity",
+        status: "recorded",
+        candidateCount: 1,
+        verifiedCount: 1,
+        rejectedCount: 0
+      }
+    ]
   };
 }
 

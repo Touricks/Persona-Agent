@@ -19,15 +19,20 @@ test("message-level chat trace renders ordered tool calls and status proof", () 
 
   expect(html).toContain("Persona Chat Message Trace");
   expect(html).toContain("User message");
-  expect(html).toContain("How should planning work?");
+  expect(html).toContain("User message row recorded");
   expect(html).toContain("Persona Agent reply");
-  expect(html).toContain("Planning should use the stored profile context.");
+  expect(html).toContain("Persona Agent reply row recorded");
   expect(html).toContain("get_role_profile_block");
   expect(html).toContain("assess_persona_reply_status");
   expect(html).toContain("generate_persona_reply");
   expect(html).toContain("Status before final response");
   expect(html).toContain("Saved replyStatus matches tool output");
-  expect(html).toContain("profile_block_role");
+  expect(html).toContain("ProfileBlocks");
+  expect(html).toContain("1 block retrieved");
+  expect(html).toContain("4 ordered tool traces");
+  expect(html).not.toContain("How should planning work?");
+  expect(html).not.toContain("Planning should use the stored profile context.");
+  expect(html).not.toContain("profile_block_role");
   expect(html).not.toContain("Rerun");
   expect(html).not.toContain("Import this chat to memory");
   expect(html).not.toContain("Import transcript");
@@ -50,6 +55,7 @@ test("session-level chat trace renders session audit summary", () => {
   expect(html).toContain("4 tool calls");
   expect(html).toContain("1 traces");
   expect(html).toContain("1 status tool calls");
+  expect(html).toContain("Session identifiers");
 });
 
 test("chat trace detail renders typed unavailable state", () => {

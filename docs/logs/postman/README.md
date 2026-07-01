@@ -8,6 +8,7 @@ This directory stores developer Postman collections for local API smoke tests.
 - `version/`: feature-specific smoke collections copied from `root.json` before adding module cases.
 - `version/202607011847-chat-session-message-api.json`: Task 41 copy with Persona Chat session list/detail, message list/send, and response-status smoke cases.
 - `version/202607012301-ui-migration-phase5-chat-import.json`: UI Migration Phase 5 copy with Persona Chat landing/session/message/status, chat trace detail, and explicit transcript import smoke cases.
+- `version/202607012321-ui-migration-phase6-trace-console.json`: UI Migration Phase 6 copy with Trace overview, Profile Build trace detail, Persona Chat session trace detail, and Persona Chat message trace detail smoke cases.
 
 ## How To Run
 

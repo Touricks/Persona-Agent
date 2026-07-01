@@ -1,6 +1,6 @@
 # apps/web
 
-Status: UI Migration Phase 5 Persona Chat and explicit chat transcript import.
+Status: UI Migration Phase 6 Trace Console overview and detail.
 
 ## Code Files
 
@@ -43,6 +43,7 @@ Status: UI Migration Phase 5 Persona Chat and explicit chat transcript import.
 - `app/workspaces/[workspaceId]/chat/page.tsx`: workspace-scoped Persona Chat target discovery and session start route.
 - `app/workspaces/[workspaceId]/chat/[sessionId]/page.tsx`: workspace-scoped durable Persona Chat session detail route with persisted message list and composer.
 - `app/workspaces/[workspaceId]/trace/page.tsx`: workspace-scoped Trace Console page backed by Product API read models.
+- `app/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]/page.tsx`: workspace-scoped read-only Profile Build trace detail route.
 - `app/workspaces/[workspaceId]/trace/chat/[sessionId]/page.tsx`: workspace-scoped read-only Persona Chat session trace detail route.
 - `app/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/page.tsx`: workspace-scoped read-only Persona Chat message trace detail route.
 - `app/globals.css`: global document and base link styles.
@@ -59,7 +60,7 @@ Status: UI Migration Phase 5 Persona Chat and explicit chat transcript import.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
-- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for data-backed build readiness, buildable processed source scope, target/context/other participation copy, build start, persisted run polling, seven-step timeline, five-domain progress, candidate/rejection summaries, merge/version/retention summaries, redacted provider/error state, and retention-discarded source guidance.
+- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for data-backed build readiness, buildable processed source scope, target/context/other participation copy, build start, persisted run polling, seven-step timeline, five-domain progress, candidate/rejection summaries, merge/version/retention summaries, redacted provider/error state, retention-discarded source guidance, and links to the read-only Profile Build trace detail route.
 - `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build readiness, empty, discarded-source, persisted explainability, completed/no-delta/failed states, route index, and API error states.
 - `src/profile/ProfilePreviewPage.tsx`: client-rendered MUI Profile Preview dashboard for target selection, active/historical version metadata, version timeline preview, restore confirmation, empty states, and five-domain PersonaDocument display.
 - `src/profile/ProfilePreviewPage.test.tsx`: server-rendered React tests for Profile Preview target selector, empty states, active five-domain dashboard, version timeline restore dialog, directed relationship rendering, and raw-source/raw-id suppression.
@@ -79,12 +80,14 @@ Status: UI Migration Phase 5 Persona Chat and explicit chat transcript import.
 - `src/shell/AppShell.tsx`: shared MUI app frame, catalog/workspace navigation, Product API module status chips, Back to Workbench control, and mobile route controls.
 - `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route selectors with optional Workspace Home module status binding.
 - `src/shell/theme.ts`: fixed dark MUI theme tokens for the target-state operational shell.
-- `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered MUI view for contract-validated Trace Console overview data.
-- `src/trace/TraceConsoleWorkspaceView.test.tsx`: server-rendered React tests for Trace Console overview chat detail navigation.
-- `src/trace/TraceConsoleChatDetailView.tsx`: client-rendered read-only Persona Chat trace detail view for session-level and message-level audit evidence.
-- `src/trace/TraceConsoleChatDetailView.test.tsx`: server-rendered React tests for ordered tool calls, reply-status proof, unavailable states, and read-only guardrails.
-- `src/trace/trace-console-client.ts`: fetch client for same-origin Trace Console overview, chat session trace detail, and chat message trace detail.
-- `src/trace/trace-console-client.test.ts`: Vitest coverage for Trace Console route path construction, response parsing, and error envelopes.
+- `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered MUI Observatory timeline for contract-validated Trace Console overview data, category filters, read-only event detail drawer, and detail route links.
+- `src/trace/TraceConsoleWorkspaceView.test.tsx`: server-rendered React tests for Trace Console overview categories, profile-build/chat detail links, and read-only guardrails.
+- `src/trace/TraceConsoleProfileBuildDetailView.tsx`: client-rendered read-only Profile Build trace detail view for run steps, candidate/rejection summaries, provider/tool counts, merge/version/head state, retention, and investigation-only issues.
+- `src/trace/TraceConsoleProfileBuildDetailView.test.tsx`: server-rendered React tests for Profile Build trace detail, unavailable states, and write-action guardrails.
+- `src/trace/TraceConsoleChatDetailView.tsx`: client-rendered read-only Persona Chat trace detail view for session-level and message-level audit evidence with raw conversation text redacted.
+- `src/trace/TraceConsoleChatDetailView.test.tsx`: server-rendered React tests for ordered tool calls, ProfileBlock usage counts, reply-status proof, unavailable states, redaction, and read-only guardrails.
+- `src/trace/trace-console-client.ts`: fetch client for same-origin Trace Console overview, Profile Build trace detail, chat session trace detail, and chat message trace detail.
+- `src/trace/trace-console-client.test.ts`: Vitest coverage for Trace Console route path construction, response parsing, profile-build detail parsing, and error envelopes.
 - `src/trace/trace-console-proxy.test.ts`: Vitest coverage for Trace Console same-origin proxy forwarding and upstream typed error preservation.
 - `src/trace/trace-page-base-url.ts`: server-side helper that resolves the current Next request origin so server components call same-origin Trace Console proxy routes.
 - `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, single delete, and multi-select bulk delete states.
@@ -160,10 +163,12 @@ Status: UI Migration Phase 5 Persona Chat and explicit chat transcript import.
 - Shows `Import this chat to memory` only for non-empty chat sessions, requires a data-backed non-agent memory owner role, explains that ordinary chat does not update memory automatically, and calls `POST /api/workspaces/:workspaceId/chat-transcript-imports` only after confirmation.
 - On chat transcript import success, shows the `agent_chat_transcript` kind, queued Profile Build state, transcript message count, import policy, and links to Profile Build and Trace without rendering raw source document ids or profile build run ids as user-facing metadata.
 - Does not generate Persona Chat replies, proactive messages, or provider-backed chat content from the web UI; generation is owned by the `chat-response` worker.
-- Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
-- Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]` as a read-only Persona Chat session trace detail route for session metadata, target role id, default commit id, message counts, tool-call counts, trace counts, and reply-status audit summary.
-- Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]` as a read-only Persona Chat message trace detail route that shows the selected user message, saved Persona Agent reply, target role ids, used commit ids, used profile block ids, tool calls in order, reply-status tool output, final response provider summary, saved replyStatus, and status-order proof.
-- Links Trace Console Persona Chat overview rows to session-level chat trace detail.
+- Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only Observatory event timeline for imports, binding, role classification, profile builds, provider/tool calls, merge/version/head state, Persona Chat sessions, queues, workers, and trace issues.
+- Keeps Trace Console overview filtering and detail drawer state browser-local only for navigation/readability; it does not create product truth or mutate trace rows.
+- Links Trace Console Profile Build events to `/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]` and Persona Chat events to session-level chat trace detail.
+- Adds `/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]` as a read-only Profile Build trace detail route that renders run steps, candidate/rejection summaries, provider/tool counts, merge/version/head state, retention cleanup, redacted warnings, and investigation-only issues from persisted trace rows.
+- Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]` as a read-only Persona Chat session trace detail route for session metadata, secondary identifiers, message counts, tool-call counts, trace counts, ProfileBlock usage counts, and reply-status audit summary.
+- Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]` as a read-only Persona Chat message trace detail route that shows selected message row metadata, saved Persona Agent reply metadata, ProfileBlock usage counts, tool calls in order, reply-status tool output, final response provider summary, saved replyStatus, and status-order proof without raw conversation text.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
 - Avoids `/test` routes, rerun buttons, transcript import actions, manual DTO builders, and keeps Trace Console read-only; the transcript import write action exists only on the chat session page.
 

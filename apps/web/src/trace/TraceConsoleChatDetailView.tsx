@@ -149,16 +149,29 @@ function renderSessionSummary(data: TraceConsoleChatDetailResponse, detailLevel:
               <Typography component="h3" variant="h3">
                 Session metadata
               </Typography>
-              <Typography sx={{ color: "text.secondary" }}>{data.session.id}</Typography>
+              <Typography sx={{ color: "text.secondary" }}>
+                Durable chat trace read from Product API rows; message text is redacted on this audit surface.
+              </Typography>
             </Stack>
             <Chip label={detailLevel === "message" ? "message detail" : "session detail"} size="small" />
           </Box>
           <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-            <Chip label={`target ${data.session.targetRoleId}`} size="small" />
-            {data.session.defaultCommitId === undefined ? null : <Chip label={`commit ${data.session.defaultCommitId}`} size="small" />}
             <Chip label={`${data.messages.length} messages`} size="small" />
             <Chip label={`${data.toolCalls.length} tool calls`} size="small" />
             <Chip label={`${data.traces.length} traces`} size="small" />
+            <Chip label={data.session.status} size="small" />
+          </Box>
+          <Stack spacing={0.75}>
+            <Typography sx={{ fontWeight: 900 }}>Session identifiers</Typography>
+            <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+              <Chip label={`session ${shortId(data.session.id)}`} size="small" />
+              <Chip label={`target ${shortId(data.session.targetRoleId)}`} size="small" />
+              {data.session.defaultCommitId === undefined ? null : <Chip label={`commit ${shortId(data.session.defaultCommitId)}`} size="small" />}
+            </Box>
+          </Stack>
+          <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+            <Chip color="info" label="read-only" size="small" />
+            <Chip color="warning" label="conversation text redacted" size="small" />
           </Box>
         </Stack>
       </CardContent>
@@ -235,12 +248,12 @@ function renderMessageCard(title: string, message: PersonaChatMessage | undefine
           ) : (
             <>
               <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-                <Chip label={message.id} size="small" />
+                <Chip label={shortId(message.id)} size="small" />
                 <Chip label={message.sender} size="small" />
                 {message.replyStatus === undefined ? null : <Chip color="success" label={message.replyStatus} size="small" />}
               </Box>
               <Typography sx={{ color: "text.secondary" }}>{formatDate(message.createdAt)}</Typography>
-              <Typography sx={{ whiteSpace: "pre-wrap" }}>{message.text}</Typography>
+              <Alert severity="info">{title} row recorded; raw conversation text is redacted in Trace Console.</Alert>
             </>
           )}
         </Stack>
@@ -256,16 +269,24 @@ function renderTraceFacts(trace: PersonaChatTrace | undefined): ReactNode {
       <CardContent>
         <Stack spacing={1.3}>
           <Typography component="h3" variant="h3">
-            Trace facts
+            ProfileBlocks and trace facts
           </Typography>
           {trace === undefined ? (
             <Alert severity="info">No chat trace row recorded.</Alert>
           ) : (
             <Grid container spacing={1.5}>
-              <Grid size={{ xs: 12, md: 6 }}>{renderStringList("target role ids", trace.targetRoleIds)}</Grid>
-              <Grid size={{ xs: 12, md: 6 }}>{renderStringList("used commit ids", trace.usedPersonaCommitIds)}</Grid>
-              <Grid size={{ xs: 12, md: 6 }}>{renderStringList("used profile block ids", trace.usedProfileBlockIds)}</Grid>
-              <Grid size={{ xs: 12, md: 6 }}>{renderStringList("tool call trace ids", trace.toolCallTraceIds)}</Grid>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <TraceFact label="Target roles" value={`${trace.targetRoleIds.length} resolved`} />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <TraceFact label="Persona commits" value={`${trace.usedPersonaCommitIds.length} used`} />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <TraceFact label="ProfileBlocks" value={`${trace.usedProfileBlockIds.length} block${trace.usedProfileBlockIds.length === 1 ? "" : "s"} retrieved`} />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <TraceFact label="Tool order" value={`${trace.toolCallTraceIds.length} ordered tool traces`} />
+              </Grid>
             </Grid>
           )}
         </Stack>
@@ -351,14 +372,12 @@ function SummaryBox({ label, value }: { label: string; value: Record<string, unk
   );
 }
 
-// Renders a list of ids or a compact empty state.
-function renderStringList(label: string, values: string[]): ReactNode {
+// Renders one trace fact without exposing raw ids as primary UI copy.
+function TraceFact({ label, value }: { label: string; value: string }): ReactNode {
   return (
     <Stack spacing={0.6}>
       <Typography sx={{ color: "text.secondary", fontWeight: 800 }}>{label}</Typography>
-      <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 0.8 }}>
-        {values.length === 0 ? <Chip label="none" size="small" /> : values.map((value) => <Chip key={value} label={value} size="small" />)}
-      </Box>
+      <Chip label={value} size="small" sx={{ width: "fit-content" }} />
     </Stack>
   );
 }
@@ -433,9 +452,49 @@ function formatDate(value: string): string {
   }).format(new Date(value));
 }
 
+// Shortens stable ids for secondary metadata chips.
+function shortId(value: string): string {
+  return value.length > 14 ? `${value.slice(0, 10)}...` : value;
+}
+
 // Serializes bounded summary records without exposing unbounded payload text.
 function summarizeRecord(value: Record<string, unknown>): string {
-  const serialized = JSON.stringify(value, null, 2);
+  const serialized = JSON.stringify(redactTraceSummary(value), null, 2);
 
   return serialized.length > 1200 ? `${serialized.slice(0, 1200)}...` : serialized;
+}
+
+// Redacts raw ids and nested text-like payloads from visible trace summaries.
+function redactTraceSummary(value: unknown, key = ""): unknown {
+  if (Array.isArray(value)) {
+    return isIdLikeKey(key) ? `${value.length} id${value.length === 1 ? "" : "s"} recorded` : value.map((item) => redactTraceSummary(item, key));
+  }
+
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([entryKey, entryValue]) => [entryKey, redactTraceSummary(entryValue, entryKey)]));
+  }
+
+  if (typeof value === "string" && isIdLikeKey(key)) {
+    return "id recorded";
+  }
+
+  if (typeof value === "string" && isTextPayloadKey(key)) {
+    return "redacted";
+  }
+
+  return value;
+}
+
+// Detects id-bearing summary keys that should not expose raw values in UI summaries.
+function isIdLikeKey(key: string): boolean {
+  const normalizedKey = key.toLowerCase();
+
+  return normalizedKey === "id" || normalizedKey.endsWith("id") || normalizedKey.endsWith("ids");
+}
+
+// Detects text-bearing summary keys that may contain raw conversation or provider text.
+function isTextPayloadKey(key: string): boolean {
+  const normalizedKey = key.toLowerCase();
+
+  return normalizedKey.includes("text") || normalizedKey.includes("message") || normalizedKey.includes("prompt");
 }

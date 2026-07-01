@@ -2,8 +2,10 @@
 import {
   traceConsoleChatDetailResponseSchema,
   traceConsoleOverviewResponseSchema,
+  traceConsoleProfileBuildExplainabilityResponseSchema,
   type TraceConsoleChatDetailResponse,
-  type TraceConsoleOverviewResponse
+  type TraceConsoleOverviewResponse,
+  type TraceConsoleProfileBuildExplainabilityResponse
 } from "@persona-memory/contracts";
 import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
 
@@ -27,6 +29,13 @@ export interface TraceConsoleChatDetailReadyState {
 }
 
 export type TraceConsoleChatDetailState = TraceConsoleChatDetailReadyState | TraceConsoleUnavailableState;
+
+export interface TraceConsoleProfileBuildDetailReadyState {
+  status: "ready";
+  data: TraceConsoleProfileBuildExplainabilityResponse;
+}
+
+export type TraceConsoleProfileBuildDetailState = TraceConsoleProfileBuildDetailReadyState | TraceConsoleUnavailableState;
 
 export interface TraceConsoleClientOptions {
   apiBaseUrl?: string;
@@ -76,6 +85,31 @@ export async function getTraceConsoleChatMessageDetail(
   return getTraceConsoleChatDetail(buildTraceConsoleChatMessagePath(workspaceId, sessionId, userMessageId), workspaceId, options);
 }
 
+// Fetches a Profile Build trace detail response with UI explainability fields.
+export async function getTraceConsoleProfileBuildDetail(
+  workspaceId: string,
+  profileBuildRunId: string,
+  options: TraceConsoleClientOptions = {}
+): Promise<TraceConsoleProfileBuildDetailState> {
+  const result = await requestTraceJson(buildTraceConsoleProfileBuildPath(workspaceId, profileBuildRunId), workspaceId, options);
+  if (result.status === "unavailable") {
+    return result;
+  }
+
+  try {
+    return {
+      status: "ready",
+      data: traceConsoleProfileBuildExplainabilityResponseSchema.parse(result.body)
+    };
+  } catch (error) {
+    return {
+      status: "unavailable",
+      workspaceId,
+      message: error instanceof Error ? error.message : "Trace Console profile-build detail response could not be parsed."
+    };
+  }
+}
+
 // Builds the same-origin Trace Console overview path.
 export function buildTraceConsoleOverviewPath(workspaceId: string): string {
   return `/api/workspaces/${encodeURIComponent(workspaceId)}/trace`;
@@ -89,6 +123,11 @@ export function buildTraceConsoleChatSessionPath(workspaceId: string, sessionId:
 // Builds the same-origin Persona Chat message trace path.
 export function buildTraceConsoleChatMessagePath(workspaceId: string, sessionId: string, userMessageId: string): string {
   return `${buildTraceConsoleChatSessionPath(workspaceId, sessionId)}/${encodeURIComponent(userMessageId)}`;
+}
+
+// Builds the same-origin Profile Build trace detail path.
+export function buildTraceConsoleProfileBuildPath(workspaceId: string, profileBuildRunId: string): string {
+  return `${buildTraceConsoleOverviewPath(workspaceId)}/profile-build/${encodeURIComponent(profileBuildRunId)}`;
 }
 
 interface TraceJsonReadyState {
