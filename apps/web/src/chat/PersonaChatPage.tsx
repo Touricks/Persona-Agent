@@ -19,6 +19,7 @@ import {
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import type {
+  PersonaChatSession,
   ProfilePreviewResponse,
   ProfilePreviewTargetRole,
   StartPersonaChatSessionResponse
@@ -26,7 +27,9 @@ import type {
 import { AppShell } from "../shell/AppShell";
 import { loadProfilePreview, type ProfilePreviewApiErrorState, type ProfilePreviewViewState } from "../profile/profile-preview-client";
 import {
+  listPersonaChatSessions,
   startPersonaChatSession,
+  type ListPersonaChatSessionsResult,
   type PersonaChatApiErrorState,
   type StartPersonaChatSessionResult
 } from "./persona-chat-client";
@@ -37,6 +40,7 @@ interface PersonaChatPageProps {
 
 interface PersonaChatContentProps {
   onStartSession(targetRole: ProfilePreviewTargetRole): void;
+  sessionListState: PersonaChatSessionListViewState;
   sessionState: PersonaChatSessionMutationState;
   state: ProfilePreviewViewState;
   workspaceId: string;
@@ -48,17 +52,29 @@ type PersonaChatSessionMutationState =
   | { status: "started"; result: StartPersonaChatSessionResponse }
   | PersonaChatApiErrorState;
 
+type PersonaChatSessionListViewState =
+  | { status: "loading" }
+  | { status: "ready"; sessions: PersonaChatSession[] }
+  | PersonaChatApiErrorState;
+
 // Renders the stateful Persona Chat entry page inside the workspace shell.
 export function PersonaChatPage({ workspaceId }: PersonaChatPageProps): ReactNode {
   const [viewState, setViewState] = useState<ProfilePreviewViewState>({ status: "loading" });
+  const [sessionListState, setSessionListState] = useState<PersonaChatSessionListViewState>({ status: "loading" });
   const [sessionState, setSessionState] = useState<PersonaChatSessionMutationState>({ status: "idle" });
 
   useEffect(() => {
     let cancelled = false;
     setViewState({ status: "loading" });
+    setSessionListState({ status: "loading" });
     void loadProfilePreview(workspaceId).then((nextState) => {
       if (!cancelled) {
         setViewState(nextState);
+      }
+    });
+    void loadPersonaChatSessionList(workspaceId).then((nextState) => {
+      if (!cancelled) {
+        setSessionListState(nextState);
       }
     });
 
@@ -97,6 +113,7 @@ export function PersonaChatPage({ workspaceId }: PersonaChatPageProps): ReactNod
         onStartSession={(targetRole) => {
           void handleStartSession(targetRole);
         }}
+        sessionListState={sessionListState}
         sessionState={sessionState}
         state={viewState}
         workspaceId={workspaceId}
@@ -105,8 +122,24 @@ export function PersonaChatPage({ workspaceId }: PersonaChatPageProps): ReactNod
   );
 }
 
+// Loads persisted chat sessions for the landing history panel.
+async function loadPersonaChatSessionList(workspaceId: string): Promise<PersonaChatSessionListViewState> {
+  const result: ListPersonaChatSessionsResult = await listPersonaChatSessions(workspaceId);
+  if (isPersonaChatApiErrorState(result)) {
+    return result;
+  }
+
+  return { status: "ready", sessions: result.sessions };
+}
+
 // Renders Persona Chat target availability and session start states.
-export function PersonaChatContent({ onStartSession, sessionState, state, workspaceId }: PersonaChatContentProps): ReactNode {
+export function PersonaChatContent({
+  onStartSession,
+  sessionListState,
+  sessionState,
+  state,
+  workspaceId
+}: PersonaChatContentProps): ReactNode {
   return (
     <Stack spacing={3}>
       <Stack spacing={0.75}>
@@ -120,6 +153,7 @@ export function PersonaChatContent({ onStartSession, sessionState, state, worksp
 
       {renderSessionState(sessionState, workspaceId)}
       {renderProfileState(state, sessionState, onStartSession, workspaceId)}
+      {renderSessionHistory(sessionListState, state, workspaceId)}
     </Stack>
   );
 }
@@ -136,9 +170,17 @@ function renderSessionState(sessionState: PersonaChatSessionMutationState, works
       <Alert severity="success">
         <Stack spacing={0.5}>
           <Typography sx={{ fontWeight: 800 }}>Session ready</Typography>
-          <Typography>
-            {result.session.id} · {result.targetRole.displayName} · commit {result.activeCommitId}
-          </Typography>
+          <Typography>{result.targetRole.displayName} is ready for chat.</Typography>
+          <Chip
+            color="success"
+            label={
+              result.targetRole.activeCommitNumber === undefined
+                ? "Active profile selected"
+                : `Active version #${result.targetRole.activeCommitNumber}`
+            }
+            size="small"
+            sx={{ alignSelf: "flex-start" }}
+          />
           <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
             <Button
               LinkComponent={Link}
@@ -197,6 +239,98 @@ function renderProfileState(
   }
 
   return renderReadyState(state.preview, sessionState, onStartSession, workspaceId);
+}
+
+// Renders durable Persona Chat session history from the Product API.
+function renderSessionHistory(
+  sessionListState: PersonaChatSessionListViewState,
+  profileState: ProfilePreviewViewState,
+  workspaceId: string
+): ReactNode {
+  if (sessionListState.status === "loading") {
+    return (
+      <Card>
+        <CardContent>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+            <CircularProgress size={20} />
+            <Typography sx={{ color: "text.secondary" }}>Loading session history</Typography>
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (sessionListState.status === "error") {
+    return (
+      <Alert severity="warning">
+        <Stack spacing={0.5}>
+          <Typography sx={{ fontWeight: 800 }}>Session history unavailable</Typography>
+          <Typography>{sessionListState.message}</Typography>
+        </Stack>
+      </Alert>
+    );
+  }
+
+  const roleNames =
+    profileState.status === "ready" ? Object.fromEntries(profileState.preview.targetRoles.map((role) => [role.id, role.displayName])) : {};
+
+  return (
+    <Card>
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Stack spacing={0.5}>
+            <Typography component="h3" variant="h2">
+              Session history
+            </Typography>
+            <Typography sx={{ color: "text.secondary" }}>Persisted Persona Chat sessions for this workspace.</Typography>
+          </Stack>
+          {sessionListState.sessions.length === 0 ? (
+            <Alert severity="info">No chat sessions recorded yet.</Alert>
+          ) : (
+            <Stack spacing={1.25}>
+              {sessionListState.sessions.map((session) => renderSessionHistoryRow(session, roleNames, workspaceId))}
+            </Stack>
+          )}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Renders one persisted chat session without exposing commit ids as display text.
+function renderSessionHistoryRow(session: PersonaChatSession, roleNames: Record<string, string>, workspaceId: string): ReactNode {
+  const targetName = roleNames[session.targetRoleId] ?? "Selected target";
+
+  return (
+    <Box
+      key={session.id}
+      sx={{
+        alignItems: { xs: "flex-start", md: "center" },
+        borderTop: 1,
+        borderColor: "divider",
+        display: "flex",
+        flexDirection: { xs: "column", md: "row" },
+        gap: 1,
+        justifyContent: "space-between",
+        pt: 1.25
+      }}
+    >
+      <Stack spacing={0.4}>
+        <Typography sx={{ fontWeight: 900 }}>{session.title ?? `Session with ${targetName}`}</Typography>
+        <Typography sx={{ color: "text.secondary" }}>{targetName} · updated {formatIsoDateTime(session.updatedAt)}</Typography>
+      </Stack>
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+        <Chip color={session.status === "active" ? "success" : "default"} label={session.status} size="small" />
+        <Button
+          LinkComponent={Link}
+          href={`/workspaces/${encodeURIComponent(workspaceId)}/chat/${encodeURIComponent(session.id)}`}
+          size="small"
+          variant="outlined"
+        >
+          Open session
+        </Button>
+      </Stack>
+    </Box>
+  );
 }
 
 // Renders a profile read error state.
@@ -275,8 +409,10 @@ function renderTargetRoleCard(
           <Typography sx={{ color: "text.secondary" }}>{targetRole.note.length > 0 ? targetRole.note : "No note"}</Typography>
           {isAvailable ? (
             <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-              <Chip label={`Commit #${targetRole.activeCommitNumber ?? "active"}`} size="small" />
-              <Chip label={targetRole.activeCommitId} size="small" />
+              <Chip label={targetRole.activeCommitNumber === undefined ? "Active profile" : `Active version #${targetRole.activeCommitNumber}`} size="small" />
+              {targetRole.activeCommitCreatedAt === undefined ? null : (
+                <Chip label={`Updated ${formatIsoDateTime(targetRole.activeCommitCreatedAt)}`} size="small" />
+              )}
             </Box>
           ) : (
             <Alert severity="info">Build a target PersonaDocument before starting chat.</Alert>
@@ -302,7 +438,12 @@ function renderTargetRoleCard(
   );
 }
 
-// Narrows a Persona Chat session result to the client error branch.
-function isPersonaChatApiErrorState(result: StartPersonaChatSessionResult): result is PersonaChatApiErrorState {
-  return "status" in result && result.status === "error";
+// Narrows Persona Chat client results to the shared client error branch.
+function isPersonaChatApiErrorState(result: unknown): result is PersonaChatApiErrorState {
+  return typeof result === "object" && result !== null && "status" in result && (result as { status?: unknown }).status === "error";
+}
+
+// Formats an ISO datetime deterministically for dense chat metadata.
+function formatIsoDateTime(value: string): string {
+  return `${value.slice(0, 16).replace("T", " ")} UTC`;
 }

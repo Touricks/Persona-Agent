@@ -1,6 +1,6 @@
 # apps/web
 
-Status: UI Migration Phase 4 Profile Preview version and restore.
+Status: UI Migration Phase 5 Persona Chat and explicit chat transcript import.
 
 ## Code Files
 
@@ -47,10 +47,10 @@ Status: UI Migration Phase 4 Profile Preview version and restore.
 - `app/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/page.tsx`: workspace-scoped read-only Persona Chat message trace detail route.
 - `app/globals.css`: global document and base link styles.
 - `src/index.ts`: public exports for shell code.
-- `src/chat/PersonaChatPage.tsx`: client-rendered Persona Chat entry page that lists target roles with active PersonaDocuments, starts durable chat sessions, and links primary next action to the chat session detail page.
-- `src/chat/PersonaChatPage.test.tsx`: server-rendered React tests for target discovery, active/no-profile states, started session display, and API errors.
-- `src/chat/PersonaChatSessionPage.tsx`: client-rendered durable Persona Chat session detail page that loads session detail, messages, response statuses, sends user messages, renders pending reply state, displays worker-persisted Persona Agent replies without browser-generated fake replies, and offers explicit chat transcript import into source/Profile Build workflow for non-empty sessions.
-- `src/chat/PersonaChatSessionPage.test.tsx`: server-rendered React tests for empty sessions, pending user-message state, persisted persona replies, explicit import action states, and API errors.
+- `src/chat/PersonaChatPage.tsx`: client-rendered Persona Chat entry page that lists target roles with active PersonaDocuments, loads durable session history, starts durable chat sessions, and links primary next action to the chat session detail page.
+- `src/chat/PersonaChatPage.test.tsx`: server-rendered React tests for target discovery, active/no-profile states, durable session history, started session display, and API errors.
+- `src/chat/PersonaChatSessionPage.tsx`: client-rendered durable Persona Chat session detail page that loads session detail, messages, response statuses, Trace Console status proof, and import owner roles; sends user messages; polls pending replies from Product API; renders a split thread/memory context layout; displays backend-produced reply status chips; and offers explicit chat transcript import into source/Profile Build workflow for non-empty sessions.
+- `src/chat/PersonaChatSessionPage.test.tsx`: server-rendered React tests for empty sessions, pending user-message state, backend-produced reply status chips, persisted persona replies, Trace Console status proof, explicit import action states, and API errors.
 - `src/chat/persona-chat-client.ts`: contract-backed Persona Chat API client for session list/detail/start, workspace role owner selection, message list/send, response status, and explicit transcript import.
 - `src/chat/persona-chat-client.test.ts`: Vitest coverage for Persona Chat route path construction, session/detail/message/status/import request parsing, payloads, and error envelopes.
 - `src/chat/persona-chat-import-proxy.test.ts`: Vitest coverage for the same-origin transcript import proxy route.
@@ -146,15 +146,19 @@ Status: UI Migration Phase 4 Profile Preview version and restore.
 - Does not allow direct PersonaDocument editing from Profile Preview, and restore only moves the active head to an existing version instead of creating or mutating a PersonaDocument.
 - Does not call provider extraction, verifier, merge, version save, retention cleanup, or PersonaDocument generation from the Profile Build or Profile Preview UI.
 - Loads Persona Chat target availability from the Profile Preview read model so users can find target roles with active PersonaDocuments before starting a session.
+- Loads Persona Chat landing session history through `GET /api/workspaces/:workspaceId/persona-chat/sessions`, displays target names and active version labels, and avoids rendering raw commit ids as user-facing metadata.
 - Starts durable Persona Chat sessions through `POST /api/workspaces/:workspaceId/persona-chat/sessions` only when the selected target role has an active PersonaDocument.
 - Shows `Open Chat` as the primary post-start action and opens `/workspaces/:workspaceId/chat/:sessionId`.
-- Renders `/workspaces/:workspaceId/chat/:sessionId` from durable session detail, message list, and response-status APIs.
+- Renders `/workspaces/:workspaceId/chat/:sessionId` as a split thread and memory/status surface from durable session detail, message list, response-status, role, and Trace Console APIs.
 - Sends ordinary user-authored chat messages through `POST /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages`; the browser authors only `messageText`.
+- Polls Product API-backed response status while user messages are pending, and never creates browser-local Persona Agent replies.
 - Displays persisted user messages and a durable pending Persona Agent reply state after send or refresh, without generating or synthesizing Persona Agent replies in the browser.
 - Displays worker-persisted Persona Agent replies after refresh or status reload when durable `persona_chat_messages` and `persona_chat_traces` rows exist.
+- Displays backend/tool-produced Persona Agent reply status chips for `answered`, `needs_clarification`, and `insufficient_profile`; the web UI does not infer or overwrite `replyStatus`.
+- Shows compact Trace Console proof for reply-status order, saved status matching tool output, ProfileBlock usage counts, and profile-read tool-call counts without rendering raw ProfileBlock or commit ids.
 - Adds a secondary message-level `Open Trace` link for completed Persona Chat replies when durable trace evidence exists.
-- Shows `Import this chat to memory` only for non-empty chat sessions, requires a data-backed non-agent target role as memory owner, explains that ordinary chat does not update memory automatically, and calls `POST /api/workspaces/:workspaceId/chat-transcript-imports` only after confirmation.
-- On chat transcript import success, shows the returned `sourceDocumentId`, `agent_chat_transcript` kind, queued Profile Build run id, and links to Profile Build and Trace.
+- Shows `Import this chat to memory` only for non-empty chat sessions, requires a data-backed non-agent memory owner role, explains that ordinary chat does not update memory automatically, and calls `POST /api/workspaces/:workspaceId/chat-transcript-imports` only after confirmation.
+- On chat transcript import success, shows the `agent_chat_transcript` kind, queued Profile Build state, transcript message count, import policy, and links to Profile Build and Trace without rendering raw source document ids or profile build run ids as user-facing metadata.
 - Does not generate Persona Chat replies, proactive messages, or provider-backed chat content from the web UI; generation is owned by the `chat-response` worker.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]` as a read-only Persona Chat session trace detail route for session metadata, target role id, default commit id, message counts, tool-call counts, trace counts, and reply-status audit summary.

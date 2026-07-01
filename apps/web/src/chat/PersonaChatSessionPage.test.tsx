@@ -17,16 +17,19 @@ test("persona chat session content renders empty durable session state", () => {
       detail: sessionDetail(),
       importOwnerRoles: workspaceRoles(),
       messages: [],
-      responseStatuses: {}
+      responseStatuses: {},
+      traceState: unavailableTraceState()
     }
   });
 
-  expect(html).toContain("Persona Chat Session");
+  expect(html).toContain("Persona Chat");
   expect(html).toContain("Alice Target");
-  expect(html).toContain("Commit #2");
+  expect(html).toContain("Active version #2");
+  expect(html).toContain("Memory context");
   expect(html).toContain("No messages yet.");
   expect(html).toContain("Message");
   expect(html).toContain("Send message");
+  expect(html).not.toContain("commit_active_2");
   expect(html).not.toContain("Persona reply.");
   expect(html).not.toContain("Import this chat to memory");
 });
@@ -45,13 +48,15 @@ test("persona chat session content renders user message and pending status witho
           userMessageId: userMessage.id,
           status: "pending"
         }
-      }
+      },
+      traceState: unavailableTraceState()
     }
   });
 
   expect(html).toContain("You");
   expect(html).toContain("How would Alice respond?");
   expect(html).toContain("Persona Agent reply pending");
+  expect(html).toContain("Reply status proof appears after the Persona Agent response is saved.");
   expect(html).toContain("Memory import");
   expect(html).toContain("Ordinary chat does not update memory automatically.");
   expect(html).toContain("Memory owner");
@@ -78,15 +83,39 @@ test("persona chat session content renders completed persona reply when persiste
       messages: [userMessage, personaMessage],
       responseStatuses: {
         [userMessage.id]: responseStatus
-      }
+      },
+      traceState: readyTraceState()
     }
   });
 
   expect(html).toContain("Persona Agent");
   expect(html).toContain("Persona reply.");
   expect(html).toContain("Persona Agent reply completed");
+  expect(html).toContain("Reply status proof");
+  expect(html).toContain("Status before final response");
+  expect(html).toContain("Saved replyStatus matches tool output");
+  expect(html).toContain("1 ProfileBlock used");
   expect(html).toContain("/workspaces/workspace_chat_test/trace/chat/chat_session_1/chat_message_user");
   expect(html).toContain("Open Trace");
+  expect(html).not.toContain("profile_block_role");
+});
+
+test("persona chat session content renders all backend reply status chips", () => {
+  const clarification = chatMessage({ sender: "persona_agent", text: "Which topic?", replyStatus: "needs_clarification" });
+  const insufficient = chatMessage({ sender: "persona_agent", text: "I do not know yet.", replyStatus: "insufficient_profile" });
+  const html = renderPersonaChatSessionContent({
+    state: {
+      status: "ready",
+      detail: sessionDetail(),
+      importOwnerRoles: workspaceRoles(),
+      messages: [clarification, insufficient],
+      responseStatuses: {},
+      traceState: unavailableTraceState()
+    }
+  });
+
+  expect(html).toContain("needs clarification");
+  expect(html).toContain("insufficient profile");
 });
 
 test("persona chat session content renders import confirmation policy dialog", () => {
@@ -98,12 +127,16 @@ test("persona chat session content renders import confirmation policy dialog", (
       detail: sessionDetail(),
       importOwnerRoles: workspaceRoles(),
       messages: [userMessage],
-      responseStatuses: {}
-    }
+      responseStatuses: {},
+      traceState: unavailableTraceState()
+    },
+    disablePortalForServerRender: true
   });
 
   expect(html).toContain("Import chat to memory?");
-  expect(html).toContain("can update only your own profile or your relationship memory");
+  expect(html).toContain("Imported user messages may update the selected user-owned profile and user-owned RelationshipMemory.");
+  expect(html).toContain("Persona Agent messages are context only and cannot update the simulated target profile.");
+  expect(html).toContain("Import enters the source and Profile Build workflow.");
   expect(html).toContain("Memory owner: User Owner");
   expect(html).toContain("Confirm import");
 });
@@ -117,12 +150,17 @@ test("persona chat session content renders import success source and workflow li
       detail: sessionDetail(),
       importOwnerRoles: workspaceRoles(),
       messages: [userMessage],
-      responseStatuses: {}
+      responseStatuses: {},
+      traceState: unavailableTraceState()
     }
   });
 
-  expect(html).toContain("sourceDocumentId source_chat_import_1");
+  expect(html).toContain("Chat transcript source created");
   expect(html).toContain("agent_chat_transcript");
+  expect(html).toContain("Queued Profile Build");
+  expect(html).toContain("2 transcript messages");
+  expect(html).not.toContain("source_chat_import_1");
+  expect(html).not.toContain("profile_build_run_1");
   expect(html).toContain("Open Profile Build");
   expect(html).toContain("/workspaces/workspace_chat_test/profile/build");
   expect(html).toContain("Open Trace");
@@ -145,11 +183,13 @@ test("persona chat session content renders API error state", () => {
 // Renders Persona Chat session content with default no-op callbacks.
 function renderPersonaChatSessionContent({
   importState = { status: "idle" },
+  disablePortalForServerRender = false,
   messageText = "",
   requestState = { status: "idle" },
   selectedImportOwnerRoleId = "role_user_owner",
   state
 }: {
+  disablePortalForServerRender?: boolean;
   importState?: Parameters<typeof PersonaChatSessionContent>[0]["importState"];
   messageText?: string;
   requestState?: Parameters<typeof PersonaChatSessionContent>[0]["requestState"];
@@ -158,6 +198,7 @@ function renderPersonaChatSessionContent({
 }): string {
   return renderToStaticMarkup(
     <PersonaChatSessionContent
+      disablePortalForServerRender={disablePortalForServerRender}
       importState={importState}
       messageText={messageText}
       onCancelImport={vi.fn()}
@@ -173,6 +214,74 @@ function renderPersonaChatSessionContent({
       workspaceId="workspace_chat_test"
     />
   );
+}
+
+// Builds a Trace Console ready state with status-tool and ProfileBlock proof.
+function readyTraceState(): Extract<Parameters<typeof PersonaChatSessionContent>[0]["state"], { status: "ready" }>["traceState"] {
+  const now = "2026-07-01T00:00:00.000Z";
+
+  return {
+    status: "ready",
+    data: {
+      session: sessionDetail().session,
+      messages: [chatMessage({ sender: "user", text: "Hello" }), chatMessage({ sender: "persona_agent", text: "Persona reply.", replyStatus: "answered" })],
+      toolCalls: [
+        {
+          id: "tool_status",
+          workspaceId: "workspace_chat_test",
+          sessionId: "chat_session_1",
+          userMessageId: "chat_message_user",
+          toolName: "assess_persona_reply_status",
+          toolKind: "reply_status",
+          inputSummary: { retrievedProfileBlockCount: 1 },
+          outputSummary: { status: "answered" },
+          status: "succeeded",
+          createdAt: now
+        },
+        {
+          id: "tool_final",
+          workspaceId: "workspace_chat_test",
+          sessionId: "chat_session_1",
+          userMessageId: "chat_message_user",
+          toolName: "persona.reply.generate.v1",
+          toolKind: "trace",
+          inputSummary: { lockedReplyStatus: "answered" },
+          outputSummary: { completed: true },
+          status: "succeeded",
+          createdAt: now
+        }
+      ],
+      traces: [
+        {
+          id: "chat_trace_1",
+          workspaceId: "workspace_chat_test",
+          sessionId: "chat_session_1",
+          userMessageId: "chat_message_user",
+          targetRoleIds: ["role_target"],
+          usedPersonaCommitIds: ["commit_active_2"],
+          usedProfileBlockIds: ["profile_block_role"],
+          toolCallTraceIds: ["tool_status", "tool_final"],
+          replyStatus: "answered",
+          createdAt: now
+        }
+      ],
+      replyStatusAudit: {
+        statusToolCallCount: 1,
+        personaMessageCount: 1,
+        statusToolCallSeenBeforePersonaMessage: true
+      },
+      issues: []
+    }
+  };
+}
+
+// Builds a Trace Console unavailable state for sessions without saved replies yet.
+function unavailableTraceState(): Extract<Parameters<typeof PersonaChatSessionContent>[0]["state"], { status: "ready" }>["traceState"] {
+  return {
+    status: "unavailable",
+    workspaceId: "workspace_chat_test",
+    message: "Trace detail unavailable until Persona Agent response is saved."
+  };
 }
 
 // Builds workspace role fixtures for import owner selection.
