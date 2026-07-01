@@ -33,8 +33,8 @@ test("builds all seven step views when persisted detail has only prepare step", 
   });
 });
 
-test("builds five zero-count domain placeholders", () => {
-  const progress = buildProfileBuildDomainProgress();
+test("builds five zero-count domain progress rows", () => {
+  const progress = buildProfileBuildDomainProgress(rawTraceDetail());
 
   expect(progress.map((domain) => domain.label)).toEqual([
     "Role & Identity",
@@ -45,6 +45,36 @@ test("builds five zero-count domain placeholders", () => {
   ]);
   expect(progress.every((domain) => domain.status === "not_started")).toBe(true);
   expect(progress.every((domain) => domain.candidateCount === 0 && domain.verifiedCount === 0 && domain.rejectedCount === 0)).toBe(true);
+});
+
+test("builds domain progress from durable candidate summaries", () => {
+  const progress = buildProfileBuildDomainProgress({
+    candidateDetail: {
+      workspaceId: "workspace_profile_test",
+      profileBuildRunId: "profile_build_run_test",
+      summaries: [
+        {
+          targetRoleId: "role_target",
+          section: "dialogue_style",
+          totalCount: 3,
+          acceptedCount: 2,
+          rejectedCount: 1,
+          rejectionReasons: [{ reason: "quote_mismatch", count: 1 }]
+        }
+      ],
+      candidatesByTargetRole: []
+    }
+  });
+
+  expect(progress).toContainEqual(
+    expect.objectContaining({
+      section: "dialogue_style",
+      status: "recorded",
+      candidateCount: 3,
+      verifiedCount: 2,
+      rejectedCount: 1
+    })
+  );
 });
 
 test("polls only queued and running runs", () => {
@@ -87,6 +117,12 @@ function rawTraceDetail(): TraceConsoleProfileBuildDetailResponse {
     ],
     workflowToolCalls: [],
     providerTraces: [],
+    candidateDetail: {
+      workspaceId: "workspace_profile_test",
+      profileBuildRunId: "profile_build_run_test",
+      summaries: [],
+      candidatesByTargetRole: []
+    },
     versionCommits: [],
     headMovements: [],
     issues: []

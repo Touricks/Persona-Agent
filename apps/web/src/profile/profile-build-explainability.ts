@@ -27,7 +27,7 @@ export function buildProfileBuildExplainabilityResponse(
   return traceConsoleProfileBuildExplainabilityResponseSchema.parse({
     ...detail,
     stepViews: buildProfileBuildStepViews(detail),
-    domainProgress: buildProfileBuildDomainProgress()
+    domainProgress: buildProfileBuildDomainProgress(detail)
   });
 }
 
@@ -63,15 +63,23 @@ export function buildProfileBuildStepViews(detail: TraceConsoleProfileBuildDetai
   });
 }
 
-// Builds five-domain placeholder progress until Phase 2 persists verified candidate rows.
-export function buildProfileBuildDomainProgress(): TraceConsoleProfileBuildDomainProgress[] {
+// Builds five-domain progress from durable candidate summaries.
+export function buildProfileBuildDomainProgress(
+  detail: Pick<TraceConsoleProfileBuildDetailResponse, "candidateDetail">
+): TraceConsoleProfileBuildDomainProgress[] {
   return profileBuildDomainSections.map((section) => ({
     section,
     label: profileBuildDomainMetadataMap[section].label,
-    status: "not_started",
-    candidateCount: 0,
-    verifiedCount: 0,
-    rejectedCount: 0
+    status: detail.candidateDetail.summaries.some((summary) => summary.section === section && summary.totalCount > 0) ? "recorded" : "not_started",
+    candidateCount: detail.candidateDetail.summaries
+      .filter((summary) => summary.section === section)
+      .reduce((total, summary) => total + summary.totalCount, 0),
+    verifiedCount: detail.candidateDetail.summaries
+      .filter((summary) => summary.section === section)
+      .reduce((total, summary) => total + summary.acceptedCount, 0),
+    rejectedCount: detail.candidateDetail.summaries
+      .filter((summary) => summary.section === section)
+      .reduce((total, summary) => total + summary.rejectedCount, 0)
   }));
 }
 

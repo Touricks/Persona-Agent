@@ -469,6 +469,12 @@ function expectCanonicalDtoSchemasToParse(): void {
     steps: [profileBuildStep],
     workflowToolCalls: [],
     providerTraces: [],
+    candidateDetail: {
+      workspaceId: "workspace_1",
+      profileBuildRunId: "run_1",
+      summaries: [],
+      candidatesByTargetRole: []
+    },
     versionCommits: [],
     headMovements: [],
     issues: [],
@@ -961,6 +967,83 @@ function expectCanonicalDtoSchemasToParse(): void {
       steps: profileBuildResponse.steps,
       workflowToolCalls: [],
       providerTraces: [],
+      candidateDetail: {
+        workspaceId: "workspace_1",
+        profileBuildRunId: "run_1",
+        summaries: [
+          {
+            targetRoleId: "role_1",
+            section: "dialogue_style",
+            totalCount: 2,
+            acceptedCount: 1,
+            rejectedCount: 1,
+            rejectionReasons: [{ reason: "quote_mismatch", count: 1 }]
+          }
+        ],
+        candidatesByTargetRole: [
+          {
+            targetRoleId: "role_1",
+            sections: [
+              {
+                section: "dialogue_style",
+                summary: {
+                  targetRoleId: "role_1",
+                  section: "dialogue_style",
+                  totalCount: 2,
+                  acceptedCount: 1,
+                  rejectedCount: 1,
+                  rejectionReasons: [{ reason: "quote_mismatch", count: 1 }]
+                },
+                observations: [
+                  {
+                    observationRecordId: "observation_accepted",
+                    workspaceId: "workspace_1",
+                    profileBuildRunId: "run_1",
+                    targetRoleId: "role_1",
+                    section: "dialogue_style",
+                    claim: "Alice prefers concise replies.",
+                    scope: { targetRoleHint: "Alice" },
+                    verification: {
+                      validationStatus: "accepted",
+                      evidenceRefIds: ["evidence_1"],
+                      evidenceRefs: [
+                        {
+                          evidenceRefId: "evidence_1",
+                          sourceDocumentId: "source_1",
+                          canonicalMessageId: "message_1",
+                          sourceMessageId: "m1",
+                          speakerRoleId: "role_1",
+                          quote: "短一点就好",
+                          quoteMatchStatus: "exact",
+                          evidenceRole: "support",
+                          createdAt: now
+                        }
+                      ]
+                    },
+                    createdAt: now
+                  },
+                  {
+                    observationRecordId: "observation_rejected",
+                    workspaceId: "workspace_1",
+                    profileBuildRunId: "run_1",
+                    targetRoleId: "role_1",
+                    section: "dialogue_style",
+                    claim: "Alice always wants 100% concise replies.",
+                    scope: { targetRoleHint: "Alice" },
+                    verification: {
+                      validationStatus: "rejected",
+                      rejectionReason: "quote_mismatch",
+                      evidenceRefIds: [],
+                      evidenceRefs: []
+                    },
+                    createdAt: now
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
       versionCommits: [],
       headMovements: [],
       issues: []

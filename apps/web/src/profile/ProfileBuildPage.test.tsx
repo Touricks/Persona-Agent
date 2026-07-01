@@ -218,6 +218,12 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
     ],
     workflowToolCalls: [],
     providerTraces: [],
+    candidateDetail: {
+      workspaceId: "workspace_profile_test",
+      profileBuildRunId: "profile_build_run_web",
+      summaries: [],
+      candidatesByTargetRole: []
+    },
     versionCommits: [],
     headMovements: [],
     issues: [],

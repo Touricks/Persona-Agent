@@ -198,6 +198,84 @@ export const profileExtractionSignalSetSchema = strictContractObject({
   warnings: z.array(z.string().min(1)).optional()
 });
 
+export const profileCandidateValidationStatusSchema = z.enum(["accepted", "rejected"]);
+
+export const profileCandidateRejectionReasonSchema = z.enum([
+  "target_role_unresolved",
+  "target_role_not_target",
+  "target_role_mismatch",
+  "message_outside_build_scope",
+  "quote_mismatch",
+  "speaker_binding_missing",
+  "other_role_excluded",
+  "context_role_only_counterpart",
+  "unsupported_numeric_or_frequency_claim",
+  "no_valid_evidence"
+]);
+
+export const profileCandidateEvidenceViewSchema = strictContractObject({
+  evidenceRefId: idStringSchema,
+  sourceDocumentId: idStringSchema,
+  canonicalMessageId: idStringSchema.optional(),
+  sourceMessageId: z.string().min(1),
+  speakerRoleId: idStringSchema.optional(),
+  quote: z.string().min(1),
+  quoteMatchStatus: z.enum(["exact", "normalized"]),
+  evidenceRole: z.enum(["support", "counter"]),
+  createdAt: isoDateTimeStringSchema
+});
+
+export const profileVerificationResultViewSchema = strictContractObject({
+  validationStatus: profileCandidateValidationStatusSchema,
+  rejectionReason: profileCandidateRejectionReasonSchema.optional(),
+  evidenceRefIds: z.array(idStringSchema),
+  evidenceRefs: z.array(profileCandidateEvidenceViewSchema)
+});
+
+export const profileCandidateObservationViewSchema = strictContractObject({
+  observationRecordId: idStringSchema,
+  workspaceId: idStringSchema,
+  profileBuildRunId: idStringSchema,
+  targetRoleId: idStringSchema.optional(),
+  section: profileSectionSchema,
+  claim: z.string().min(1),
+  scope: z.record(z.string(), z.unknown()),
+  verification: profileVerificationResultViewSchema,
+  createdAt: isoDateTimeStringSchema
+});
+
+export const profileDomainCandidateSummarySchema = strictContractObject({
+  targetRoleId: idStringSchema.optional(),
+  section: profileSectionSchema,
+  totalCount: z.number().int().nonnegative(),
+  acceptedCount: z.number().int().nonnegative(),
+  rejectedCount: z.number().int().nonnegative(),
+  rejectionReasons: z.array(
+    strictContractObject({
+      reason: profileCandidateRejectionReasonSchema,
+      count: z.number().int().nonnegative()
+    })
+  )
+});
+
+export const profileBuildCandidateGroupSchema = strictContractObject({
+  targetRoleId: idStringSchema.optional(),
+  sections: z.array(
+    strictContractObject({
+      section: profileSectionSchema,
+      summary: profileDomainCandidateSummarySchema,
+      observations: z.array(profileCandidateObservationViewSchema)
+    })
+  )
+});
+
+export const profileBuildCandidateDetailResponseSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  profileBuildRunId: idStringSchema,
+  summaries: z.array(profileDomainCandidateSummarySchema),
+  candidatesByTargetRole: z.array(profileBuildCandidateGroupSchema)
+});
+
 export const providerTraceParseStatusSchema = z.enum(["parsed", "rejected", "failed"]);
 
 export const providerTraceSchema = strictContractObject({
@@ -287,6 +365,13 @@ export type CandidateScopeHint = z.infer<typeof candidateScopeHintSchema>;
 export type CandidateObservation = z.infer<typeof candidateObservationSchema>;
 export type ProfilePatchSignal = z.infer<typeof profilePatchSignalSchema>;
 export type ProfileExtractionSignalSet = z.infer<typeof profileExtractionSignalSetSchema>;
+export type ProfileCandidateValidationStatus = z.infer<typeof profileCandidateValidationStatusSchema>;
+export type ProfileCandidateRejectionReason = z.infer<typeof profileCandidateRejectionReasonSchema>;
+export type ProfileCandidateEvidenceView = z.infer<typeof profileCandidateEvidenceViewSchema>;
+export type ProfileVerificationResultView = z.infer<typeof profileVerificationResultViewSchema>;
+export type ProfileCandidateObservationView = z.infer<typeof profileCandidateObservationViewSchema>;
+export type ProfileDomainCandidateSummary = z.infer<typeof profileDomainCandidateSummarySchema>;
+export type ProfileBuildCandidateDetailResponse = z.infer<typeof profileBuildCandidateDetailResponseSchema>;
 export type ProviderTraceParseStatus = z.infer<typeof providerTraceParseStatusSchema>;
 export type ProviderTrace = z.infer<typeof providerTraceSchema>;
 export type ProfileMergePatch = z.infer<typeof profileMergePatchSchema>;

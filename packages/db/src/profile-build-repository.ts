@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import {
   profileBuildRunSchema,
+  profileBuildCandidateDetailResponseSchema,
   profileBuildStepSchema,
   providerTraceSchema,
   restorePersonaHeadResultSchema,
@@ -14,10 +15,18 @@ import {
   type PersonaHead,
   type PersonaVersionCommit,
   type HeadMovementAudit,
+  type CandidateObservation,
   type ProfileBuildRun,
+  type ProfileBuildCandidateDetailResponse,
   type ProfileBuildStep,
+  type ProfileCandidateEvidenceView,
+  type ProfileCandidateObservationView,
+  type ProfileCandidateRejectionReason,
+  type ProfileDomainCandidateSummary,
+  type ProfileExtractionSignalSet,
   type ProviderTrace,
   type ProviderTraceParseStatus,
+  type ProfileSection,
   type RestorePersonaHeadRequest,
   type RestorePersonaHeadResult,
   type RetentionCleanupResult,
@@ -63,6 +72,8 @@ export interface ProfileExtractionCanonicalMessage {
   orderIndex: number;
   sourceSpeakerLabel: string;
   text: string;
+  sourceSpan: Record<string, unknown>;
+  timestamp: Date | null;
 }
 
 export interface ProfileExtractionSpeakerBinding {
@@ -109,6 +120,19 @@ export interface RecordProfileExtractionTraceInput {
 
 export interface RecordProfileExtractionTraceResult {
   providerTrace: ProviderTrace;
+  step: ProfileBuildStep;
+  workflowToolCall: WorkflowToolCall;
+}
+
+export interface VerifyProfileExtractionCandidatesInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  signalSet: ProfileExtractionSignalSet;
+  providerTraceId?: string;
+}
+
+export interface VerifyProfileExtractionCandidatesResult {
+  candidateDetail: ProfileBuildCandidateDetailResponse;
   step: ProfileBuildStep;
   workflowToolCall: WorkflowToolCall;
 }
@@ -177,6 +201,32 @@ interface ProviderTraceRow {
   rejectionReason: string | null;
   tokenUsage: unknown | null;
   latencyMs: number | null;
+  createdAt: Date;
+}
+
+interface EvidenceRefRow {
+  id: string;
+  workspaceId: string;
+  sourceDocumentId: string;
+  canonicalMessageId: string | null;
+  sourceMessageId: string;
+  speakerRoleId: string | null;
+  quote: string;
+  quoteMatchStatus: "exact" | "normalized" | "failed";
+  createdAt: Date;
+}
+
+interface ObservationRecordRow {
+  id: string;
+  workspaceId: string;
+  profileBuildRunId: string | null;
+  targetRoleId: string | null;
+  section: string;
+  claim: string;
+  evidenceRefIds: unknown;
+  scope: unknown;
+  validationStatus: "validated" | "rejected";
+  rejectionReason: string | null;
   createdAt: Date;
 }
 
@@ -346,6 +396,63 @@ export class ProfileBuildRepository {
       await client.query("COMMIT");
 
       return { providerTrace, step, workflowToolCall };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Verifies parsed provider candidates into durable backend-owned candidate read-model rows.
+  async verifyProfileExtractionCandidates(input: VerifyProfileExtractionCandidatesInput): Promise<VerifyProfileExtractionCandidatesResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      if (run.status !== "running") {
+        throw new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_NOT_READY", `Profile build run '${input.profileBuildRunId}' is not running.`);
+      }
+      const messages = await listExtractionMessages(client, run);
+      const speakerBindings = await listExtractionSpeakerBindings(client, run);
+      const targetRoles = await listExtractionTargetRoles(client, run);
+      const result = await verifyCandidateSignals(client, {
+        run,
+        signalSet: input.signalSet,
+        messages,
+        speakerBindings,
+        targetRoles,
+        ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId })
+      });
+      const candidateDetail = await listProfileBuildCandidateDetail(client, run.workspaceId, run.id);
+      const outputSummary = {
+        totalCount: candidateDetail.summaries.reduce((total, summary) => total + summary.totalCount, 0),
+        acceptedCount: candidateDetail.summaries.reduce((total, summary) => total + summary.acceptedCount, 0),
+        rejectedCount: candidateDetail.summaries.reduce((total, summary) => total + summary.rejectedCount, 0),
+        warningCount: result.warningCount
+      };
+      const step = await upsertProfileBuildStep(client, {
+        id: deterministicStepId(run.id, "verify_candidate_signals"),
+        run,
+        stepName: "verify_candidate_signals",
+        status: "succeeded",
+        inputRef: {
+          profileBuildRunId: run.id,
+          providerTraceId: input.providerTraceId ?? null,
+          signalCount: input.signalSet.signals.length
+        },
+        outputSummary,
+        markFinished: true
+      });
+      const workflowToolCall = await upsertWorkflowToolCall(client, run, {
+        toolName: "verify_candidate_signals",
+        toolKind: "trace",
+        status: "succeeded",
+        outputSummary
+      });
+      await client.query("COMMIT");
+
+      return { candidateDetail, step, workflowToolCall };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -657,7 +764,9 @@ async function listExtractionMessages(client: PoolClient, run: ProfileBuildRun):
        source_message_id AS "sourceMessageId",
        order_index AS "orderIndex",
        source_speaker_label AS "sourceSpeakerLabel",
-       text
+       text,
+       source_span AS "sourceSpan",
+       timestamp
      FROM canonical_conversation_messages
      WHERE workspace_id = $1 AND source_document_id = ANY($2::text[])
      ORDER BY source_document_id ASC, order_index ASC`,
@@ -781,6 +890,712 @@ async function insertProviderTrace(client: PoolClient, input: RecordProfileExtra
   );
 
   return mapProviderTraceRow(requiredFirstRow(result.rows, "provider trace insert"));
+}
+
+interface CandidateVerificationInput {
+  messages: ProfileExtractionCanonicalMessage[];
+  providerTraceId?: string;
+  run: ProfileBuildRun;
+  signalSet: ProfileExtractionSignalSet;
+  speakerBindings: ProfileExtractionSpeakerBinding[];
+  targetRoles: ProfileExtractionTargetRole[];
+}
+
+interface CandidateEvidenceInsert {
+  canonicalMessageId: string;
+  evidenceRole: "support" | "counter";
+  quote: string;
+  quoteMatchStatus: "exact" | "normalized";
+  sourceDocumentId: string;
+  sourceMessageId: string;
+  sourceSpan: Record<string, unknown>;
+  speakerRoleId: string;
+  timestamp: Date | null;
+}
+
+interface CandidateVerificationDecision {
+  evidence: CandidateEvidenceInsert[];
+  rejectionReason?: ProfileCandidateRejectionReason;
+  targetRoleId?: string;
+}
+
+// Verifies all parsed profile signals and persists candidate read-model rows.
+async function verifyCandidateSignals(
+  client: PoolClient,
+  input: CandidateVerificationInput
+): Promise<{ acceptedCount: number; rejectedCount: number; warningCount: number }> {
+  const context = buildVerificationContext(input);
+  let acceptedCount = 0;
+  let rejectedCount = 0;
+  let warningCount = 0;
+
+  for (const warning of input.signalSet.warnings ?? []) {
+    await insertTraceIssue(client, input.run, "PROFILE_EXTRACTION_WARNING", warning, "warning", `set:${warning}`);
+    warningCount += 1;
+  }
+
+  for (const signal of input.signalSet.signals) {
+    for (const warning of signal.warnings ?? []) {
+      await insertTraceIssue(client, input.run, "PROFILE_SIGNAL_WARNING", warning, "warning", `${signal.targetRoleHint}:${signal.section}:${warning}`);
+      warningCount += 1;
+    }
+
+    for (const observation of signal.observations) {
+      const candidateKey = buildCandidateDedupeKey(input.run.id, signal.targetRoleHint, signal.section, observation);
+      if (context.seenCandidateKeys.has(candidateKey)) {
+        continue;
+      }
+      context.seenCandidateKeys.add(candidateKey);
+
+      const decision = verifyCandidateObservation(context, signal.targetRoleHint, signal.section, observation);
+      const evidenceViews = await insertVerifiedEvidenceRefs(client, input.run, decision.evidence);
+      const observationRecord = await insertObservationRecord(client, {
+        run: input.run,
+        ...(decision.targetRoleId === undefined ? {} : { targetRoleId: decision.targetRoleId }),
+        section: signal.section,
+        observation,
+        targetRoleHint: signal.targetRoleHint,
+        ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId }),
+        validationStatus: decision.rejectionReason === undefined ? "validated" : "rejected",
+        ...(decision.rejectionReason === undefined ? {} : { rejectionReason: decision.rejectionReason }),
+        evidenceRefIds: evidenceViews.map((evidence) => evidence.evidenceRefId)
+      });
+
+      if (decision.rejectionReason === undefined && decision.targetRoleId !== undefined) {
+        acceptedCount += 1;
+        await insertPersonEvidenceIndexRows(client, input.run, observationRecord.id, decision.targetRoleId, signal.section, evidenceViews);
+      } else {
+        rejectedCount += 1;
+        await insertTraceIssue(
+          client,
+          input.run,
+          "PROFILE_CANDIDATE_REJECTED",
+          `Rejected profile candidate: ${decision.rejectionReason ?? "unknown"}.`,
+          "warning",
+          observationRecord.id
+        );
+      }
+    }
+  }
+
+  return { acceptedCount, rejectedCount, warningCount };
+}
+
+interface VerificationContext {
+  bindingsBySpeaker: Map<string, ProfileExtractionSpeakerBinding>;
+  messagesByMessageId: Map<string, ProfileExtractionCanonicalMessage[]>;
+  run: ProfileBuildRun;
+  seenCandidateKeys: Set<string>;
+  targetRoleByHint: Map<string, ProfileExtractionTargetRole | "ambiguous">;
+}
+
+// Builds lookup maps used by backend verification rules.
+function buildVerificationContext(input: CandidateVerificationInput): VerificationContext {
+  const messagesByMessageId = new Map<string, ProfileExtractionCanonicalMessage[]>();
+  for (const message of input.messages) {
+    addMessageAlias(messagesByMessageId, message.sourceMessageId, message);
+    addMessageAlias(messagesByMessageId, message.id, message);
+  }
+
+  const bindingsBySpeaker = new Map(
+    input.speakerBindings.map((binding) => [`${binding.sourceDocumentId}:${normalizeForMatch(binding.sourceSpeakerLabel)}`, binding])
+  );
+  const targetRoleByHint = new Map<string, ProfileExtractionTargetRole | "ambiguous">();
+  for (const role of input.targetRoles) {
+    addTargetRoleHint(targetRoleByHint, role.id, role);
+    addTargetRoleHint(targetRoleByHint, role.displayName, role);
+  }
+
+  return {
+    bindingsBySpeaker,
+    messagesByMessageId,
+    run: input.run,
+    seenCandidateKeys: new Set(),
+    targetRoleByHint
+  };
+}
+
+// Adds a canonical message alias while preserving ambiguity.
+function addMessageAlias(
+  messagesByMessageId: Map<string, ProfileExtractionCanonicalMessage[]>,
+  alias: string,
+  message: ProfileExtractionCanonicalMessage
+): void {
+  const normalizedAlias = normalizeForMatch(alias);
+  const existing = messagesByMessageId.get(normalizedAlias) ?? [];
+  messagesByMessageId.set(normalizedAlias, [...existing, message]);
+}
+
+// Adds a target role hint and records ambiguous display names.
+function addTargetRoleHint(
+  targetRoleByHint: Map<string, ProfileExtractionTargetRole | "ambiguous">,
+  hint: string,
+  role: ProfileExtractionTargetRole
+): void {
+  const normalizedHint = normalizeForMatch(hint);
+  const existing = targetRoleByHint.get(normalizedHint);
+  if (existing === undefined || (existing !== "ambiguous" && existing.id === role.id)) {
+    targetRoleByHint.set(normalizedHint, role);
+    return;
+  }
+
+  targetRoleByHint.set(normalizedHint, "ambiguous");
+}
+
+// Verifies one candidate observation against source scope, binding, role, quote, and numeric guards.
+function verifyCandidateObservation(
+  context: VerificationContext,
+  targetRoleHint: string,
+  section: ProfileSection,
+  observation: CandidateObservation
+): CandidateVerificationDecision {
+  const targetRole = resolveTargetRole(context, targetRoleHint);
+  if (targetRole === undefined) {
+    return { evidence: [], rejectionReason: "target_role_unresolved" };
+  }
+
+  const evidence: CandidateEvidenceInsert[] = [];
+  let rejectionReason: ProfileCandidateRejectionReason | undefined;
+
+  for (const pointer of observation.evidencePointers) {
+    const message = resolveCanonicalMessage(context, pointer.messageId);
+    if (message === undefined) {
+      rejectionReason ??= "message_outside_build_scope";
+      continue;
+    }
+
+    const quoteMatchStatus = matchQuote(message.text, pointer.quote);
+    if (quoteMatchStatus === undefined) {
+      rejectionReason ??= "quote_mismatch";
+      continue;
+    }
+
+    const binding = context.bindingsBySpeaker.get(`${message.sourceDocumentId}:${normalizeForMatch(message.sourceSpeakerLabel)}`);
+    const roleDecision = verifySpeakerRoleForCandidate(binding, targetRole.id, section, observation.scopeHint?.counterpartSpeakerLabel);
+    if (roleDecision !== undefined) {
+      rejectionReason ??= roleDecision;
+      continue;
+    }
+
+    if (binding?.workspaceRoleId === null || binding?.workspaceRoleId === undefined) {
+      rejectionReason ??= "speaker_binding_missing";
+      continue;
+    }
+
+    evidence.push({
+      canonicalMessageId: message.id,
+      evidenceRole: pointer.role ?? "support",
+      quote: pointer.quote,
+      quoteMatchStatus,
+      sourceDocumentId: message.sourceDocumentId,
+      sourceMessageId: message.sourceMessageId,
+      sourceSpan: message.sourceSpan,
+      speakerRoleId: binding.workspaceRoleId,
+      timestamp: message.timestamp
+    });
+  }
+
+  if (evidence.length === 0 && rejectionReason === undefined) {
+    rejectionReason = "no_valid_evidence";
+  }
+
+  if (rejectionReason === undefined && hasUnsupportedNumericOrFrequencyClaim(observation.claim, evidence.map((item) => item.quote))) {
+    rejectionReason = "unsupported_numeric_or_frequency_claim";
+  }
+
+  return {
+    targetRoleId: targetRole.id,
+    evidence,
+    ...(rejectionReason === undefined ? {} : { rejectionReason })
+  };
+}
+
+// Resolves a provider-authored target role hint to one selected target role.
+function resolveTargetRole(context: VerificationContext, targetRoleHint: string): ProfileExtractionTargetRole | undefined {
+  const resolved = context.targetRoleByHint.get(normalizeForMatch(targetRoleHint));
+  return resolved === undefined || resolved === "ambiguous" ? undefined : resolved;
+}
+
+// Resolves message ids only inside the selected Profile Build source scope.
+function resolveCanonicalMessage(context: VerificationContext, messageId: string): ProfileExtractionCanonicalMessage | undefined {
+  const matches = context.messagesByMessageId.get(normalizeForMatch(messageId)) ?? [];
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+// Applies role-class rules for source speaker evidence.
+function verifySpeakerRoleForCandidate(
+  binding: ProfileExtractionSpeakerBinding | undefined,
+  targetRoleId: string,
+  section: ProfileSection,
+  counterpartSpeakerLabel: string | undefined
+): ProfileCandidateRejectionReason | undefined {
+  if (binding === undefined) {
+    return "speaker_binding_missing";
+  }
+
+  if (binding.action === "other" || binding.profileClass === "other") {
+    return "other_role_excluded";
+  }
+
+  if (binding.workspaceRoleId === null || binding.profileClass === null) {
+    return "speaker_binding_missing";
+  }
+
+  if (binding.profileClass === "target") {
+    return binding.workspaceRoleId === targetRoleId ? undefined : "target_role_mismatch";
+  }
+
+  if (binding.profileClass === "context") {
+    const counterpartMatches =
+      section === "relationship_memory" &&
+      counterpartSpeakerLabel !== undefined &&
+      (normalizeForMatch(counterpartSpeakerLabel) === normalizeForMatch(binding.sourceSpeakerLabel) ||
+        normalizeForMatch(counterpartSpeakerLabel) === normalizeForMatch(binding.workspaceRoleDisplayName ?? ""));
+
+    return counterpartMatches ? undefined : "context_role_only_counterpart";
+  }
+
+  return "speaker_binding_missing";
+}
+
+// Classifies a quote match without accepting hallucinated text.
+function matchQuote(messageText: string, quote: string): "exact" | "normalized" | undefined {
+  if (messageText.includes(quote)) {
+    return "exact";
+  }
+
+  return normalizeForMatch(messageText).includes(normalizeForMatch(quote)) ? "normalized" : undefined;
+}
+
+// Rejects unsupported quantitative/frequency claims unless the same signal is present in evidence text.
+function hasUnsupportedNumericOrFrequencyClaim(claim: string, quotes: string[]): boolean {
+  const normalizedClaim = normalizeForMatch(claim);
+  const normalizedEvidence = normalizeForMatch(quotes.join(" "));
+  const numericTokens = claim.match(/\b\d+(?:\.\d+)?%?\b/g) ?? [];
+  const frequencyTokens = ["always", "never", "daily", "weekly", "monthly", "yearly", "every day", "every week", "every month", "every year"].filter(
+    (token) => normalizedClaim.includes(token)
+  );
+  const tokens = [...numericTokens, ...frequencyTokens];
+
+  return tokens.some((token) => !normalizedEvidence.includes(normalizeForMatch(token)));
+}
+
+// Inserts evidence refs only after message, quote, speaker, and role validation have succeeded.
+async function insertVerifiedEvidenceRefs(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  evidence: CandidateEvidenceInsert[]
+): Promise<ProfileCandidateEvidenceView[]> {
+  const views: ProfileCandidateEvidenceView[] = [];
+  for (const item of evidence) {
+    const id = deterministicEvidenceRefId(run.id, item);
+    const sourceSpan = { ...item.sourceSpan, evidenceRole: item.evidenceRole };
+    const result = await client.query<EvidenceRefRow>(
+      `INSERT INTO evidence_refs
+         (id, workspace_id, source_document_id, canonical_message_id, source_message_id, speaker_role_id, quote, source_span, quote_match_status, dedupe_key, timestamp)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)
+       ON CONFLICT (id) DO UPDATE
+         SET quote = EXCLUDED.quote,
+             source_span = EXCLUDED.source_span,
+             quote_match_status = EXCLUDED.quote_match_status
+       RETURNING
+         id,
+         workspace_id AS "workspaceId",
+         source_document_id AS "sourceDocumentId",
+         canonical_message_id AS "canonicalMessageId",
+         source_message_id AS "sourceMessageId",
+         speaker_role_id AS "speakerRoleId",
+         quote,
+         quote_match_status AS "quoteMatchStatus",
+         created_at AS "createdAt"`,
+      [
+        id,
+        run.workspaceId,
+        item.sourceDocumentId,
+        item.canonicalMessageId,
+        item.sourceMessageId,
+        item.speakerRoleId,
+        item.quote,
+        JSON.stringify(sourceSpan),
+        item.quoteMatchStatus,
+        deterministicEvidenceDedupeKey(run.id, item),
+        item.timestamp
+      ]
+    );
+    views.push(mapEvidenceRefRow(requiredFirstRow(result.rows, "evidence ref upsert"), item.evidenceRole));
+  }
+
+  return views;
+}
+
+// Inserts one durable observation record for an accepted or rejected candidate.
+async function insertObservationRecord(
+  client: PoolClient,
+  input: {
+    evidenceRefIds: string[];
+    observation: CandidateObservation;
+    providerTraceId?: string;
+    rejectionReason?: ProfileCandidateRejectionReason;
+    run: ProfileBuildRun;
+    section: ProfileSection;
+    targetRoleHint: string;
+    targetRoleId?: string;
+    validationStatus: "validated" | "rejected";
+  }
+): Promise<ObservationRecordRow> {
+  const id = deterministicObservationRecordId(input.run.id, input.targetRoleId ?? input.targetRoleHint, input.section, input.observation);
+  const scope = {
+    targetRoleHint: input.targetRoleHint,
+    ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId }),
+    ...(input.observation.scopeHint === undefined ? {} : { scopeHint: input.observation.scopeHint }),
+    evidencePointerCount: input.observation.evidencePointers.length
+  };
+  const result = await client.query<ObservationRecordRow>(
+    `INSERT INTO observation_records
+       (id, workspace_id, profile_build_run_id, target_role_id, section, claim, evidence_ref_ids, scope, validation_status, rejection_reason)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10)
+     ON CONFLICT (id) DO UPDATE
+       SET evidence_ref_ids = EXCLUDED.evidence_ref_ids,
+           scope = EXCLUDED.scope,
+           validation_status = EXCLUDED.validation_status,
+           rejection_reason = EXCLUDED.rejection_reason
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       target_role_id AS "targetRoleId",
+       section,
+       claim,
+       evidence_ref_ids AS "evidenceRefIds",
+       scope,
+       validation_status AS "validationStatus",
+       rejection_reason AS "rejectionReason",
+       created_at AS "createdAt"`,
+    [
+      id,
+      input.run.workspaceId,
+      input.run.id,
+      input.targetRoleId ?? null,
+      input.section,
+      input.observation.claim,
+      JSON.stringify(input.evidenceRefIds),
+      JSON.stringify(scope),
+      input.validationStatus,
+      input.rejectionReason ?? null
+    ]
+  );
+
+  return requiredFirstRow(result.rows, "observation record upsert");
+}
+
+// Inserts lookup index rows for accepted observations only.
+async function insertPersonEvidenceIndexRows(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  observationRecordId: string,
+  targetRoleId: string,
+  section: ProfileSection,
+  evidenceRefs: ProfileCandidateEvidenceView[]
+): Promise<void> {
+  for (const evidence of evidenceRefs) {
+    const id = `person_evidence_${hashId(`${run.id}:${observationRecordId}:${evidence.evidenceRefId}:${evidence.evidenceRole}`)}`;
+    await client.query(
+      `INSERT INTO person_evidence_index
+         (id, workspace_id, role_id, evidence_ref_id, observation_record_id, evidence_role, section, dedupe_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (id) DO UPDATE
+         SET evidence_role = EXCLUDED.evidence_role,
+             section = EXCLUDED.section`,
+      [
+        id,
+        run.workspaceId,
+        targetRoleId,
+        evidence.evidenceRefId,
+        observationRecordId,
+        evidence.evidenceRole,
+        section,
+        createHash("sha256").update(`${targetRoleId}:${section}:${evidence.evidenceRefId}`).digest("hex")
+      ]
+    );
+  }
+}
+
+// Inserts deterministic trace issues for candidate warnings or rejections.
+async function insertTraceIssue(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  issueCode: string,
+  message: string,
+  severity: "info" | "warning" | "error",
+  dedupeSeed: string
+): Promise<void> {
+  await client.query(
+    `INSERT INTO trace_issues (id, workspace_id, trace_scope, scope_id, severity, issue_code, message)
+     VALUES ($1, $2, 'profile_build', $3, $4, $5, $6)
+     ON CONFLICT (id) DO NOTHING`,
+    [`trace_issue_${hashId(`${run.id}:${issueCode}:${dedupeSeed}`)}`, run.workspaceId, run.id, severity, issueCode, message.slice(0, 500)]
+  );
+}
+
+// Reads candidate detail rows for one profile build run.
+async function listProfileBuildCandidateDetail(
+  client: PoolClient,
+  workspaceId: string,
+  profileBuildRunId: string
+): Promise<ProfileBuildCandidateDetailResponse> {
+  const observationResult = await client.query<ObservationRecordRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       target_role_id AS "targetRoleId",
+       section,
+       claim,
+       evidence_ref_ids AS "evidenceRefIds",
+       scope,
+       validation_status AS "validationStatus",
+       rejection_reason AS "rejectionReason",
+       created_at AS "createdAt"
+     FROM observation_records
+     WHERE workspace_id = $1 AND profile_build_run_id = $2
+     ORDER BY created_at ASC, id ASC`,
+    [workspaceId, profileBuildRunId]
+  );
+  const evidenceRefIds = uniqueStrings(observationResult.rows.flatMap((row) => parseStringArray(row.evidenceRefIds)));
+  const evidenceById = evidenceRefIds.length === 0 ? new Map<string, ProfileCandidateEvidenceView>() : await listEvidenceRefsById(client, workspaceId, evidenceRefIds);
+  const observations = observationResult.rows.map((row) => mapObservationRecordRow(row, evidenceById));
+
+  return profileBuildCandidateDetailResponseSchema.parse({
+    workspaceId,
+    profileBuildRunId,
+    summaries: buildCandidateSummaries(observations),
+    candidatesByTargetRole: buildCandidateGroups(observations)
+  });
+}
+
+// Reads evidence refs for candidate read-model rows.
+async function listEvidenceRefsById(
+  client: PoolClient,
+  workspaceId: string,
+  evidenceRefIds: string[]
+): Promise<Map<string, ProfileCandidateEvidenceView>> {
+  const result = await client.query<EvidenceRefRow & { sourceSpan: unknown }>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       source_document_id AS "sourceDocumentId",
+       canonical_message_id AS "canonicalMessageId",
+       source_message_id AS "sourceMessageId",
+       speaker_role_id AS "speakerRoleId",
+       quote,
+       source_span AS "sourceSpan",
+       quote_match_status AS "quoteMatchStatus",
+       created_at AS "createdAt"
+     FROM evidence_refs
+     WHERE workspace_id = $1 AND id = ANY($2::text[])`,
+    [workspaceId, evidenceRefIds]
+  );
+
+  return new Map(
+    result.rows.map((row) => {
+      const sourceSpan = parseRecord(row.sourceSpan);
+      const evidenceRole = sourceSpan.evidenceRole === "counter" ? "counter" : "support";
+      const view = mapEvidenceRefRow(row, evidenceRole);
+
+      return [view.evidenceRefId, view];
+    })
+  );
+}
+
+// Maps one evidence ref row into a candidate evidence read view.
+function mapEvidenceRefRow(row: EvidenceRefRow, evidenceRole: "support" | "counter"): ProfileCandidateEvidenceView {
+  return {
+    evidenceRefId: row.id,
+    sourceDocumentId: row.sourceDocumentId,
+    ...(row.canonicalMessageId === null ? {} : { canonicalMessageId: row.canonicalMessageId }),
+    sourceMessageId: row.sourceMessageId,
+    ...(row.speakerRoleId === null ? {} : { speakerRoleId: row.speakerRoleId }),
+    quote: row.quote,
+    quoteMatchStatus: row.quoteMatchStatus === "normalized" ? "normalized" : "exact",
+    evidenceRole,
+    createdAt: row.createdAt.toISOString()
+  };
+}
+
+// Maps one observation row plus evidence refs into a candidate observation view.
+function mapObservationRecordRow(
+  row: ObservationRecordRow,
+  evidenceById: Map<string, ProfileCandidateEvidenceView>
+): ProfileCandidateObservationView {
+  if (row.profileBuildRunId === null) {
+    throw new Error(`Observation '${row.id}' is missing a profile build run id.`);
+  }
+
+  const evidenceRefIds = parseStringArray(row.evidenceRefIds);
+  const evidenceRefs = evidenceRefIds.flatMap((evidenceRefId) => {
+    const evidence = evidenceById.get(evidenceRefId);
+    return evidence === undefined ? [] : [evidence];
+  });
+
+  return {
+    observationRecordId: row.id,
+    workspaceId: row.workspaceId,
+    profileBuildRunId: row.profileBuildRunId,
+    ...(row.targetRoleId === null ? {} : { targetRoleId: row.targetRoleId }),
+    section: row.section as ProfileSection,
+    claim: row.claim,
+    scope: parseRecord(row.scope),
+    verification: {
+      validationStatus: row.validationStatus === "validated" ? "accepted" : "rejected",
+      ...(row.rejectionReason === null ? {} : { rejectionReason: row.rejectionReason as ProfileCandidateRejectionReason }),
+      evidenceRefIds,
+      evidenceRefs
+    },
+    createdAt: row.createdAt.toISOString()
+  };
+}
+
+// Builds target/section summaries for candidate detail responses.
+function buildCandidateSummaries(observations: ProfileCandidateObservationView[]): ProfileDomainCandidateSummary[] {
+  const summaries = new Map<string, ProfileDomainCandidateSummary>();
+  for (const observation of observations) {
+    const key = `${observation.targetRoleId ?? ""}:${observation.section}`;
+    const summary =
+      summaries.get(key) ??
+      ({
+        ...(observation.targetRoleId === undefined ? {} : { targetRoleId: observation.targetRoleId }),
+        section: observation.section,
+        totalCount: 0,
+        acceptedCount: 0,
+        rejectedCount: 0,
+        rejectionReasons: []
+      } satisfies ProfileDomainCandidateSummary);
+    summary.totalCount += 1;
+    if (observation.verification.validationStatus === "accepted") {
+      summary.acceptedCount += 1;
+    } else {
+      summary.rejectedCount += 1;
+      const reason = observation.verification.rejectionReason;
+      if (reason !== undefined) {
+        const existing = summary.rejectionReasons.find((item) => item.reason === reason);
+        if (existing === undefined) {
+          summary.rejectionReasons.push({ reason, count: 1 });
+        } else {
+          existing.count += 1;
+        }
+      }
+    }
+    summaries.set(key, summary);
+  }
+
+  return [...summaries.values()].sort(compareCandidateSummary);
+}
+
+// Builds grouped candidate observations for trace detail responses.
+function buildCandidateGroups(observations: ProfileCandidateObservationView[]): ProfileBuildCandidateDetailResponse["candidatesByTargetRole"] {
+  const grouped = new Map<string, ProfileCandidateObservationView[]>();
+  for (const observation of observations) {
+    const key = observation.targetRoleId ?? "";
+    grouped.set(key, [...(grouped.get(key) ?? []), observation]);
+  }
+
+  return [...grouped.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([targetRoleId, targetObservations]) => {
+      const sectionGroups = new Map<ProfileSection, ProfileCandidateObservationView[]>();
+      for (const observation of targetObservations) {
+        sectionGroups.set(observation.section, [...(sectionGroups.get(observation.section) ?? []), observation]);
+      }
+
+      return {
+        ...(targetRoleId.length === 0 ? {} : { targetRoleId }),
+        sections: [...sectionGroups.entries()]
+          .sort(([left], [right]) => left.localeCompare(right))
+          .map(([section, sectionObservations]) => ({
+            section,
+            summary: buildCandidateSummaries(sectionObservations)[0] ?? {
+              ...(targetRoleId.length === 0 ? {} : { targetRoleId }),
+              section,
+              totalCount: 0,
+              acceptedCount: 0,
+              rejectedCount: 0,
+              rejectionReasons: []
+            },
+            observations: sectionObservations
+          }))
+      };
+    });
+}
+
+// Sorts candidate summaries deterministically.
+function compareCandidateSummary(left: ProfileDomainCandidateSummary, right: ProfileDomainCandidateSummary): number {
+  const targetCompare = (left.targetRoleId ?? "").localeCompare(right.targetRoleId ?? "");
+  return targetCompare === 0 ? left.section.localeCompare(right.section) : targetCompare;
+}
+
+// Builds one deterministic key for duplicate candidate suppression.
+function buildCandidateDedupeKey(
+  profileBuildRunId: string,
+  targetRoleHint: string,
+  section: ProfileSection,
+  observation: CandidateObservation
+): string {
+  return createHash("sha256")
+    .update(
+      stableStringify({
+        profileBuildRunId,
+        targetRoleHint: normalizeForMatch(targetRoleHint),
+        section,
+        claim: normalizeForMatch(observation.claim),
+        evidencePointers: observation.evidencePointers.map((pointer) => ({
+          messageId: normalizeForMatch(pointer.messageId),
+          quote: normalizeForMatch(pointer.quote),
+          role: pointer.role ?? "support"
+        }))
+      })
+    )
+    .digest("hex");
+}
+
+// Builds deterministic evidence ref ids.
+function deterministicEvidenceRefId(profileBuildRunId: string, evidence: CandidateEvidenceInsert): string {
+  return `evidence_ref_${hashId(`${profileBuildRunId}:${deterministicEvidenceDedupeKey(profileBuildRunId, evidence)}`)}`;
+}
+
+// Builds a deterministic evidence dedupe key.
+function deterministicEvidenceDedupeKey(profileBuildRunId: string, evidence: CandidateEvidenceInsert): string {
+  return createHash("sha256")
+    .update(
+      stableStringify({
+        profileBuildRunId,
+        sourceDocumentId: evidence.sourceDocumentId,
+        sourceMessageId: evidence.sourceMessageId,
+        quote: evidence.quote,
+        speakerRoleId: evidence.speakerRoleId,
+        evidenceRole: evidence.evidenceRole
+      })
+    )
+    .digest("hex");
+}
+
+// Builds deterministic observation ids for idempotent verification.
+function deterministicObservationRecordId(
+  profileBuildRunId: string,
+  targetRoleKey: string,
+  section: ProfileSection,
+  observation: CandidateObservation
+): string {
+  return `observation_${hashId(buildCandidateDedupeKey(profileBuildRunId, targetRoleKey, section, observation))}`;
+}
+
+// Returns unique non-empty strings in insertion order.
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values.filter((value) => value.length > 0))];
+}
+
+// Normalizes free-form labels for deterministic matching.
+function normalizeForMatch(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 // Maps provider trace parse status to profile build step status.

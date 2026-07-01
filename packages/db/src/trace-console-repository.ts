@@ -7,6 +7,7 @@ import {
   personaChatToolCallSchema,
   personaChatTraceSchema,
   personaVersionCommitSchema,
+  profileBuildCandidateDetailResponseSchema,
   profileBuildRunSchema,
   profileBuildStepSchema,
   providerTraceSchema,
@@ -21,8 +22,14 @@ import {
   type PersonaChatToolCall,
   type PersonaChatTrace,
   type PersonaVersionCommit,
+  type ProfileBuildCandidateDetailResponse,
   type ProfileBuildRun,
   type ProfileBuildStep,
+  type ProfileCandidateEvidenceView,
+  type ProfileCandidateObservationView,
+  type ProfileCandidateRejectionReason,
+  type ProfileDomainCandidateSummary,
+  type ProfileSection,
   type ProviderTrace,
   type TraceConsoleChatDetailResponse,
   type TraceConsoleOverviewResponse,
@@ -113,6 +120,33 @@ interface ProviderTraceRow {
   rejectionReason: string | null;
   tokenUsage: unknown | null;
   latencyMs: number | null;
+  createdAt: Date;
+}
+
+interface CandidateEvidenceRefRow {
+  id: string;
+  workspaceId: string;
+  sourceDocumentId: string;
+  canonicalMessageId: string | null;
+  sourceMessageId: string;
+  speakerRoleId: string | null;
+  quote: string;
+  sourceSpan: unknown;
+  quoteMatchStatus: "exact" | "normalized" | "failed";
+  createdAt: Date;
+}
+
+interface CandidateObservationRow {
+  id: string;
+  workspaceId: string;
+  profileBuildRunId: string | null;
+  targetRoleId: string | null;
+  section: string;
+  claim: string;
+  evidenceRefIds: unknown;
+  scope: unknown;
+  validationStatus: "validated" | "rejected";
+  rejectionReason: string | null;
   createdAt: Date;
 }
 
@@ -243,10 +277,11 @@ export class TraceConsoleRepository {
   // Reads one profile-build trace detail by run id.
   async getProfileBuildTrace(input: TraceConsoleProfileBuildInput): Promise<TraceConsoleProfileBuildDetailResponse> {
     const run = await this.getProfileBuildRun(input);
-    const [steps, workflowToolCalls, providerTraces, versionCommits, headMovements, issues] = await Promise.all([
+    const [steps, workflowToolCalls, providerTraces, candidateDetail, versionCommits, headMovements, issues] = await Promise.all([
       this.listProfileBuildSteps(input.workspaceId, input.profileBuildRunId),
       this.listWorkflowToolCalls(input.workspaceId, input.profileBuildRunId),
       this.listProviderTraces(input.workspaceId, input.profileBuildRunId),
+      this.getProfileBuildCandidateDetail(input.workspaceId, input.profileBuildRunId),
       this.listVersionCommits(input.workspaceId, run.targetRoleIds),
       this.listHeadMovements(input.workspaceId, run.targetRoleIds),
       this.listTraceIssuesForScopes(input.workspaceId, ["profile_build", "merge", "version"], [
@@ -260,6 +295,7 @@ export class TraceConsoleRepository {
       steps,
       workflowToolCalls,
       providerTraces,
+      candidateDetail,
       versionCommits,
       headMovements,
       issues
@@ -578,6 +614,67 @@ export class TraceConsoleRepository {
     return result.rows.map(mapProviderTraceRow);
   }
 
+  // Reads durable candidate observation and verification rows for one run.
+  private async getProfileBuildCandidateDetail(workspaceId: string, profileBuildRunId: string): Promise<ProfileBuildCandidateDetailResponse> {
+    const observationResult = await this.pool.query<CandidateObservationRow>(
+      `SELECT
+         id,
+         workspace_id AS "workspaceId",
+         profile_build_run_id AS "profileBuildRunId",
+         target_role_id AS "targetRoleId",
+         section,
+         claim,
+         evidence_ref_ids AS "evidenceRefIds",
+         scope,
+         validation_status AS "validationStatus",
+         rejection_reason AS "rejectionReason",
+         created_at AS "createdAt"
+       FROM observation_records
+       WHERE workspace_id = $1 AND profile_build_run_id = $2
+       ORDER BY created_at ASC, id ASC`,
+      [workspaceId, profileBuildRunId]
+    );
+    const evidenceRefIds = uniqueStrings(observationResult.rows.flatMap((row) => parseStringArray(row.evidenceRefIds)));
+    const evidenceById = evidenceRefIds.length === 0 ? new Map<string, ProfileCandidateEvidenceView>() : await this.listCandidateEvidenceRefs(workspaceId, evidenceRefIds);
+    const observations = observationResult.rows.map((row) => mapCandidateObservationRow(row, evidenceById));
+
+    return profileBuildCandidateDetailResponseSchema.parse({
+      workspaceId,
+      profileBuildRunId,
+      summaries: buildCandidateSummaries(observations),
+      candidatesByTargetRole: buildCandidateGroups(observations)
+    });
+  }
+
+  // Reads evidence refs used by durable candidate observations.
+  private async listCandidateEvidenceRefs(workspaceId: string, evidenceRefIds: string[]): Promise<Map<string, ProfileCandidateEvidenceView>> {
+    const result = await this.pool.query<CandidateEvidenceRefRow>(
+      `SELECT
+         id,
+         workspace_id AS "workspaceId",
+         source_document_id AS "sourceDocumentId",
+         canonical_message_id AS "canonicalMessageId",
+         source_message_id AS "sourceMessageId",
+         speaker_role_id AS "speakerRoleId",
+         quote,
+         source_span AS "sourceSpan",
+         quote_match_status AS "quoteMatchStatus",
+         created_at AS "createdAt"
+       FROM evidence_refs
+       WHERE workspace_id = $1 AND id = ANY($2::text[])`,
+      [workspaceId, evidenceRefIds]
+    );
+
+    return new Map(
+      result.rows.map((row) => {
+        const sourceSpan = parseRecord(row.sourceSpan);
+        const view = mapCandidateEvidenceRefRow(row, sourceSpan.evidenceRole === "counter" ? "counter" : "support");
+
+        return [view.evidenceRefId, view];
+      })
+    );
+  }
+
   // Lists version commits for target roles in one profile build run.
   private async listVersionCommits(workspaceId: string, targetRoleIds: string[]): Promise<PersonaVersionCommit[]> {
     if (targetRoleIds.length === 0) {
@@ -865,6 +962,132 @@ function mapProviderTraceRow(row: ProviderTraceRow): ProviderTrace {
   });
 }
 
+// Maps a candidate evidence ref row into a read DTO.
+function mapCandidateEvidenceRefRow(row: CandidateEvidenceRefRow, evidenceRole: "support" | "counter"): ProfileCandidateEvidenceView {
+  return {
+    evidenceRefId: row.id,
+    sourceDocumentId: row.sourceDocumentId,
+    ...(row.canonicalMessageId === null ? {} : { canonicalMessageId: row.canonicalMessageId }),
+    sourceMessageId: row.sourceMessageId,
+    ...(row.speakerRoleId === null ? {} : { speakerRoleId: row.speakerRoleId }),
+    quote: row.quote,
+    quoteMatchStatus: row.quoteMatchStatus === "normalized" ? "normalized" : "exact",
+    evidenceRole,
+    createdAt: row.createdAt.toISOString()
+  };
+}
+
+// Maps one durable observation record into the candidate read model.
+function mapCandidateObservationRow(
+  row: CandidateObservationRow,
+  evidenceById: Map<string, ProfileCandidateEvidenceView>
+): ProfileCandidateObservationView {
+  const profileBuildRunId = row.profileBuildRunId;
+  if (profileBuildRunId === null) {
+    throw new Error(`Observation record '${row.id}' is not attached to a profile build run.`);
+  }
+  const evidenceRefIds = parseStringArray(row.evidenceRefIds);
+
+  return {
+    observationRecordId: row.id,
+    workspaceId: row.workspaceId,
+    profileBuildRunId,
+    ...(row.targetRoleId === null ? {} : { targetRoleId: row.targetRoleId }),
+    section: row.section as ProfileSection,
+    claim: row.claim,
+    scope: parseRecord(row.scope),
+    verification: {
+      validationStatus: row.validationStatus === "validated" ? "accepted" : "rejected",
+      ...(row.rejectionReason === null ? {} : { rejectionReason: row.rejectionReason as ProfileCandidateRejectionReason }),
+      evidenceRefIds,
+      evidenceRefs: evidenceRefIds.flatMap((evidenceRefId) => {
+        const evidence = evidenceById.get(evidenceRefId);
+        return evidence === undefined ? [] : [evidence];
+      })
+    },
+    createdAt: row.createdAt.toISOString()
+  };
+}
+
+// Builds per-target and per-domain candidate summaries.
+function buildCandidateSummaries(observations: ProfileCandidateObservationView[]): ProfileDomainCandidateSummary[] {
+  const summaries = new Map<string, ProfileDomainCandidateSummary>();
+  for (const observation of observations) {
+    const key = `${observation.targetRoleId ?? ""}:${observation.section}`;
+    const summary =
+      summaries.get(key) ??
+      ({
+        ...(observation.targetRoleId === undefined ? {} : { targetRoleId: observation.targetRoleId }),
+        section: observation.section,
+        totalCount: 0,
+        acceptedCount: 0,
+        rejectedCount: 0,
+        rejectionReasons: []
+      } satisfies ProfileDomainCandidateSummary);
+
+    summary.totalCount += 1;
+    if (observation.verification.validationStatus === "accepted") {
+      summary.acceptedCount += 1;
+    } else {
+      summary.rejectedCount += 1;
+      const reason = observation.verification.rejectionReason;
+      if (reason !== undefined) {
+        const existing = summary.rejectionReasons.find((item) => item.reason === reason);
+        if (existing === undefined) {
+          summary.rejectionReasons.push({ reason, count: 1 });
+        } else {
+          existing.count += 1;
+        }
+      }
+    }
+    summaries.set(key, summary);
+  }
+
+  return [...summaries.values()].sort(compareCandidateSummary);
+}
+
+// Groups candidate observations by target role and section.
+function buildCandidateGroups(observations: ProfileCandidateObservationView[]): ProfileBuildCandidateDetailResponse["candidatesByTargetRole"] {
+  const grouped = new Map<string, ProfileCandidateObservationView[]>();
+  for (const observation of observations) {
+    const targetRoleKey = observation.targetRoleId ?? "";
+    grouped.set(targetRoleKey, [...(grouped.get(targetRoleKey) ?? []), observation]);
+  }
+
+  return [...grouped.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([targetRoleId, targetObservations]) => {
+      const bySection = new Map<ProfileSection, ProfileCandidateObservationView[]>();
+      for (const observation of targetObservations) {
+        bySection.set(observation.section, [...(bySection.get(observation.section) ?? []), observation]);
+      }
+
+      return {
+        ...(targetRoleId.length === 0 ? {} : { targetRoleId }),
+        sections: [...bySection.entries()]
+          .sort(([left], [right]) => left.localeCompare(right))
+          .map(([section, sectionObservations]) => ({
+            section,
+            summary: buildCandidateSummaries(sectionObservations)[0] ?? {
+              ...(targetRoleId.length === 0 ? {} : { targetRoleId }),
+              section,
+              totalCount: 0,
+              acceptedCount: 0,
+              rejectedCount: 0,
+              rejectionReasons: []
+            },
+            observations: sectionObservations
+          }))
+      };
+    });
+}
+
+// Sorts candidate summaries deterministically.
+function compareCandidateSummary(left: ProfileDomainCandidateSummary, right: ProfileDomainCandidateSummary): number {
+  const targetCompare = (left.targetRoleId ?? "").localeCompare(right.targetRoleId ?? "");
+  return targetCompare === 0 ? left.section.localeCompare(right.section) : targetCompare;
+}
+
 // Maps a version commit row into its contract DTO.
 function mapPersonaVersionCommitRow(row: PersonaVersionCommitRow): PersonaVersionCommit {
   return personaVersionCommitSchema.parse({
@@ -979,6 +1202,11 @@ function asDate(value: unknown): Date {
 // Parses JSONB arrays from pg into string arrays.
 function parseStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length > 0) : [];
+}
+
+// Returns unique strings while preserving insertion order.
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 // Parses JSONB objects from pg into plain records.

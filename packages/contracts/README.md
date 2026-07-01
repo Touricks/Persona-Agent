@@ -1,12 +1,12 @@
 # packages/contracts
 
-Status: Task 33 Profile Build explainability contract metadata.
+Status: Task 34 Profile Build candidate verification read-model contracts.
 
 ## Code Files
 
 - `src/core.ts`: shared id aliases, timestamp schema, core enums, and strict object helper.
 - `src/source-role.ts`: workspace, workspace bulk delete, source import request/response, source document, source binding summary, source speaker, canonical message, import quality, workspace role registry, role update, source speaker listing, and speaker binding schemas and types.
-- `src/profile-build.ts`: `ProfileBuildScope`, start build request/response, `ProfileBuildRun`, `ProfileBuildStep`, seven-step explainability metadata, five-domain progress metadata, `WorkflowToolCall`, `ProviderTrace`, `CandidateObservation`, `ProfilePatchSignal`, `ProfileExtractionSignalSet`, `ProfileMergePatch`, save Persona version request/result, restore head request/result, and retention cleanup result schemas and types.
+- `src/profile-build.ts`: `ProfileBuildScope`, start build request/response, `ProfileBuildRun`, `ProfileBuildStep`, seven-step explainability metadata, five-domain progress metadata, `WorkflowToolCall`, `ProviderTrace`, `CandidateObservation`, candidate verification read views, `ProfilePatchSignal`, `ProfileExtractionSignalSet`, `ProfileMergePatch`, save Persona version request/result, restore head request/result, and retention cleanup result schemas and types.
 - `src/queue.ts`: queue names, job names, payload schemas, task schemas, and queue task types for Redis/BullMQ runtime.
 - `src/persona-document.ts`: five-domain `PersonaDocument` schemas and types.
 - `src/version.ts`: `PersonaVersionCommit`, `PersonaHead`, and `HeadMovementAudit` schemas and types.
@@ -20,8 +20,8 @@ Status: Task 33 Profile Build explainability contract metadata.
 - Zod is the runtime parser authority for PersonaMemory v10 DTOs in this package.
 - Workspace/source import schemas cover `CreateWorkspaceRequest`, `WorkspaceRecord`, `BulkDeleteWorkspacesRequest`, `BulkDeleteWorkspacesResponse`, `ConversationSourceImportRequest`, `CanonicalConversationMessage`, `ImportQualityReport`, and `ConversationSourceImportResponse`.
 - Role registry and binding schemas cover `SourceBindingSummary`, `SourceBindingSummaryListResponse`, target/context `WorkspaceRole` rows with `note`, `CreateWorkspaceRoleRequest`, `UpdateWorkspaceRoleRequest`, `WorkspaceRoleResponse`, `WorkspaceRoleListResponse`, bulk `ConfirmSpeakerBindingRequest` decisions, `ConfirmSpeakerBindingResponse`, and `SourceSpeakerListResponse`.
-- Profile build schemas cover queued build start requests, durable run state, step trace rows, workflow toolcall rows, provider trace rows, outbox summaries, start-build responses, seven-step user-facing metadata, and five-domain explainability progress.
-- Trace Console schemas cover Profile Build detail responses and the web-facing explainability response that preserves raw persisted trace records while adding step views and domain progress placeholders.
+- Profile build schemas cover queued build start requests, durable run state, step trace rows, workflow toolcall rows, provider trace rows, outbox summaries, start-build responses, seven-step user-facing metadata, five-domain explainability progress, and backend-owned candidate observation/verification read DTOs.
+- Trace Console schemas cover Profile Build detail responses and the web-facing explainability response that preserves raw persisted trace records while adding step views, domain progress, and candidate detail grouped by target role and profile section.
 - Provider extraction schemas parse narrow candidate signal sets and reject backend-owned fields before output can move toward verification.
 - Save Persona version schemas wrap backend-owned PersonaDocument version-save requests and completed/completed-no-delta results.
 - Restore and retention schemas keep head rollback and discard-after-merge cleanup backend-owned, with restore audits returned as durable DB records.
@@ -30,6 +30,7 @@ Status: Task 33 Profile Build explainability contract metadata.
 - Persona Chat persistence schemas parse session metadata, immutable chat messages, toolcall traces, and saved chat traces.
 - Agent Chat transcript import schemas keep the user-confirmed import backend-owned, require an allowed owner role, and return the generated source plus queued Profile Build state.
 - LLM-facing DTO metadata covers `CandidateObservation` and `PersonaChatFinalOutput` and records model-authored string fields, top-level fields, and forbidden backend-owned fields.
+- Backend-owned candidate read DTO metadata covers `ProfileCandidateObservationView`, `ProfileVerificationResultView`, `ProfileDomainCandidateSummary`, and `ProfileBuildCandidateDetailResponse`; provider output cannot author validation status, rejection reasons, target ids, evidence ids, or trace issue ids.
 - Strict schemas reject extra fields so model output cannot smuggle backend ids, lifecycle/status fields, role class, reply status, or profile read-model fields into LLM-authored contracts.
 - Queue task schemas bind each architecture queue to exactly one job name and validate payloads before BullMQ publication, including owner-role and policy metadata for `import_agent_chat_transcript`.
 - Backend-owned DTO registrations document top-level field ownership for workspace, workspace bulk delete, source import, source binding summary, canonical message, quality report, role registry, source speaker binding, profile build run/step/toolcall/provider trace, document, version, restore, retention cleanup, profile read tools, reply-status enforcement, chat, trace, and transcript contracts.

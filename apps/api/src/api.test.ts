@@ -1157,6 +1157,7 @@ test("trace console profile build route returns persisted detail rows", async ()
       steps: Array<{ stepName: string }>;
       workflowToolCalls: Array<{ toolName: string }>;
       providerTraces: Array<{ parseStatus: string }>;
+      candidateDetail: { summaries: unknown[]; candidatesByTargetRole: unknown[] };
     };
 
     expect(response.statusCode).toBe(200);
@@ -1164,6 +1165,62 @@ test("trace console profile build route returns persisted detail rows", async ()
     expect(body.steps.map((step) => step.stepName)).toContain("extract_profile_patch");
     expect(body.workflowToolCalls.map((toolCall) => toolCall.toolName)).toContain("extract_profile_patch");
     expect(body.providerTraces).toContainEqual(expect.objectContaining({ parseStatus: "parsed" }));
+    expect(body.candidateDetail).toMatchObject({ summaries: [], candidatesByTargetRole: [] });
+  });
+});
+
+test("trace console profile build route includes durable candidate summaries", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const scope = await prepareTraceConsoleApiScope(fixture);
+    await fixture.profileBuildRepository.verifyProfileExtractionCandidates({
+      workspaceId: scope.workspaceId,
+      profileBuildRunId: scope.profileBuildRunId,
+      signalSet: {
+        signals: [
+          {
+            targetRoleHint: "Target",
+            section: "dialogue_style",
+            observations: [
+              {
+                claim: "Target prefers concise samples.",
+                evidencePointers: [{ messageId: "m1", quote: "A sample" }]
+              },
+              {
+                claim: "Target prefers unsupported samples.",
+                evidencePointers: [{ messageId: "m1", quote: "not in canonical text" }]
+              }
+            ]
+          }
+        ]
+      }
+    });
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${scope.workspaceId}/trace/profile-build/${scope.profileBuildRunId}`
+    });
+    const body = response.json() as {
+      candidateDetail: {
+        summaries: Array<{ acceptedCount: number; rejectedCount: number; rejectionReasons: Array<{ reason: string; count: number }> }>;
+        candidatesByTargetRole: Array<{ targetRoleId: string; sections: Array<{ observations: Array<{ claim: string }> }> }>;
+      };
+      issues: Array<{ issueCode: string }>;
+    };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.candidateDetail.summaries).toContainEqual(
+      expect.objectContaining({
+        acceptedCount: 1,
+        rejectedCount: 1,
+        rejectionReasons: [expect.objectContaining({ reason: "quote_mismatch", count: 1 })]
+      })
+    );
+    expect(body.candidateDetail.candidatesByTargetRole).toContainEqual(
+      expect.objectContaining({
+        targetRoleId: scope.targetRoleId,
+        sections: [expect.objectContaining({ observations: expect.arrayContaining([expect.objectContaining({ claim: "Target prefers concise samples." })]) })]
+      })
+    );
+    expect(body.issues).toContainEqual(expect.objectContaining({ issueCode: "PROFILE_CANDIDATE_REJECTED" }));
   });
 });
 
@@ -1313,6 +1370,7 @@ interface TraceConsoleApiScope {
   workspaceId: string;
   sourceDocumentId: string;
   targetRoleId: string;
+  contextRoleId: string;
   profileBuildRunId: string;
   chatSessionId: string;
   userMessageId: string;
@@ -1445,6 +1503,7 @@ async function prepareTraceConsoleApiScope(fixture: SourceImportApiFixture): Pro
     workspaceId: ready.workspaceId,
     sourceDocumentId: ready.sourceDocumentId,
     targetRoleId: ready.targetRoleId,
+    contextRoleId: ready.contextRoleId,
     profileBuildRunId,
     chatSessionId: session.id,
     userMessageId: turn.userMessage.id

@@ -1,6 +1,6 @@
 # apps/web
 
-Status: Task 33 Profile Build explainability route split.
+Status: Task 34 Profile Build candidate verification read-model display.
 
 ## Code Files
 
@@ -44,8 +44,8 @@ Status: Task 33 Profile Build explainability route split.
 - `src/profile/ProfileRouteIndexPage.tsx`: compatibility page for old workspace `/profile` links with navigation to split Build and Preview routes.
 - `src/profile/profile-build-client.ts`: contract-backed Profile Build API client for source/role read models, default build request construction, build start submission, and persisted trace detail loading.
 - `src/profile/profile-build-client.test.ts`: Vitest coverage for Profile Build API requests, persisted trace detail requests, default scope construction, and dependency error mapping.
-- `src/profile/profile-build-explainability.ts`: adapter that preserves persisted Trace Console detail and adds seven logical step views plus five-domain placeholder progress.
-- `src/profile/profile-build-explainability.test.ts`: Vitest coverage for step expansion, domain placeholders, and polling status selection.
+- `src/profile/profile-build-explainability.ts`: adapter that preserves persisted Trace Console detail and adds seven logical step views plus five-domain progress derived from durable candidate summaries when present.
+- `src/profile/profile-build-explainability.test.ts`: Vitest coverage for step expansion, candidate-backed domain progress, empty progress, and polling status selection.
 - `src/profile/profile-build-trace-proxy.test.ts`: Vitest coverage for the Next trace detail proxy, Fastify route reuse, response preservation, and missing-run error pass-through.
 - `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for target/context people, role display-field editing, pending and processed source lists, pending source deletion, and full-source speaker binding decisions.
 - `src/roles/RoleRegistryPage.test.tsx`: server-rendered React and helper tests for target/context registry rendering, source history split, five-decision speaker binding, and legacy action removal.
@@ -94,10 +94,12 @@ Status: Task 33 Profile Build explainability route split.
 - Starts Profile Build from processed source history and target/context workspace roles through `POST /api/workspaces/:workspaceId/profile-builds`.
 - Uses fixed P0 policy and prompt versions for the Profile Build start request so Profile Build does not introduce new free-text product inputs.
 - Polls persisted Profile Build trace detail through `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` after start instead of treating the browser start response as durable truth.
-- Shows persisted Profile Build run id, status, source documents, target roles, provider trace counts, all seven logical step labels/descriptions/statuses, and five-domain progress placeholders.
-- Adds honest Profile Build empty states for extraction, verified candidates, and PersonaDocument version save when the persisted trace detail has no such records.
+- Shows persisted Profile Build run id, status, source documents, target roles, provider trace counts, all seven logical step labels/descriptions/statuses, and five-domain progress.
+- Derives Profile Build five-domain candidate counts from durable trace `candidateDetail.summaries` when verification rows exist; empty persisted detail still renders honest empty states instead of fake claims.
+- Preserves trace `candidateDetail` through the same-origin Profile Build trace proxy so later UI slices can render extracted, accepted, and rejected candidates without reading provider output as product truth.
 - Keeps Profile Preview as a placeholder until a successful PersonaDocument version exists; it does not implement the five-domain dashboard in Phase 1.
 - Does not call provider extraction, verifier, merge, version save, retention cleanup, or PersonaDocument generation from the Profile Build UI.
+- Does not implement Profile Preview dashboard rendering in this phase; active PersonaDocument display remains a later product slice.
 - Keeps Chat display-only until API-backed read models and runtime workflows are implemented in later slices.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.

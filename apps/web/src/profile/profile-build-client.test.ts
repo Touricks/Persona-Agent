@@ -221,6 +221,7 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
     steps: startResponse().steps,
     workflowToolCalls: [],
     providerTraces: [],
+    candidateDetail: emptyCandidateDetail(),
     versionCommits: [],
     headMovements: [],
     issues: [],
@@ -244,6 +245,16 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
         rejectedCount: 0
       }
     ]
+  };
+}
+
+// Builds an empty candidate detail fixture for persisted run responses.
+function emptyCandidateDetail(): TraceConsoleProfileBuildExplainabilityResponse["candidateDetail"] {
+  return {
+    workspaceId: "workspace_profile_test",
+    profileBuildRunId: "profile_build_run_web",
+    summaries: [],
+    candidatesByTargetRole: []
   };
 }
 

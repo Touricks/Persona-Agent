@@ -26,6 +26,10 @@ interface ReadyBuildScope {
   contextRoleId: string;
 }
 
+interface RunningBuildScope extends ReadyBuildScope {
+  profileBuildRunId: string;
+}
+
 // Opens an isolated schema for profile build repository integration tests.
 beforeAll(async () => {
   await bootstrapClient.connect();
@@ -278,6 +282,187 @@ async function expectRejectedExtractionTraceWritesNoMemory(): Promise<void> {
   expect(result.workflowToolCall.status).toBe("rejected");
   expect(noMemoryWrites.observationRecords).toBe(0);
   expect(noMemoryWrites.evidenceRefs).toBe(0);
+}
+
+// Verifies the backend verifier accepts an exact quote and writes durable read-model rows.
+async function expectVerifierAcceptsExactQuote(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  const result = await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "dialogue_style",
+      claim: "Target prefers concise samples.",
+      messageId: "m1",
+      quote: "A sample"
+    })
+  });
+  const counts = await countCandidateRows(scope.profileBuildRunId);
+
+  expect(result.step).toMatchObject({ stepName: "verify_candidate_signals", status: "succeeded" });
+  expect(result.workflowToolCall).toMatchObject({ toolName: "verify_candidate_signals", status: "succeeded" });
+  expect(result.candidateDetail.summaries).toContainEqual(
+    expect.objectContaining({ targetRoleId: scope.targetRoleId, section: "dialogue_style", totalCount: 1, acceptedCount: 1, rejectedCount: 0 })
+  );
+  expect(counts).toMatchObject({ evidenceRefs: 1, observationRecords: 1, personEvidenceIndex: 1, rejectedObservations: 0 });
+}
+
+// Verifies quote mismatch is rejected and does not create evidence refs.
+async function expectVerifierRejectsQuoteMismatch(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "dialogue_style",
+      claim: "Target prefers unsupported text.",
+      messageId: "m1",
+      quote: "not present in canonical message"
+    })
+  });
+  const row = await readSingleObservation(scope.profileBuildRunId);
+  const counts = await countCandidateRows(scope.profileBuildRunId);
+
+  expect(row).toMatchObject({ validation_status: "rejected", rejection_reason: "quote_mismatch" });
+  expect(counts.evidenceRefs).toBe(0);
+}
+
+// Verifies messages outside the selected build scope are rejected.
+async function expectVerifierRejectsMessageOutsideBuildScope(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "role_profile",
+      claim: "Target has an out-of-scope claim.",
+      messageId: "missing_message",
+      quote: "A sample"
+    })
+  });
+  const row = await readSingleObservation(scope.profileBuildRunId);
+
+  expect(row).toMatchObject({ validation_status: "rejected", rejection_reason: "message_outside_build_scope" });
+}
+
+// Verifies other-role evidence cannot become profile memory.
+async function expectVerifierRejectsOtherRoleEvidence(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "dialogue_style",
+      claim: "Other speaker should not update the target.",
+      messageId: "m3",
+      quote: "C sample"
+    })
+  });
+  const row = await readSingleObservation(scope.profileBuildRunId);
+
+  expect(row).toMatchObject({ validation_status: "rejected", rejection_reason: "other_role_excluded" });
+}
+
+// Verifies missing confirmed speaker binding is rejected during verification.
+async function expectVerifierRejectsUnboundSpeaker(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await pool.query(
+    `DELETE FROM speaker_role_bindings
+     WHERE workspace_id = $1 AND source_document_id = $2 AND workspace_role_id = $3`,
+    [scope.workspaceId, scope.sourceDocumentId, scope.targetRoleId]
+  );
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "dialogue_style",
+      claim: "Unbound speaker should reject.",
+      messageId: "m1",
+      quote: "A sample"
+    })
+  });
+  const row = await readSingleObservation(scope.profileBuildRunId);
+
+  expect(row).toMatchObject({ validation_status: "rejected", rejection_reason: "speaker_binding_missing" });
+}
+
+// Verifies context roles are allowed only as relationship counterpart evidence.
+async function expectVerifierAcceptsContextCounterpartOnlyForRelationshipMemory(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: {
+      signals: [
+        {
+          targetRoleHint: "Target",
+          section: "relationship_memory",
+          observations: [
+            {
+              claim: "Target coordinates with Context.",
+              evidencePointers: [{ messageId: "m2", quote: "B sample", role: "support" }],
+              scopeHint: { counterpartSpeakerLabel: "Speaker B" }
+            }
+          ]
+        }
+      ]
+    }
+  });
+  const counts = await countCandidateRows(scope.profileBuildRunId);
+
+  expect(counts).toMatchObject({ observationRecords: 1, rejectedObservations: 0, evidenceRefs: 1, personEvidenceIndex: 1 });
+}
+
+// Verifies unsupported quantitative claims are rejected with a backend reason.
+async function expectVerifierRejectsUnsupportedNumericClaim(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "decision_action",
+      claim: "Target is 100% concise every day.",
+      messageId: "m1",
+      quote: "A sample"
+    })
+  });
+  const row = await readSingleObservation(scope.profileBuildRunId);
+  const counts = await countCandidateRows(scope.profileBuildRunId);
+
+  expect(row).toMatchObject({ validation_status: "rejected", rejection_reason: "unsupported_numeric_or_frequency_claim" });
+  expect(counts.evidenceRefs).toBe(1);
+  expect(counts.personEvidenceIndex).toBe(0);
+}
+
+// Verifies duplicate candidates are stored once through deterministic ids.
+async function expectVerifierDedupesDuplicateCandidates(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  const duplicateObservation = {
+    claim: "Target repeats one candidate.",
+    evidencePointers: [{ messageId: "m1", quote: "A sample" }]
+  };
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: {
+      signals: [
+        {
+          targetRoleHint: "Target",
+          section: "dialogue_style",
+          observations: [duplicateObservation, duplicateObservation]
+        }
+      ]
+    }
+  });
+  const counts = await countCandidateRows(scope.profileBuildRunId);
+
+  expect(counts).toMatchObject({ evidenceRefs: 1, observationRecords: 1, personEvidenceIndex: 1 });
 }
 
 // Verifies a changed PersonaDocument creates commit, document, blocks, head, audit, and completed run state.
@@ -600,6 +785,105 @@ async function countProductMemoryRows(profileBuildRunId: string): Promise<{
   };
 }
 
+// Creates a running build run ready for direct verifier service tests.
+async function createRunningBuildScope(): Promise<RunningBuildScope> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+
+  return { ...scope, profileBuildRunId: started.run.id };
+}
+
+// Builds a single-signal extraction fixture for verifier tests.
+function signalSetWithObservation(input: {
+  claim: string;
+  messageId: string;
+  quote: string;
+  section: "role_profile" | "dialogue_style" | "decision_action" | "relationship_memory" | "topic_memory";
+  targetRoleHint: string;
+}) {
+  return {
+    signals: [
+      {
+        targetRoleHint: input.targetRoleHint,
+        section: input.section,
+        observations: [
+          {
+            claim: input.claim,
+            evidencePointers: [{ messageId: input.messageId, quote: input.quote }]
+          }
+        ]
+      }
+    ]
+  };
+}
+
+// Counts verifier-owned rows for one build run.
+async function countCandidateRows(profileBuildRunId: string): Promise<{
+  evidenceRefs: number;
+  observationRecords: number;
+  personEvidenceIndex: number;
+  rejectedObservations: number;
+}> {
+  const [evidenceRefs, observationRecords, personEvidenceIndex, rejectedObservations] = await Promise.all([
+    pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM evidence_refs er
+       JOIN observation_records obs ON obs.evidence_ref_ids ? er.id
+       WHERE obs.profile_build_run_id = $1`,
+      [profileBuildRunId]
+    ),
+    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM observation_records WHERE profile_build_run_id = $1", [
+      profileBuildRunId
+    ]),
+    pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM person_evidence_index pei
+       JOIN observation_records obs ON obs.id = pei.observation_record_id
+       WHERE obs.profile_build_run_id = $1`,
+      [profileBuildRunId]
+    ),
+    pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM observation_records WHERE profile_build_run_id = $1 AND validation_status = 'rejected'",
+      [profileBuildRunId]
+    )
+  ]);
+
+  return {
+    evidenceRefs: evidenceRefs.rows[0]?.count ?? 0,
+    observationRecords: observationRecords.rows[0]?.count ?? 0,
+    personEvidenceIndex: personEvidenceIndex.rows[0]?.count ?? 0,
+    rejectedObservations: rejectedObservations.rows[0]?.count ?? 0
+  };
+}
+
+// Reads the only observation record for focused verifier rejection tests.
+async function readSingleObservation(profileBuildRunId: string): Promise<{ validation_status: string; rejection_reason: string | null }> {
+  const result = await pool.query<{ validation_status: string; rejection_reason: string | null }>(
+    `SELECT validation_status, rejection_reason
+     FROM observation_records
+     WHERE profile_build_run_id = $1`,
+    [profileBuildRunId]
+  );
+  const row = result.rows[0];
+  if (row === undefined || result.rows.length !== 1) {
+    throw new Error(`Expected exactly one observation record for '${profileBuildRunId}'.`);
+  }
+
+  return row;
+}
+
 // Creates a source, roles, and confirmed bindings ready for profile build.
 async function createReadyBuildScope(): Promise<ReadyBuildScope> {
   const workspace = await workspaceRepository.createWorkspace({ displayName: "Ready Build Workspace" });
@@ -756,6 +1040,14 @@ test("marks profile build started idempotently", expectMarkStartedIsIdempotent);
 test("prepares extraction input from running build context", expectPrepareExtractionInputReadsCanonicalContext);
 test("records parsed extraction provider trace without product memory writes", expectRecordExtractionTraceWritesTraceOnly);
 test("records rejected extraction provider trace without product memory writes", expectRejectedExtractionTraceWritesNoMemory);
+test("verifier accepts exact quote and writes candidate rows", expectVerifierAcceptsExactQuote);
+test("verifier rejects quote mismatch", expectVerifierRejectsQuoteMismatch);
+test("verifier rejects message outside build scope", expectVerifierRejectsMessageOutsideBuildScope);
+test("verifier rejects other role evidence", expectVerifierRejectsOtherRoleEvidence);
+test("verifier rejects unbound speaker", expectVerifierRejectsUnboundSpeaker);
+test("verifier accepts context only as relationship counterpart", expectVerifierAcceptsContextCounterpartOnlyForRelationshipMemory);
+test("verifier rejects unsupported numeric claims", expectVerifierRejectsUnsupportedNumericClaim);
+test("verifier dedupes duplicate candidates", expectVerifierDedupesDuplicateCandidates);
 test("saves changed PersonaDocument version transactionally", expectSavePersonaVersionCreatesCommitDocumentAndHead);
 test("completes no-delta for duplicate PersonaDocument hashes", expectSavePersonaVersionDuplicateHashCompletesNoDelta);
 test("rejects context-role PersonaDocument save without partial rows", expectSavePersonaVersionRejectsContextRoleWithoutPartialRows);

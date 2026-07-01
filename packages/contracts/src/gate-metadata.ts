@@ -510,12 +510,70 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "ProfileCandidateObservationView",
+    topLevelFields: [
+      "observationRecordId",
+      "workspaceId",
+      "profileBuildRunId",
+      "targetRoleId",
+      "section",
+      "claim",
+      "scope",
+      "verification",
+      "createdAt"
+    ],
+    fieldOwnership: {
+      observationRecordId: "db",
+      workspaceId: "orchestrator",
+      profileBuildRunId: "orchestrator",
+      targetRoleId: "validator",
+      section: "validator",
+      claim: "validator",
+      scope: "validator",
+      verification: "validator",
+      createdAt: "db"
+    }
+  },
+  {
+    dtoName: "ProfileVerificationResultView",
+    topLevelFields: ["validationStatus", "rejectionReason", "evidenceRefIds", "evidenceRefs"],
+    fieldOwnership: {
+      validationStatus: "validator",
+      rejectionReason: "validator",
+      evidenceRefIds: "validator",
+      evidenceRefs: "validator"
+    }
+  },
+  {
+    dtoName: "ProfileDomainCandidateSummary",
+    topLevelFields: ["targetRoleId", "section", "totalCount", "acceptedCount", "rejectedCount", "rejectionReasons"],
+    fieldOwnership: {
+      targetRoleId: "validator",
+      section: "validator",
+      totalCount: "validator",
+      acceptedCount: "validator",
+      rejectedCount: "validator",
+      rejectionReasons: "validator"
+    }
+  },
+  {
+    dtoName: "ProfileBuildCandidateDetailResponse",
+    topLevelFields: ["workspaceId", "profileBuildRunId", "summaries", "candidatesByTargetRole"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      profileBuildRunId: "orchestrator",
+      summaries: "validator",
+      candidatesByTargetRole: "validator"
+    }
+  },
+  {
     dtoName: "TraceConsoleProfileBuildExplainabilityResponse",
     topLevelFields: [
       "run",
       "steps",
       "workflowToolCalls",
       "providerTraces",
+      "candidateDetail",
       "versionCommits",
       "headMovements",
       "issues",
@@ -527,6 +585,7 @@ export const backendOwnedDtoContracts = [
       steps: "db",
       workflowToolCalls: "db",
       providerTraces: "validator",
+      candidateDetail: "validator",
       versionCommits: "db",
       headMovements: "db",
       issues: "validator",

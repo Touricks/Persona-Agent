@@ -1,11 +1,11 @@
 # apps/api
 
-Status: Task 27 Fastify Product API runtime profile-build and trace dependency wiring.
+Status: Task 34 Fastify Product API runtime profile-build trace candidate detail wiring.
 
 ## Code Files
 
 - `src/agent-chat-transcript-import-service.ts`: Agent Chat transcript import orchestration over `AgentChatTranscriptImportRepository`.
-- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace/source import, role registry, speaker binding, profile build, and Agent Chat transcript import routes.
+- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace/source import, role registry, speaker binding, profile build, trace candidate detail, and Agent Chat transcript import routes.
 - `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, profile build routes, Agent Chat import routes, and OpenAPI export without binding a port.
 - `src/errors.ts`: typed API error classes, validation mapping, redaction, and Fastify error handler registration.
 - `src/index.ts`: public re-export entrypoint for API foundation modules.
@@ -46,7 +46,8 @@ Status: Task 27 Fastify Product API runtime profile-build and trace dependency w
 - `POST /api/workspaces/:workspaceId/chat-transcript-imports` imports an explicit Persona Chat transcript as an `agent_chat_transcript` source, binds user/persona-agent speakers, and queues a Profile Build for only the allowed owner role.
 - Agent Chat transcript import API errors map missing sessions/owner roles to 404 and ownership-policy violations to 400 without exposing internals.
 - `GET /api/workspaces/:workspaceId/trace` returns read-only workspace summaries for imports, profile builds, Persona Chat sessions, queue outbox, worker runs, and trace issues.
-- `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` returns read-only run, step, tool-call, provider-trace, version, head-movement, and issue detail for one profile build.
+- `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` returns read-only run, step, tool-call, provider-trace, version, head-movement, issue, and durable candidate observation detail for one profile build.
+- Profile Build trace detail includes accepted/rejected candidate summaries from backend-owned `observation_records`, `evidence_refs`, and `trace_issues`; empty runs return an empty candidate detail object instead of placeholder claims.
 - `GET /api/workspaces/:workspaceId/trace/chat/:sessionId` and `GET /api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` return read-only Persona Chat messages, tool calls, saved traces, reply-status audit state, and trace issues.
 - Trace Console routes map missing workspaces, runs, sessions, and user messages to typed 404 API envelopes.
 - The API foundation does not implement auth/session guards yet because local `AUTH_SECRET` is not configured.
@@ -62,7 +63,7 @@ Status: Task 27 Fastify Product API runtime profile-build and trace dependency w
 - Current consumers: root local runtime commands start the API through `pnpm --filter @persona-memory/api dev` and verify `GET /api/system/health`.
 - Current consumers: future web route integration through OpenAPI and direct Fastify app tests.
 - Current consumers: workspace Profile Build UI uses `POST /api/workspaces/:workspaceId/profile-builds` through the same-origin Next proxy.
-- Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, and provider-backed profile build orchestration.
+- Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, provider-backed profile build orchestration, and merge/version result APIs.
 
 ## Local Import Smoke Test
 

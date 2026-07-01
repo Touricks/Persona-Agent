@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 18 PostgreSQL source import, role registry, speaker binding, profile build persistence, extraction trace persistence, PersonaDocument version save, head restore, retention cleanup, Persona Chat profile reads, Persona Chat trace persistence, and Agent Chat transcript import.
+Status: Task 34 PostgreSQL source import, role registry, speaker binding, profile build persistence, extraction trace persistence, candidate verification read model, PersonaDocument version save, head restore, retention cleanup, Persona Chat profile reads, Persona Chat trace persistence, and Agent Chat transcript import.
 
 ## Code Files
 
@@ -19,8 +19,8 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 - `src/source-import-repository.test.ts`: isolated-schema repository integration tests for transactional source import row persistence.
 - `src/role-repository.ts`: pg-backed repository for target/context workspace role creation/list/update, imported source binding summaries, full-source speaker binding confirmation, pending source deletion, and raw artifact pointer clearing.
 - `src/role-repository.test.ts`: isolated-schema repository tests for role note CRUD, target/context registry filtering, source binding summaries, five-decision binding actions, pending source deletion, and raw artifact pointer clearing.
-- `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, provider trace/step/toolcall recording, PersonaDocument version save transactions, restore head movement, and discard-after-merge source retention cleanup.
-- `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction trace behavior, changed version save, duplicate no-delta save, invalid-role rollback, restore without new commits, and retention cleanup without deleting PersonaDocuments.
+- `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, provider trace/step/toolcall recording, backend-owned candidate verification, PersonaDocument version save transactions, restore head movement, and discard-after-merge source retention cleanup.
+- `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction trace behavior, candidate verifier acceptance/rejection/dedupe rules, changed version save, duplicate no-delta save, invalid-role rollback, restore without new commits, and retention cleanup without deleting PersonaDocuments.
 - `src/persona-chat-read-repository.ts`: pg-backed repository for Persona Chat profile read tools that list workspace roles and retrieve role, relationship, and topic string profile blocks.
 - `src/persona-chat-read-repository.test.ts`: isolated-schema tests for string role blocks, active-head profile block lookup, explicit commit override, relationship memory lookup, topic memory search, and missing-block errors.
 - `src/persona-chat-trace-repository.ts`: pg-backed repository for Persona Chat agent/session creation, atomic user/persona message persistence, tool call trace rows, and saved chat traces.
@@ -46,6 +46,9 @@ Status: Task 18 PostgreSQL source import, role registry, speaker binding, profil
 - Worker skeleton start marks runs `running` and upserts deterministic `profile_build_steps` plus `workflow_tool_calls` rows without writing provider traces or profile memory.
 - Extraction preparation reads running build runs, selected canonical messages, speaker bindings, and target role context for the provider-backed extraction tool.
 - Extraction trace recording writes `provider_traces`, the `extract_profile_patch` step, and the matching workflow toolcall without writing `evidence_refs`, `observation_records`, `persona_documents`, `persona_version_commits`, or `persona_heads`.
+- Candidate verification maps parsed provider candidates into backend-owned read rows: validated quotes write `evidence_refs`, accepted or rejected candidate observations write deterministic `observation_records`, accepted observations write `person_evidence_index`, and warnings/rejections write `trace_issues`.
+- Candidate verification enforces build-scope message ownership, quote matching, confirmed source-speaker bindings, target-only profile ownership, relationship-only context counterparts, `other` exclusion, numeric/frequency claim rejection unless evidence-backed, duplicate dedupe, and backend-generated rejection reasons.
+- Profile Build trace detail can read durable accepted/rejected candidate summaries from `observation_records`, `evidence_refs`, `person_evidence_index`, and `trace_issues`; it still does not merge or save PersonaDocuments in this phase.
 - Persona version save validates target-role ownership, hashes PersonaDocument content, creates commit/document/profile block/head/audit rows in one transaction for changed documents, and completes duplicate document hashes as `completed_no_delta` without creating a new commit.
 - Restore moves `persona_heads.active_commit_id` back to an existing target-role commit and appends a `persona_head_move_audits` restore row without inserting `persona_version_commits`, `persona_documents`, or `persona_profile_blocks`.
 - Retention cleanup runs only after successful profile build completion, marks discard-after-merge sources `discarded`, clears raw storage pointers, redacts canonical message text, and preserves PersonaDocument/version history.

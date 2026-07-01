@@ -14,6 +14,7 @@ import {
 } from "./chat";
 import {
   profileBuildExplainabilityStepNameSchema,
+  profileBuildCandidateDetailResponseSchema,
   profileBuildRunSchema,
   profileBuildStepSchema,
   profileBuildStepViewStatusSchema,
@@ -101,6 +102,7 @@ export const traceConsoleProfileBuildDetailResponseSchema = strictContractObject
   steps: z.array(profileBuildStepSchema),
   workflowToolCalls: z.array(workflowToolCallSchema),
   providerTraces: z.array(providerTraceSchema),
+  candidateDetail: profileBuildCandidateDetailResponseSchema,
   versionCommits: z.array(personaVersionCommitSchema),
   headMovements: z.array(headMovementAuditSchema),
   issues: z.array(traceIssueSchema)

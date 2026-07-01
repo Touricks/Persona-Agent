@@ -28,6 +28,7 @@ test("profile build trace proxy calls existing Fastify route and adds step views
   expect(body.run.id).toBe("run_proxy");
   expect(body.workflowToolCalls).toContainEqual(expect.objectContaining({ id: "tool_1", toolName: "start_profile_build" }));
   expect(body.providerTraces).toEqual([]);
+  expect(body.candidateDetail).toMatchObject({ profileBuildRunId: "run_proxy", summaries: [] });
   expect(body.versionCommits).toEqual([]);
   expect(body.headMovements).toEqual([]);
   expect(body.issues).toEqual([]);
@@ -116,6 +117,12 @@ function rawTraceDetail(): TraceConsoleProfileBuildDetailResponse {
       }
     ],
     providerTraces: [],
+    candidateDetail: {
+      workspaceId: "workspace_profile_test",
+      profileBuildRunId: "run_proxy",
+      summaries: [],
+      candidatesByTargetRole: []
+    },
     versionCommits: [],
     headMovements: [],
     issues: []

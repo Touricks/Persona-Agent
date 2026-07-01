@@ -608,7 +608,7 @@ function ProfileBuildSteps({ steps }: { steps: TraceConsoleProfileBuildStepView[
   );
 }
 
-// Renders five-domain progress placeholders without inventing extraction results.
+// Renders five-domain progress without inventing extraction results.
 function ProfileBuildDomainProgressCards({
   domainProgress
 }: {
