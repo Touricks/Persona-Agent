@@ -44,7 +44,7 @@ Status: Task 37 Fastify Product API Profile Preview read model.
 - `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers` returns source-local speakers and current binding rows.
 - `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` transactionally confirms one decision for every source speaker using `bind_existing_target`, `create_new_target`, `bind_existing_context`, `create_new_context`, or `other`.
 - `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` deletes only pending unbound sources and rejects processed source history deletion.
-- `POST /api/workspaces/:workspaceId/profile-builds` validates source readiness, confirmed speaker bindings, and role class buckets before creating a queued build run and durable queue outbox row.
+- `POST /api/workspaces/:workspaceId/profile-builds` validates source readiness, extractable canonical message availability, confirmed speaker bindings, and role class buckets before creating a queued build run and durable queue outbox row.
 - `GET /api/workspaces/:workspaceId/profile-preview` returns target roles, active commit metadata, sanitized active or historical PersonaDocument domains, role display names, and empty-state reasons for Profile Preview.
 - Profile Preview only lists target roles as PersonaDocument owners, treats context role requests as `target_not_found`, supports optional `targetRoleId` and `commitId`, and never exposes provider traces or raw source text fields.
 - `POST /api/workspaces/:workspaceId/chat-transcript-imports` imports an explicit Persona Chat transcript as an `agent_chat_transcript` source, binds user/persona-agent speakers, and queues a Profile Build for only the allowed owner role.

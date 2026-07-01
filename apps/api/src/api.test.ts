@@ -1163,6 +1163,60 @@ test("profile build route starts queued run after source binding and role classi
   });
 });
 
+test("profile build route rejects source discarded by retention cleanup", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    const firstResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: {
+        sourceDocumentIds: [ready.sourceDocumentId],
+        targetRoleIds: [ready.targetRoleId],
+        contextRoleIds: [ready.contextRoleId],
+        otherRoleIds: [],
+        policyVersion: "policy.v1",
+        promptVersion: "prompt.v1"
+      }
+    });
+    const firstBody = firstResponse.json() as { run: { id: string } };
+    await fixture.profileBuildRepository.markProfileBuildStarted({
+      workspaceId: ready.workspaceId,
+      profileBuildRunId: firstBody.run.id
+    });
+    await fixture.profileBuildRepository.savePersonaVersion({
+      workspaceId: ready.workspaceId,
+      profileBuildRunId: firstBody.run.id,
+      targetRoleId: ready.targetRoleId,
+      documentVersion: "persona-document.v1",
+      personaDocument: buildApiPreviewPersonaDocument(ready, "commit_discarded_api_1", "Discarded source API profile"),
+      sourceManifest: { profileBuildRunId: firstBody.run.id, sourceDocumentIds: [ready.sourceDocumentId] },
+      profileChangeSummary: { changedSections: ["role_profile"] }
+    });
+    await fixture.profileBuildRepository.cleanupSourceRetentionAfterMerge({
+      workspaceId: ready.workspaceId,
+      profileBuildRunId: firstBody.run.id
+    });
+
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: {
+        sourceDocumentIds: [ready.sourceDocumentId],
+        targetRoleIds: [ready.targetRoleId],
+        contextRoleIds: [ready.contextRoleId],
+        otherRoleIds: [],
+        policyVersion: "policy.v1",
+        promptVersion: "prompt.v1"
+      }
+    });
+    const body = response.json() as { error: { code: string; message: string } };
+
+    expect(response.statusCode).toBe(400);
+    expect(body.error.code).toBe("SOURCE_DOCUMENT_NOT_READY");
+    expect(body.error.message).toContain("has already been discarded");
+  });
+});
+
 test("profile build route rejects incomplete source speaker bindings", async () => {
   await withSourceImportApi(async (fixture) => {
     const workspaceId = await createWorkspaceViaApi(fixture, "Incomplete Build API Workspace");

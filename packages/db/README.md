@@ -45,7 +45,8 @@ Status: Task 37 PostgreSQL Profile Preview read model over active PersonaDocumen
 - Source import persistence validates workspace existence before insert and maps durable rows through the contracts package schemas.
 - `RoleRepository` manages `workspace_roles` and `speaker_role_bindings`, including target/context Role Registry rows with notes, imported source binding summaries, full-source speaker decisions, pending source deletion, and raw artifact pointer clearing.
 - Speaker binding requires exactly one decision for every source speaker, supports `bind_existing_target`, `create_new_target`, `bind_existing_context`, `create_new_context`, and `other`, and keeps `other` rows detached from `workspace_roles`.
-- `ProfileBuildRepository` validates source documents, confirmed speaker bindings, and role classes before creating queued build runs.
+- `ProfileBuildRepository` validates source documents, extractable canonical message availability, confirmed speaker bindings, and role classes before creating queued build runs.
+- Profile Build start rejects source documents whose retention lifecycle is `discarded` or whose canonical message text is no longer extractable, preventing no-delta rebuilds from already-cleaned source history.
 - Profile build start writes `profile_build_runs`, initial `profile_build_steps`, and pending `queue_outbox` intent in one transaction.
 - Worker skeleton start marks runs `running` and upserts deterministic `profile_build_steps` plus `workflow_tool_calls` rows without writing provider traces or profile memory.
 - Extraction preparation reads running build runs, selected canonical messages, speaker bindings, and target role context for the provider-backed extraction tool.

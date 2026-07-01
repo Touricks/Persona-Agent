@@ -46,6 +46,20 @@ test("profile build content blocks start without processed source or target role
   expect(html).toContain("A processed source and one target person are required before Profile Build can start.");
 });
 
+test("profile build content treats discarded processed sources as unavailable", () => {
+  const html = renderProfileBuildContent({
+    state: {
+      status: "ready",
+      sources: [discardedProcessedSource()],
+      roles: [targetRole()]
+    }
+  });
+
+  expect(html).toContain("Process a source in Role Registry before starting Profile Build.");
+  expect(html).toContain("processed source has already been discarded after Profile Build retention");
+  expect(html).not.toContain("discarded_processed.txt");
+});
+
 test("profile build content renders persisted run explainability", () => {
   const html = renderProfileBuildContent({
     state: readyState(),
@@ -146,6 +160,16 @@ function processedSource(): SourceBindingSummary {
     confirmedBindingCount: 2,
     canonicalMessageCount: 20,
     createdAt: "2026-06-30T08:30:00.000Z"
+  };
+}
+
+// Builds one processed source that retention cleanup already made unavailable for build.
+function discardedProcessedSource(): SourceBindingSummary {
+  return {
+    ...processedSource(),
+    sourceDocumentId: "source_discarded_processed",
+    filename: "discarded_processed.txt",
+    lifecycleStatus: "discarded"
   };
 }
 

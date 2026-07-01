@@ -39,6 +39,8 @@ import {
 } from "@persona-memory/contracts";
 import { startProfileBuildTaskSchema } from "@persona-memory/contracts/queue";
 
+const discardedCanonicalMessageText = "[discarded after successful merge]";
+
 export type ProfileBuildRepositoryErrorCode =
   | "WORKSPACE_NOT_FOUND"
   | "SOURCE_DOCUMENT_NOT_READY"
@@ -2169,10 +2171,10 @@ async function redactCanonicalMessages(client: PoolClient, workspaceId: string, 
 
   const result = await client.query(
     `UPDATE canonical_conversation_messages
-        SET text = '[discarded after successful merge]',
+        SET text = $3,
             retention_expires_at = now()
       WHERE workspace_id = $1 AND source_document_id = ANY($2::text[])`,
-    [workspaceId, sourceDocumentIds]
+    [workspaceId, sourceDocumentIds, discardedCanonicalMessageText]
   );
 
   return result.rowCount ?? 0;
@@ -2529,18 +2531,40 @@ async function assertWorkspaceExists(queryable: Queryable, workspaceId: string):
 
 // Verifies selected source documents exist and are parsed enough for build input.
 async function assertSourceDocumentsReady(client: PoolClient, workspaceId: string, sourceDocumentIds: string[]): Promise<void> {
-  const result = await client.query<{ id: string; parseStatus: string }>(
-    `SELECT id, parse_status AS "parseStatus"
-       FROM source_documents
-      WHERE workspace_id = $1 AND id = ANY($2::text[])`,
-    [workspaceId, sourceDocumentIds]
+  const result = await client.query<{
+    extractableMessageCount: number;
+    id: string;
+    lifecycleStatus: string;
+    parseStatus: string;
+  }>(
+    `SELECT
+        sd.id,
+        sd.parse_status AS "parseStatus",
+        sd.lifecycle_status AS "lifecycleStatus",
+        count(ccm.id) FILTER (WHERE ccm.text <> $3)::int AS "extractableMessageCount"
+       FROM source_documents sd
+       LEFT JOIN canonical_conversation_messages ccm
+         ON ccm.workspace_id = sd.workspace_id
+        AND ccm.source_document_id = sd.id
+      WHERE sd.workspace_id = $1 AND sd.id = ANY($2::text[])
+      GROUP BY sd.id`,
+    [workspaceId, sourceDocumentIds, discardedCanonicalMessageText]
   );
-  const byId = new Map(result.rows.map((row) => [row.id, row.parseStatus]));
+  const byId = new Map(result.rows.map((row) => [row.id, row]));
 
   for (const sourceDocumentId of sourceDocumentIds) {
-    const parseStatus = byId.get(sourceDocumentId);
-    if (parseStatus !== "parsed" && parseStatus !== "warning") {
+    const source = byId.get(sourceDocumentId);
+    if (source === undefined || (source.parseStatus !== "parsed" && source.parseStatus !== "warning")) {
       throw new ProfileBuildRepositoryError("SOURCE_DOCUMENT_NOT_READY", `Source document '${sourceDocumentId}' is not ready.`);
+    }
+    if (source.lifecycleStatus === "discarded") {
+      throw new ProfileBuildRepositoryError(
+        "SOURCE_DOCUMENT_NOT_READY",
+        `Source document '${sourceDocumentId}' has already been discarded after a successful Profile Build. Re-upload the source before starting another build.`
+      );
+    }
+    if (source.lifecycleStatus === "failed" || source.extractableMessageCount <= 0) {
+      throw new ProfileBuildRepositoryError("SOURCE_DOCUMENT_NOT_READY", `Source document '${sourceDocumentId}' has no extractable canonical message text.`);
     }
   }
 }

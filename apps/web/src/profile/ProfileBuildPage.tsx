@@ -31,6 +31,7 @@ import {
   loadProfileBuildRunDetail,
   loadProfileBuildView,
   selectProcessedSources,
+  selectUnavailableProcessedSources,
   selectRolesByProfileClass,
   startProfileBuild,
   type ProfileBuildApiErrorState,
@@ -246,6 +247,7 @@ function ProfileBuildReadyContent({
   workspaceId: string;
 }): ReactNode {
   const processedSources = useMemo(() => selectProcessedSources(state.sources), [state.sources]);
+  const unavailableProcessedSources = useMemo(() => selectUnavailableProcessedSources(state.sources), [state.sources]);
   const targetRoles = useMemo(() => selectRolesByProfileClass(state.roles, "target"), [state.roles]);
   const contextRoles = useMemo(() => selectRolesByProfileClass(state.roles, "context"), [state.roles]);
   const canStart = buildDefaultProfileBuildRequest(state.sources, state.roles) !== undefined;
@@ -266,6 +268,7 @@ function ProfileBuildReadyContent({
           onStartBuild={onStartBuild}
           runDetailState={runDetailState}
           sources={state.sources}
+          unavailableProcessedSourceCount={unavailableProcessedSources.length}
           roles={state.roles}
           workspaceId={workspaceId}
         />
@@ -397,6 +400,7 @@ function ProfileBuildActionCard({
   onStartBuild,
   sources,
   roles,
+  unavailableProcessedSourceCount,
   workspaceId
 }: {
   canStart: boolean;
@@ -405,6 +409,7 @@ function ProfileBuildActionCard({
   roles: WorkspaceRole[];
   runDetailState: ProfileBuildRunDetailState;
   sources: SourceBindingSummary[];
+  unavailableProcessedSourceCount: number;
   workspaceId: string;
 }): ReactNode {
   return (
@@ -425,6 +430,13 @@ function ProfileBuildActionCard({
           </Button>
           {canStart ? null : (
             <Alert severity="warning">A processed source and one target person are required before Profile Build can start.</Alert>
+          )}
+          {unavailableProcessedSourceCount === 0 ? null : (
+            <Alert severity="info">
+              {unavailableProcessedSourceCount} processed source
+              {unavailableProcessedSourceCount === 1 ? " has" : "s have"} already been discarded after Profile Build retention.
+              Open Profile Preview to inspect saved PersonaDocuments, or re-upload the source before starting another build.
+            </Alert>
           )}
           {runDetailState.status === "idle" ? (
             <Alert severity="info">No profile build started in this browser session.</Alert>

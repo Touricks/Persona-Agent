@@ -39,13 +39,13 @@ Status: Task 37 Profile Preview active PersonaDocument dashboard.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
-- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for processed source scope, target/context role scope, build start, persisted run polling, seven-step explanations, and five-domain empty progress.
-- `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build ready, empty, persisted explainability, route index, and API error states.
+- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for buildable processed source scope, target/context role scope, build start, persisted run polling, seven-step explanations, five-domain empty progress, and retention-discarded source guidance.
+- `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build ready, empty, discarded-source, persisted explainability, route index, and API error states.
 - `src/profile/ProfilePreviewPage.tsx`: client-rendered MUI Profile Preview dashboard for target selection, active commit metadata, empty states, and five-domain PersonaDocument display.
 - `src/profile/ProfilePreviewPage.test.tsx`: server-rendered React tests for Profile Preview target selector, empty states, active five-domain dashboard, directed relationship rendering, and raw-source suppression.
 - `src/profile/ProfileRouteIndexPage.tsx`: compatibility page for old workspace `/profile` links with navigation to split Build and Preview routes.
-- `src/profile/profile-build-client.ts`: contract-backed Profile Build API client for source/role read models, default build request construction, build start submission, and persisted trace detail loading.
-- `src/profile/profile-build-client.test.ts`: Vitest coverage for Profile Build API requests, persisted trace detail requests, default scope construction, and dependency error mapping.
+- `src/profile/profile-build-client.ts`: contract-backed Profile Build API client for source/role read models, buildable default build request construction, build start submission, and persisted trace detail loading.
+- `src/profile/profile-build-client.test.ts`: Vitest coverage for Profile Build API requests, persisted trace detail requests, default scope construction, discarded-source exclusion, and dependency error mapping.
 - `src/profile/profile-build-explainability.ts`: adapter that preserves persisted Trace Console detail and adds seven logical step views plus five-domain progress derived from durable candidate summaries when present.
 - `src/profile/profile-build-explainability.test.ts`: Vitest coverage for step expansion, candidate-backed domain progress, empty progress, and polling status selection.
 - `src/profile/profile-build-trace-proxy.test.ts`: Vitest coverage for the Next trace detail proxy, Fastify route reuse, response preservation, and missing-run error pass-through.
@@ -95,7 +95,8 @@ Status: Task 37 Profile Preview active PersonaDocument dashboard.
 - Supports the five public binding decisions: existing target, new target, existing context, new context, and other.
 - Keeps `other` out of the Role Registry; it creates no role and is only submitted as a discard decision for the selected source speaker.
 - Keeps old `/workspaces/:workspaceId/profile` links compatible through a Profile index page that links to `/profile/build` and `/profile/preview`.
-- Starts Profile Build from processed source history and target/context workspace roles through `POST /api/workspaces/:workspaceId/profile-builds`.
+- Starts Profile Build from buildable processed source history and target/context workspace roles through `POST /api/workspaces/:workspaceId/profile-builds`.
+- Excludes processed source history whose canonical text has been discarded by retention cleanup from default Profile Build requests, and tells users to inspect Profile Preview or re-upload before rebuilding.
 - Uses fixed P0 policy and prompt versions for the Profile Build start request so Profile Build does not introduce new free-text product inputs.
 - Polls persisted Profile Build trace detail through `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` after start instead of treating the browser start response as durable truth.
 - Shows persisted Profile Build run id, status, source documents, target roles, provider trace counts, all seven logical step labels/descriptions/statuses, and five-domain progress.

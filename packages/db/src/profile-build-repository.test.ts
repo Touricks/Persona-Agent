@@ -715,6 +715,46 @@ async function expectRetentionCleanupDiscardsSourceWithoutDeletingDocuments(): P
   expect(rerun.redactedCanonicalMessageCount).toBe(0);
 }
 
+// Verifies discarded source text cannot be queued for another Profile Build.
+async function expectStartBuildRejectsDiscardedSource(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: started.run.id });
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: "persona-document.v1",
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_discarded_rebuild_1", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+  await profileBuildRepository.cleanupSourceRetentionAfterMerge({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+
+  await expect(
+    profileBuildRepository.startProfileBuild({
+      workspaceId: scope.workspaceId,
+      sourceDocumentIds: [scope.sourceDocumentId],
+      targetRoleIds: [scope.targetRoleId],
+      contextRoleIds: [scope.contextRoleId],
+      otherRoleIds: [],
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1"
+    })
+  ).rejects.toMatchObject({ code: "SOURCE_DOCUMENT_NOT_READY" } satisfies Partial<ProfileBuildRepositoryError>);
+}
+
 // Counts version-save rows for one target role.
 async function countVersionRows(
   workspaceId: string,
@@ -1053,3 +1093,4 @@ test("completes no-delta for duplicate PersonaDocument hashes", expectSavePerson
 test("rejects context-role PersonaDocument save without partial rows", expectSavePersonaVersionRejectsContextRoleWithoutPartialRows);
 test("restores existing PersonaHead without creating versions", expectRestorePersonaHeadMovesHeadWithoutNewCommit);
 test("cleans up discard retention without deleting PersonaDocuments", expectRetentionCleanupDiscardsSourceWithoutDeletingDocuments);
+test("rejects build start for source discarded by retention cleanup", expectStartBuildRejectsDiscardedSource);

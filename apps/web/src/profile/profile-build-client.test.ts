@@ -44,6 +44,17 @@ test("builds default request from processed sources and target context roles", (
   });
 });
 
+test("excludes discarded processed sources from default build request", () => {
+  const response = sourceSummaryResponse();
+  const processedSource = response.sources[1];
+  if (processedSource === undefined) {
+    throw new Error("Expected processed source fixture.");
+  }
+  response.sources[1] = { ...processedSource, lifecycleStatus: "discarded" };
+
+  expect(buildDefaultProfileBuildRequest(response.sources, roleListResponse().roles)).toBeUndefined();
+});
+
 test("does not build request without processed source or target role", () => {
   expect(buildDefaultProfileBuildRequest([], roleListResponse().roles)).toBeUndefined();
   expect(buildDefaultProfileBuildRequest(sourceSummaryResponse().sources, [])).toBeUndefined();

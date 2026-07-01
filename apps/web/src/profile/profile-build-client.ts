@@ -161,9 +161,14 @@ export function buildDefaultProfileBuildRequest(
   };
 }
 
-// Selects sources whose speaker binding has been completed.
+// Selects processed sources that still have extractable canonical text for Profile Build.
 export function selectProcessedSources(sources: readonly SourceBindingSummary[]): SourceBindingSummary[] {
-  return sources.filter((source) => source.bindingStatus === "processed");
+  return sources.filter((source) => source.bindingStatus === "processed" && isSourceBuildable(source));
+}
+
+// Selects processed sources that are kept only as source history and cannot be re-built.
+export function selectUnavailableProcessedSources(sources: readonly SourceBindingSummary[]): SourceBindingSummary[] {
+  return sources.filter((source) => source.bindingStatus === "processed" && !isSourceBuildable(source));
 }
 
 // Selects target or context roles that can enter a Profile Build scope.
@@ -172,6 +177,11 @@ export function selectRolesByProfileClass(
   profileClass: WorkspaceRole["profileClass"]
 ): WorkspaceRole[] {
   return roles.filter((role) => role.profileClass === profileClass);
+}
+
+// Checks whether a source lifecycle still permits provider-backed extraction.
+function isSourceBuildable(source: SourceBindingSummary): boolean {
+  return source.lifecycleStatus !== "discarded" && source.lifecycleStatus !== "failed";
 }
 
 // Sends one JSON request to the configured API surface.
