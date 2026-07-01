@@ -13,6 +13,12 @@ import { ProfileRouteIndexPage } from "./ProfileRouteIndexPage";
 test("profile build content renders processed sources target roles and start action", () => {
   const html = renderProfileBuildContent({ state: readyState() });
 
+  expect(html).toContain("Build readiness");
+  expect(html).toContain("Source readiness");
+  expect(html).toContain("Binding readiness");
+  expect(html).toContain("Target owns PersonaDocument and Persona Agent.");
+  expect(html).toContain("Context can become RelationshipMemory counterpart.");
+  expect(html).toContain("Other / excluded speakers never enter Profile Build.");
   expect(html).toContain("Build scope");
   expect(html).toContain("Processed sources");
   expect(html).toContain("processed.txt");
@@ -21,6 +27,7 @@ test("profile build content renders processed sources target roles and start act
   expect(html).toContain("Context people");
   expect(html).toContain("Bob Context");
   expect(html).toContain("Start Profile Build");
+  expect(html).not.toContain(">source_processed<");
 });
 
 test("profile route index links to split build and preview routes", () => {
@@ -63,24 +70,69 @@ test("profile build content treats discarded processed sources as unavailable", 
 test("profile build content renders persisted run explainability", () => {
   const html = renderProfileBuildContent({
     state: readyState(),
-    runDetailState: { status: "ready", detail: runDetailResponse() }
+    runDetailState: { status: "ready", detail: completedRunDetailResponse() }
   });
 
-  expect(html).toContain("Build run loaded from persisted trace state.");
-  expect(html).toContain("profile_build_run_web");
+  expect(html).toContain("Build completed");
+  expect(html).toContain("A PersonaDocument version was saved when the workflow produced accepted changes.");
+  expect(html).toContain("Run metadata");
+  expect(html).not.toContain(">profileBuildRunId<");
   expect(html).toContain("Prepare build");
   expect(html).toContain("Extract five-domain profile candidates");
-  expect(html).toContain("This step has not started yet.");
+  expect(html).toContain("Redacted provider traces");
   expect(html).toContain("Role &amp; Identity");
+  expect(html).toContain("RoleProfile");
   expect(html).toContain("Dialogue Style");
+  expect(html).toContain("DialogueStyleProfile");
   expect(html).toContain("Decision / Action");
+  expect(html).toContain("DecisionActionProfile");
   expect(html).toContain("Relationships");
+  expect(html).toContain("RelationshipMemory");
   expect(html).toContain("Topics");
-  expect(html).toContain("Extraction has not run yet.");
-  expect(html).toContain("No verified candidates have been recorded.");
-  expect(html).toContain("No PersonaDocument version has been saved.");
+  expect(html).toContain("TopicMemory");
+  expect(html).toContain("Candidate and rejection summary");
+  expect(html).toContain("quote_mismatch");
+  expect(html).toContain("Merge, version, and retention summary");
+  expect(html).toContain("version #4");
+  expect(html).toContain("1 source discarded");
+  expect(html).toContain("7 canonical messages redacted");
   expect(html).toContain("/api/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web");
   expect(html).not.toContain("Alice prefers concise replies");
+});
+
+test("profile build content explains no-delta and failed run states", () => {
+  const noDeltaDetail = completedRunDetailResponse();
+  noDeltaDetail.run.status = "completed_no_delta";
+  noDeltaDetail.versionCommits = [];
+  noDeltaDetail.headMovements = [];
+  const failedDetail = completedRunDetailResponse();
+  failedDetail.run.status = "failed";
+  failedDetail.run.warnings = ["Provider timeout was redacted before display."];
+  const extractStep = failedDetail.stepViews[1];
+  if (extractStep === undefined) {
+    throw new Error("Expected extraction step in Profile Build fixture.");
+  }
+  failedDetail.stepViews[1] = {
+    ...extractStep,
+    status: "failed",
+    errorSummary: { code: "PROVIDER_TIMEOUT", redacted: true }
+  };
+
+  const noDeltaHtml = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: noDeltaDetail }
+  });
+  const failedHtml = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: failedDetail }
+  });
+
+  expect(noDeltaHtml).toContain("No profile delta");
+  expect(noDeltaHtml).toContain("No PersonaDocument version was saved for this run.");
+  expect(failedHtml).toContain("Build failed");
+  expect(failedHtml).toContain("Redacted error");
+  expect(failedHtml).toContain("PROVIDER_TIMEOUT");
+  expect(failedHtml).toContain("Provider timeout was redacted before display.");
 });
 
 test("profile build content renders API error state", () => {
@@ -199,6 +251,80 @@ function contextRole(): WorkspaceRole {
     createdAt: "2026-06-30T08:05:00.000Z",
     updatedAt: "2026-06-30T08:15:00.000Z"
   };
+}
+
+// Builds a completed persisted run detail fixture with candidate, version, and retention summaries.
+function completedRunDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
+  const detail = runDetailResponse();
+  detail.run.status = "completed";
+  detail.providerTraces = [
+    {
+      id: "provider_trace_1",
+      workspaceId: "workspace_profile_test",
+      profileBuildRunId: "profile_build_run_web",
+      providerSurfaceId: "text-provider",
+      promptTemplateId: "profile-build",
+      jsonSchemaId: "profile-signals",
+      policyVersion: "policy.v1",
+      requestHash: "sha256:redacted",
+      redactedRequest: { prompt: "redacted" },
+      redactedResponse: { status: "redacted" },
+      parseStatus: "parsed",
+      tokenUsage: { input: 100, output: 80 },
+      latencyMs: 250,
+      createdAt: "2026-06-30T09:01:00.000Z"
+    }
+  ];
+  detail.candidateDetail.summaries = [
+    {
+      targetRoleId: "role_target",
+      section: "role_profile",
+      totalCount: 3,
+      acceptedCount: 2,
+      rejectedCount: 1,
+      rejectionReasons: [{ reason: "quote_mismatch", count: 1 }]
+    }
+  ];
+  detail.domainProgress[0] = {
+    section: "role_profile",
+    label: "Role & Identity",
+    status: "recorded",
+    candidateCount: 3,
+    verifiedCount: 2,
+    rejectedCount: 1
+  };
+  detail.mergeSummary = { targetsMerged: 1, acceptedSignals: 2 };
+  detail.versionCommits = [
+    {
+      id: "commit_profile_4",
+      workspaceId: "workspace_profile_test",
+      targetRoleId: "role_target",
+      commitNumber: 4,
+      trigger: "conversation_profile_merge",
+      sourceManifestHash: "sha256:manifest",
+      profileDocumentHash: "sha256:document",
+      createdAt: "2026-06-30T09:08:00.000Z"
+    }
+  ];
+  detail.headMovements = [
+    {
+      id: "head_move_4",
+      workspaceId: "workspace_profile_test",
+      targetRoleId: "role_target",
+      toCommitId: "commit_profile_4",
+      reason: "profile_merge_finalize",
+      requestedBy: "system",
+      createdAt: "2026-06-30T09:08:01.000Z"
+    }
+  ];
+  detail.retentionResult = {
+    workspaceId: "workspace_profile_test",
+    profileBuildRunId: "profile_build_run_web",
+    discardedSourceDocumentIds: ["source_processed"],
+    redactedCanonicalMessageCount: 7
+  };
+
+  return detail;
 }
 
 // Builds a persisted Profile Build run detail fixture.

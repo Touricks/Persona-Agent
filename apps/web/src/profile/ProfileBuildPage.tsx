@@ -253,27 +253,134 @@ function ProfileBuildReadyContent({
   const canStart = buildDefaultProfileBuildRequest(state.sources, state.roles) !== undefined;
 
   return (
-    <Grid container spacing={2}>
-      <Grid size={{ xs: 12, lg: 7 }}>
-        <ProfileBuildScopeCard
-          contextRoles={contextRoles}
-          processedSources={processedSources}
-          targetRoles={targetRoles}
-        />
+    <Stack spacing={2}>
+      <BuildReadinessCard
+        contextRoleCount={contextRoles.length}
+        processedSourceCount={processedSources.length}
+        targetRoleCount={targetRoles.length}
+        totalSourceCount={state.sources.length}
+        unavailableProcessedSourceCount={unavailableProcessedSources.length}
+      />
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, lg: 7 }}>
+          <ProfileBuildScopeCard
+            contextRoles={contextRoles}
+            processedSources={processedSources}
+            targetRoles={targetRoles}
+          />
+        </Grid>
+        <Grid size={{ xs: 12, lg: 5 }}>
+          <ProfileBuildActionCard
+            canStart={canStart}
+            isStarting={isStarting}
+            onStartBuild={onStartBuild}
+            runDetailState={runDetailState}
+            sources={state.sources}
+            unavailableProcessedSourceCount={unavailableProcessedSources.length}
+            roles={state.roles}
+            workspaceId={workspaceId}
+          />
+        </Grid>
       </Grid>
-      <Grid size={{ xs: 12, lg: 5 }}>
-        <ProfileBuildActionCard
-          canStart={canStart}
-          isStarting={isStarting}
-          onStartBuild={onStartBuild}
-          runDetailState={runDetailState}
-          sources={state.sources}
-          unavailableProcessedSourceCount={unavailableProcessedSources.length}
-          roles={state.roles}
-          workspaceId={workspaceId}
-        />
-      </Grid>
-    </Grid>
+    </Stack>
+  );
+}
+
+// Renders the build readiness facts used to enable or block Profile Build.
+function BuildReadinessCard({
+  totalSourceCount,
+  processedSourceCount,
+  unavailableProcessedSourceCount,
+  targetRoleCount,
+  contextRoleCount
+}: {
+  contextRoleCount: number;
+  processedSourceCount: number;
+  targetRoleCount: number;
+  totalSourceCount: number;
+  unavailableProcessedSourceCount: number;
+}): ReactNode {
+  const bindingReady = processedSourceCount > 0;
+  const targetReady = targetRoleCount > 0;
+
+  return (
+    <Card>
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+            <Typography component="h3" variant="h3">
+              Build readiness
+            </Typography>
+            <Chip color={bindingReady && targetReady ? "success" : "warning"} label={bindingReady && targetReady ? "ready" : "blocked"} size="small" />
+          </Box>
+          <Grid container spacing={1}>
+            <Grid size={{ xs: 12, md: 3 }}>
+              <ReadinessFact
+                label="Source readiness"
+                tone={processedSourceCount > 0 ? "success" : "warning"}
+                value={`${processedSourceCount} buildable / ${totalSourceCount} total`}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, md: 3 }}>
+              <ReadinessFact
+                label="Binding readiness"
+                tone={bindingReady ? "success" : "warning"}
+                value={bindingReady ? "Processed source available" : "Bind speakers first"}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, md: 3 }}>
+              <ReadinessFact
+                label="Target roles"
+                tone={targetReady ? "success" : "warning"}
+                value={`${targetRoleCount} target${targetRoleCount === 1 ? "" : "s"}`}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, md: 3 }}>
+              <ReadinessFact label="Context roles" tone="info" value={`${contextRoleCount} context`} />
+            </Grid>
+          </Grid>
+          <Stack spacing={0.5}>
+            <Typography sx={{ color: "text.secondary" }} variant="body2">
+              Target owns PersonaDocument and Persona Agent.
+            </Typography>
+            <Typography sx={{ color: "text.secondary" }} variant="body2">
+              Context can become RelationshipMemory counterpart.
+            </Typography>
+            <Typography sx={{ color: "text.secondary" }} variant="body2">
+              Other / excluded speakers never enter Profile Build.
+            </Typography>
+          </Stack>
+          {unavailableProcessedSourceCount === 0 ? null : (
+            <Alert severity="info">
+              {unavailableProcessedSourceCount} processed source
+              {unavailableProcessedSourceCount === 1 ? " is" : "s are"} retained only as history after cleanup.
+            </Alert>
+          )}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Renders one compact build readiness fact.
+function ReadinessFact({
+  label,
+  value,
+  tone
+}: {
+  label: string;
+  tone: "success" | "warning" | "info";
+  value: string;
+}): ReactNode {
+  return (
+    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, height: "100%", p: 1.25 }}>
+      <Stack spacing={0.75}>
+        <Typography sx={{ color: "text.secondary", fontWeight: 800 }} variant="body2">
+          {label}
+        </Typography>
+        <Chip color={tone} label={value} size="small" sx={{ width: "fit-content" }} />
+      </Stack>
+    </Box>
   );
 }
 
@@ -358,9 +465,9 @@ function SourceScopeItem({ source }: { source: SourceBindingSummary }): ReactNod
       <Stack spacing={1}>
         <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? source.sourceDocumentId}</Typography>
+            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? "Untitled source"}</Typography>
             <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
-              {source.sourceDocumentId}
+              Imported {source.createdAt}
             </Typography>
           </Stack>
           <Chip color="success" label={source.bindingStatus} size="small" />
@@ -442,7 +549,7 @@ function ProfileBuildActionCard({
             <Alert severity="info">No profile build started in this browser session.</Alert>
           ) : null}
           {runDetailState.status === "loading" ? (
-            <Alert severity="info">Loading persisted build run {runDetailState.profileBuildRunId}.</Alert>
+            <Alert severity="info">Loading persisted build run.</Alert>
           ) : null}
           {runDetailState.status === "error" ? (
             <Alert severity="error">
@@ -481,14 +588,23 @@ function PersistedBuildRun({
   const sourceById = new Map(sources.map((source) => [source.sourceDocumentId, source]));
   const roleById = new Map(roles.map((role) => [role.id, role]));
   const providerTraceSummary = summarizeProviderTraces(detail);
-  const hasVerifiedCandidates = detail.domainProgress.some((domain) => domain.verifiedCount > 0);
   const traceDetailHref = `/api/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(detail.run.id)}`;
 
   return (
     <Stack spacing={2}>
-      <Alert severity="success">Build run loaded from persisted trace state.</Alert>
-      <BuildRunField label="profileBuildRunId" value={detail.run.id} />
-      <BuildRunField label="status" value={detail.run.status} />
+      <BuildRunOutcomeBanner detail={detail} />
+
+      <Stack spacing={1}>
+        <Typography component="h4" variant="h3">
+          Run metadata
+        </Typography>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          <Chip label={`status: ${detail.run.status}`} size="small" />
+          <Chip label={`policy: ${detail.run.policyVersion}`} size="small" />
+          <Chip label={`prompt: ${detail.run.promptVersion}`} size="small" />
+          <Chip label={`updated: ${detail.run.updatedAt}`} size="small" />
+        </Box>
+      </Stack>
 
       <BuildRunSummaryList
         emptyLabel="No source documents recorded for this run."
@@ -497,8 +613,8 @@ function PersistedBuildRun({
           const source = sourceById.get(sourceDocumentId);
 
           return source === undefined
-            ? sourceDocumentId
-            : `${source.filename ?? source.sourceDocumentId} (${source.canonicalMessageCount} messages)`;
+            ? "Source recorded in trace detail"
+            : `${source.filename ?? "Untitled source"} (${source.canonicalMessageCount} messages)`;
         }}
         title="Source documents"
       />
@@ -509,24 +625,17 @@ function PersistedBuildRun({
         renderItem={(roleId) => {
           const role = roleById.get(roleId);
 
-          return role === undefined ? roleId : `${role.displayName} (${role.profileClass})`;
+          return role === undefined ? "Role recorded in trace detail" : `${role.displayName} (${role.profileClass})`;
         }}
         title="Target roles"
       />
 
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-        <Chip label={`${providerTraceSummary.total} provider traces`} size="small" />
-        <Chip label={`${providerTraceSummary.parsed} parsed`} size="small" />
-        <Chip label={`${providerTraceSummary.rejected} rejected`} size="small" />
-        <Chip label={`${providerTraceSummary.failed} failed`} size="small" />
-      </Box>
-
-      {detail.providerTraces.length === 0 ? <Alert severity="info">Extraction has not run yet.</Alert> : null}
-      {hasVerifiedCandidates ? null : <Alert severity="info">No verified candidates have been recorded.</Alert>}
-      {detail.versionCommits.length === 0 ? <Alert severity="info">No PersonaDocument version has been saved.</Alert> : null}
+      <ProviderTraceSummary providerTraceSummary={providerTraceSummary} />
 
       <ProfileBuildSteps steps={detail.stepViews} />
       <ProfileBuildDomainProgressCards domainProgress={detail.domainProgress} />
+      <CandidateAndRejectionSummary detail={detail} roleById={roleById} />
+      <MergeVersionRetentionSummary detail={detail} roleById={roleById} sourceById={sourceById} />
 
       {detail.issues.length === 0 ? null : (
         <Alert severity="warning">
@@ -541,6 +650,19 @@ function PersistedBuildRun({
         </Alert>
       )}
 
+      {detail.run.warnings.length === 0 ? null : (
+        <Alert severity="warning">
+          <Typography component="p" sx={{ fontWeight: 800 }}>
+            Redacted warnings
+          </Typography>
+          {detail.run.warnings.map((warning) => (
+            <Typography key={warning} component="p">
+              {warning}
+            </Typography>
+          ))}
+        </Alert>
+      )}
+
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "stretch", sm: "center" } }}>
         <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`} variant="outlined">
           Open Trace Console
@@ -549,6 +671,205 @@ function PersistedBuildRun({
           Open trace detail JSON
         </Button>
       </Stack>
+    </Stack>
+  );
+}
+
+// Renders user-facing status copy for the persisted build run status.
+function BuildRunOutcomeBanner({ detail }: { detail: TraceConsoleProfileBuildExplainabilityResponse }): ReactNode {
+  const copyByStatus: Record<TraceConsoleProfileBuildExplainabilityResponse["run"]["status"], { severity: "success" | "info" | "warning" | "error"; title: string; body: string }> = {
+    queued: {
+      severity: "info",
+      title: "Build queued",
+      body: "The workflow has been accepted and is waiting for worker execution."
+    },
+    running: {
+      severity: "warning",
+      title: "Build running",
+      body: "The worker is updating persisted trace state as the build progresses."
+    },
+    completed: {
+      severity: "success",
+      title: "Build completed",
+      body: "A PersonaDocument version was saved when the workflow produced accepted changes."
+    },
+    completed_no_delta: {
+      severity: "info",
+      title: "No profile delta",
+      body: "No PersonaDocument version was saved for this run."
+    },
+    failed: {
+      severity: "error",
+      title: "Build failed",
+      body: "The main page shows only redacted error and warning summaries. Open Trace for persisted details."
+    },
+    cancelled: {
+      severity: "warning",
+      title: "Build cancelled",
+      body: "The workflow did not complete and no new PersonaDocument version should be assumed."
+    }
+  };
+  const copy = copyByStatus[detail.run.status];
+
+  return (
+    <Alert severity={copy.severity}>
+      <Typography component="p" sx={{ fontWeight: 800 }}>
+        {copy.title}
+      </Typography>
+      <Typography component="p">{copy.body}</Typography>
+    </Alert>
+  );
+}
+
+// Renders redacted provider-trace counts without showing provider payloads.
+function ProviderTraceSummary({
+  providerTraceSummary
+}: {
+  providerTraceSummary: ReturnType<typeof summarizeProviderTraces>;
+}): ReactNode {
+  return (
+    <Stack spacing={1}>
+      <Typography component="h4" variant="h3">
+        Redacted provider traces
+      </Typography>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+        <Chip label={`${providerTraceSummary.total} total`} size="small" />
+        <Chip label={`${providerTraceSummary.parsed} parsed`} size="small" />
+        <Chip label={`${providerTraceSummary.rejected} rejected`} size="small" />
+        <Chip label={`${providerTraceSummary.failed} failed`} size="small" />
+      </Box>
+      {providerTraceSummary.total === 0 ? <Alert severity="info">Extraction has not run yet.</Alert> : null}
+    </Stack>
+  );
+}
+
+// Renders candidate and rejection count summaries from persisted verification rows.
+function CandidateAndRejectionSummary({
+  detail,
+  roleById
+}: {
+  detail: TraceConsoleProfileBuildExplainabilityResponse;
+  roleById: Map<string, WorkspaceRole>;
+}): ReactNode {
+  if (detail.candidateDetail.summaries.length === 0) {
+    return <Alert severity="info">No verified candidates have been recorded.</Alert>;
+  }
+
+  return (
+    <Stack spacing={1.25}>
+      <Typography component="h4" variant="h3">
+        Candidate and rejection summary
+      </Typography>
+      {detail.candidateDetail.summaries.map((summary) => {
+        const roleName = summary.targetRoleId === undefined ? "Unassigned target" : roleById.get(summary.targetRoleId)?.displayName ?? "Target recorded in trace detail";
+
+        return (
+          <Box key={`${summary.targetRoleId ?? "unassigned"}:${summary.section}`} sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.25 }}>
+            <Stack spacing={1}>
+              <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+                <Stack spacing={0.25}>
+                  <Typography sx={{ fontWeight: 900 }}>{profileDomainProductName(summary.section)}</Typography>
+                  <Typography sx={{ color: "text.secondary" }} variant="body2">
+                    {roleName}
+                  </Typography>
+                </Stack>
+                <Chip label={profileDomainDisplayLabel(summary.section)} size="small" />
+              </Box>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                <Chip label={`${summary.totalCount} candidates`} size="small" />
+                <Chip color="success" label={`${summary.acceptedCount} accepted`} size="small" />
+                <Chip color={summary.rejectedCount > 0 ? "warning" : "default"} label={`${summary.rejectedCount} rejected`} size="small" />
+              </Box>
+              {summary.rejectionReasons.length === 0 ? null : (
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                  {summary.rejectionReasons.map((reason) => (
+                    <Chip key={reason.reason} label={`${reason.reason}: ${reason.count}`} size="small" />
+                  ))}
+                </Box>
+              )}
+            </Stack>
+          </Box>
+        );
+      })}
+    </Stack>
+  );
+}
+
+// Renders persisted merge, version-save, head movement, and retention outcomes.
+function MergeVersionRetentionSummary({
+  detail,
+  roleById,
+  sourceById
+}: {
+  detail: TraceConsoleProfileBuildExplainabilityResponse;
+  roleById: Map<string, WorkspaceRole>;
+  sourceById: Map<string, SourceBindingSummary>;
+}): ReactNode {
+  const hasMergeSummary = Object.keys(detail.mergeSummary).length > 0;
+  const savedVersions = detail.versionCommits;
+  const retentionResult = detail.retentionResult;
+
+  return (
+    <Stack spacing={1.25}>
+      <Typography component="h4" variant="h3">
+        Merge, version, and retention summary
+      </Typography>
+      {hasMergeSummary ? (
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          {Object.entries(detail.mergeSummary).map(([key, value]) => (
+            <Chip key={key} label={`${key}: ${formatSummaryValue(value)}`} size="small" />
+          ))}
+        </Box>
+      ) : (
+        <Alert severity="info">No merge summary has been recorded.</Alert>
+      )}
+
+      {savedVersions.length === 0 ? (
+        <Alert severity="info">No PersonaDocument version was saved for this run.</Alert>
+      ) : (
+        <Stack spacing={1}>
+          {savedVersions.map((commit) => {
+            const roleName = roleById.get(commit.targetRoleId)?.displayName ?? "Target recorded in trace detail";
+
+            return (
+              <Box key={commit.id} sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.25 }}>
+                <Stack spacing={0.75}>
+                  <Typography sx={{ fontWeight: 900 }}>version #{commit.commitNumber}</Typography>
+                  <Typography sx={{ color: "text.secondary" }} variant="body2">
+                    {roleName} saved from {commit.trigger} at {commit.createdAt}
+                  </Typography>
+                </Stack>
+              </Box>
+            );
+          })}
+        </Stack>
+      )}
+
+      {detail.headMovements.length === 0 ? null : (
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          <Chip label={`${detail.headMovements.length} head movement${detail.headMovements.length === 1 ? "" : "s"}`} size="small" />
+          {detail.headMovements.map((movement) => (
+            <Chip key={movement.id} label={`${movement.reason} by ${movement.requestedBy}`} size="small" />
+          ))}
+        </Box>
+      )}
+
+      {retentionResult === undefined ? (
+        <Alert severity="info">No retention cleanup result has been recorded.</Alert>
+      ) : (
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          <Chip
+            label={`${retentionResult.discardedSourceDocumentIds.length} source${retentionResult.discardedSourceDocumentIds.length === 1 ? "" : "s"} discarded`}
+            size="small"
+          />
+          <Chip label={`${retentionResult.redactedCanonicalMessageCount} canonical messages redacted`} size="small" />
+          {retentionResult.discardedSourceDocumentIds.map((sourceDocumentId) => {
+            const source = sourceById.get(sourceDocumentId);
+
+            return <Chip key={sourceDocumentId} label={source?.filename ?? "Source recorded in trace detail"} size="small" />;
+          })}
+        </Box>
+      )}
     </Stack>
   );
 }
@@ -596,9 +917,6 @@ function ProfileBuildSteps({ steps }: { steps: TraceConsoleProfileBuildStepView[
             <Box sx={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
               <Stack spacing={0.25} sx={{ minWidth: 0 }}>
                 <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{step.label}</Typography>
-                <Typography sx={{ color: "text.secondary", fontFamily: "monospace", overflowWrap: "anywhere" }} variant="body2">
-                  {step.stepName}
-                </Typography>
               </Stack>
               <StepStatusChip status={step.status} />
             </Box>
@@ -612,7 +930,7 @@ function ProfileBuildSteps({ steps }: { steps: TraceConsoleProfileBuildStepView[
             ) : null}
             {step.startedAt === undefined ? null : <BuildRunField label="startedAt" value={step.startedAt} />}
             {step.finishedAt === undefined ? null : <BuildRunField label="finishedAt" value={step.finishedAt} />}
-            {step.errorSummary === undefined ? null : <BuildRunField label="error" value={JSON.stringify(step.errorSummary)} />}
+            {step.errorSummary === undefined ? null : <BuildRunField label="Redacted error" value={JSON.stringify(step.errorSummary)} />}
           </Stack>
         </Box>
       ))}
@@ -637,7 +955,12 @@ function ProfileBuildDomainProgressCards({
             <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.25, height: "100%" }}>
               <Stack spacing={1}>
                 <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
-                  <Typography sx={{ fontWeight: 900 }}>{domain.label}</Typography>
+                  <Stack spacing={0.25}>
+                    <Typography sx={{ fontWeight: 900 }}>{domain.label}</Typography>
+                    <Typography sx={{ color: "text.secondary" }} variant="body2">
+                      {profileDomainProductName(domain.section)}
+                    </Typography>
+                  </Stack>
                   <Chip label={domain.status} size="small" />
                 </Box>
                 <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
@@ -645,9 +968,11 @@ function ProfileBuildDomainProgressCards({
                   <Chip label={`${domain.verifiedCount} verified`} size="small" />
                   <Chip label={`${domain.rejectedCount} rejected`} size="small" />
                 </Box>
-                <Typography sx={{ color: "text.secondary" }} variant="body2">
-                  No extraction results have been recorded for this run yet.
-                </Typography>
+                {domain.candidateCount === 0 ? (
+                  <Typography sx={{ color: "text.secondary" }} variant="body2">
+                    No extraction results have been recorded for this domain yet.
+                  </Typography>
+                ) : null}
               </Stack>
             </Box>
           </Grid>
@@ -685,6 +1010,42 @@ function summarizeProviderTraces(detail: TraceConsoleProfileBuildExplainabilityR
     failed: detail.providerTraces.filter((trace) => trace.parseStatus === "failed").length
   };
 }
+
+// Returns the product-domain name used in PersonaDocument copy.
+function profileDomainProductName(section: TraceConsoleProfileBuildDomainProgress["section"]): string {
+  const names: Record<TraceConsoleProfileBuildDomainProgress["section"], string> = {
+    role_profile: "RoleProfile",
+    dialogue_style: "DialogueStyleProfile",
+    decision_action: "DecisionActionProfile",
+    relationship_memory: "RelationshipMemory",
+    topic_memory: "TopicMemory"
+  };
+
+  return names[section];
+}
+
+// Returns the user-facing display label for a profile domain.
+function profileDomainDisplayLabel(section: TraceConsoleProfileBuildDomainProgress["section"]): string {
+  const labels: Record<TraceConsoleProfileBuildDomainProgress["section"], string> = {
+    role_profile: "Role & Identity",
+    dialogue_style: "Dialogue Style",
+    decision_action: "Decision / Action",
+    relationship_memory: "Relationships",
+    topic_memory: "Topics"
+  };
+
+  return labels[section];
+}
+
+// Formats summary values as short labels without exposing raw nested payloads.
+function formatSummaryValue(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+
+  return "recorded";
+}
+
 // Renders one build response metadata field.
 function BuildRunField({ label, value }: { label: string; value: string }): ReactNode {
   return (

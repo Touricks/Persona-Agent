@@ -1,6 +1,6 @@
 # apps/web
 
-Status: UI Migration Phase 2 Import and Roles / Speaker Binding.
+Status: UI Migration Phase 3 Profile Build Explainability.
 
 ## Code Files
 
@@ -58,8 +58,8 @@ Status: UI Migration Phase 2 Import and Roles / Speaker Binding.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
-- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for buildable processed source scope, target/context role scope, build start, persisted run polling, seven-step explanations, five-domain empty progress, and retention-discarded source guidance.
-- `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build ready, empty, discarded-source, persisted explainability, route index, and API error states.
+- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for data-backed build readiness, buildable processed source scope, target/context/other participation copy, build start, persisted run polling, seven-step timeline, five-domain progress, candidate/rejection summaries, merge/version/retention summaries, redacted provider/error state, and retention-discarded source guidance.
+- `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build readiness, empty, discarded-source, persisted explainability, completed/no-delta/failed states, route index, and API error states.
 - `src/profile/ProfilePreviewPage.tsx`: client-rendered MUI Profile Preview dashboard for target selection, active commit metadata, empty states, and five-domain PersonaDocument display.
 - `src/profile/ProfilePreviewPage.test.tsx`: server-rendered React tests for Profile Preview target selector, empty states, active five-domain dashboard, directed relationship rendering, and raw-source suppression.
 - `src/profile/ProfileRouteIndexPage.tsx`: compatibility page for old workspace `/profile` links with navigation to split Build and Preview routes.
@@ -127,8 +127,11 @@ Status: UI Migration Phase 2 Import and Roles / Speaker Binding.
 - Excludes processed source history whose canonical text has been discarded by retention cleanup from default Profile Build requests, and tells users to inspect Profile Preview or re-upload before rebuilding.
 - Uses fixed P0 policy and prompt versions for the Profile Build start request so Profile Build does not introduce new free-text product inputs.
 - Polls persisted Profile Build trace detail through `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` after start instead of treating the browser start response as durable truth.
-- Shows persisted Profile Build run id, status, source documents, target roles, provider trace counts, all seven logical step labels/descriptions/statuses, and five-domain progress.
+- Shows data-backed Profile Build readiness for source readiness, binding readiness, target roles, context roles, and other/excluded speaker policy.
+- Shows persisted Profile Build status, source documents, target roles, provider trace counts, all seven logical step labels/descriptions/statuses, and five-domain progress without rendering raw run/source ids as primary copy.
+- Explains queued, running, completed, completed_no_delta, failed, and cancelled Profile Build run states.
 - Derives Profile Build five-domain candidate counts from durable trace `candidateDetail.summaries` when verification rows exist; empty persisted detail still renders honest empty states instead of fake claims.
+- Shows candidate/rejection, merge, version, head movement, and retention summaries only when they are present in the persisted Trace detail response.
 - Preserves trace `candidateDetail`, `mergeSummary`, run-scoped version/head movement rows, and retention result through the same-origin Profile Build trace proxy so later UI slices can render extracted, accepted, rejected, merged, and saved state without reading provider output as product truth.
 - Returns a structured `UPSTREAM_RESPONSE_PARSE_ERROR` from the Profile Build trace proxy when a successful upstream response no longer matches the current web contract instead of surfacing an untyped Next 500.
 - Loads Profile Preview data from `GET /api/workspaces/:workspaceId/profile-preview` through a same-origin proxy route.
