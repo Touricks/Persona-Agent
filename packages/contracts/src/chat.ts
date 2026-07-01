@@ -10,6 +10,7 @@ import {
 } from "./core";
 import { sourceDocumentSchema, speakerRoleBindingSchema } from "./source-role";
 import { startProfileBuildResponseSchema } from "./profile-build";
+import { profilePreviewTargetRoleSchema } from "./profile-preview";
 
 export const profileBlockSchema = strictContractObject({
   blockId: idStringSchema,
@@ -145,6 +146,18 @@ export const personaChatTraceSchema = strictContractObject({
   createdAt: isoDateTimeStringSchema
 });
 
+export const startPersonaChatSessionRequestSchema = strictContractObject({
+  targetRoleId: idStringSchema,
+  defaultCommitId: idStringSchema.optional(),
+  title: z.string().min(1).optional()
+});
+
+export const startPersonaChatSessionResponseSchema = strictContractObject({
+  session: personaChatSessionSchema,
+  targetRole: profilePreviewTargetRoleSchema,
+  activeCommitId: idStringSchema
+});
+
 export const agentChatTranscriptSourceSchema = strictContractObject({
   sourceKind: z.literal("agent_chat_transcript"),
   workspaceId: idStringSchema,
@@ -192,6 +205,8 @@ export type PersonaChatToolKind = z.infer<typeof personaChatToolKindSchema>;
 export type PersonaChatToolCallStatus = z.infer<typeof personaChatToolCallStatusSchema>;
 export type PersonaChatToolCall = z.infer<typeof personaChatToolCallSchema>;
 export type PersonaChatTrace = z.infer<typeof personaChatTraceSchema>;
+export type StartPersonaChatSessionRequest = z.infer<typeof startPersonaChatSessionRequestSchema>;
+export type StartPersonaChatSessionResponse = z.infer<typeof startPersonaChatSessionResponseSchema>;
 export type AgentChatTranscriptSource = z.infer<typeof agentChatTranscriptSourceSchema>;
 export type AgentChatTranscriptImportRequest = z.infer<typeof agentChatTranscriptImportRequestSchema>;
 export type AgentChatTranscriptImportResult = z.infer<typeof agentChatTranscriptImportResultSchema>;

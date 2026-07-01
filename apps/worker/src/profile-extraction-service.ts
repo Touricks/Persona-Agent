@@ -45,7 +45,10 @@ export async function runProfileExtraction(input: RunProfileExtractionInput): Pr
         taskPrompt: registry.prompt.taskPrompt,
         jsonSchemaId: registry.outputSchema.schemaId,
         jsonSchema: registry.outputSchema.jsonSchema,
+        policyVersion: registry.surface.policyVersion,
+        promptTemplateId: registry.prompt.promptTemplateId,
         providerInput: buildProviderExtractionInput(prepared),
+        providerSurfaceId: registry.surface.surfaceId,
         maxOutputTokens: profileExtractionMaxOutputTokens
       });
     } catch (error) {

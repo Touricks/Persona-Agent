@@ -105,3 +105,9 @@ The repo uses the default five-label triage vocabulary. See `docs/agents/triage-
 ### Domain docs
 
 Single product-domain docs package under `docs/persona_memory_v10/`, with ADRs in `docs/persona_memory_v10/adr/`. See `docs/agents/domain.md`.
+
+<!-- SPECKIT START -->
+For additional context about technologies to be used, project structure,
+shell commands, and other important information, read the current plan
+at specs/029-postman-chat-trace-observability/plan.md
+<!-- SPECKIT END -->

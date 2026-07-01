@@ -1,6 +1,6 @@
 # apps/web
 
-Status: Task 37 Profile Preview active PersonaDocument dashboard.
+Status: Task 29 Persona Chat entry and trace-observability support.
 
 ## Code Files
 
@@ -15,6 +15,7 @@ Status: Task 37 Profile Preview active PersonaDocument dashboard.
 - `app/api/workspaces/[workspaceId]/roles/[roleId]/route.ts`: same-origin Next proxy for Product API workspace role display-field updates.
 - `app/api/workspaces/[workspaceId]/profile-builds/route.ts`: same-origin Next proxy for Product API Profile Build start route.
 - `app/api/workspaces/[workspaceId]/profile-preview/route.ts`: same-origin Next proxy for Product API Profile Preview dashboard reads with target/commit query preservation.
+- `app/api/workspaces/[workspaceId]/persona-chat/sessions/route.ts`: same-origin Next proxy for Product API Persona Chat session creation.
 - `app/api/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]/route.ts`: same-origin Next proxy for persisted Product API Profile Build trace detail with web-facing explainability fields.
 - `app/api/workspaces/[workspaceId]/sources/route.ts`: same-origin Next proxy for Product API source binding summary reads and source imports.
 - `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/route.ts`: same-origin Next proxy for Product API pending source deletion.
@@ -30,10 +31,14 @@ Status: Task 37 Profile Preview active PersonaDocument dashboard.
 - `app/workspaces/[workspaceId]/profile/page.tsx`: backward-compatible workspace-scoped Profile index with links to Profile Build and Profile Preview.
 - `app/workspaces/[workspaceId]/profile/build/page.tsx`: workspace-scoped Profile Build workflow and explainability route.
 - `app/workspaces/[workspaceId]/profile/preview/page.tsx`: workspace-scoped Profile Preview dashboard route for active or requested PersonaDocument display.
-- `app/workspaces/[workspaceId]/chat/page.tsx`: workspace-scoped read-only Persona Chat shell route.
+- `app/workspaces/[workspaceId]/chat/page.tsx`: workspace-scoped Persona Chat target discovery and session start route.
 - `app/workspaces/[workspaceId]/trace/page.tsx`: workspace-scoped Trace Console page backed by Product API read models.
 - `app/globals.css`: global document and base link styles.
 - `src/index.ts`: public exports for shell code.
+- `src/chat/PersonaChatPage.tsx`: client-rendered Persona Chat entry page that lists target roles with active PersonaDocuments and starts durable chat sessions.
+- `src/chat/PersonaChatPage.test.tsx`: server-rendered React tests for target discovery, active/no-profile states, started session display, and API errors.
+- `src/chat/persona-chat-client.ts`: contract-backed Persona Chat session API client.
+- `src/chat/persona-chat-client.test.ts`: Vitest coverage for Persona Chat session path construction, request payloads, and error envelopes.
 - `src/import/ImportConversationPage.tsx`: client-rendered MUI Import workflow for a route-param workspace with upload, paste, loading, success, validation, dependency, and failure states.
 - `src/import/ImportConversationPage.test.tsx`: server-rendered React tests for Workbench Landing, workspace detail, scoped Import, root blocker pages, result links, dependency errors, and Trace non-import surface.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
@@ -63,7 +68,7 @@ Status: Task 37 Profile Preview active PersonaDocument dashboard.
 - `src/trace/trace-console-client.ts`: server-side fetch client for `GET /api/workspaces/:workspaceId/trace`.
 - `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, single delete, and multi-select bulk delete states.
 - `src/workspaces/WorkspaceControlPage.tsx`: client-rendered workspace detail shell that loads one workspace by route param and renders workspace-scoped module cards.
-- `src/workspaces/WorkspaceModulePages.tsx`: workspace-scoped display-only page for Chat.
+- `src/workspaces/WorkspaceModulePages.tsx`: compatibility export for the data-backed Persona Chat module page.
 - `src/workspaces/WorkspaceRequiredPage.tsx`: root-level blocker page for module routes without workspace context.
 - `src/workspaces/workspace-client.ts`: browser-side Workspace API client for list, create, get, rename, delete, and catalog state helpers.
 - `src/workspaces/workspace-client.test.ts`: Vitest coverage for workspace API client requests and catalog deletion state.
@@ -111,7 +116,9 @@ Status: Task 37 Profile Preview active PersonaDocument dashboard.
 - Does not render `sourceSummary`, pattern `examples`, provider traces, or raw source text on Profile Preview.
 - Does not allow direct PersonaDocument editing from Profile Preview.
 - Does not call provider extraction, verifier, merge, version save, retention cleanup, or PersonaDocument generation from the Profile Build or Profile Preview UI.
-- Keeps Chat display-only until API-backed read models and runtime workflows are implemented in later slices.
+- Loads Persona Chat target availability from the Profile Preview read model so users can find target roles with active PersonaDocuments before starting a session.
+- Starts durable Persona Chat sessions through `POST /api/workspaces/:workspaceId/persona-chat/sessions` only when the selected target role has an active PersonaDocument.
+- Does not generate Persona Chat replies, proactive messages, or provider-backed chat content from the web UI in this slice.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
 - Avoids `/test` routes and keeps Trace Console read-only.
@@ -135,6 +142,7 @@ Status: Task 37 Profile Preview active PersonaDocument dashboard.
 - The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `PATCH /api/workspaces/:workspaceId/roles/:roleId`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings`, and `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` endpoints supply the workspace Role Registry through same-origin proxy routes.
 - The Product API `POST /api/workspaces/:workspaceId/profile-builds` endpoint supplies the workspace Profile Build start action through a same-origin proxy route.
 - The Product API `GET /api/workspaces/:workspaceId/profile-preview` endpoint supplies the workspace Profile Preview dashboard through a same-origin proxy route.
+- The Product API `POST /api/workspaces/:workspaceId/persona-chat/sessions` endpoint supplies the workspace Persona Chat session start action through a same-origin proxy route.
 - The Product API `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` endpoint supplies persisted Profile Build trace detail through a same-origin explainability proxy route.
 - The Product API `GET /api/workspaces/:workspaceId/trace` endpoint supplies the workspace Trace Console page.
 - Future product UI slices will add Persona Chat runtime, proactive behavior, version switching UX, and deeper Trace Console detail pages on this shell.

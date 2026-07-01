@@ -60,6 +60,8 @@ import {
   sourceSpeakerListResponseSchema,
   sourceSpeakerSchema,
   speakerRoleBindingSchema,
+  startPersonaChatSessionRequestSchema,
+  startPersonaChatSessionResponseSchema,
   startProfileBuildRequestSchema,
   startProfileBuildResponseSchema,
   traceConsoleChatDetailResponseSchema,
@@ -811,6 +813,43 @@ function expectCanonicalDtoSchemasToParse(): void {
       updatedAt: now
     })
   ).toMatchObject({ status: "active" });
+
+  expect(
+    startPersonaChatSessionRequestSchema.parse({
+      targetRoleId: "role_1",
+      defaultCommitId: "commit_1",
+      title: "Planning chat"
+    })
+  ).toMatchObject({ targetRoleId: "role_1" });
+
+  expect(
+    startPersonaChatSessionResponseSchema.parse({
+      session: {
+        id: "session_1",
+        workspaceId: "workspace_1",
+        personaAgentId: "agent_1",
+        targetRoleId: "role_1",
+        defaultCommitId: "commit_1",
+        status: "active",
+        title: "Planning chat",
+        createdAt: now,
+        updatedAt: now
+      },
+      targetRole: {
+        id: "role_1",
+        workspaceId: "workspace_1",
+        displayName: "Target person",
+        note: "Profile owner",
+        hasActivePersonaDocument: true,
+        activeCommitId: "commit_1",
+        activeCommitNumber: 1,
+        activeCommitCreatedAt: now,
+        createdAt: now,
+        updatedAt: now
+      },
+      activeCommitId: "commit_1"
+    })
+  ).toMatchObject({ activeCommitId: "commit_1" });
 
   expect(
     personaChatMessageSchema.parse({

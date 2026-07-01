@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import {
   ProfileBuildRepository,
   ProfilePreviewRepository,
+  PersonaChatTraceRepository,
   RoleRepository,
   SourceImportRepository,
   TraceConsoleRepository,
@@ -19,6 +20,7 @@ import {
 } from "@persona-memory/object-store";
 import type { SystemReadinessCheck } from "./routes/system";
 import { ProfileBuildService } from "./profile-build-service";
+import { PersonaChatService } from "./persona-chat-service";
 import { ProfilePreviewService } from "./profile-preview-service";
 import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
@@ -38,6 +40,7 @@ export interface CreateApiRuntimeServicesOptions {
 
 export interface ApiRuntimeServices {
   profileBuildService: ProfileBuildService;
+  personaChatService: PersonaChatService;
   profilePreviewService: ProfilePreviewService;
   roleBindingService: RoleBindingService;
   sourceImportService: SourceImportService;
@@ -98,12 +101,17 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
   const profilePreviewService = new ProfilePreviewService({
     profilePreviewRepository: new ProfilePreviewRepository(pool)
   });
+  const personaChatService = new PersonaChatService({
+    personaChatTraceRepository: new PersonaChatTraceRepository(pool),
+    profilePreviewService
+  });
   const traceConsoleService = new TraceConsoleService({
     traceConsoleRepository: new TraceConsoleRepository(pool)
   });
 
   return {
     profileBuildService,
+    personaChatService,
     profilePreviewService,
     roleBindingService,
     sourceImportService,
@@ -132,6 +140,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "postgres-profile-preview-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "postgres-persona-chat-trace-repository",
         status: "ready",
         source: "runtime-dependency"
       },
@@ -167,6 +180,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "profile-preview-service",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "persona-chat-service",
         status: "ready",
         source: "runtime-dependency"
       },

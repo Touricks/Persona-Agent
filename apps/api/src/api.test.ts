@@ -22,6 +22,7 @@ import { maxBulkDeleteWorkspaceCount, type SpeakerBindingDecisionRequest } from 
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
+import { PersonaChatService } from "./persona-chat-service";
 import { ProfileBuildService } from "./profile-build-service";
 import { ProfilePreviewService } from "./profile-preview-service";
 import { RoleBindingService } from "./role-binding-service";
@@ -104,6 +105,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const roleBindingService = new RoleBindingService({ roleRepository, artifactStore, workspaceService });
   const profileBuildService = new ProfileBuildService({ profileBuildRepository });
   const profilePreviewService = new ProfilePreviewService({ profilePreviewRepository });
+  const personaChatService = new PersonaChatService({ personaChatTraceRepository: chatRepository, profilePreviewService });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
   const traceConsoleService = new TraceConsoleService({ traceConsoleRepository });
   const app = await createApiApp({
@@ -112,6 +114,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
     roleBindingService,
     profileBuildService,
     profilePreviewService,
+    personaChatService,
     agentChatTranscriptImportService,
     traceConsoleService
   });
@@ -301,6 +304,16 @@ test("runtime server bootstrap injects workspace source import role binding and 
       status: "ready"
     });
     expect(body.checks).toContainEqual({
+      name: "persona-chat-service",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "postgres-persona-chat-trace-repository",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
       name: "trace-console-service",
       source: "runtime-dependency",
       status: "ready"
@@ -344,6 +357,7 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-builds");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-preview");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/persona-chat/sessions");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/chat-transcript-imports");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId");
@@ -385,6 +399,23 @@ test("source import route reports missing dependency only when service is delibe
     expect(response.statusCode).toBe(503);
     expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
     expect(body.error.message).toBe("Source import service is not configured.");
+  });
+});
+
+test("persona chat session route reports missing dependency only when service is deliberately omitted", async () => {
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/workspaces/workspace_missing/persona-chat/sessions",
+      payload: {
+        targetRoleId: "role_missing"
+      }
+    });
+    const body = response.json() as { error: { code: string; message: string } };
+
+    expect(response.statusCode).toBe(503);
+    expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
+    expect(body.error.message).toBe("Persona Chat service is not configured.");
   });
 });
 
@@ -710,32 +741,7 @@ test("profile preview route returns no-document empty state for target role", as
 test("profile preview route returns active sanitized PersonaDocument dashboard", async () => {
   await withSourceImportApi(async (fixture) => {
     const ready = await prepareProfileBuildScopeViaApi(fixture);
-    const startResponse = await fixture.app.inject({
-      method: "POST",
-      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
-      payload: {
-        sourceDocumentIds: [ready.sourceDocumentId],
-        targetRoleIds: [ready.targetRoleId],
-        contextRoleIds: [ready.contextRoleId],
-        otherRoleIds: [],
-        policyVersion: "policy.preview.v1",
-        promptVersion: "prompt.preview.v1"
-      }
-    });
-    const startBody = startResponse.json() as { run: { id: string } };
-    await fixture.profileBuildRepository.markProfileBuildStarted({
-      workspaceId: ready.workspaceId,
-      profileBuildRunId: startBody.run.id
-    });
-    await fixture.profileBuildRepository.savePersonaVersion({
-      workspaceId: ready.workspaceId,
-      profileBuildRunId: startBody.run.id,
-      targetRoleId: ready.targetRoleId,
-      documentVersion: "persona-document.v10",
-      personaDocument: buildApiPreviewPersonaDocument(ready, "commit_api_preview_1", "API profile summary."),
-      sourceManifest: { profileBuildRunId: startBody.run.id, sourceDocumentIds: [ready.sourceDocumentId] },
-      profileChangeSummary: { profileBuildRunId: startBody.run.id, changedSections: ["role_profile"] }
-    });
+    const profileBuildRunId = await saveActiveApiPersonaDocument(fixture, ready, "commit_api_preview_1", "API profile summary.");
     const response = await fixture.app.inject({
       method: "GET",
       url: `/api/workspaces/${ready.workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(ready.targetRoleId)}`
@@ -757,7 +763,7 @@ test("profile preview route returns active sanitized PersonaDocument dashboard",
     expect(response.statusCode).toBe(200);
     expect(body.selectedTargetRoleId).toBe(ready.targetRoleId);
     expect(body.targetRoles?.map((role) => role.id)).toEqual([ready.targetRoleId]);
-    expect(body.activeCommit).toMatchObject({ personaCommitId: "commit_api_preview_1", lastProfileBuildRunId: startBody.run.id });
+    expect(body.activeCommit).toMatchObject({ personaCommitId: "commit_api_preview_1", lastProfileBuildRunId: profileBuildRunId });
     expect(body.personaDocument).toMatchObject({
       roleProfile: { summary: "API profile summary." },
       relationshipMemories: [{ counterpartRoleId: ready.contextRoleId }]
@@ -770,6 +776,50 @@ test("profile preview route returns active sanitized PersonaDocument dashboard",
     expect(contextBody.emptyStateReason).toBe("target_not_found");
     expect(contextBody.personaDocument).toBeUndefined();
     expect(contextBody.targetRoles?.map((role) => role.id)).toEqual([ready.targetRoleId]);
+  });
+});
+
+test("persona chat session route starts a session for an active target profile", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    await saveActiveApiPersonaDocument(fixture, ready, "commit_api_chat_1", "Chat-ready profile summary.");
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions`,
+      payload: {
+        targetRoleId: ready.targetRoleId
+      }
+    });
+    const body = response.json() as {
+      activeCommitId: string;
+      session: { defaultCommitId?: string; id: string; targetRoleId: string };
+      targetRole: { id: string; hasActivePersonaDocument: boolean };
+    };
+
+    expect(response.statusCode).toBe(201);
+    expect(body.activeCommitId).toBe("commit_api_chat_1");
+    expect(body.session.id).toMatch(/^chat_session/);
+    expect(body.session.targetRoleId).toBe(ready.targetRoleId);
+    expect(body.session.defaultCommitId).toBe("commit_api_chat_1");
+    expect(body.targetRole).toMatchObject({ id: ready.targetRoleId, hasActivePersonaDocument: true });
+  });
+});
+
+test("persona chat session route rejects targets without active PersonaDocument", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Persona Chat Empty Workspace");
+    const targetRoleId = await createRoleViaApi(fixture, workspaceId, "Empty Chat Target", "target");
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/persona-chat/sessions`,
+      payload: {
+        targetRoleId
+      }
+    });
+    const body = response.json() as { error: { code: string } };
+
+    expect(response.statusCode).toBe(400);
+    expect(body.error.code).toBe("PERSONA_CHAT_TARGET_NOT_READY");
   });
 });
 
@@ -1725,6 +1775,43 @@ async function bindSpeakersViaApi(
   });
 
   expect(response.statusCode).toBe(201);
+}
+
+// Starts a build run and saves one active PersonaDocument through the repository transaction.
+async function saveActiveApiPersonaDocument(
+  fixture: SourceImportApiFixture,
+  ready: ReadyProfileBuildApiScope,
+  commitId: string,
+  summary: string
+): Promise<string> {
+  const startResponse = await fixture.app.inject({
+    method: "POST",
+    url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+    payload: {
+      sourceDocumentIds: [ready.sourceDocumentId],
+      targetRoleIds: [ready.targetRoleId],
+      contextRoleIds: [ready.contextRoleId],
+      otherRoleIds: [],
+      policyVersion: "policy.preview.v1",
+      promptVersion: "prompt.preview.v1"
+    }
+  });
+  const startBody = startResponse.json() as { run: { id: string } };
+  await fixture.profileBuildRepository.markProfileBuildStarted({
+    workspaceId: ready.workspaceId,
+    profileBuildRunId: startBody.run.id
+  });
+  await fixture.profileBuildRepository.savePersonaVersion({
+    workspaceId: ready.workspaceId,
+    profileBuildRunId: startBody.run.id,
+    targetRoleId: ready.targetRoleId,
+    documentVersion: "persona-document.v10",
+    personaDocument: buildApiPreviewPersonaDocument(ready, commitId, summary),
+    sourceManifest: { profileBuildRunId: startBody.run.id, sourceDocumentIds: [ready.sourceDocumentId] },
+    profileChangeSummary: { profileBuildRunId: startBody.run.id, changedSections: ["role_profile"] }
+  });
+
+  return startBody.run.id;
 }
 
 // Builds one API preview PersonaDocument fixture with raw quote-bearing optional fields.

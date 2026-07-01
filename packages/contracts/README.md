@@ -1,6 +1,6 @@
 # packages/contracts
 
-Status: Task 37 Profile Preview active PersonaDocument contracts.
+Status: Task 29 Persona Chat session start contracts and observability support.
 
 ## Code Files
 
@@ -11,7 +11,7 @@ Status: Task 37 Profile Preview active PersonaDocument contracts.
 - `src/persona-document.ts`: five-domain `PersonaDocument` schemas and types.
 - `src/version.ts`: `PersonaVersionCommit`, `PersonaHead`, and `HeadMovementAudit` schemas and types.
 - `src/profile-preview.ts`: Profile Preview target role, active commit metadata, empty-state reason, and dashboard response schemas and types.
-- `src/chat.ts`: `ProfileBlock`, Persona Chat profile read tool input/output wrappers, reply-status tool input, final reply provider input, `ReplyStatusDecision`, `PersonaChatFinalOutput`, `PersonaChatSession`, `PersonaChatMessage`, `PersonaChatToolCall`, `PersonaChatTrace`, `AgentChatTranscriptSource`, and Agent Chat transcript import request/result schemas and types.
+- `src/chat.ts`: `ProfileBlock`, Persona Chat profile read tool input/output wrappers, reply-status tool input, final reply provider input, `ReplyStatusDecision`, `PersonaChatFinalOutput`, `PersonaChatSession`, Persona Chat session start request/response schemas, `PersonaChatMessage`, `PersonaChatToolCall`, `PersonaChatTrace`, `AgentChatTranscriptSource`, and Agent Chat transcript import request/result schemas and types.
 - `src/gate-metadata.ts`: LLM-facing DTO width metadata, forbidden field list, and backend field ownership matrices.
 - `src/contracts.test.ts`: parser, width-gate, forbidden-field, ownership coverage, and deprecated-name tests.
 - `src/index.ts`: public re-export entrypoint.
@@ -31,6 +31,7 @@ Status: Task 37 Profile Preview active PersonaDocument contracts.
 - Persona Chat profile read tool schemas parse workspace role listing, role block, relationship block, topic block, and string profile-block output wrapper contracts.
 - Reply-status schemas parse policy-tool inputs and final reply provider inputs so the final model receives a locked status but cannot output `replyStatus`.
 - Persona Chat persistence schemas parse session metadata, immutable chat messages, toolcall traces, and saved chat traces.
+- Persona Chat session start schemas require a target role id, allow an optional active commit id/title, and return durable session metadata plus the selected target role preview row.
 - Agent Chat transcript import schemas keep the user-confirmed import backend-owned, require an allowed owner role, and return the generated source plus queued Profile Build state.
 - LLM-facing DTO metadata covers `CandidateObservation` and `PersonaChatFinalOutput` and records model-authored string fields, top-level fields, and forbidden backend-owned fields.
 - Backend-owned candidate read DTO metadata covers `ProfileCandidateObservationView`, `ProfileVerificationResultView`, `ProfileDomainCandidateSummary`, and `ProfileBuildCandidateDetailResponse`; provider output cannot author validation status, rejection reasons, target ids, evidence ids, or trace issue ids.

@@ -1,6 +1,6 @@
 # apps/worker
 
-Status: Task 36 Redis/BullMQ/outbox foundation with Profile Build extraction, verification, deterministic merge, PersonaVersion save, retention cleanup, trace finalization, and Agent Chat transcript import handler.
+Status: Task 29 Profile Build provider local JSONL trace observability.
 
 ## Code Files
 
@@ -10,10 +10,13 @@ Status: Task 36 Redis/BullMQ/outbox foundation with Profile Build extraction, ve
 - `src/env.ts`: repository-local `.env.local` loader for worker runtime commands.
 - `src/errors.ts`: worker runtime error classes, failure classification, and redaction helpers.
 - `src/index.ts`: public re-export entrypoint for worker runtime infrastructure.
+- `src/local-model-call-trace.ts`: optional local JSONL debug trace writer for external model calls with recursive secret-field redaction.
+- `src/local-model-call-trace.test.ts`: unit tests for disabled trace behavior, enabled JSONL output, redaction, and config validation.
 - `src/outbox-publisher.ts`: durable `queue_outbox` replay into BullMQ through the typed task client.
 - `src/outbox-repository.ts`: Postgres repository for claiming, marking, and inspecting queue outbox rows.
 - `src/profile-build-handler.ts`: `start_profile_build` worker orchestrator that marks the run started, calls extraction, verifies candidates, runs deterministic merge/version save, applies retention cleanup, and finalizes trace.
 - `src/profile-extraction-provider.ts`: external provider boundary, `.env` config loader, docs/reference-aligned base URL normalization, and OpenAI-compatible Responses API client for profile extraction.
+- `src/profile-extraction-provider.test.ts`: unit tests for Responses API request shape, successful local model-call trace output, and HTTP failure trace output.
 - `src/profile-extraction-service.ts`: profile extraction workflow service that resolves provider-surface registry metadata, calls an injected provider, parses contract output, and records trace-only extraction state.
 - `src/profile-merge-service.ts`: deterministic worker merge service that converts accepted backend-owned observations into five-domain PersonaDocument candidates, calls repository save/retention/finalize methods, and handles completed-no-delta runs.
 - `src/queue-registry.ts`: queue names, deterministic idempotency keys, BullMQ-safe job ids, and worker naming helpers.
@@ -37,6 +40,9 @@ Status: Task 36 Redis/BullMQ/outbox foundation with Profile Build extraction, ve
 - `runProfileExtraction` prepares extraction context, uses registered `profile.extract.signal.v1` prompt/schema metadata, calls an injected external provider boundary, parses `ProfileExtractionSignalSet`, and persists provider trace plus extraction step/toolcall summaries.
 - `runProfileExtraction` sends a 32768-token Responses API output budget so long processed sources can return complete structured five-domain candidate JSON instead of being truncated as `incomplete`.
 - The Responses provider defaults to a 300 second request timeout for long profile extraction calls and supports `TEXT_TIMEOUT_MS` for local override.
+- The Responses provider can append one local JSONL debug record per external call when `PERSONA_LOCAL_TRACE_ENABLED=true` and `PERSONA_LOCAL_WORKSPACE_DIR` is configured.
+- Local model-call JSONL records include the docs/reference-aligned `/responses` request body, prompt/schema/surface metadata, duration, HTTP/provider status, response body, and sanitized errors; secret-shaped fields are redacted before disk writes.
+- Local model-call JSONL files are developer observability only and do not replace Postgres `provider_traces`, `workflow_tool_calls`, verification rows, or Trace Console read models as product truth.
 - Provider request failures are classified as `retryable_provider`; provider schema rejection records a rejected extraction trace and does not write profile memory.
 - `runProfileMergeAndVersion` reads only accepted `observation_records`, never provider output, excludes rejected/other-role candidates, writes no commit for no-delta runs, and calls existing repository transactions for PersonaVersion save and retention cleanup.
 - Successful merge saves one PersonaVersionCommit/PersonaDocument/profile-block/head/audit set per changed target role; completed-no-delta runs skip commit creation.
@@ -58,4 +64,5 @@ Status: Task 36 Redis/BullMQ/outbox foundation with Profile Build extraction, ve
 
 - Current consumers: root `pnpm worker:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
 - Current consumers: root local runtime commands call `pnpm --filter @persona-memory/worker dev` and `pnpm --filter @persona-memory/worker ready -- --json`.
+- Current consumers: developers can inspect `{PERSONA_LOCAL_WORKSPACE_DIR}/.persona/traces/model-calls.jsonl` when local trace is explicitly enabled.
 - Future consumers: `apps/api` command handlers, `apps/worker` domain handlers, source import workflow, profile build workflow, profile extraction, profile merge, persona version save, chat response, and trace/read-model APIs.

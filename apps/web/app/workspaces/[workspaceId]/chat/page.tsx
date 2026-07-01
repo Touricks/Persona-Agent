@@ -1,7 +1,7 @@
 // Workspace-scoped Chat App Router page.
 import type { ReactNode } from "react";
 
-import { WorkspaceChatPage } from "../../../../src/workspaces/WorkspaceModulePages";
+import { PersonaChatPage } from "../../../../src/chat/PersonaChatPage";
 
 interface WorkspaceChatPageProps {
   params: Promise<{
@@ -13,5 +13,5 @@ interface WorkspaceChatPageProps {
 export default async function ChatPage({ params }: WorkspaceChatPageProps): Promise<ReactNode> {
   const { workspaceId } = await params;
 
-  return <WorkspaceChatPage workspaceId={workspaceId} />;
+  return <PersonaChatPage workspaceId={workspaceId} />;
 }

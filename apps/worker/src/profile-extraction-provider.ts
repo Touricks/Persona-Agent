@@ -1,5 +1,10 @@
 // External provider boundary and Responses API client for profile extraction.
 import type { JsonSchemaObject } from "@persona-memory/provider-surface";
+import {
+  appendLocalModelCallTrace,
+  loadLocalModelCallTraceConfig,
+  type LocalModelCallTraceConfig
+} from "./local-model-call-trace";
 
 const defaultProviderTimeoutMs = 300000;
 
@@ -15,7 +20,10 @@ export interface ProfileExtractionProviderRequest {
   taskPrompt: string;
   jsonSchemaId: string;
   jsonSchema: JsonSchemaObject;
+  policyVersion?: string;
+  promptTemplateId?: string;
   providerInput: Record<string, unknown>;
+  providerSurfaceId?: string;
   maxOutputTokens?: number;
 }
 
@@ -43,13 +51,15 @@ export class ProfileExtractionProviderError extends Error {
 
 export class ResponsesProfileExtractionProvider implements ProfileExtractionProvider {
   private readonly config: TextProviderConfig;
+  private readonly localTraceConfig: LocalModelCallTraceConfig;
 
   // Creates a Responses API profile extraction provider.
-  constructor(config: TextProviderConfig) {
+  constructor(config: TextProviderConfig, localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig()) {
     this.config = {
       ...config,
       baseUrl: normalizeResponsesBaseUrl(config.baseUrl)
     };
+    this.localTraceConfig = localTraceConfig;
   }
 
   // Calls the configured Responses API endpoint and returns parsed provider output.
@@ -57,29 +67,62 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
     const startedAt = Date.now();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs ?? defaultProviderTimeoutMs);
+    const requestBody = buildResponsesRequestBody(this.config.endpointId, request);
+    const endpointPath = `${this.config.baseUrl.replace(/\/$/, "")}/responses`;
+    let traceWritten = false;
     try {
-      const response = await fetch(`${this.config.baseUrl.replace(/\/$/, "")}/responses`, {
+      const response = await fetch(endpointPath, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${this.config.apiKey}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify(buildResponsesRequestBody(this.config.endpointId, request)),
+        body: JSON.stringify(requestBody),
         signal: controller.signal
       });
       const bodyText = await response.text();
-      const body = parseResponseBody(bodyText);
       const latencyMs = Date.now() - startedAt;
+      const body = parseResponseBody(bodyText);
 
       if (!response.ok) {
+        await this.writeProviderLocalTrace({
+          endpointPath,
+          httpStatus: response.status,
+          request,
+          requestBody,
+          responseBody: body,
+          startedAt,
+          status: "failed"
+        });
+        traceWritten = true;
         throw new ProfileExtractionProviderError(`Provider request failed with HTTP ${response.status}.`);
       }
       if (body.status !== "completed") {
+        await this.writeProviderLocalTrace({
+          endpointPath,
+          httpStatus: response.status,
+          request,
+          requestBody,
+          responseBody: body,
+          startedAt,
+          status: "failed"
+        });
+        traceWritten = true;
         throw new ProfileExtractionProviderError(`Provider response status was '${body.status ?? "unknown"}'.`);
       }
 
       const outputText = extractOutputText(body);
       const parsedJson = parseProviderJson(outputText);
+      await this.writeProviderLocalTrace({
+        endpointPath,
+        httpStatus: response.status,
+        request,
+        requestBody,
+        responseBody: body,
+        startedAt,
+        status: "succeeded"
+      });
+      traceWritten = true;
 
       return {
         responseId: typeof body.id === "string" ? body.id : null,
@@ -94,8 +137,60 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
         ...(isRecord(body.usage) ? { tokenUsage: body.usage } : {}),
         latencyMs
       };
+    } catch (error) {
+      if (!traceWritten) {
+        await this.writeProviderLocalTrace({
+          endpointPath,
+          error,
+          request,
+          requestBody,
+          startedAt,
+          status: "failed"
+        });
+      }
+      if (error instanceof ProfileExtractionProviderError) {
+        throw error;
+      }
+
+      throw new ProfileExtractionProviderError(error instanceof Error ? error.message : "Provider request failed.");
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  // Writes a best-effort local JSONL provider call trace when local tracing is enabled.
+  private async writeProviderLocalTrace(input: {
+    endpointPath: string;
+    error?: unknown;
+    httpStatus?: number;
+    request: ProfileExtractionProviderRequest;
+    requestBody: Record<string, unknown>;
+    responseBody?: Record<string, unknown>;
+    startedAt: number;
+    status: "succeeded" | "failed";
+  }): Promise<void> {
+    try {
+      await appendLocalModelCallTrace(this.localTraceConfig, {
+        completedAt: new Date().toISOString(),
+        durationMs: Date.now() - input.startedAt,
+        endpointPath: input.endpointPath,
+        ...(input.error instanceof Error ? { error: { name: input.error.name, message: input.error.message.slice(0, 500) } } : {}),
+        ...(input.httpStatus === undefined ? {} : { httpStatus: input.httpStatus }),
+        jsonSchemaId: input.request.jsonSchemaId,
+        modelRef: this.config.endpointId,
+        ...(input.request.policyVersion === undefined ? {} : { policyVersion: input.request.policyVersion }),
+        ...(input.request.promptTemplateId === undefined ? {} : { promptTemplateId: input.request.promptTemplateId }),
+        providerResponseId:
+          input.responseBody !== undefined && typeof input.responseBody.id === "string" ? input.responseBody.id : null,
+        ...(typeof input.responseBody?.status === "string" ? { providerStatus: input.responseBody.status } : {}),
+        ...(input.request.providerSurfaceId === undefined ? {} : { providerSurfaceId: input.request.providerSurfaceId }),
+        request: input.requestBody,
+        ...(input.responseBody === undefined ? {} : { response: input.responseBody }),
+        status: input.status,
+        traceKind: "external_model_call"
+      });
+    } catch {
+      return;
     }
   }
 }
