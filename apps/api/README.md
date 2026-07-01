@@ -1,23 +1,23 @@
 # apps/api
 
-Status: UI Migration Phase 1 Workspace Home summary.
+Status: UI Migration Phase 4 Profile Preview version and restore API.
 
 ## Code Files
 
 - `src/agent-chat-transcript-import-service.ts`: Agent Chat transcript import orchestration over `AgentChatTranscriptImportRepository`.
-- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace catalog/home summary, source import, role registry, speaker binding, profile build, trace candidate detail, and Agent Chat transcript import routes.
+- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace catalog/home summary, source import, role registry, speaker binding, profile build, profile preview read/restore, trace candidate detail, and Agent Chat transcript import routes.
 - `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, profile build routes, Agent Chat import routes, and OpenAPI export without binding a port.
 - `src/errors.ts`: typed API error classes, validation mapping, redaction, and Fastify error handler registration.
 - `src/index.ts`: public re-export entrypoint for API foundation modules.
 - `src/openapi.ts`: OpenAPI 3.1 document builder from route metadata.
 - `src/persona-chat-service.ts`: Persona Chat orchestration for target-ready session start, session list/detail reads, message list reads, user-message send command, and response-status reads over `PersonaChatTraceRepository`.
 - `src/profile-build-service.ts`: profile build orchestration over `ProfileBuildRepository`.
-- `src/profile-preview-service.ts`: Profile Preview read orchestration over `ProfilePreviewRepository`.
+- `src/profile-preview-service.ts`: Profile Preview read orchestration over `ProfilePreviewRepository` and restore-head orchestration over `ProfileBuildRepository`.
 - `src/role-binding-service.ts`: role registry, speaker binding, pending source deletion, and raw artifact discard orchestration over `RoleRepository`.
 - `src/routes/agent-chat-imports.ts`: Agent Chat transcript import route for explicit user-owned memory update starts.
 - `src/routes/persona-chat.ts`: Persona Chat session list, session creation, session detail, message list, user-message send, and response-status routes.
 - `src/routes/profile-builds.ts`: profile build start route for queued workflow skeleton runs.
-- `src/routes/profile-preview.ts`: Profile Preview route for active or requested PersonaDocument dashboard reads.
+- `src/routes/profile-preview.ts`: Profile Preview routes for active or requested PersonaDocument dashboard reads and restore-head commands.
 - `src/routes/roles.ts`: workspace role create/list/update routes plus source binding summary, source speaker list, binding confirmation, and pending source deletion routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
@@ -48,8 +48,9 @@ Status: UI Migration Phase 1 Workspace Home summary.
 - `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` transactionally confirms one decision for every source speaker using `bind_existing_target`, `create_new_target`, `bind_existing_context`, `create_new_context`, or `other`.
 - `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` deletes only pending unbound sources and rejects processed source history deletion.
 - `POST /api/workspaces/:workspaceId/profile-builds` validates source readiness, extractable canonical message availability, confirmed speaker bindings, and role class buckets before creating a queued build run and durable queue outbox row.
-- `GET /api/workspaces/:workspaceId/profile-preview` returns target roles, active commit metadata, sanitized active or historical PersonaDocument domains, role display names, and empty-state reasons for Profile Preview.
+- `GET /api/workspaces/:workspaceId/profile-preview` returns target roles, active commit metadata, sanitized active or historical PersonaDocument domains, version timeline metadata, role display names, and empty-state reasons for Profile Preview.
 - Profile Preview only lists target roles as PersonaDocument owners, treats context role requests as `target_not_found`, supports optional `targetRoleId` and `commitId`, and never exposes provider traces or raw source text fields.
+- `POST /api/workspaces/:workspaceId/profile-preview/restore-head` moves the selected target role head to an existing Persona version through `ProfileBuildRepository.restorePersonaHead`, validates route/body workspace agreement, writes a restore audit row, and does not create a new commit or PersonaDocument.
 - `POST /api/workspaces/:workspaceId/persona-chat/sessions` starts durable Persona Chat session metadata only after Profile Preview proves the target role has an active PersonaDocument.
 - Persona Chat session start rejects missing target roles with `TARGET_ROLE_NOT_FOUND` and target roles without active PersonaDocuments with `PERSONA_CHAT_TARGET_NOT_READY`.
 - `GET /api/workspaces/:workspaceId/persona-chat/sessions` lists durable workspace Persona Chat sessions.
@@ -80,7 +81,7 @@ Status: UI Migration Phase 1 Workspace Home summary.
 - Current consumers: future web route integration through OpenAPI and direct Fastify app tests.
 - Current consumers: workspace home UI uses `GET /api/workspaces/:workspaceId/home-summary` through the same-origin Next proxy.
 - Current consumers: workspace Profile Build UI uses `POST /api/workspaces/:workspaceId/profile-builds` through the same-origin Next proxy.
-- Current consumers: workspace Profile Preview UI uses `GET /api/workspaces/:workspaceId/profile-preview` through the same-origin Next proxy.
+- Current consumers: workspace Profile Preview UI uses `GET /api/workspaces/:workspaceId/profile-preview` and `POST /api/workspaces/:workspaceId/profile-preview/restore-head` through same-origin Next proxy routes.
 - Current consumers: workspace Persona Chat UI uses session list/detail/message/response-status routes through same-origin Next proxies.
 - Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, provider-backed chat reply orchestration, and merge/version result APIs.
 

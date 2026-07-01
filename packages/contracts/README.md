@@ -1,6 +1,6 @@
 # packages/contracts
 
-Status: UI Migration Phase 1 Workspace Home summary contracts.
+Status: UI Migration Phase 4 Profile Preview version and restore contracts.
 
 ## Code Files
 
@@ -10,7 +10,7 @@ Status: UI Migration Phase 1 Workspace Home summary contracts.
 - `src/queue.ts`: queue names, job names, payload schemas, task schemas, and queue task types for Redis/BullMQ runtime.
 - `src/persona-document.ts`: five-domain `PersonaDocument` schemas and types.
 - `src/version.ts`: `PersonaVersionCommit`, `PersonaHead`, and `HeadMovementAudit` schemas and types.
-- `src/profile-preview.ts`: Profile Preview target role, active commit metadata, empty-state reason, and dashboard response schemas and types.
+- `src/profile-preview.ts`: Profile Preview target role, active commit metadata, version timeline metadata, empty-state reason, and dashboard response schemas and types.
 - `src/chat.ts`: `ProfileBlock`, Persona Chat profile read tool input/output wrappers, reply-status tool input, final reply provider input, `ReplyStatusDecision`, `PersonaChatFinalOutput`, `PersonaChatSession`, session list/detail response schemas, Persona Chat session start request/response schemas, `PersonaChatMessage`, message list/send request/send response schemas, chat response status and outbox summary schemas, `PersonaChatToolCall`, `PersonaChatTrace`, `AgentChatTranscriptSource`, and Agent Chat transcript import request/result schemas and types.
 - `src/gate-metadata.ts`: LLM-facing DTO width metadata, forbidden field list, and backend field ownership matrices.
 - `src/contracts.test.ts`: parser, Workspace Home summary, width-gate, forbidden-field, ownership coverage, and deprecated-name tests.
@@ -27,7 +27,7 @@ Status: UI Migration Phase 1 Workspace Home summary contracts.
 - Provider extraction schemas parse narrow candidate signal sets and reject backend-owned fields before output can move toward verification.
 - Save Persona version schemas wrap backend-owned PersonaDocument version-save requests and completed/completed-no-delta results.
 - Restore and retention schemas keep head rollback and discard-after-merge cleanup backend-owned, with restore audits returned as durable DB records.
-- Profile Preview schemas wrap target-role selector rows, active PersonaDocument commit metadata, empty-state reasons, the sanitized five-domain PersonaDocument, and role display-name maps for directed relationship rendering.
+- Profile Preview schemas wrap target-role selector rows, active or selected PersonaDocument commit metadata, version timeline metadata, empty-state reasons, the sanitized five-domain PersonaDocument, and role display-name maps for directed relationship rendering.
 - Profile Preview empty-state reasons are `no_target_roles`, `target_not_found`, `target_has_no_active_persona_document`, and `commit_not_found`.
 - Persona Chat profile read tool schemas parse workspace role listing, role block, relationship block, topic block, and string profile-block output wrapper contracts.
 - Reply-status schemas parse policy-tool inputs and final reply provider inputs so the final model receives a locked status but cannot output `replyStatus`.

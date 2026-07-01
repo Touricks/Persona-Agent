@@ -40,12 +40,23 @@ export const profilePreviewCommitMetadataSchema = strictContractObject({
   sourceDocumentCount: z.number().int().nonnegative().optional()
 });
 
+export const profilePreviewVersionTimelineItemSchema = strictContractObject({
+  personaCommitId: idStringSchema,
+  commitNumber: z.number().int().positive(),
+  createdAt: isoDateTimeStringSchema,
+  isActive: z.boolean(),
+  isSelected: z.boolean(),
+  changedSections: z.array(z.string().min(1)).optional(),
+  sourceDocumentCount: z.number().int().nonnegative().optional()
+});
+
 export const profilePreviewResponseSchema = strictContractObject({
   workspaceId: idStringSchema,
   targetRoles: z.array(profilePreviewTargetRoleSchema),
   selectedTargetRoleId: idStringSchema.optional(),
   emptyStateReason: profilePreviewEmptyStateReasonSchema.optional(),
   activeCommit: profilePreviewCommitMetadataSchema.optional(),
+  versionTimeline: z.array(profilePreviewVersionTimelineItemSchema).optional(),
   personaDocument: personaDocumentSchema.optional(),
   roleDisplayNames: z.record(idStringSchema, z.string().min(1))
 });
@@ -53,4 +64,5 @@ export const profilePreviewResponseSchema = strictContractObject({
 export type ProfilePreviewEmptyStateReason = z.infer<typeof profilePreviewEmptyStateReasonSchema>;
 export type ProfilePreviewTargetRole = z.infer<typeof profilePreviewTargetRoleSchema>;
 export type ProfilePreviewCommitMetadata = z.infer<typeof profilePreviewCommitMetadataSchema>;
+export type ProfilePreviewVersionTimelineItem = z.infer<typeof profilePreviewVersionTimelineItemSchema>;
 export type ProfilePreviewResponse = z.infer<typeof profilePreviewResponseSchema>;

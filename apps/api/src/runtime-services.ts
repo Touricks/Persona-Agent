@@ -98,10 +98,12 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     artifactStore,
     workspaceService
   });
+  const profileBuildRepository = new ProfileBuildRepository(pool);
   const profileBuildService = new ProfileBuildService({
-    profileBuildRepository: new ProfileBuildRepository(pool)
+    profileBuildRepository
   });
   const profilePreviewService = new ProfilePreviewService({
+    profileBuildRepository,
     profilePreviewRepository: new ProfilePreviewRepository(pool)
   });
   const personaChatService = new PersonaChatService({

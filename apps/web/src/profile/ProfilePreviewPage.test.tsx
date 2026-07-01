@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { ProfilePreviewResponse } from "@persona-memory/contracts";
-import { ProfilePreviewContent } from "./ProfilePreviewPage";
+import { ProfilePreviewContent, RestorePersonaVersionDialog } from "./ProfilePreviewPage";
 
 test("profile preview content renders target selector and no-target empty state", () => {
   const html = renderProfilePreviewContent({
@@ -39,10 +39,12 @@ test("profile preview content renders active five-domain dashboard without raw s
 
   expect(html).toContain("Target role");
   expect(html).toContain("Alice Target");
-  expect(html).toContain("Commit #2");
-  expect(html).toContain("commit_active_2");
+  expect(html).toContain("Active version");
+  expect(html).toContain("Version #2");
   expect(html).toContain("Created 2026-06-30 09:30 UTC");
-  expect(html).toContain("Build profile_build_run_preview");
+  expect(html).toContain("Version timeline");
+  expect(html).toContain("Historical version");
+  expect(html).toContain("Restore version");
   expect(html).toContain("Role &amp; Identity");
   expect(html).toContain("Dialogue Style");
   expect(html).toContain("Decision Logic");
@@ -53,15 +55,38 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).toContain("Direct dialogue.");
   expect(html).toContain("Evidence-oriented decisions.");
   expect(html).toContain("Cares about concrete plans.");
+  expect(html).not.toContain("commit_active_2");
+  expect(html).not.toContain("profile_build_run_preview");
   expect(html).not.toContain("RAW_SOURCE_QUOTE");
   expect(html).not.toContain("sourceSummary");
   expect(html).not.toContain("examples");
 });
 
+test("profile preview restore dialog explains safe head movement semantics", () => {
+  const html = renderToStaticMarkup(
+    <RestorePersonaVersionDialog
+      commitNumber={1}
+      disablePortalForServerRender
+      isRestoring={false}
+      onClose={vi.fn()}
+      onConfirm={vi.fn()}
+      open
+    />
+  );
+
+  expect(html).toContain("Restore version #1?");
+  expect(html).toContain(
+    "Restore selects a historical Persona version as active. Existing versions remain. Restore does not recover discarded source files or create a new memory version."
+  );
+});
+
 test("profile preview content renders API error state", () => {
   const html = renderToStaticMarkup(
     <ProfilePreviewContent
+      onCommitSelect={vi.fn()}
+      onRestoreCommit={vi.fn(async () => true)}
       onTargetRoleChange={vi.fn()}
+      restoreState={{ status: "idle" }}
       state={{
         status: "error",
         errorCode: "API_DEPENDENCY_MISSING",
@@ -80,7 +105,10 @@ test("profile preview content renders API error state", () => {
 function renderProfilePreviewContent(preview: ProfilePreviewResponse): string {
   return renderToStaticMarkup(
     <ProfilePreviewContent
+      onCommitSelect={vi.fn()}
+      onRestoreCommit={vi.fn(async () => true)}
       onTargetRoleChange={vi.fn()}
+      restoreState={{ status: "idle" }}
       state={{ status: "ready", preview }}
       workspaceId={preview.workspaceId}
     />
@@ -104,6 +132,26 @@ function activePreviewResponse(): ProfilePreviewResponse {
       changedSections: ["role_profile", "relationship_memory"],
       sourceDocumentCount: 1
     },
+    versionTimeline: [
+      {
+        personaCommitId: "commit_active_2",
+        commitNumber: 2,
+        createdAt: "2026-06-30T09:30:00.000Z",
+        isActive: true,
+        isSelected: true,
+        changedSections: ["role_profile", "relationship_memory"],
+        sourceDocumentCount: 1
+      },
+      {
+        personaCommitId: "commit_active_1",
+        commitNumber: 1,
+        createdAt: "2026-06-29T09:30:00.000Z",
+        isActive: false,
+        isSelected: false,
+        changedSections: ["role_profile"],
+        sourceDocumentCount: 1
+      }
+    ],
     personaDocument: {
       workspaceId: "workspace_profile_test",
       targetRoleId: "role_target",

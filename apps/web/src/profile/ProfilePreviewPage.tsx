@@ -3,6 +3,7 @@
 "use client";
 
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import RestoreIcon from "@mui/icons-material/Restore";
 import {
   Alert,
   Box,
@@ -12,6 +13,11 @@ import {
   Chip,
   CircularProgress,
   Divider,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   FormControl,
   Grid,
   InputLabel,
@@ -32,15 +38,18 @@ import type {
   ProfilePattern,
   ProfilePreviewResponse,
   ProfilePreviewTargetRole,
+  ProfilePreviewVersionTimelineItem,
   RelationshipMemory,
   TopicMemory
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
 import {
   loadProfilePreview,
+  restoreProfilePreviewHead,
   type LoadProfilePreviewParams,
   type ProfilePreviewApiErrorState,
-  type ProfilePreviewViewState
+  type ProfilePreviewViewState,
+  type RestoreProfilePreviewHeadResult
 } from "./profile-preview-client";
 
 interface ProfilePreviewPageProps {
@@ -50,16 +59,27 @@ interface ProfilePreviewPageProps {
 }
 
 interface ProfilePreviewContentProps {
+  onCommitSelect(commitId: string): void;
+  onRestoreCommit(targetRoleId: string, version: ProfilePreviewVersionTimelineItem): Promise<boolean>;
   onTargetRoleChange(targetRoleId: string): void;
+  restoreState: ProfilePreviewRestoreState;
   state: ProfilePreviewViewState;
   workspaceId: string;
 }
+
+type ProfilePreviewRestoreState =
+  | { status: "idle" }
+  | { status: "restoring" }
+  | { status: "success"; commitNumber: number }
+  | { status: "error"; error: ProfilePreviewApiErrorState };
 
 // Renders the stateful Profile Preview page inside the workspace shell.
 export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCommitId }: ProfilePreviewPageProps): ReactNode {
   const [viewState, setViewState] = useState<ProfilePreviewViewState>({ status: "loading" });
   const [targetRoleId, setTargetRoleId] = useState(initialTargetRoleId);
   const [commitId, setCommitId] = useState(initialCommitId);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [restoreState, setRestoreState] = useState<ProfilePreviewRestoreState>({ status: "idle" });
 
   useEffect(() => {
     let cancelled = false;
@@ -81,12 +101,40 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
     return () => {
       cancelled = true;
     };
-  }, [commitId, targetRoleId, workspaceId]);
+  }, [commitId, refreshKey, targetRoleId, workspaceId]);
 
   // Reloads preview state for the selected target role and defaults to the active commit.
   function handleTargetRoleChange(nextTargetRoleId: string): void {
     setTargetRoleId(nextTargetRoleId);
     setCommitId(undefined);
+    setRestoreState({ status: "idle" });
+  }
+
+  // Loads a historical version without moving the active head.
+  function handleCommitSelect(nextCommitId: string): void {
+    setCommitId(nextCommitId);
+    setRestoreState({ status: "idle" });
+  }
+
+  // Restores the active head through Product API and then refreshes active preview state.
+  async function handleRestoreCommit(targetRoleIdToRestore: string, version: ProfilePreviewVersionTimelineItem): Promise<boolean> {
+    setRestoreState({ status: "restoring" });
+    const result = await restoreProfilePreviewHead(workspaceId, {
+      workspaceId,
+      targetRoleId: targetRoleIdToRestore,
+      toCommitId: version.personaCommitId,
+      requestedBy: "user"
+    });
+    if (isProfilePreviewApiErrorState(result)) {
+      setRestoreState({ status: "error", error: result });
+      return false;
+    }
+
+    setTargetRoleId(targetRoleIdToRestore);
+    setCommitId(undefined);
+    setRestoreState({ status: "success", commitNumber: version.commitNumber });
+    setRefreshKey((current) => current + 1);
+    return true;
   }
 
   return (
@@ -102,7 +150,10 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
         </Stack>
 
         <ProfilePreviewContent
+          onCommitSelect={handleCommitSelect}
+          onRestoreCommit={handleRestoreCommit}
           onTargetRoleChange={handleTargetRoleChange}
+          restoreState={restoreState}
           state={viewState}
           workspaceId={workspaceId}
         />
@@ -111,8 +162,20 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
   );
 }
 
+// Narrows Profile Preview restore results to typed API errors.
+function isProfilePreviewApiErrorState(result: RestoreProfilePreviewHeadResult): result is ProfilePreviewApiErrorState {
+  return "status" in result && result.status === "error";
+}
+
 // Renders loading, error, empty, and data-ready Profile Preview states.
-export function ProfilePreviewContent({ state, workspaceId, onTargetRoleChange }: ProfilePreviewContentProps): ReactNode {
+export function ProfilePreviewContent({
+  state,
+  workspaceId,
+  onTargetRoleChange,
+  onCommitSelect,
+  onRestoreCommit,
+  restoreState
+}: ProfilePreviewContentProps): ReactNode {
   if (state.status === "loading") {
     return (
       <Card>
@@ -132,8 +195,11 @@ export function ProfilePreviewContent({ state, workspaceId, onTargetRoleChange }
 
   return (
     <ProfilePreviewReadyContent
+      onCommitSelect={onCommitSelect}
+      onRestoreCommit={onRestoreCommit}
       onTargetRoleChange={onTargetRoleChange}
       preview={state.preview}
+      restoreState={restoreState}
       workspaceId={workspaceId}
     />
   );
@@ -155,10 +221,16 @@ function ProfilePreviewErrorState({ error }: { error: ProfilePreviewApiErrorStat
 function ProfilePreviewReadyContent({
   preview,
   workspaceId,
-  onTargetRoleChange
+  onTargetRoleChange,
+  onCommitSelect,
+  onRestoreCommit,
+  restoreState
 }: {
+  onCommitSelect(commitId: string): void;
+  onRestoreCommit(targetRoleId: string, version: ProfilePreviewVersionTimelineItem): Promise<boolean>;
   onTargetRoleChange(targetRoleId: string): void;
   preview: ProfilePreviewResponse;
+  restoreState: ProfilePreviewRestoreState;
   workspaceId: string;
 }): ReactNode {
   const selectedTargetRole = useMemo(
@@ -184,6 +256,19 @@ function ProfilePreviewReadyContent({
         targetRoles={preview.targetRoles}
       />
 
+      {restoreState.status === "error" ? (
+        <Alert severity="error">
+          <Typography component="p" sx={{ fontWeight: 800 }}>
+            {restoreState.error.errorCode}
+          </Typography>
+          <Typography component="p">{restoreState.error.message}</Typography>
+        </Alert>
+      ) : null}
+
+      {restoreState.status === "success" ? (
+        <Alert severity="success">Version #{restoreState.commitNumber} is now the active Persona version.</Alert>
+      ) : null}
+
       {preview.personaDocument === undefined || preview.activeCommit === undefined ? (
         <ProfilePreviewEmptyState
           body={emptyStateBody(preview.emptyStateReason)}
@@ -196,6 +281,13 @@ function ProfilePreviewReadyContent({
             preview={preview}
             selectedTargetRole={selectedTargetRole}
             workspaceId={workspaceId}
+          />
+          <ProfilePreviewVersionTimelineCard
+            isRestoring={restoreState.status === "restoring"}
+            onCommitSelect={onCommitSelect}
+            onRestoreCommit={onRestoreCommit}
+            selectedTargetRole={selectedTargetRole}
+            versionTimeline={preview.versionTimeline ?? []}
           />
           <ProfilePreviewDomainGrid
             personaDocument={preview.personaDocument}
@@ -309,6 +401,7 @@ function ProfilePreviewCommitCard({
   if (activeCommit === undefined) {
     return null;
   }
+  const isActiveCommit = activeCommit.personaCommitId === selectedTargetRole?.activeCommitId;
 
   return (
     <Card>
@@ -321,10 +414,10 @@ function ProfilePreviewCommitCard({
           >
             <Box>
               <Typography component="h3" variant="h2">
-                {selectedTargetRole?.displayName ?? preview.selectedTargetRoleId}
+                {selectedTargetRole?.displayName ?? "Selected target"}
               </Typography>
               <Typography sx={{ color: "text.secondary" }}>
-                Active PersonaDocument version for this target role.
+                {isActiveCommit ? "Active PersonaDocument version for this target role." : "Historical PersonaDocument version for this target role."}
               </Typography>
             </Box>
             <Button
@@ -338,14 +431,11 @@ function ProfilePreviewCommitCard({
           </Stack>
           <Divider />
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-            <Chip color="primary" label={`Commit #${activeCommit.commitNumber}`} size="small" />
-            <Chip label={activeCommit.personaCommitId} size="small" />
+            <Chip color="primary" label={`Version #${activeCommit.commitNumber}`} size="small" />
+            <Chip color={isActiveCommit ? "success" : "default"} label={isActiveCommit ? "Active version" : "Historical version"} size="small" />
             <Chip label={`Created ${formatIsoDateTime(activeCommit.createdAt)}`} size="small" />
             {activeCommit.sourceDocumentCount === undefined ? null : (
               <Chip label={`${activeCommit.sourceDocumentCount} source document(s)`} size="small" />
-            )}
-            {activeCommit.lastProfileBuildRunId === undefined ? null : (
-              <Chip label={`Build ${activeCommit.lastProfileBuildRunId}`} size="small" />
             )}
           </Stack>
           {activeCommit.changedSections === undefined || activeCommit.changedSections.length === 0 ? null : (
@@ -356,6 +446,158 @@ function ProfilePreviewCommitCard({
         </Stack>
       </CardContent>
     </Card>
+  );
+}
+
+// Renders historical and active version choices for one target role.
+function ProfilePreviewVersionTimelineCard({
+  versionTimeline,
+  selectedTargetRole,
+  onCommitSelect,
+  onRestoreCommit,
+  isRestoring
+}: {
+  isRestoring: boolean;
+  onCommitSelect(commitId: string): void;
+  onRestoreCommit(targetRoleId: string, version: ProfilePreviewVersionTimelineItem): Promise<boolean>;
+  selectedTargetRole: ProfilePreviewTargetRole | undefined;
+  versionTimeline: readonly ProfilePreviewVersionTimelineItem[];
+}): ReactNode {
+  const [pendingRestoreVersion, setPendingRestoreVersion] = useState<ProfilePreviewVersionTimelineItem>();
+  if (selectedTargetRole === undefined || versionTimeline.length === 0) {
+    return null;
+  }
+
+  // Confirms a restore request and closes the dialog only after the Product API succeeds.
+  async function handleConfirmRestore(): Promise<void> {
+    if (pendingRestoreVersion === undefined || selectedTargetRole === undefined) {
+      return;
+    }
+
+    const didRestore = await onRestoreCommit(selectedTargetRole.id, pendingRestoreVersion);
+    if (didRestore) {
+      setPendingRestoreVersion(undefined);
+    }
+  }
+
+  return (
+    <Card>
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Stack spacing={0.5}>
+            <Typography component="h3" variant="h2">
+              Version timeline
+            </Typography>
+            <Typography sx={{ color: "text.secondary" }}>
+              Active and historical Persona versions for this target. Restore moves only the active pointer.
+            </Typography>
+          </Stack>
+          <List disablePadding>
+            {versionTimeline.map((version) => (
+              <ListItem
+                disableGutters
+                key={version.personaCommitId}
+                sx={{
+                  alignItems: "flex-start",
+                  borderTop: 1,
+                  borderColor: "divider",
+                  gap: 1,
+                  py: 1.25
+                }}
+              >
+                <ListItemText
+                  primary={`Version #${version.commitNumber}`}
+                  secondary={versionTimelineSecondaryText(version)}
+                  slotProps={{
+                    primary: { sx: { fontWeight: 900 } },
+                    secondary: { sx: { overflowWrap: "anywhere" } }
+                  }}
+                />
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "stretch", sm: "center" }, flexShrink: 0 }}>
+                  <Chip color={version.isActive ? "success" : "default"} label={version.isActive ? "Active version" : "Historical version"} size="small" />
+                  {version.isSelected ? <Chip color="primary" label="Previewing" size="small" /> : null}
+                  <Button
+                    disabled={version.isSelected}
+                    onClick={() => onCommitSelect(version.personaCommitId)}
+                    size="small"
+                    variant="outlined"
+                  >
+                    Preview version
+                  </Button>
+                  <Button
+                    color="warning"
+                    disabled={version.isActive || isRestoring}
+                    onClick={() => setPendingRestoreVersion(version)}
+                    size="small"
+                    startIcon={<RestoreIcon />}
+                    variant="outlined"
+                  >
+                    Restore version
+                  </Button>
+                </Stack>
+              </ListItem>
+            ))}
+          </List>
+        </Stack>
+      </CardContent>
+      <RestorePersonaVersionDialog
+        commitNumber={pendingRestoreVersion?.commitNumber}
+        isRestoring={isRestoring}
+        onClose={() => {
+          if (!isRestoring) {
+            setPendingRestoreVersion(undefined);
+          }
+        }}
+        onConfirm={() => {
+          void handleConfirmRestore();
+        }}
+        open={pendingRestoreVersion !== undefined}
+      />
+    </Card>
+  );
+}
+
+// Renders the destructive confirmation copy for safe Persona head restore.
+export function RestorePersonaVersionDialog({
+  open,
+  commitNumber,
+  disablePortalForServerRender,
+  isRestoring,
+  onClose,
+  onConfirm
+}: {
+  commitNumber?: number | undefined;
+  disablePortalForServerRender?: boolean | undefined;
+  isRestoring: boolean;
+  onClose(): void;
+  onConfirm(): void;
+  open: boolean;
+}): ReactNode {
+  return (
+    <Dialog
+      aria-describedby="restore-persona-version-description"
+      aria-labelledby="restore-persona-version-title"
+      disablePortal={disablePortalForServerRender}
+      onClose={isRestoring ? undefined : onClose}
+      open={open}
+      role="alertdialog"
+    >
+      <DialogTitle id="restore-persona-version-title">Restore version #{commitNumber ?? "selected"}?</DialogTitle>
+      <DialogContent>
+        <DialogContentText id="restore-persona-version-description">
+          Restore selects a historical Persona version as active. Existing versions remain. Restore does not recover discarded source files or create a new
+          memory version.
+        </DialogContentText>
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={isRestoring} onClick={onClose}>
+          Cancel
+        </Button>
+        <Button color="warning" disabled={isRestoring} onClick={onConfirm} startIcon={<RestoreIcon />} variant="contained">
+          {isRestoring ? "Restoring" : "Restore version"}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -581,6 +823,19 @@ function emptyStateBody(reason: ProfilePreviewResponse["emptyStateReason"]): str
   }
 
   return "Run Profile Build after importing and binding source speakers to create an active PersonaDocument.";
+}
+
+// Formats one version timeline row without exposing commit ids or source manifests.
+function versionTimelineSecondaryText(version: ProfilePreviewVersionTimelineItem): string {
+  const parts = [`Created ${formatIsoDateTime(version.createdAt)}`];
+  if (version.sourceDocumentCount !== undefined) {
+    parts.push(`${version.sourceDocumentCount} source document${version.sourceDocumentCount === 1 ? "" : "s"}`);
+  }
+  if (version.changedSections !== undefined && version.changedSections.length > 0) {
+    parts.push(`Changed ${version.changedSections.join(", ")}`);
+  }
+
+  return parts.join(" | ");
 }
 
 // Formats an ISO datetime deterministically without locale-dependent rendering.

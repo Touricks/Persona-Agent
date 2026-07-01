@@ -696,6 +696,17 @@ function expectCanonicalDtoSchemasToParse(): void {
         changedSections: ["role_profile"],
         sourceDocumentCount: 1
       },
+      versionTimeline: [
+        {
+          personaCommitId: "commit_1",
+          commitNumber: 1,
+          createdAt: now,
+          isActive: true,
+          isSelected: true,
+          changedSections: ["role_profile"],
+          sourceDocumentCount: 1
+        }
+      ],
       personaDocument,
       roleDisplayNames: {
         role_1: "Alice",

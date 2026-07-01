@@ -105,7 +105,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const sourceImportService = new SourceImportService({ repository, workspaceService, artifactStore });
   const roleBindingService = new RoleBindingService({ roleRepository, artifactStore, workspaceService });
   const profileBuildService = new ProfileBuildService({ profileBuildRepository });
-  const profilePreviewService = new ProfilePreviewService({ profilePreviewRepository });
+  const profilePreviewService = new ProfilePreviewService({ profileBuildRepository, profilePreviewRepository });
   const personaChatService = new PersonaChatService({ personaChatTraceRepository: chatRepository, profilePreviewService });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
   const traceConsoleService = new TraceConsoleService({ traceConsoleRepository });
@@ -370,6 +370,7 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-builds");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-preview");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-preview/restore-head");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/persona-chat/sessions");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/chat-transcript-imports");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace");
@@ -855,6 +856,7 @@ test("profile preview route returns active sanitized PersonaDocument dashboard",
       roleDisplayNames?: Record<string, string>;
       selectedTargetRoleId?: string;
       targetRoles?: Array<{ id: string }>;
+      versionTimeline?: Array<{ commitNumber: number; isActive: boolean; isSelected: boolean; personaCommitId: string }>;
     };
     const serializedBody = JSON.stringify(body);
     const contextResponse = await fixture.app.inject({
@@ -867,6 +869,14 @@ test("profile preview route returns active sanitized PersonaDocument dashboard",
     expect(body.selectedTargetRoleId).toBe(ready.targetRoleId);
     expect(body.targetRoles?.map((role) => role.id)).toEqual([ready.targetRoleId]);
     expect(body.activeCommit).toMatchObject({ personaCommitId: "commit_api_preview_1", lastProfileBuildRunId: profileBuildRunId });
+    expect(body.versionTimeline).toEqual([
+      expect.objectContaining({
+        commitNumber: 1,
+        personaCommitId: "commit_api_preview_1",
+        isActive: true,
+        isSelected: true
+      })
+    ]);
     expect(body.personaDocument).toMatchObject({
       roleProfile: { summary: "API profile summary." },
       relationshipMemories: [{ counterpartRoleId: ready.contextRoleId }]
@@ -879,6 +889,53 @@ test("profile preview route returns active sanitized PersonaDocument dashboard",
     expect(contextBody.emptyStateReason).toBe("target_not_found");
     expect(contextBody.personaDocument).toBeUndefined();
     expect(contextBody.targetRoles?.map((role) => role.id)).toEqual([ready.targetRoleId]);
+  });
+});
+
+test("profile preview restore route moves active head without creating a new commit", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    await saveActiveApiPersonaDocument(fixture, ready, "commit_api_restore_1", "First profile summary.");
+    await saveActiveApiPersonaDocument(fixture, ready, "commit_api_restore_2", "Second profile summary.");
+    const beforeRestore = await countApiVersionRestoreRows(fixture.pool, ready.workspaceId, ready.targetRoleId);
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-preview/restore-head`,
+      payload: {
+        workspaceId: ready.workspaceId,
+        targetRoleId: ready.targetRoleId,
+        toCommitId: "commit_api_restore_1",
+        requestedBy: "user"
+      }
+    });
+    const body = response.json() as {
+      head?: { activeCommitId?: string };
+      headMovementAudit?: { fromCommitId?: string; reason?: string; requestedBy?: string; toCommitId?: string };
+    };
+    const afterRestore = await countApiVersionRestoreRows(fixture.pool, ready.workspaceId, ready.targetRoleId);
+    const previewResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(ready.targetRoleId)}`
+    });
+    const previewBody = previewResponse.json() as { activeCommit?: { personaCommitId?: string }; versionTimeline?: Array<{ isActive: boolean; isSelected: boolean; personaCommitId: string }> };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.head?.activeCommitId).toBe("commit_api_restore_1");
+    expect(body.headMovementAudit).toMatchObject({
+      fromCommitId: "commit_api_restore_2",
+      toCommitId: "commit_api_restore_1",
+      reason: "restore",
+      requestedBy: "user"
+    });
+    expect(afterRestore.personaVersionCommits).toBe(beforeRestore.personaVersionCommits);
+    expect(afterRestore.personaDocuments).toBe(beforeRestore.personaDocuments);
+    expect(afterRestore.personaHeadMoveAudits).toBe(beforeRestore.personaHeadMoveAudits + 1);
+    expect(afterRestore.activeCommitId).toBe("commit_api_restore_1");
+    expect(previewBody.activeCommit?.personaCommitId).toBe("commit_api_restore_1");
+    expect(previewBody.versionTimeline).toEqual([
+      expect.objectContaining({ personaCommitId: "commit_api_restore_2", isActive: false, isSelected: false }),
+      expect.objectContaining({ personaCommitId: "commit_api_restore_1", isActive: true, isSelected: true })
+    ]);
   });
 });
 
@@ -2120,6 +2177,30 @@ async function countApiLongTermMemoryRows(pool: Pool, workspaceId: string): Prom
   );
 
   return result.rows[0] ?? { personaDocuments: 0, personaVersionCommits: 0, personaHeads: 0, personaProfileBlocks: 0 };
+}
+
+// Counts version restore rows for one target role and reads its active head pointer.
+async function countApiVersionRestoreRows(pool: Pool, workspaceId: string, targetRoleId: string): Promise<{
+  activeCommitId: string | null;
+  personaDocuments: number;
+  personaHeadMoveAudits: number;
+  personaVersionCommits: number;
+}> {
+  const result = await pool.query<{
+    activeCommitId: string | null;
+    personaDocuments: number;
+    personaHeadMoveAudits: number;
+    personaVersionCommits: number;
+  }>(
+    `SELECT
+       (SELECT count(*)::int FROM persona_documents WHERE workspace_id = $1 AND target_role_id = $2) AS "personaDocuments",
+       (SELECT count(*)::int FROM persona_version_commits WHERE workspace_id = $1 AND target_role_id = $2) AS "personaVersionCommits",
+       (SELECT count(*)::int FROM persona_head_move_audits WHERE workspace_id = $1 AND target_role_id = $2) AS "personaHeadMoveAudits",
+       (SELECT active_commit_id FROM persona_heads WHERE workspace_id = $1 AND target_role_id = $2) AS "activeCommitId"`,
+    [workspaceId, targetRoleId]
+  );
+
+  return result.rows[0] ?? { activeCommitId: null, personaDocuments: 0, personaHeadMoveAudits: 0, personaVersionCommits: 0 };
 }
 
 // Counts rows that Trace Console API calls must not change.

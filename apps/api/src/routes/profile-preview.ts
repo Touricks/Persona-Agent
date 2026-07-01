@@ -1,7 +1,12 @@
 // Profile Preview routes for active five-domain PersonaDocument dashboard reads.
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { ProfilePreviewResponse } from "@persona-memory/contracts";
+import {
+  restorePersonaHeadRequestSchema,
+  type ProfilePreviewResponse,
+  type RestorePersonaHeadRequest,
+  type RestorePersonaHeadResult
+} from "@persona-memory/contracts";
 import { ApiError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
 import type { ProfilePreviewService } from "../profile-preview-service";
@@ -47,6 +52,23 @@ export function registerProfilePreviewRoutes(
           ...(query.targetRoleId === undefined ? {} : { targetRoleId: query.targetRoleId }),
           ...(query.commitId === undefined ? {} : { commitId: query.commitId })
         })
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, RestorePersonaHeadRequest, RestorePersonaHeadResult, WorkspaceParams>(
+    app,
+    {
+      method: "post",
+      url: "/api/workspaces/:workspaceId/profile-preview/restore-head",
+      operationId: "restorePersonaHeadFromPreview",
+      summary: "Restore active Persona head to an existing version",
+      tags: ["profile-preview"],
+      responseDescription: "Restored Persona head and head movement audit",
+      paramsSchema: workspaceParamsSchema,
+      bodySchema: restorePersonaHeadRequestSchema,
+      // Moves the active head to an existing commit without creating a PersonaDocument version.
+      handler: ({ params, body }) => requireProfilePreviewService(profilePreviewService).restorePersonaHead(params.workspaceId, body)
     },
     routes
   );

@@ -1,6 +1,6 @@
 # packages/db
 
-Status: UI Migration Phase 1 Workspace Home summary repository.
+Status: UI Migration Phase 4 Profile Preview version and restore repository.
 
 ## Code Files
 
@@ -22,8 +22,8 @@ Status: UI Migration Phase 1 Workspace Home summary repository.
 - `src/role-repository.test.ts`: isolated-schema repository tests for role note CRUD, target/context registry filtering, source binding summaries, five-decision binding actions, pending source deletion, and raw artifact pointer clearing.
 - `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, provider trace/step/toolcall recording, backend-owned candidate verification, deterministic merge input reads, merge/no-delta/final-trace summaries, PersonaDocument version save transactions, restore head movement, and discard-after-merge source retention cleanup.
 - `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction trace behavior, candidate verifier acceptance/rejection/dedupe rules, merge markers, changed version save, duplicate no-delta save, invalid-role rollback, restore without new commits, and retention cleanup without deleting PersonaDocuments.
-- `src/profile-preview-repository.ts`: read-only repository for Profile Preview target selector rows, active/historical commit metadata, sanitized PersonaDocument domains, and relationship counterpart display names.
-- `src/profile-preview-repository.test.ts`: isolated-schema tests for active preview reads, target-only ownership, no-document empty states, historical commit reads, and raw-source-field suppression.
+- `src/profile-preview-repository.ts`: read-only repository for Profile Preview target selector rows, active/historical commit metadata, version timeline rows, sanitized PersonaDocument domains, and relationship counterpart display names.
+- `src/profile-preview-repository.test.ts`: isolated-schema tests for active preview reads, target-only ownership, no-document empty states, active/historical version timeline reads, historical commit reads, and raw-source-field suppression.
 - `src/persona-chat-read-repository.ts`: pg-backed repository for Persona Chat profile read tools that list workspace roles and retrieve role, relationship, and topic string profile blocks with stable `blockId` metadata inside the string wrapper.
 - `src/persona-chat-read-repository.test.ts`: isolated-schema tests for string role blocks, active-head profile block lookup, explicit commit override, relationship memory lookup, topic memory search, and missing-block errors.
 - `src/persona-chat-trace-repository.ts`: pg-backed repository for Persona Chat agent/session creation, session list/detail reads, immutable message list reads, atomic user-message plus `chat-response` outbox persistence, response-status reads, complete user/persona message persistence, existing-user-message persona reply persistence, tool call trace rows, saved chat traces, and duplicate reply idempotency.
@@ -59,9 +59,9 @@ Status: UI Migration Phase 1 Workspace Home summary repository.
 - Persona version save validates target-role ownership, hashes PersonaDocument content, creates commit/document/profile block/head/audit rows in one transaction for changed documents, and completes duplicate document hashes as `completed_no_delta` without creating a new commit.
 - Restore moves `persona_heads.active_commit_id` back to an existing target-role commit and appends a `persona_head_move_audits` restore row without inserting `persona_version_commits`, `persona_documents`, or `persona_profile_blocks`.
 - Retention cleanup runs only after successful profile build completion, marks discard-after-merge sources `discarded`, clears raw storage pointers, redacts canonical message text, and preserves PersonaDocument/version history.
-- `ProfilePreviewRepository` reads target roles, active heads, commit metadata, PersonaDocuments, and relationship counterpart role names without mutating workflow or version state.
+- `ProfilePreviewRepository` reads target roles, active heads, commit metadata, active/historical version timeline rows, PersonaDocuments, and relationship counterpart role names without mutating workflow or version state.
 - Profile Preview sanitizes quote-bearing optional PersonaDocument fields such as fact `sourceSummary` and pattern `examples` before returning dashboard data.
-- Profile Preview supports explicit historical commit reads while defaulting to the active target head.
+- Profile Preview supports explicit historical commit reads while defaulting to the active target head, and flags the active and selected version independently for restore-safe UI flows.
 - Profile Preview never treats context or other roles as PersonaDocument owners; only target roles are listed as selectable owners.
 - Trace Console Profile Build detail filters PersonaVersionCommits and head movement audits by the selected `profileBuildRunId` through persisted `profile_change_summary` metadata instead of returning all history for the target role.
 - Trace Console overview normalizes durable worker run statuses such as `started`, `retryable_failed`, and `final_failed` into the public read-model statuses `running`, `failed_retryable`, and `failed_final`.

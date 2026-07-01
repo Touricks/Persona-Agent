@@ -1,6 +1,6 @@
 # apps/web
 
-Status: UI Migration Phase 3 Profile Build Explainability.
+Status: UI Migration Phase 4 Profile Preview version and restore.
 
 ## Code Files
 
@@ -16,6 +16,7 @@ Status: UI Migration Phase 3 Profile Build Explainability.
 - `app/api/workspaces/[workspaceId]/roles/[roleId]/route.ts`: same-origin Next proxy for Product API workspace role display-field updates.
 - `app/api/workspaces/[workspaceId]/profile-builds/route.ts`: same-origin Next proxy for Product API Profile Build start route.
 - `app/api/workspaces/[workspaceId]/profile-preview/route.ts`: same-origin Next proxy for Product API Profile Preview dashboard reads with target/commit query preservation.
+- `app/api/workspaces/[workspaceId]/profile-preview/restore-head/route.ts`: same-origin Next proxy for Product API Profile Preview restore-head commands.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/route.ts`: same-origin Next proxy for Product API Persona Chat session list and creation.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/route.ts`: same-origin Next proxy for Product API Persona Chat session detail reads.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/messages/route.ts`: same-origin Next proxy for Product API Persona Chat message list and user-message sends.
@@ -60,16 +61,16 @@ Status: UI Migration Phase 3 Profile Build Explainability.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
 - `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for data-backed build readiness, buildable processed source scope, target/context/other participation copy, build start, persisted run polling, seven-step timeline, five-domain progress, candidate/rejection summaries, merge/version/retention summaries, redacted provider/error state, and retention-discarded source guidance.
 - `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build readiness, empty, discarded-source, persisted explainability, completed/no-delta/failed states, route index, and API error states.
-- `src/profile/ProfilePreviewPage.tsx`: client-rendered MUI Profile Preview dashboard for target selection, active commit metadata, empty states, and five-domain PersonaDocument display.
-- `src/profile/ProfilePreviewPage.test.tsx`: server-rendered React tests for Profile Preview target selector, empty states, active five-domain dashboard, directed relationship rendering, and raw-source suppression.
+- `src/profile/ProfilePreviewPage.tsx`: client-rendered MUI Profile Preview dashboard for target selection, active/historical version metadata, version timeline preview, restore confirmation, empty states, and five-domain PersonaDocument display.
+- `src/profile/ProfilePreviewPage.test.tsx`: server-rendered React tests for Profile Preview target selector, empty states, active five-domain dashboard, version timeline restore dialog, directed relationship rendering, and raw-source/raw-id suppression.
 - `src/profile/ProfileRouteIndexPage.tsx`: compatibility page for old workspace `/profile` links with navigation to split Build and Preview routes.
 - `src/profile/profile-build-client.ts`: contract-backed Profile Build API client for source/role read models, buildable default build request construction, build start submission, and persisted trace detail loading.
 - `src/profile/profile-build-client.test.ts`: Vitest coverage for Profile Build API requests, persisted trace detail requests, default scope construction, discarded-source exclusion, and dependency error mapping.
 - `src/profile/profile-build-explainability.ts`: adapter that preserves persisted Trace Console detail and adds seven logical step views plus five-domain progress derived from durable candidate summaries when present.
 - `src/profile/profile-build-explainability.test.ts`: Vitest coverage for step expansion, candidate-backed domain progress, empty progress, and polling status selection.
 - `src/profile/profile-build-trace-proxy.test.ts`: Vitest coverage for the Next trace detail proxy, Fastify route reuse, response preservation, and missing-run error pass-through.
-- `src/profile/profile-preview-client.ts`: contract-backed Profile Preview API client and target/commit query path builder.
-- `src/profile/profile-preview-client.test.ts`: Vitest coverage for Profile Preview API path construction, response parsing, and error envelope mapping.
+- `src/profile/profile-preview-client.ts`: contract-backed Profile Preview API client, target/commit query path builder, and restore-head command helper.
+- `src/profile/profile-preview-client.test.ts`: Vitest coverage for Profile Preview API path construction, restore payloads, response parsing, and error envelope mapping.
 - `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for target/context people, role display-field editing, pending source queue, processed source history, pending source deletion, and full-source speaker binding decisions using shared role-class, source-card, processed-source, and decision-control primitives.
 - `src/roles/RoleRegistryPage.test.tsx`: server-rendered React and helper tests for target/context registry rendering, shared primitive markers, source history split, processed-source lock state, five-decision speaker binding, and legacy action removal.
 - `src/roles/role-binding-client.ts`: contract-backed Role Registry API client for source summaries, roles, role updates, source speakers, binding confirmation, and pending source deletion.
@@ -134,13 +135,15 @@ Status: UI Migration Phase 3 Profile Build Explainability.
 - Shows candidate/rejection, merge, version, head movement, and retention summaries only when they are present in the persisted Trace detail response.
 - Preserves trace `candidateDetail`, `mergeSummary`, run-scoped version/head movement rows, and retention result through the same-origin Profile Build trace proxy so later UI slices can render extracted, accepted, rejected, merged, and saved state without reading provider output as product truth.
 - Returns a structured `UPSTREAM_RESPONSE_PARSE_ERROR` from the Profile Build trace proxy when a successful upstream response no longer matches the current web contract instead of surfacing an untyped Next 500.
-- Loads Profile Preview data from `GET /api/workspaces/:workspaceId/profile-preview` through a same-origin proxy route.
-- Renders Profile Preview at `/workspaces/:workspaceId/profile/preview` with a target-role selector, no-target/no-document/commit-not-found empty states, and CTAs back to Profile Build and Roles.
-- Displays active commit metadata including commit number, commit id, createdAt, source document count, changed sections, and last profile build run id when available.
+- Loads Profile Preview data from `GET /api/workspaces/:workspaceId/profile-preview` through a same-origin proxy route and restores active heads through `POST /api/workspaces/:workspaceId/profile-preview/restore-head`.
+- Renders Profile Preview at `/workspaces/:workspaceId/profile/preview` with a target-role selector, version timeline, no-target/no-document/commit-not-found empty states, and CTAs back to Profile Build and Roles.
+- Displays safe active or historical commit metadata including version number, createdAt, source document count, changed sections, and active/historical state without rendering raw commit ids or profile build run ids.
+- Lets users preview historical versions without moving the active head, and restores a historical version only after a confirmation dialog that calls the Product API restore route.
+- After restore success, refreshes the Profile Preview read model from the Product API instead of treating browser-local state as product truth.
 - Displays the active five-domain PersonaDocument as dashboard areas: Role & Identity, Dialogue Style, Decision Logic, Relationships, and Topics.
 - Renders RelationshipMemory as directed owner target to counterpart using backend-provided role display names.
 - Does not render `sourceSummary`, pattern `examples`, provider traces, or raw source text on Profile Preview.
-- Does not allow direct PersonaDocument editing from Profile Preview.
+- Does not allow direct PersonaDocument editing from Profile Preview, and restore only moves the active head to an existing version instead of creating or mutating a PersonaDocument.
 - Does not call provider extraction, verifier, merge, version save, retention cleanup, or PersonaDocument generation from the Profile Build or Profile Preview UI.
 - Loads Persona Chat target availability from the Profile Preview read model so users can find target roles with active PersonaDocuments before starting a session.
 - Starts durable Persona Chat sessions through `POST /api/workspaces/:workspaceId/persona-chat/sessions` only when the selected target role has an active PersonaDocument.
@@ -178,11 +181,11 @@ Status: UI Migration Phase 3 Profile Build Explainability.
 - The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `GET /api/workspaces/:workspaceId/home-summary`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench, Workspace Home, and Import pages through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `PATCH /api/workspaces/:workspaceId/roles/:roleId`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings`, and `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` endpoints supply the workspace Role Registry through same-origin proxy routes.
 - The Product API `POST /api/workspaces/:workspaceId/profile-builds` endpoint supplies the workspace Profile Build start action through a same-origin proxy route.
-- The Product API `GET /api/workspaces/:workspaceId/profile-preview` endpoint supplies the workspace Profile Preview dashboard through a same-origin proxy route.
+- The Product API `GET /api/workspaces/:workspaceId/profile-preview` and `POST /api/workspaces/:workspaceId/profile-preview/restore-head` endpoints supply the workspace Profile Preview dashboard and restore command through same-origin proxy routes.
 - The Product API `POST /api/workspaces/:workspaceId/persona-chat/sessions` endpoint supplies the workspace Persona Chat session start action through a same-origin proxy route.
 - The Product API `GET /api/workspaces/:workspaceId/trace`, `GET /api/workspaces/:workspaceId/trace/chat/:sessionId`, and `GET /api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` endpoints supply Trace Console overview and Persona Chat trace detail through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` endpoint supplies persisted Profile Build trace detail through a same-origin explainability proxy route.
-- Future product UI slices will add Persona Chat transcript import, proactive behavior, version switching UX, and additional Trace Console detail surfaces on this shell.
+- Future product UI slices will add proactive behavior and additional Trace Console detail surfaces on this shell.
 
 ## Local Import Workflow
 

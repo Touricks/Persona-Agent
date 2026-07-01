@@ -6,6 +6,7 @@ import {
   type PersonaDocument,
   type ProfilePreviewCommitMetadata,
   type ProfilePreviewResponse,
+  type ProfilePreviewVersionTimelineItem,
   type ProfilePreviewTargetRole
 } from "@persona-memory/contracts";
 
@@ -51,6 +52,14 @@ interface ProfilePreviewDocumentRow {
   decisionActionProfile: unknown;
   relationshipMemories: unknown;
   topicMemories: unknown;
+}
+
+interface ProfilePreviewVersionTimelineRow {
+  personaCommitId: string;
+  commitNumber: number;
+  sourceManifest: unknown;
+  profileChangeSummary: unknown;
+  createdAt: Date;
 }
 
 interface RoleDisplayNameRow {
@@ -102,12 +111,20 @@ export class ProfilePreviewRepository {
     }
 
     const commitId = resolvePreviewCommitId(selectedTargetRole, input.commitId);
+    const versionTimeline = await listVersionTimeline(
+      this.pool,
+      input.workspaceId,
+      selectedTargetRole.id,
+      commitId,
+      selectedTargetRole.activeCommitId
+    );
     if (commitId === undefined) {
       return profilePreviewResponseSchema.parse({
         workspaceId: input.workspaceId,
         targetRoles,
         selectedTargetRoleId: selectedTargetRole.id,
         emptyStateReason: "target_has_no_active_persona_document",
+        versionTimeline,
         roleDisplayNames: await listRoleDisplayNames(this.pool, input.workspaceId, targetRoles.map((role) => role.id))
       });
     }
@@ -119,6 +136,7 @@ export class ProfilePreviewRepository {
         targetRoles,
         selectedTargetRoleId: selectedTargetRole.id,
         emptyStateReason: "commit_not_found",
+        versionTimeline,
         roleDisplayNames: await listRoleDisplayNames(this.pool, input.workspaceId, targetRoles.map((role) => role.id))
       });
     }
@@ -129,6 +147,7 @@ export class ProfilePreviewRepository {
       targetRoles,
       selectedTargetRoleId: selectedTargetRole.id,
       activeCommit: mapCommitMetadataRow(documentRow),
+      versionTimeline,
       personaDocument,
       roleDisplayNames: await listRoleDisplayNames(
         this.pool,
@@ -198,6 +217,35 @@ function resolvePreviewCommitId(targetRole: ProfilePreviewTargetRole, commitId: 
   }
 
   return targetRole.activeCommitId;
+}
+
+// Lists readable PersonaDocument versions for the selected target role.
+async function listVersionTimeline(
+  queryable: Queryable,
+  workspaceId: string,
+  targetRoleId: string,
+  selectedCommitId: string | undefined,
+  activeCommitId: string | undefined
+): Promise<ProfilePreviewVersionTimelineItem[]> {
+  const result = await queryable.query<ProfilePreviewVersionTimelineRow>(
+    `SELECT
+       pvc.id AS "personaCommitId",
+       pvc.commit_number AS "commitNumber",
+       pvc.source_manifest AS "sourceManifest",
+       pvc.profile_change_summary AS "profileChangeSummary",
+       pvc.created_at AS "createdAt"
+     FROM persona_version_commits pvc
+     JOIN persona_documents pd
+       ON pd.workspace_id = pvc.workspace_id
+      AND pd.target_role_id = pvc.target_role_id
+      AND pd.persona_commit_id = pvc.id
+     WHERE pvc.workspace_id = $1
+       AND pvc.target_role_id = $2
+     ORDER BY pvc.commit_number DESC, pvc.created_at DESC`,
+    [workspaceId, targetRoleId]
+  );
+
+  return result.rows.map((row) => mapVersionTimelineRow(row, selectedCommitId, activeCommitId));
 }
 
 // Reads one commit-pinned PersonaDocument and its version metadata.
@@ -285,6 +333,33 @@ function mapPreviewTargetRoleRow(row: ProfilePreviewTargetRoleRow): ProfilePrevi
   }
 
   return role;
+}
+
+// Maps one commit row into UI-safe version timeline metadata.
+function mapVersionTimelineRow(
+  row: ProfilePreviewVersionTimelineRow,
+  selectedCommitId: string | undefined,
+  activeCommitId: string | undefined
+): ProfilePreviewVersionTimelineItem {
+  const sourceManifest = asRecord(row.sourceManifest);
+  const profileChangeSummary = asRecord(row.profileChangeSummary);
+  const item: ProfilePreviewVersionTimelineItem = {
+    personaCommitId: row.personaCommitId,
+    commitNumber: row.commitNumber,
+    createdAt: row.createdAt.toISOString(),
+    isActive: activeCommitId === row.personaCommitId,
+    isSelected: selectedCommitId === row.personaCommitId
+  };
+  const changedSections = stringArrayField(profileChangeSummary, "changedSections");
+  if (changedSections.length > 0) {
+    item.changedSections = changedSections;
+  }
+  const sourceDocumentCount = stringArrayField(sourceManifest, "sourceDocumentIds").length;
+  if (sourceDocumentCount > 0) {
+    item.sourceDocumentCount = sourceDocumentCount;
+  }
+
+  return item;
 }
 
 // Maps a document row into the five-domain PersonaDocument contract.

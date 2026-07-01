@@ -1,7 +1,10 @@
 // Browser-side Profile Preview API client for active PersonaDocument dashboards.
 import {
   profilePreviewResponseSchema,
-  type ProfilePreviewResponse
+  restorePersonaHeadResultSchema,
+  type ProfilePreviewResponse,
+  type RestorePersonaHeadRequest,
+  type RestorePersonaHeadResult
 } from "@persona-memory/contracts";
 import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
 
@@ -17,6 +20,7 @@ export type ProfilePreviewViewState =
   | { status: "loading" }
   | { status: "ready"; preview: ProfilePreviewResponse }
   | ProfilePreviewApiErrorState;
+export type RestoreProfilePreviewHeadResult = RestorePersonaHeadResult | ProfilePreviewApiErrorState;
 
 export interface ProfilePreviewApiClientOptions {
   apiBaseUrl?: string;
@@ -63,7 +67,7 @@ export async function loadProfilePreview(
     };
   }
 
-  const result = await requestJson("GET", buildProfilePreviewPath(normalizedWorkspaceId, params), options);
+  const result = await requestJson("GET", buildProfilePreviewPath(normalizedWorkspaceId, params), undefined, options);
   if (!result.ok) {
     return result.error;
   }
@@ -73,6 +77,33 @@ export async function loadProfilePreview(
       status: "ready",
       preview: profilePreviewResponseSchema.parse(result.body)
     };
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Restores the active Persona head to an existing version through the Product API.
+export async function restoreProfilePreviewHead(
+  workspaceId: string,
+  request: RestorePersonaHeadRequest,
+  options: ProfilePreviewApiClientOptions = {}
+): Promise<RestoreProfilePreviewHeadResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  if (normalizedWorkspaceId.length === 0) {
+    return {
+      status: "error",
+      errorCode: "CLIENT_VALIDATION_ERROR",
+      message: "Select a workspace before restoring a Persona version."
+    };
+  }
+
+  const result = await requestJson("POST", buildRestorePersonaHeadPath(normalizedWorkspaceId), request, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return restorePersonaHeadResultSchema.parse(result.body);
   } catch (error) {
     return responseParseError(error);
   }
@@ -94,10 +125,16 @@ export function buildProfilePreviewPath(workspaceId: string, params: LoadProfile
   return query.length === 0 ? path : `${path}?${query}`;
 }
 
+// Builds the same-origin Persona head restore path.
+export function buildRestorePersonaHeadPath(workspaceId: string): string {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/profile-preview/restore-head`;
+}
+
 // Sends one JSON request to the configured API surface.
 async function requestJson(
-  method: "GET",
+  method: "GET" | "POST",
   path: string,
+  requestBody: unknown | undefined,
   options: ProfilePreviewApiClientOptions
 ): Promise<JsonRequestResult> {
   const fetcher = options.fetcher ?? fetch;
@@ -108,7 +145,8 @@ async function requestJson(
       method,
       headers: {
         "content-type": "application/json"
-      }
+      },
+      ...(requestBody === undefined ? {} : { body: JSON.stringify(requestBody) })
     });
     const body = await readResponseJson(response);
     if (!response.ok) {

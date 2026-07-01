@@ -1,7 +1,7 @@
 // Profile Preview client tests for Product API request wiring and response parsing.
 import { expect, test, vi } from "vitest";
 import type { ProfilePreviewResponse } from "@persona-memory/contracts";
-import { buildProfilePreviewPath, loadProfilePreview } from "./profile-preview-client";
+import { buildProfilePreviewPath, buildRestorePersonaHeadPath, loadProfilePreview, restoreProfilePreviewHead } from "./profile-preview-client";
 
 test("builds profile preview path with optional selector query", () => {
   expect(buildProfilePreviewPath("workspace profile", { targetRoleId: "role_target", commitId: "commit_1" })).toBe(
@@ -27,6 +27,54 @@ test("loads profile preview dashboard response", async () => {
       selectedTargetRoleId: "role_target",
       activeCommit: { personaCommitId: "commit_active_1" }
     }
+  });
+});
+
+test("restores active Persona head through the Product API", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse({
+      head: {
+        workspaceId: "workspace_profile_test",
+        targetRoleId: "role_target",
+        activeCommitId: "commit_1",
+        updatedAt: "2026-06-30T10:00:00.000Z"
+      },
+      headMovementAudit: {
+        id: "head_audit_1",
+        workspaceId: "workspace_profile_test",
+        targetRoleId: "role_target",
+        fromCommitId: "commit_2",
+        toCommitId: "commit_1",
+        reason: "restore",
+        requestedBy: "user",
+        createdAt: "2026-06-30T10:00:01.000Z"
+      }
+    })
+  );
+  const result = await restoreProfilePreviewHead(
+    "workspace_profile_test",
+    {
+      workspaceId: "workspace_profile_test",
+      targetRoleId: "role_target",
+      toCommitId: "commit_1",
+      requestedBy: "user"
+    },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+  const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+
+  expect(buildRestorePersonaHeadPath("workspace profile")).toBe("/api/workspaces/workspace%20profile/profile-preview/restore-head");
+  expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_profile_test/profile-preview/restore-head");
+  expect(requestInit.method).toBe("POST");
+  expect(JSON.parse(String(requestInit.body))).toEqual({
+    workspaceId: "workspace_profile_test",
+    targetRoleId: "role_target",
+    toCommitId: "commit_1",
+    requestedBy: "user"
+  });
+  expect(result).toMatchObject({
+    head: { activeCommitId: "commit_1" },
+    headMovementAudit: { reason: "restore", requestedBy: "user" }
   });
 });
 
@@ -83,6 +131,17 @@ function profilePreviewResponse(): ProfilePreviewResponse {
       changedSections: ["role_profile"],
       sourceDocumentCount: 1
     },
+    versionTimeline: [
+      {
+        personaCommitId: "commit_active_1",
+        commitNumber: 1,
+        createdAt: "2026-06-30T09:30:00.000Z",
+        isActive: true,
+        isSelected: true,
+        changedSections: ["role_profile"],
+        sourceDocumentCount: 1
+      }
+    ],
     personaDocument: {
       workspaceId: "workspace_profile_test",
       targetRoleId: "role_target",

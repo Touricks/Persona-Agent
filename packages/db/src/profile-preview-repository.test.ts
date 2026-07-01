@@ -80,6 +80,16 @@ async function expectActivePreviewReturnsSanitizedFiveDomainDocument(): Promise<
     changedSections: ["role_profile"],
     sourceDocumentCount: 1
   });
+  expect(preview.versionTimeline).toEqual([
+    expect.objectContaining({
+      personaCommitId: "commit_preview_active_1",
+      commitNumber: 1,
+      isActive: true,
+      isSelected: true,
+      changedSections: ["role_profile"],
+      sourceDocumentCount: 1
+    })
+  ]);
   expect(preview.personaDocument).toMatchObject({
     workspaceId: scope.workspaceId,
     targetRoleId: scope.targetRoleId,
@@ -151,8 +161,16 @@ async function expectHistoricalCommitPreviewIsStable(): Promise<void> {
 
   expect(activePreview.activeCommit?.personaCommitId).toBe("commit_preview_history_2");
   expect(activePreview.personaDocument?.roleProfile.summary).toBe("Current profile summary.");
+  expect(activePreview.versionTimeline?.map((item) => ({ commitNumber: item.commitNumber, isActive: item.isActive, isSelected: item.isSelected }))).toEqual([
+    { commitNumber: 2, isActive: true, isSelected: true },
+    { commitNumber: 1, isActive: false, isSelected: false }
+  ]);
   expect(historicalPreview.activeCommit?.personaCommitId).toBe("commit_preview_history_1");
   expect(historicalPreview.personaDocument?.roleProfile.summary).toBe("Historical profile summary.");
+  expect(historicalPreview.versionTimeline?.map((item) => ({ commitNumber: item.commitNumber, isActive: item.isActive, isSelected: item.isSelected }))).toEqual([
+    { commitNumber: 2, isActive: true, isSelected: false },
+    { commitNumber: 1, isActive: false, isSelected: true }
+  ]);
 }
 
 // Creates a ready build scope and saves one PersonaDocument version for preview reads.
