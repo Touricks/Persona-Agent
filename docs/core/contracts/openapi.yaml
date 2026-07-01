@@ -1,0 +1,86 @@
+openapi: 3.1.0
+info:
+  title: PersonaMemory Product API
+  version: "2026-07-01"
+  description: Human-readable route skeleton. The runtime source of truth is GET /openapi.json from apps/api.
+paths:
+  /api/system/health:
+    get:
+      summary: System health
+  /api/system/ready:
+    get:
+      summary: Runtime readiness
+  /api/workspaces:
+    get:
+      summary: List workspaces
+    post:
+      summary: Create workspace
+  /api/workspaces/bulk-delete:
+    post:
+      summary: Bulk delete workspaces
+  /api/workspaces/{workspaceId}:
+    get:
+      summary: Get workspace
+    patch:
+      summary: Update workspace
+    delete:
+      summary: Delete workspace
+  /api/workspaces/{workspaceId}/sources:
+    get:
+      summary: List workspace source summaries
+    post:
+      summary: Import conversation source
+  /api/workspaces/{workspaceId}/sources/{sourceDocumentId}:
+    delete:
+      summary: Delete pending source
+  /api/workspaces/{workspaceId}/sources/{sourceDocumentId}/speakers:
+    get:
+      summary: List source speakers
+  /api/workspaces/{workspaceId}/sources/{sourceDocumentId}/speaker-bindings:
+    post:
+      summary: Confirm source speaker bindings
+  /api/workspaces/{workspaceId}/roles:
+    get:
+      summary: List workspace roles
+    post:
+      summary: Create workspace role
+  /api/workspaces/{workspaceId}/roles/{roleId}:
+    patch:
+      summary: Update workspace role
+  /api/workspaces/{workspaceId}/profile-builds:
+    post:
+      summary: Start profile build
+  /api/workspaces/{workspaceId}/profile-preview:
+    get:
+      summary: Read active or historical PersonaDocument preview
+  /api/workspaces/{workspaceId}/persona-chat/sessions:
+    get:
+      summary: List Persona Chat sessions
+    post:
+      summary: Start Persona Chat session
+  /api/workspaces/{workspaceId}/persona-chat/sessions/{sessionId}:
+    get:
+      summary: Read Persona Chat session detail
+  /api/workspaces/{workspaceId}/persona-chat/sessions/{sessionId}/messages:
+    get:
+      summary: List Persona Chat messages
+    post:
+      summary: Send user message
+  /api/workspaces/{workspaceId}/persona-chat/sessions/{sessionId}/messages/{userMessageId}/response-status:
+    get:
+      summary: Read durable response status
+  /api/workspaces/{workspaceId}/chat-transcript-imports:
+    post:
+      summary: Explicitly import completed chat transcript
+  /api/workspaces/{workspaceId}/trace:
+    get:
+      summary: Trace overview
+  /api/workspaces/{workspaceId}/trace/profile-build/{profileBuildRunId}:
+    get:
+      summary: Profile Build trace detail
+  /api/workspaces/{workspaceId}/trace/chat/{sessionId}:
+    get:
+      summary: Persona Chat session trace detail
+  /api/workspaces/{workspaceId}/trace/chat/{sessionId}/{userMessageId}:
+    get:
+      summary: Persona Chat message trace detail
