@@ -1,6 +1,6 @@
 # apps/web
 
-Status: Task 26 Next.js/MUI App Router hydration infrastructure.
+Status: Task 27 workspace Profile Build start surface.
 
 ## Code Files
 
@@ -13,6 +13,7 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - `app/api/workspaces/[workspaceId]/route.ts`: same-origin Next proxy for Product API workspace read, rename, and delete routes.
 - `app/api/workspaces/[workspaceId]/roles/route.ts`: same-origin Next proxy for Product API workspace role reads and creation.
 - `app/api/workspaces/[workspaceId]/roles/[roleId]/route.ts`: same-origin Next proxy for Product API workspace role display-field updates.
+- `app/api/workspaces/[workspaceId]/profile-builds/route.ts`: same-origin Next proxy for Product API Profile Build start route.
 - `app/api/workspaces/[workspaceId]/sources/route.ts`: same-origin Next proxy for Product API source binding summary reads and source imports.
 - `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/route.ts`: same-origin Next proxy for Product API pending source deletion.
 - `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/speaker-bindings/route.ts`: same-origin Next proxy for Product API source speaker binding confirmation.
@@ -24,7 +25,7 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - `app/workspaces/[workspaceId]/page.tsx`: workspace detail route with Workspace Control module cards.
 - `app/workspaces/[workspaceId]/import/page.tsx`: workspace-scoped Import route for Feishu text and canonical JSONL source import.
 - `app/workspaces/[workspaceId]/roles/page.tsx`: workspace-scoped data-backed Role Registry and source speaker binding route.
-- `app/workspaces/[workspaceId]/profile/page.tsx`: workspace-scoped read-only profile review shell route.
+- `app/workspaces/[workspaceId]/profile/page.tsx`: workspace-scoped Profile Build start route.
 - `app/workspaces/[workspaceId]/chat/page.tsx`: workspace-scoped read-only Persona Chat shell route.
 - `app/workspaces/[workspaceId]/trace/page.tsx`: workspace-scoped Trace Console page backed by Product API read models.
 - `app/globals.css`: global document and base link styles.
@@ -34,6 +35,10 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
+- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for processed source scope, target/context role scope, build start, and queued response states.
+- `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build ready, empty, queued, and API error states.
+- `src/profile/profile-build-client.ts`: contract-backed Profile Build API client for source/role read models, default build request construction, and build start submission.
+- `src/profile/profile-build-client.test.ts`: Vitest coverage for Profile Build API requests, default scope construction, and dependency error mapping.
 - `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for target/context people, role display-field editing, pending and processed source lists, pending source deletion, and full-source speaker binding decisions.
 - `src/roles/RoleRegistryPage.test.tsx`: server-rendered React and helper tests for target/context registry rendering, source history split, five-decision speaker binding, and legacy action removal.
 - `src/roles/role-binding-client.ts`: contract-backed Role Registry API client for source summaries, roles, role updates, source speakers, binding confirmation, and pending source deletion.
@@ -46,7 +51,7 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - `src/trace/trace-console-client.ts`: server-side fetch client for `GET /api/workspaces/:workspaceId/trace`.
 - `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, single delete, and multi-select bulk delete states.
 - `src/workspaces/WorkspaceControlPage.tsx`: client-rendered workspace detail shell that loads one workspace by route param and renders workspace-scoped module cards.
-- `src/workspaces/WorkspaceModulePages.tsx`: workspace-scoped placeholder pages for Profile and Chat.
+- `src/workspaces/WorkspaceModulePages.tsx`: workspace-scoped display-only page for Chat.
 - `src/workspaces/WorkspaceRequiredPage.tsx`: root-level blocker page for module routes without workspace context.
 - `src/workspaces/workspace-client.ts`: browser-side Workspace API client for list, create, get, rename, delete, and catalog state helpers.
 - `src/workspaces/workspace-client.test.ts`: Vitest coverage for workspace API client requests and catalog deletion state.
@@ -77,7 +82,10 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - Requires every active source speaker to have exactly one valid draft decision before enabling one source-level `Commit bindings` action.
 - Supports the five public binding decisions: existing target, new target, existing context, new context, and other.
 - Keeps `other` out of the Role Registry; it creates no role and is only submitted as a discard decision for the selected source speaker.
-- Keeps profile/chat surfaces display-only until API-backed read models and runtime workflows are implemented in later slices.
+- Starts Profile Build from processed source history and target/context workspace roles through `POST /api/workspaces/:workspaceId/profile-builds`.
+- Uses fixed P0 policy and prompt versions for the Profile Build start request so Profile Build does not introduce new free-text product inputs.
+- Shows queued Profile Build run, step, and outbox metadata returned by the Product API without implementing provider extraction or PersonaDocument generation.
+- Keeps Chat display-only until API-backed read models and runtime workflows are implemented in later slices.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
 - Avoids `/test` routes and keeps Trace Console read-only.
@@ -99,8 +107,9 @@ Status: Task 26 Next.js/MUI App Router hydration infrastructure.
 - Root `pnpm test` includes the import client and render tests.
 - The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `PATCH /api/workspaces/:workspaceId/roles/:roleId`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings`, and `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` endpoints supply the workspace Role Registry through same-origin proxy routes.
+- The Product API `POST /api/workspaces/:workspaceId/profile-builds` endpoint supplies the workspace Profile Build start action through a same-origin proxy route.
 - The Product API `GET /api/workspaces/:workspaceId/trace` endpoint supplies the workspace Trace Console page.
-- Future product UI slices will add source import, role binding, profile build, Persona Chat runtime, and deeper Trace Console detail pages on this shell.
+- Future product UI slices will add provider-backed profile extraction, PersonaDocument version review, Persona Chat runtime, and deeper Trace Console detail pages on this shell.
 
 ## Local Import Workflow
 
@@ -119,3 +128,4 @@ Manual equivalent:
 4. Start web with `npx -y pnpm@9.15.4 dev:web`.
 5. Open `http://127.0.0.1:3000`, create or enter a workspace, open Import from the workspace sidebar, upload or paste a Feishu text transcript, and submit. Import uses the selected workspace id from `/workspaces/[workspaceId]/import`.
 6. Click `Go to Roles` from the import result, verify the imported source appears under Pending sources, assign one valid decision for each source speaker, commit bindings, and confirm the source moves to Processed sources / Source history.
+7. Open Profile, confirm the processed source and target people are listed, start Profile Build, and verify a queued run appears.

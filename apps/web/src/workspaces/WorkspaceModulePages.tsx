@@ -22,44 +22,6 @@ interface WorkspaceModulePageProps {
   workspaceId: string;
 }
 
-// Renders read-only PersonaDocument domain shell state inside a workspace.
-export function WorkspaceProfilePage({ workspaceId }: WorkspaceModulePageProps): ReactNode {
-  const readModel = getWorkspaceShellReadModel({ workspaceId });
-
-  return (
-    <AppShell activeRoute="profile" workspaceId={workspaceId}>
-      <Stack spacing={3}>
-        <Stack spacing={0.75}>
-          <Typography component="h2" variant="h1">
-            Profile Review
-          </Typography>
-          <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            PersonaDocument domains are read surfaces backed by active target versions.
-          </Typography>
-        </Stack>
-
-        <Grid container spacing={2}>
-          {readModel.profileDomains.map((domain) => (
-            <Grid key={domain.domain} size={{ xs: 12, sm: 6, lg: 4 }}>
-              <Card sx={{ height: "100%" }}>
-                <CardContent>
-                  <Stack spacing={1.4}>
-                    <Typography component="h3" variant="h3">
-                      {domain.domain}
-                    </Typography>
-                    <Typography sx={{ color: "text.secondary" }}>{domain.state}</Typography>
-                    <Chip label={`${domain.sectionCount} sections`} size="small" sx={{ alignSelf: "flex-start" }} />
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
-      </Stack>
-    </AppShell>
-  );
-}
-
 // Renders read-only Persona Chat shell state inside a workspace.
 export function WorkspaceChatPage({ workspaceId }: WorkspaceModulePageProps): ReactNode {
   const { chatState } = getWorkspaceShellReadModel({ workspaceId });

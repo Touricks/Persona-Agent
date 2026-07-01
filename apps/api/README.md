@@ -1,6 +1,6 @@
 # apps/api
 
-Status: Task 19 Fastify Product API with workspace, source import, role registry, speaker binding, profile build, Agent Chat transcript import, and Trace Console read routes.
+Status: Task 27 Fastify Product API runtime profile-build and trace dependency wiring.
 
 ## Code Files
 
@@ -18,7 +18,7 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
 - `src/routes/workspaces.ts`: workspace catalog, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing.
-- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed workspace/source/role repositories, injecting runtime services, and selecting the configured `ArtifactStore`.
+- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed workspace/source/role/profile-build/trace repositories, injecting runtime services, and selecting the configured `ArtifactStore`.
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
 - `src/trace-console-service.ts`: Trace Console read orchestration over `TraceConsoleRepository` with typed API error mapping.
@@ -34,7 +34,7 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - `POST /api/workspaces` creates durable workspace rows through `WorkspaceService`.
 - `POST /api/workspaces/bulk-delete` deletes selected workspaces all-or-nothing through `WorkspaceService` and the repository cascade root.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
-- `src/server.ts` now injects real `SourceImportService` and `RoleBindingService` instances for normal dev/runtime API startup instead of leaving workspace and role routes dependency-empty.
+- `src/server.ts` now injects real `SourceImportService`, `RoleBindingService`, `ProfileBuildService`, and `TraceConsoleService` instances for normal dev/runtime API startup instead of leaving workspace, role, profile-build, and trace routes dependency-empty.
 - Runtime source import uses `DATABASE_URL` or the local Docker Postgres default, and stores source artifacts through `S3ArtifactStore` when S3/MinIO settings are present or `LocalArtifactStore` when `PERSONA_LOCAL_WORKSPACE_DIR` is configured.
 - Parser failures return `SOURCE_IMPORT_PARSE_ERROR` without writing source document rows.
 - `POST /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/roles`, and `PATCH /api/workspaces/:workspaceId/roles/:roleId` manage the target/context Role Registry with user-owned `displayName` and `note`; `other` is excluded from registry responses.
@@ -61,7 +61,8 @@ Status: Task 19 Fastify Product API with workspace, source import, role registry
 - Current consumers: root `pnpm api:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
 - Current consumers: root local runtime commands start the API through `pnpm --filter @persona-memory/api dev` and verify `GET /api/system/health`.
 - Current consumers: future web route integration through OpenAPI and direct Fastify app tests.
-- Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, and profile build orchestration.
+- Current consumers: workspace Profile Build UI uses `POST /api/workspaces/:workspaceId/profile-builds` through the same-origin Next proxy.
+- Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, and provider-backed profile build orchestration.
 
 ## Local Import Smoke Test
 

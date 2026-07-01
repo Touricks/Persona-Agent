@@ -2,12 +2,13 @@
 
 export { AppShell } from "./shell/AppShell";
 export { getActiveShellRoute, getWorkspaceShellReadModel } from "./shell/read-model";
+export { ProfileBuildPage } from "./profile/ProfileBuildPage";
 export { RoleRegistryPage } from "./roles/RoleRegistryPage";
 export { TraceConsoleWorkspaceView } from "./trace/TraceConsoleWorkspaceView";
 export { getTraceConsoleOverview } from "./trace/trace-console-client";
 export { WorkbenchLandingPage } from "./workspaces/WorkbenchLandingPage";
 export { WorkspaceControlPage } from "./workspaces/WorkspaceControlPage";
-export { WorkspaceChatPage, WorkspaceProfilePage } from "./workspaces/WorkspaceModulePages";
+export { WorkspaceChatPage } from "./workspaces/WorkspaceModulePages";
 export { WorkspaceRequiredPage } from "./workspaces/WorkspaceRequiredPage";
 export type {
   ChatShellState,

@@ -56,6 +56,10 @@ interface RuntimeSourceImportApiFixture {
   testSchema: string;
 }
 
+interface ApiInjectFixture {
+  app: RuntimeApiApp["app"];
+}
+
 // Creates and closes an API app around an injection assertion.
 async function withApiApp(
   assertion: (app: Awaited<ReturnType<typeof createApiApp>>) => Promise<void>,
@@ -231,7 +235,7 @@ test("system readiness route returns foundation readiness checks", async () => {
   });
 });
 
-test("runtime server bootstrap injects workspace source import and role binding readiness", async () => {
+test("runtime server bootstrap injects workspace source import role binding and profile build readiness", async () => {
   await withRuntimeSourceImportApi(async (fixture) => {
     const response = await fixture.app.inject({ method: "GET", url: "/api/system/ready" });
     const body = response.json() as { checks: Array<{ name: string; source: string; status: string }> };
@@ -264,6 +268,26 @@ test("runtime server bootstrap injects workspace source import and role binding 
     });
     expect(body.checks).toContainEqual({
       name: "postgres-role-repository",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "profile-build-service",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "postgres-profile-build-repository",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "trace-console-service",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "postgres-trace-console-repository",
       source: "runtime-dependency",
       status: "ready"
     });
@@ -592,6 +616,36 @@ test("runtime role routes use real RoleBindingService dependencies", async () =>
     expect(rolesResponse.json()).toEqual({ roles: [] });
     expect(sourcesResponse.statusCode).toBe(200);
     expect(sourcesResponse.json()).toEqual({ sources: [] });
+  });
+});
+
+test("runtime profile build route uses real ProfileBuildService dependencies", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: {
+        sourceDocumentIds: [ready.sourceDocumentId],
+        targetRoleIds: [ready.targetRoleId],
+        contextRoleIds: [ready.contextRoleId],
+        otherRoleIds: [],
+        policyVersion: "policy.runtime.v1",
+        promptVersion: "prompt.runtime.v1"
+      }
+    });
+    const body = response.json() as { run?: { id: string; status: string }; error?: { code: string } };
+    const traceResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/trace`
+    });
+    const traceBody = traceResponse.json() as { profileBuilds?: Array<{ profileBuildRunId: string }> };
+
+    expect(response.statusCode).toBe(201);
+    expect(body).not.toMatchObject({ error: { code: "API_DEPENDENCY_MISSING" } });
+    expect(body.run).toMatchObject({ status: "queued" });
+    expect(traceResponse.statusCode).toBe(200);
+    expect(traceBody.profileBuilds?.map((run) => run.profileBuildRunId)).toContain(body.run?.id);
   });
 });
 
@@ -1194,7 +1248,7 @@ async function countSourceDocumentsForWorkspaces(pool: Pool, workspaceIds: reado
 }
 
 // Creates a workspace through the public API and returns its id.
-async function createWorkspaceViaApi(fixture: SourceImportApiFixture, displayName: string): Promise<string> {
+async function createWorkspaceViaApi(fixture: ApiInjectFixture, displayName: string): Promise<string> {
   const response = await fixture.app.inject({
     method: "POST",
     url: "/api/workspaces",
@@ -1207,7 +1261,7 @@ async function createWorkspaceViaApi(fixture: SourceImportApiFixture, displayNam
 }
 
 // Imports a compact canonical JSONL source and returns the source document id.
-async function importCanonicalSourceViaApi(fixture: SourceImportApiFixture, workspaceId: string): Promise<string> {
+async function importCanonicalSourceViaApi(fixture: ApiInjectFixture, workspaceId: string): Promise<string> {
   const response = await fixture.app.inject({
     method: "POST",
     url: `/api/workspaces/${workspaceId}/sources`,
@@ -1265,7 +1319,7 @@ interface TraceConsoleApiScope {
 }
 
 // Prepares a source, classified roles, and confirmed bindings through public API routes.
-async function prepareProfileBuildScopeViaApi(fixture: SourceImportApiFixture): Promise<ReadyProfileBuildApiScope> {
+async function prepareProfileBuildScopeViaApi(fixture: ApiInjectFixture): Promise<ReadyProfileBuildApiScope> {
   const workspaceId = await createWorkspaceViaApi(fixture, "Profile Build API Workspace");
   const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
   const speakersResponse = await fixture.app.inject({
@@ -1399,7 +1453,7 @@ async function prepareTraceConsoleApiScope(fixture: SourceImportApiFixture): Pro
 
 // Creates a workspace role through the public API and returns its id.
 async function createRoleViaApi(
-  fixture: SourceImportApiFixture,
+  fixture: ApiInjectFixture,
   workspaceId: string,
   displayName: string,
   profileClass: "target" | "context"
@@ -1420,7 +1474,7 @@ async function createRoleViaApi(
 
 // Binds every source speaker decision through the public API.
 async function bindSpeakersViaApi(
-  fixture: SourceImportApiFixture,
+  fixture: ApiInjectFixture,
   workspaceId: string,
   sourceDocumentId: string,
   decisions: SpeakerBindingDecisionRequest[]

@@ -2,7 +2,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
-import { RoleRepository, SourceImportRepository, WorkspaceRepository } from "@persona-memory/db";
+import {
+  ProfileBuildRepository,
+  RoleRepository,
+  SourceImportRepository,
+  TraceConsoleRepository,
+  WorkspaceRepository
+} from "@persona-memory/db";
 import {
   loadLocalArtifactStoreConfig,
   loadS3ArtifactStoreConfig,
@@ -11,8 +17,10 @@ import {
   type ArtifactStore
 } from "@persona-memory/object-store";
 import type { SystemReadinessCheck } from "./routes/system";
+import { ProfileBuildService } from "./profile-build-service";
 import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
+import { TraceConsoleService } from "./trace-console-service";
 import { WorkspaceService } from "./workspace-service";
 
 type Env = Record<string, string | undefined>;
@@ -27,8 +35,10 @@ export interface CreateApiRuntimeServicesOptions {
 }
 
 export interface ApiRuntimeServices {
+  profileBuildService: ProfileBuildService;
   roleBindingService: RoleBindingService;
   sourceImportService: SourceImportService;
+  traceConsoleService: TraceConsoleService;
   workspaceService: WorkspaceService;
   readinessChecks: readonly SystemReadinessCheck[];
   close(): Promise<void>;
@@ -79,10 +89,18 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     artifactStore,
     workspaceService
   });
+  const profileBuildService = new ProfileBuildService({
+    profileBuildRepository: new ProfileBuildRepository(pool)
+  });
+  const traceConsoleService = new TraceConsoleService({
+    traceConsoleRepository: new TraceConsoleRepository(pool)
+  });
 
   return {
+    profileBuildService,
     roleBindingService,
     sourceImportService,
+    traceConsoleService,
     workspaceService,
     readinessChecks: [
       {
@@ -97,6 +115,16 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "postgres-role-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "postgres-profile-build-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "postgres-trace-console-repository",
         status: "ready",
         source: "runtime-dependency"
       },
@@ -117,6 +145,16 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "role-binding-service",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "profile-build-service",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "trace-console-service",
         status: "ready",
         source: "runtime-dependency"
       }
