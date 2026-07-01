@@ -18,7 +18,7 @@ import {
   TraceConsoleRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
-import { maxBulkDeleteWorkspaceCount, type SpeakerBindingDecisionRequest } from "@persona-memory/contracts";
+import { maxBulkDeleteWorkspaceCount, type SpeakerBindingDecisionRequest, type WorkspaceHomeSummaryResponse } from "@persona-memory/contracts";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
@@ -364,6 +364,7 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/system/health");
     expect(Object.keys(document.paths)).toContain("/api/workspaces");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/home-summary");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/roles");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
@@ -526,6 +527,46 @@ test("workspace route gets updates and deletes a workspace", async () => {
       code: "WORKSPACE_NOT_FOUND",
       message: "Workspace not found."
     });
+  });
+});
+
+test("workspace home summary route returns repository-backed module state", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Home Summary API Workspace");
+    const emptyResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/home-summary`
+    });
+    const emptyBody = emptyResponse.json() as WorkspaceHomeSummaryResponse;
+    const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
+    const sourceSpeakersResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`
+    });
+    const sourceSpeakersBody = sourceSpeakersResponse.json() as { sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string }> };
+    await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/roles`,
+      payload: { displayName: "Home Target", profileClass: "target" }
+    });
+    const filledResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/home-summary`
+    });
+    const filledBody = filledResponse.json() as WorkspaceHomeSummaryResponse;
+
+    expect(emptyResponse.statusCode).toBe(200);
+    expect(emptyBody.summary.counts.sourceDocumentCount).toBe(0);
+    expect(emptyBody.summary.modules).toContainEqual(expect.objectContaining({ key: "import", status: "waiting" }));
+    expect(emptyBody.summary.nextActions[0]).toMatchObject({ key: "import" });
+    expect(sourceSpeakersResponse.statusCode).toBe(200);
+    expect(sourceSpeakersBody.sourceSpeakers.length).toBeGreaterThan(0);
+    expect(filledResponse.statusCode).toBe(200);
+    expect(filledBody.summary.workspace.id).toBe(workspaceId);
+    expect(filledBody.summary.counts.sourceDocumentCount).toBe(1);
+    expect(filledBody.summary.counts.targetRoleCount).toBe(1);
+    expect(filledBody.summary.modules).toContainEqual(expect.objectContaining({ key: "roles", status: "ready" }));
+    expect(filledBody.summary.nextActions[0]).toMatchObject({ key: "roles" });
   });
 });
 

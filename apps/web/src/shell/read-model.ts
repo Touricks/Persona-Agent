@@ -1,6 +1,7 @@
 // Read-only shell selectors for PersonaMemory workbench and workspace routes.
+import type { WorkspaceHomeModule } from "@persona-memory/contracts";
 
-export type ShellSurfaceStatus = "ready" | "waiting" | "blocked";
+export type ShellSurfaceStatus = "ready" | "waiting" | "blocked" | "unknown";
 export type ShellScope = "catalog" | "workspace";
 export type ShellRouteKey =
   | "workbench"
@@ -52,6 +53,7 @@ export interface ShellReadModel {
 }
 
 interface WorkspaceShellReadModelOptions {
+  moduleStates?: readonly WorkspaceHomeModule[];
   workspaceId?: string;
   workspaceDisplayName?: string;
 }
@@ -175,7 +177,7 @@ export function getWorkspaceShellReadModel(options: WorkspaceShellReadModelOptio
     workspaceId: options.workspaceId,
     workspaceName: options.workspaceDisplayName ?? "PersonaMemory",
     routeSummary: "Profile Build and Persona Chat",
-    routes: buildWorkspaceRoutes(options.workspaceId)
+    routes: buildWorkspaceRoutes(options.workspaceId, options.moduleStates)
   };
 }
 
@@ -191,15 +193,18 @@ export function getActiveShellRoute(activeRoute: ShellRouteKey, readModel: Shell
 }
 
 // Builds workspace-scoped navigation routes from the durable workspace id.
-function buildWorkspaceRoutes(workspaceId: string): readonly WorkspaceShellRoute[] {
+function buildWorkspaceRoutes(workspaceId: string, moduleStates: readonly WorkspaceHomeModule[] = []): readonly WorkspaceShellRoute[] {
   const encodedWorkspaceId = encodeURIComponent(workspaceId);
   const workspaceBaseHref = `/workspaces/${encodedWorkspaceId}`;
+  const statusByRouteKey = new Map<ShellRouteKey, ShellSurfaceStatus>(
+    moduleStates.map((moduleState) => [moduleState.key, moduleState.status])
+  );
 
   return workspaceRouteDescriptors.map((route) => ({
     key: route.key,
     label: route.label,
     href: route.pathSegment === undefined ? workspaceBaseHref : `${workspaceBaseHref}/${route.pathSegment}`,
     description: route.description,
-    status: route.status
+    status: statusByRouteKey.get(route.key) ?? route.status
   }));
 }

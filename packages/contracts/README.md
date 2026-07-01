@@ -1,11 +1,11 @@
 # packages/contracts
 
-Status: Task 41 Persona Chat session detail and message API skeleton contracts.
+Status: UI Migration Phase 1 Workspace Home summary contracts.
 
 ## Code Files
 
 - `src/core.ts`: shared id aliases, timestamp schema, core enums, and strict object helper.
-- `src/source-role.ts`: workspace, workspace bulk delete, source import request/response, source document, source binding summary, source speaker, canonical message, import quality, workspace role registry, role update, source speaker listing, and speaker binding schemas and types.
+- `src/source-role.ts`: workspace, Workspace Home summary, workspace bulk delete, source import request/response, source document, source binding summary, source speaker, canonical message, import quality, workspace role registry, role update, source speaker listing, and speaker binding schemas and types.
 - `src/profile-build.ts`: `ProfileBuildScope`, start build request/response, `ProfileBuildRun`, `ProfileBuildStep`, seven-step explainability metadata, five-domain progress metadata, `WorkflowToolCall`, `ProviderTrace`, `CandidateObservation`, candidate verification read views, `ProfilePatchSignal`, `ProfileExtractionSignalSet`, `ProfileMergePatch`, save Persona version request/result, restore head request/result, and retention cleanup result schemas and types.
 - `src/queue.ts`: queue names, job names, payload schemas, task schemas, and queue task types for Redis/BullMQ runtime.
 - `src/persona-document.ts`: five-domain `PersonaDocument` schemas and types.
@@ -13,13 +13,14 @@ Status: Task 41 Persona Chat session detail and message API skeleton contracts.
 - `src/profile-preview.ts`: Profile Preview target role, active commit metadata, empty-state reason, and dashboard response schemas and types.
 - `src/chat.ts`: `ProfileBlock`, Persona Chat profile read tool input/output wrappers, reply-status tool input, final reply provider input, `ReplyStatusDecision`, `PersonaChatFinalOutput`, `PersonaChatSession`, session list/detail response schemas, Persona Chat session start request/response schemas, `PersonaChatMessage`, message list/send request/send response schemas, chat response status and outbox summary schemas, `PersonaChatToolCall`, `PersonaChatTrace`, `AgentChatTranscriptSource`, and Agent Chat transcript import request/result schemas and types.
 - `src/gate-metadata.ts`: LLM-facing DTO width metadata, forbidden field list, and backend field ownership matrices.
-- `src/contracts.test.ts`: parser, width-gate, forbidden-field, ownership coverage, and deprecated-name tests.
+- `src/contracts.test.ts`: parser, Workspace Home summary, width-gate, forbidden-field, ownership coverage, and deprecated-name tests.
 - `src/index.ts`: public re-export entrypoint.
 
 ## Implemented Business Logic
 
 - Zod is the runtime parser authority for PersonaMemory v10 DTOs in this package.
 - Workspace/source import schemas cover `CreateWorkspaceRequest`, `WorkspaceRecord`, `BulkDeleteWorkspacesRequest`, `BulkDeleteWorkspacesResponse`, `ConversationSourceImportRequest`, `CanonicalConversationMessage`, `ImportQualityReport`, and `ConversationSourceImportResponse`.
+- Workspace Home schemas cover API-owned module keys/statuses, counts, next actions, activity feed items, and `WorkspaceHomeSummaryResponse` for the target-state Workbench home route.
 - Role registry and binding schemas cover `SourceBindingSummary`, `SourceBindingSummaryListResponse`, target/context `WorkspaceRole` rows with `note`, `CreateWorkspaceRoleRequest`, `UpdateWorkspaceRoleRequest`, `WorkspaceRoleResponse`, `WorkspaceRoleListResponse`, bulk `ConfirmSpeakerBindingRequest` decisions, `ConfirmSpeakerBindingResponse`, and `SourceSpeakerListResponse`.
 - Profile build schemas cover queued build start requests, durable run state, step trace rows, workflow toolcall rows, provider trace rows, outbox summaries, start-build responses, seven-step user-facing metadata, five-domain explainability progress, and backend-owned candidate observation/verification read DTOs.
 - Trace Console schemas cover Profile Build detail responses and the web-facing explainability response that preserves raw persisted trace records while adding step views, domain progress, candidate detail grouped by target role and profile section, deterministic merge summaries, run-scoped version/head movement rows, and retention cleanup results.

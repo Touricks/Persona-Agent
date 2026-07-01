@@ -73,6 +73,56 @@ export const workspaceResponseSchema = strictContractObject({
   workspace: workspaceSchema
 });
 
+export const workspaceHomeModuleKeySchema = z.enum(["import", "roles", "profileBuild", "profilePreview", "chat", "trace"]);
+export const workspaceHomeActivityKeySchema = z.enum(["workspace", "import", "roles", "profileBuild", "profilePreview", "chat", "trace"]);
+export const workspaceHomeModuleStatusSchema = z.enum(["ready", "waiting", "blocked", "unknown"]);
+
+export const workspaceHomeCountsSchema = strictContractObject({
+  sourceDocumentCount: z.number().int().nonnegative(),
+  pendingSourceDocumentCount: z.number().int().nonnegative(),
+  targetRoleCount: z.number().int().nonnegative(),
+  contextRoleCount: z.number().int().nonnegative(),
+  profileBuildRunCount: z.number().int().nonnegative(),
+  activePersonaHeadCount: z.number().int().nonnegative(),
+  chatSessionCount: z.number().int().nonnegative(),
+  providerTraceCount: z.number().int().nonnegative(),
+  chatTraceCount: z.number().int().nonnegative(),
+  traceIssueCount: z.number().int().nonnegative()
+});
+
+export const workspaceHomeModuleSchema = strictContractObject({
+  key: workspaceHomeModuleKeySchema,
+  status: workspaceHomeModuleStatusSchema,
+  primaryCount: z.number().int().nonnegative(),
+  attentionCount: z.number().int().nonnegative(),
+  updatedAt: isoDateTimeStringSchema.optional()
+});
+
+export const workspaceHomeNextActionSchema = strictContractObject({
+  key: workspaceHomeModuleKeySchema,
+  label: nonEmptyStringSchema,
+  reason: nonEmptyStringSchema
+});
+
+export const workspaceHomeActivitySchema = strictContractObject({
+  key: workspaceHomeActivityKeySchema,
+  label: nonEmptyStringSchema,
+  occurredAt: isoDateTimeStringSchema,
+  detail: nonEmptyStringSchema.optional()
+});
+
+export const workspaceHomeSummarySchema = strictContractObject({
+  workspace: workspaceSchema,
+  counts: workspaceHomeCountsSchema,
+  modules: z.array(workspaceHomeModuleSchema).min(1),
+  nextActions: z.array(workspaceHomeNextActionSchema),
+  activity: z.array(workspaceHomeActivitySchema)
+});
+
+export const workspaceHomeSummaryResponseSchema = strictContractObject({
+  summary: workspaceHomeSummarySchema
+});
+
 export const updateWorkspaceRequestSchema = strictContractObject({
   displayName: z.string().optional()
 });
@@ -297,6 +347,15 @@ export type CreateWorkspaceRequest = z.infer<typeof createWorkspaceRequestSchema
 export type WorkspaceRecord = z.infer<typeof workspaceRecordSchema>;
 export type CreateWorkspaceResponse = z.infer<typeof createWorkspaceResponseSchema>;
 export type WorkspaceResponse = z.infer<typeof workspaceResponseSchema>;
+export type WorkspaceHomeModuleKey = z.infer<typeof workspaceHomeModuleKeySchema>;
+export type WorkspaceHomeActivityKey = z.infer<typeof workspaceHomeActivityKeySchema>;
+export type WorkspaceHomeModuleStatus = z.infer<typeof workspaceHomeModuleStatusSchema>;
+export type WorkspaceHomeCounts = z.infer<typeof workspaceHomeCountsSchema>;
+export type WorkspaceHomeModule = z.infer<typeof workspaceHomeModuleSchema>;
+export type WorkspaceHomeNextAction = z.infer<typeof workspaceHomeNextActionSchema>;
+export type WorkspaceHomeActivity = z.infer<typeof workspaceHomeActivitySchema>;
+export type WorkspaceHomeSummary = z.infer<typeof workspaceHomeSummarySchema>;
+export type WorkspaceHomeSummaryResponse = z.infer<typeof workspaceHomeSummaryResponseSchema>;
 export type UpdateWorkspaceRequest = z.infer<typeof updateWorkspaceRequestSchema>;
 export type ListWorkspacesResponse = z.infer<typeof listWorkspacesResponseSchema>;
 export type DeleteWorkspaceResponse = z.infer<typeof deleteWorkspaceResponseSchema>;

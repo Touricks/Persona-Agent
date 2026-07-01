@@ -4,11 +4,13 @@ import {
   createWorkspaceResponseSchema,
   deleteWorkspaceResponseSchema,
   listWorkspacesResponseSchema,
+  workspaceHomeSummaryResponseSchema,
   workspaceResponseSchema,
   workspaceSchema,
   type BulkDeleteWorkspacesResponse,
   type DeleteWorkspaceResponse,
   type Workspace,
+  type WorkspaceHomeSummary,
   type WorkspaceSummary
 } from "@persona-memory/contracts";
 
@@ -31,6 +33,12 @@ export type BulkDeleteWorkspacesResult = BulkDeleteWorkspacesResponse | Workspac
 export type WorkspaceDetailState =
   | { status: "loading" }
   | { status: "ready"; workspace: Workspace }
+  | { status: "not-found"; workspaceId: string; message: string }
+  | WorkspaceApiErrorState;
+
+export type WorkspaceHomeState =
+  | { status: "loading" }
+  | { status: "ready"; summary: WorkspaceHomeSummary }
   | { status: "not-found"; workspaceId: string; message: string }
   | WorkspaceApiErrorState;
 
@@ -108,6 +116,25 @@ export async function loadWorkspace(workspaceId: string, options: WorkspaceApiCl
     return {
       status: "ready",
       workspace: workspaceResponseSchema.parse(result.body).workspace
+    };
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Loads the workspace home module state owned by the Product API.
+export async function loadWorkspaceHomeSummary(workspaceId: string, options: WorkspaceApiClientOptions = {}): Promise<WorkspaceHomeState> {
+  const result = await requestJson("GET", `/api/workspaces/${encodeURIComponent(workspaceId)}/home-summary`, undefined, options);
+  if (!result.ok) {
+    return result.error.errorCode === "WORKSPACE_NOT_FOUND"
+      ? { status: "not-found", workspaceId, message: result.error.message }
+      : result.error;
+  }
+
+  try {
+    return {
+      status: "ready",
+      summary: workspaceHomeSummaryResponseSchema.parse(result.body).summary
     };
   } catch (error) {
     return responseParseError(error);

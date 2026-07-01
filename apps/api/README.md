@@ -1,11 +1,11 @@
 # apps/api
 
-Status: Task 44 Persona Chat transcript import runtime injection and UI support.
+Status: UI Migration Phase 1 Workspace Home summary.
 
 ## Code Files
 
 - `src/agent-chat-transcript-import-service.ts`: Agent Chat transcript import orchestration over `AgentChatTranscriptImportRepository`.
-- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace/source import, role registry, speaker binding, profile build, trace candidate detail, and Agent Chat transcript import routes.
+- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace catalog/home summary, source import, role registry, speaker binding, profile build, trace candidate detail, and Agent Chat transcript import routes.
 - `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, profile build routes, Agent Chat import routes, and OpenAPI export without binding a port.
 - `src/errors.ts`: typed API error classes, validation mapping, redaction, and Fastify error handler registration.
 - `src/index.ts`: public re-export entrypoint for API foundation modules.
@@ -21,7 +21,7 @@ Status: Task 44 Persona Chat transcript import runtime injection and UI support.
 - `src/routes/roles.ts`: workspace role create/list/update routes plus source binding summary, source speaker list, binding confirmation, and pending source deletion routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
-- `src/routes/workspaces.ts`: workspace catalog, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing.
+- `src/routes/workspaces.ts`: workspace catalog, Workspace Home summary, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing.
 - `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed workspace/source/role/profile-build/profile-preview/persona-chat/agent-chat-import/trace repositories, injecting runtime services, and selecting the configured `ArtifactStore`.
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
@@ -36,6 +36,7 @@ Status: Task 44 Persona Chat transcript import runtime injection and UI support.
 - API errors return typed, redacted JSON envelopes with request ids and optional validation issues.
 - `/openapi.json` exports an OpenAPI 3.1 document for registered routes.
 - `POST /api/workspaces` creates durable workspace rows through `WorkspaceService`.
+- `GET /api/workspaces/:workspaceId/home-summary` returns a repository-backed Workspace Home read model with module counts/statuses, next action, and activity from Postgres product tables.
 - `POST /api/workspaces/bulk-delete` deletes selected workspaces all-or-nothing through `WorkspaceService` and the repository cascade root.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
 - `src/server.ts` now injects real `SourceImportService`, `RoleBindingService`, `ProfileBuildService`, `ProfilePreviewService`, `PersonaChatService`, `AgentChatTranscriptImportService`, and `TraceConsoleService` instances for normal dev/runtime API startup instead of leaving workspace, role, profile-build, profile-preview, persona-chat, agent-chat-import, and trace routes dependency-empty.
@@ -77,6 +78,7 @@ Status: Task 44 Persona Chat transcript import runtime injection and UI support.
 - Current consumers: root `pnpm api:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
 - Current consumers: root local runtime commands start the API through `pnpm --filter @persona-memory/api dev` and verify `GET /api/system/health`.
 - Current consumers: future web route integration through OpenAPI and direct Fastify app tests.
+- Current consumers: workspace home UI uses `GET /api/workspaces/:workspaceId/home-summary` through the same-origin Next proxy.
 - Current consumers: workspace Profile Build UI uses `POST /api/workspaces/:workspaceId/profile-builds` through the same-origin Next proxy.
 - Current consumers: workspace Profile Preview UI uses `GET /api/workspaces/:workspaceId/profile-preview` through the same-origin Next proxy.
 - Current consumers: workspace Persona Chat UI uses session list/detail/message/response-status routes through same-origin Next proxies.

@@ -26,6 +26,7 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import type { WorkspaceHomeModule } from "@persona-memory/contracts";
 
 import {
   getActiveShellRoute,
@@ -50,19 +51,22 @@ const routeIcons: Record<ShellRouteKey, ReactNode> = {
 const statusColors: Record<ShellSurfaceStatus, "success" | "warning" | "default"> = {
   ready: "success",
   waiting: "warning",
-  blocked: "default"
+  blocked: "default",
+  unknown: "default"
 };
 
 interface AppShellProps {
   activeRoute: ShellRouteKey;
   children: ReactNode;
+  moduleStates?: readonly WorkspaceHomeModule[];
   workspaceDisplayName?: string;
   workspaceId?: string;
 }
 
 // Renders the application frame and active page content.
-export function AppShell({ activeRoute, children, workspaceDisplayName, workspaceId }: AppShellProps): ReactNode {
+export function AppShell({ activeRoute, children, moduleStates, workspaceDisplayName, workspaceId }: AppShellProps): ReactNode {
   const readModel = getWorkspaceShellReadModel({
+    ...(moduleStates === undefined ? {} : { moduleStates }),
     ...(workspaceDisplayName === undefined ? {} : { workspaceDisplayName }),
     ...(workspaceId === undefined ? {} : { workspaceId })
   });
@@ -76,7 +80,8 @@ export function AppShell({ activeRoute, children, workspaceDisplayName, workspac
           sx={{
             borderBottom: "1px solid",
             borderColor: "divider",
-            bgcolor: "background.paper",
+            bgcolor: "rgba(9, 12, 25, 0.9)",
+            backdropFilter: "blur(18px)",
             color: "text.primary",
             ml: { md: `${drawerWidth}px` },
             width: { md: `calc(100% - ${drawerWidth}px)` }
@@ -112,6 +117,7 @@ export function AppShell({ activeRoute, children, workspaceDisplayName, workspac
               sx: {
                 borderRight: "1px solid",
                 borderColor: "divider",
+                bgcolor: "background.paper",
                 width: drawerWidth
               }
             }
@@ -145,7 +151,7 @@ export function AppShell({ activeRoute, children, workspaceDisplayName, workspac
                   {readModel.workspaceName}
                 </Typography>
                 <Typography component="p" sx={{ color: "text.secondary", fontSize: "0.76rem" }}>
-                  {readModel.scope === "workspace" && readModel.workspaceId !== undefined ? readModel.workspaceId : "v10 shell"}
+                  {readModel.scope === "workspace" && readModel.workspaceId !== undefined ? "Workspace scope" : "Observatory"}
                 </Typography>
               </Box>
             </Box>
@@ -180,7 +186,10 @@ export function AppShell({ activeRoute, children, workspaceDisplayName, workspac
                   selected={route.key === activeRouteItem.key}
                   sx={{
                     borderRadius: 2,
-                    minHeight: 48
+                    minHeight: 48,
+                    "&.Mui-selected": {
+                      bgcolor: "rgba(86, 139, 255, 0.18)"
+                    }
                   }}
                 >
                   <ListItemIcon sx={{ minWidth: 38 }}>{routeIcons[route.key]}</ListItemIcon>

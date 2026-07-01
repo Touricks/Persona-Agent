@@ -4,29 +4,32 @@ import { createTheme } from "@mui/material/styles";
 
 export const shellTheme = createTheme({
   palette: {
-    mode: "light",
+    mode: "dark",
     background: {
-      default: "#f7f8f5",
-      paper: "#ffffff"
+      default: "#05070f",
+      paper: "#0b1020"
     },
     primary: {
-      main: "#1f6f68",
-      dark: "#164f4a",
-      light: "#d8ece8"
+      main: "#5c8cff",
+      dark: "#2f5fd8",
+      light: "#a9c0ff"
     },
     secondary: {
-      main: "#8b4a62",
-      dark: "#69344a",
-      light: "#f2dce5"
+      main: "#ff7aa8",
+      dark: "#d24f7d",
+      light: "#ffc4d7"
     },
     warning: {
-      main: "#a87322"
+      main: "#f2bf5e"
+    },
+    success: {
+      main: "#50d69f"
     },
     text: {
-      primary: "#18211f",
-      secondary: "#52615c"
+      primary: "#f4f7fb",
+      secondary: "#a8b3c7"
     },
-    divider: "#dfe5dd"
+    divider: "rgba(173, 188, 214, 0.2)"
   },
   shape: {
     borderRadius: 8
@@ -63,8 +66,9 @@ export const shellTheme = createTheme({
       styleOverrides: {
         root: {
           borderRadius: 8,
-          border: "1px solid #dfe5dd",
-          boxShadow: "none"
+          border: "1px solid rgba(173, 188, 214, 0.2)",
+          backgroundImage: "none",
+          boxShadow: "0 18px 50px rgba(0, 0, 0, 0.28)"
         }
       }
     },

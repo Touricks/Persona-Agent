@@ -6,6 +6,14 @@ import {
   deleteWorkspaceResponseSchema,
   type BulkDeleteWorkspacesResponse,
   workspaceSchema,
+  workspaceHomeSummarySchema,
+  type WorkspaceHomeActivity,
+  type WorkspaceHomeActivityKey,
+  type WorkspaceHomeModule,
+  type WorkspaceHomeModuleKey,
+  type WorkspaceHomeModuleStatus,
+  type WorkspaceHomeNextAction,
+  type WorkspaceHomeSummary,
   workspaceSummarySchema,
   type DeleteWorkspaceResponse,
   type Workspace,
@@ -36,6 +44,26 @@ interface WorkspaceSummaryRow extends WorkspaceRow {
   workspaceRoleCount: number;
   profileBuildRunCount: number;
   chatSessionCount: number;
+}
+
+interface WorkspaceHomeSummaryRow extends WorkspaceRow {
+  sourceDocumentCount: number;
+  pendingSourceDocumentCount: number;
+  targetRoleCount: number;
+  contextRoleCount: number;
+  profileBuildRunCount: number;
+  activePersonaHeadCount: number;
+  chatSessionCount: number;
+  providerTraceCount: number;
+  chatTraceCount: number;
+  traceIssueCount: number;
+  latestSourceAt: Date | null;
+  latestRoleUpdatedAt: Date | null;
+  latestProfileBuildStatus: string | null;
+  latestProfileBuildAt: Date | null;
+  latestPersonaHeadUpdatedAt: Date | null;
+  latestChatUpdatedAt: Date | null;
+  latestTraceAt: Date | null;
 }
 
 export class WorkspaceRepositoryError extends Error {
@@ -115,6 +143,69 @@ export class WorkspaceRepository {
     const row = result.rows[0];
 
     return row === undefined ? undefined : mapWorkspaceRow(row);
+  }
+
+  // Reads the workspace home summary from durable workspace-scoped product tables.
+  async getWorkspaceHomeSummary(workspaceId: string): Promise<WorkspaceHomeSummary> {
+    const result = await this.pool.query<WorkspaceHomeSummaryRow>(
+      `SELECT
+         w.id,
+         w.display_name AS "displayName",
+         w.created_at AS "createdAt",
+         w.updated_at AS "updatedAt",
+         w.last_activity_at AS "lastActivityAt",
+         (SELECT count(*)::int FROM source_documents sd WHERE sd.workspace_id = w.id) AS "sourceDocumentCount",
+         (
+           SELECT count(*)::int
+             FROM source_documents sd
+            WHERE sd.workspace_id = w.id
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM speaker_role_bindings srb
+                 WHERE srb.source_document_id = sd.id
+                   AND srb.status = 'confirmed'
+              )
+         ) AS "pendingSourceDocumentCount",
+         (SELECT count(*)::int FROM workspace_roles wr WHERE wr.workspace_id = w.id AND wr.profile_class = 'target') AS "targetRoleCount",
+         (SELECT count(*)::int FROM workspace_roles wr WHERE wr.workspace_id = w.id AND wr.profile_class = 'context') AS "contextRoleCount",
+         (SELECT count(*)::int FROM profile_build_runs pbr WHERE pbr.workspace_id = w.id) AS "profileBuildRunCount",
+         (SELECT count(*)::int FROM persona_heads ph WHERE ph.workspace_id = w.id AND ph.active_commit_id IS NOT NULL) AS "activePersonaHeadCount",
+         (SELECT count(*)::int FROM persona_chat_sessions pcs WHERE pcs.workspace_id = w.id) AS "chatSessionCount",
+         (SELECT count(*)::int FROM provider_traces pt WHERE pt.workspace_id = w.id) AS "providerTraceCount",
+         (SELECT count(*)::int FROM persona_chat_traces pct WHERE pct.workspace_id = w.id) AS "chatTraceCount",
+         (SELECT count(*)::int FROM trace_issues ti WHERE ti.workspace_id = w.id) AS "traceIssueCount",
+         (SELECT max(sd.updated_at) FROM source_documents sd WHERE sd.workspace_id = w.id) AS "latestSourceAt",
+         (SELECT max(wr.updated_at) FROM workspace_roles wr WHERE wr.workspace_id = w.id) AS "latestRoleUpdatedAt",
+         (
+           SELECT pbr.status
+             FROM profile_build_runs pbr
+            WHERE pbr.workspace_id = w.id
+            ORDER BY pbr.updated_at DESC, pbr.created_at DESC, pbr.id ASC
+            LIMIT 1
+         ) AS "latestProfileBuildStatus",
+         (SELECT max(pbr.updated_at) FROM profile_build_runs pbr WHERE pbr.workspace_id = w.id) AS "latestProfileBuildAt",
+         (SELECT max(ph.updated_at) FROM persona_heads ph WHERE ph.workspace_id = w.id) AS "latestPersonaHeadUpdatedAt",
+         (SELECT max(pcs.updated_at) FROM persona_chat_sessions pcs WHERE pcs.workspace_id = w.id) AS "latestChatUpdatedAt",
+         (
+           SELECT max(trace_time)
+             FROM (
+               SELECT max(pt.created_at) AS trace_time FROM provider_traces pt WHERE pt.workspace_id = w.id
+               UNION ALL
+               SELECT max(pct.created_at) AS trace_time FROM persona_chat_traces pct WHERE pct.workspace_id = w.id
+               UNION ALL
+               SELECT max(ti.created_at) AS trace_time FROM trace_issues ti WHERE ti.workspace_id = w.id
+             ) trace_times
+         ) AS "latestTraceAt"
+       FROM workspaces w
+       WHERE w.id = $1`,
+      [workspaceId]
+    );
+    const row = result.rows[0];
+    if (row === undefined) {
+      throw new WorkspaceRepositoryError("WORKSPACE_NOT_FOUND", "Workspace not found.");
+    }
+
+    return mapWorkspaceHomeSummaryRow(row);
   }
 
   // Reads a workspace or throws the stable not-found repository error.
@@ -271,4 +362,188 @@ function mapWorkspaceSummaryRow(row: WorkspaceSummaryRow): WorkspaceSummary {
       chatSessionCount: row.chatSessionCount
     }
   });
+}
+
+// Maps one PostgreSQL workspace row and aggregated counts into the Workspace Home DTO.
+function mapWorkspaceHomeSummaryRow(row: WorkspaceHomeSummaryRow): WorkspaceHomeSummary {
+  const workspace = mapWorkspaceRow(row);
+  const sourceDocumentCount = row.sourceDocumentCount;
+  const roleCount = row.targetRoleCount + row.contextRoleCount;
+  const traceCount = row.providerTraceCount + row.chatTraceCount + row.traceIssueCount;
+  const summary = workspaceHomeSummarySchema.parse({
+    workspace,
+    counts: {
+      sourceDocumentCount,
+      pendingSourceDocumentCount: row.pendingSourceDocumentCount,
+      targetRoleCount: row.targetRoleCount,
+      contextRoleCount: row.contextRoleCount,
+      profileBuildRunCount: row.profileBuildRunCount,
+      activePersonaHeadCount: row.activePersonaHeadCount,
+      chatSessionCount: row.chatSessionCount,
+      providerTraceCount: row.providerTraceCount,
+      chatTraceCount: row.chatTraceCount,
+      traceIssueCount: row.traceIssueCount
+    },
+    modules: [
+      buildWorkspaceHomeModule("import", sourceDocumentCount > 0 ? "ready" : "waiting", sourceDocumentCount, row.pendingSourceDocumentCount, row.latestSourceAt),
+      buildWorkspaceHomeModule("roles", roleCount > 0 ? "ready" : "waiting", roleCount, row.pendingSourceDocumentCount, row.latestRoleUpdatedAt),
+      buildWorkspaceHomeModule(
+        "profileBuild",
+        row.profileBuildRunCount > 0 ? "ready" : "waiting",
+        row.profileBuildRunCount,
+        row.latestProfileBuildStatus === "failed" ? 1 : 0,
+        row.latestProfileBuildAt
+      ),
+      buildWorkspaceHomeModule(
+        "profilePreview",
+        row.activePersonaHeadCount > 0 ? "ready" : "waiting",
+        row.activePersonaHeadCount,
+        0,
+        row.latestPersonaHeadUpdatedAt
+      ),
+      buildWorkspaceHomeModule("chat", row.chatSessionCount > 0 ? "ready" : "waiting", row.chatSessionCount, 0, row.latestChatUpdatedAt),
+      buildWorkspaceHomeModule("trace", traceCount > 0 ? "ready" : "waiting", traceCount, row.traceIssueCount, row.latestTraceAt)
+    ],
+    nextActions: buildWorkspaceHomeNextActions(row),
+    activity: buildWorkspaceHomeActivity(row)
+  });
+
+  return summary;
+}
+
+// Builds one module state row with optional timestamps omitted when no product row exists.
+function buildWorkspaceHomeModule(
+  key: WorkspaceHomeModuleKey,
+  status: WorkspaceHomeModuleStatus,
+  primaryCount: number,
+  attentionCount: number,
+  updatedAt: Date | null
+): WorkspaceHomeModule {
+  return {
+    key,
+    status,
+    primaryCount,
+    attentionCount,
+    ...(updatedAt === null ? {} : { updatedAt: updatedAt.toISOString() })
+  };
+}
+
+// Selects the highest-priority next action from persisted workspace state.
+function buildWorkspaceHomeNextActions(row: WorkspaceHomeSummaryRow): WorkspaceHomeNextAction[] {
+  if (row.sourceDocumentCount === 0) {
+    return [
+      {
+        key: "import",
+        label: "Import a source",
+        reason: "This workspace has no persisted source document yet."
+      }
+    ];
+  }
+
+  if (row.pendingSourceDocumentCount > 0 || row.targetRoleCount === 0) {
+    return [
+      {
+        key: "roles",
+        label: "Bind source speakers",
+        reason: "There is an imported source that still needs durable role decisions."
+      }
+    ];
+  }
+
+  if (row.profileBuildRunCount === 0 || row.activePersonaHeadCount === 0) {
+    return [
+      {
+        key: "profileBuild",
+        label: "Build a profile version",
+        reason: "No active PersonaDocument head exists for the selected target role yet."
+      }
+    ];
+  }
+
+  if (row.chatSessionCount === 0) {
+    return [
+      {
+        key: "chat",
+        label: "Start a Persona Chat session",
+        reason: "An active PersonaDocument is ready for profile-grounded chat."
+      }
+    ];
+  }
+
+  return [
+    {
+      key: "trace",
+      label: "Review trace evidence",
+      reason: "Trace Console can audit the persisted profile and chat workflow."
+    }
+  ];
+}
+
+// Builds a compact activity feed from latest timestamps owned by product tables.
+function buildWorkspaceHomeActivity(row: WorkspaceHomeSummaryRow): WorkspaceHomeActivity[] {
+  const activity: WorkspaceHomeActivity[] = [
+    buildWorkspaceHomeActivityItem("workspace", "Workspace created", row.createdAt, row.displayName)
+  ];
+  pushWorkspaceHomeActivityItem(activity, "import", "Latest source import", row.latestSourceAt, `${row.sourceDocumentCount} source documents`);
+  pushWorkspaceHomeActivityItem(
+    activity,
+    "roles",
+    "Latest role update",
+    row.latestRoleUpdatedAt,
+    `${row.targetRoleCount + row.contextRoleCount} workspace roles`
+  );
+  pushWorkspaceHomeActivityItem(
+    activity,
+    "profileBuild",
+    "Latest profile build",
+    row.latestProfileBuildAt,
+    row.latestProfileBuildStatus ?? "No profile build status"
+  );
+  pushWorkspaceHomeActivityItem(
+    activity,
+    "profilePreview",
+    "Latest active profile head",
+    row.latestPersonaHeadUpdatedAt,
+    `${row.activePersonaHeadCount} active targets`
+  );
+  pushWorkspaceHomeActivityItem(activity, "chat", "Latest chat session", row.latestChatUpdatedAt, `${row.chatSessionCount} chat sessions`);
+  pushWorkspaceHomeActivityItem(
+    activity,
+    "trace",
+    "Latest trace record",
+    row.latestTraceAt,
+    `${row.providerTraceCount + row.chatTraceCount + row.traceIssueCount} trace rows`
+  );
+
+  return activity.sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)).slice(0, 6);
+}
+
+// Adds an activity item only when the relevant product timestamp exists.
+function pushWorkspaceHomeActivityItem(
+  activity: WorkspaceHomeActivity[],
+  key: WorkspaceHomeActivityKey,
+  label: string,
+  occurredAt: Date | null,
+  detail: string
+): void {
+  if (occurredAt === null) {
+    return;
+  }
+
+  activity.push(buildWorkspaceHomeActivityItem(key, label, occurredAt, detail));
+}
+
+// Builds one strict activity feed item.
+function buildWorkspaceHomeActivityItem(
+  key: WorkspaceHomeActivityKey,
+  label: string,
+  occurredAt: Date,
+  detail: string
+): WorkspaceHomeActivity {
+  return {
+    key,
+    label,
+    occurredAt: occurredAt.toISOString(),
+    detail
+  };
 }

@@ -82,6 +82,7 @@ import {
   assessPersonaReplyStatusInputSchema,
   personaReplyGenerateInputSchema,
   workspaceRecordSchema,
+  workspaceHomeSummaryResponseSchema,
   workspaceSchema,
   workspaceSummarySchema,
   workspaceRoleListResponseSchema,
@@ -131,6 +132,53 @@ function expectCanonicalDtoSchemasToParse(): void {
   ).toMatchObject({ counts: { sourceDocumentCount: 0 } });
   expect(listWorkspacesResponseSchema.parse({ workspaces: [workspaceRecord] })).toMatchObject({
     workspaces: [{ id: "workspace_1" }]
+  });
+  expect(
+    workspaceHomeSummaryResponseSchema.parse({
+      summary: {
+        workspace: workspaceRecord,
+        counts: {
+          sourceDocumentCount: 1,
+          pendingSourceDocumentCount: 1,
+          targetRoleCount: 1,
+          contextRoleCount: 1,
+          profileBuildRunCount: 1,
+          activePersonaHeadCount: 1,
+          chatSessionCount: 1,
+          providerTraceCount: 1,
+          chatTraceCount: 1,
+          traceIssueCount: 1
+        },
+        modules: [
+          { key: "import", status: "ready", primaryCount: 1, attentionCount: 1, updatedAt: now },
+          { key: "roles", status: "ready", primaryCount: 2, attentionCount: 0, updatedAt: now },
+          { key: "profileBuild", status: "ready", primaryCount: 1, attentionCount: 0, updatedAt: now },
+          { key: "profilePreview", status: "ready", primaryCount: 1, attentionCount: 0, updatedAt: now },
+          { key: "chat", status: "ready", primaryCount: 1, attentionCount: 0, updatedAt: now },
+          { key: "trace", status: "ready", primaryCount: 3, attentionCount: 1, updatedAt: now }
+        ],
+        nextActions: [
+          {
+            key: "roles",
+            label: "Bind source speakers",
+            reason: "There is an imported source that still needs durable role decisions."
+          }
+        ],
+        activity: [
+          {
+            key: "import",
+            label: "Latest source import",
+            occurredAt: now,
+            detail: "1 source document"
+          }
+        ]
+      }
+    })
+  ).toMatchObject({
+    summary: {
+      counts: { sourceDocumentCount: 1 },
+      modules: expect.arrayContaining([expect.objectContaining({ key: "import" })])
+    }
   });
   expect(updateWorkspaceRequestSchema.parse({ displayName: "Updated workspace" })).toMatchObject({
     displayName: "Updated workspace"

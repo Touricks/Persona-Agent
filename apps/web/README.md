@@ -1,6 +1,6 @@
 # apps/web
 
-Status: Task 44 Persona Chat transcript import runtime UI.
+Status: UI Migration Phase 1 AppShell, Workbench, and Workspace Home.
 
 ## Code Files
 
@@ -11,6 +11,7 @@ Status: Task 44 Persona Chat transcript import runtime UI.
 - `app/api/workspaces/route.ts`: same-origin Next proxy for Product API workspace catalog reads and creation.
 - `app/api/workspaces/bulk-delete/route.ts`: same-origin Next proxy for Product API workspace bulk deletion.
 - `app/api/workspaces/[workspaceId]/route.ts`: same-origin Next proxy for Product API workspace read, rename, and delete routes.
+- `app/api/workspaces/[workspaceId]/home-summary/route.ts`: same-origin Next proxy for Product API Workspace Home summary reads.
 - `app/api/workspaces/[workspaceId]/roles/route.ts`: same-origin Next proxy for Product API workspace role reads and creation.
 - `app/api/workspaces/[workspaceId]/roles/[roleId]/route.ts`: same-origin Next proxy for Product API workspace role display-field updates.
 - `app/api/workspaces/[workspaceId]/profile-builds/route.ts`: same-origin Next proxy for Product API Profile Build start route.
@@ -32,7 +33,7 @@ Status: Task 44 Persona Chat transcript import runtime UI.
 - `app/profile/page.tsx`: root-level Profile blocker that requires a selected workspace.
 - `app/chat/page.tsx`: root-level Chat blocker that requires a selected workspace.
 - `app/trace/page.tsx`: root-level Trace blocker that requires a selected workspace.
-- `app/workspaces/[workspaceId]/page.tsx`: workspace detail route with Workspace Control module cards.
+- `app/workspaces/[workspaceId]/page.tsx`: workspace route with Workspace Home module summary, next action, and activity feed.
 - `app/workspaces/[workspaceId]/import/page.tsx`: workspace-scoped Import route for Feishu text and canonical JSONL source import.
 - `app/workspaces/[workspaceId]/roles/page.tsx`: workspace-scoped data-backed Role Registry and source speaker binding route.
 - `app/workspaces/[workspaceId]/profile/page.tsx`: backward-compatible workspace-scoped Profile index with links to Profile Build and Profile Preview.
@@ -74,9 +75,9 @@ Status: Task 44 Persona Chat transcript import runtime UI.
 - `src/roles/role-binding-client.ts`: contract-backed Role Registry API client for source summaries, roles, role updates, source speakers, binding confirmation, and pending source deletion.
 - `src/roles/role-binding-client.test.ts`: Vitest coverage for Role Registry API requests, pending source selection fallback, role updates, pending source deletion, binding submission, and API dependency errors.
 - `scripts/check-hydration.ts`: Playwright browser check that loads `/`, fails on React hydration mismatch console/page errors, and verifies Emotion style tags are not inserted into `body`.
-- `src/shell/AppShell.tsx`: shared MUI app frame, catalog/workspace navigation, Back to Workbench control, and mobile route controls.
-- `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route, role, profile, and chat selectors.
-- `src/shell/theme.ts`: MUI theme tokens for the operational shell.
+- `src/shell/AppShell.tsx`: shared MUI app frame, catalog/workspace navigation, Product API module status chips, Back to Workbench control, and mobile route controls.
+- `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route selectors with optional Workspace Home module status binding.
+- `src/shell/theme.ts`: fixed dark MUI theme tokens for the target-state operational shell.
 - `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered MUI view for contract-validated Trace Console overview data.
 - `src/trace/TraceConsoleWorkspaceView.test.tsx`: server-rendered React tests for Trace Console overview chat detail navigation.
 - `src/trace/TraceConsoleChatDetailView.tsx`: client-rendered read-only Persona Chat trace detail view for session-level and message-level audit evidence.
@@ -86,11 +87,12 @@ Status: Task 44 Persona Chat transcript import runtime UI.
 - `src/trace/trace-console-proxy.test.ts`: Vitest coverage for Trace Console same-origin proxy forwarding and upstream typed error preservation.
 - `src/trace/trace-page-base-url.ts`: server-side helper that resolves the current Next request origin so server components call same-origin Trace Console proxy routes.
 - `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, single delete, and multi-select bulk delete states.
-- `src/workspaces/WorkspaceControlPage.tsx`: client-rendered workspace detail shell that loads one workspace by route param and renders workspace-scoped module cards.
+- `src/workspaces/WorkspaceControlPage.tsx`: client-rendered Workspace Home page that loads Product API summary state by route param and renders module cards, next action, counts, and activity.
+- `src/workspaces/workspace-home-proxy.test.ts`: Vitest coverage for same-origin Workspace Home summary proxy forwarding.
 - `src/workspaces/WorkspaceModulePages.tsx`: compatibility export for the data-backed Persona Chat module page.
 - `src/workspaces/WorkspaceRequiredPage.tsx`: root-level blocker page for module routes without workspace context.
-- `src/workspaces/workspace-client.ts`: browser-side Workspace API client for list, create, get, rename, delete, and catalog state helpers.
-- `src/workspaces/workspace-client.test.ts`: Vitest coverage for workspace API client requests and catalog deletion state.
+- `src/workspaces/workspace-client.ts`: browser-side Workspace API client for list, create, get, home summary, rename, delete, and catalog state helpers.
+- `src/workspaces/workspace-client.test.ts`: Vitest coverage for workspace API client requests, home summary reads, and catalog deletion state.
 - `next.config.mjs`: Next.js config with typed routes.
 - `next-env.d.ts`: Next.js generated type references.
 
@@ -102,6 +104,8 @@ Status: Task 44 Persona Chat transcript import runtime UI.
 - Creates workspaces through explicit user action with `POST /api/workspaces` and a `displayName` payload.
 - Supports in-memory multi-select on Workbench Landing and deletes selected workspaces through `POST /api/workspaces/bulk-delete` after confirmation.
 - Enters workspace detail at `/workspaces/[workspaceId]`, loads the workspace by route param, and shows a not-found state with a Workbench link when missing.
+- Renders Workspace Home from `GET /api/workspaces/:workspaceId/home-summary`, using API-owned module counts/statuses, next actions, and activity instead of deriving product truth from browser-local state.
+- Uses the Workspace Home module summary to show AppShell navigation status chips for Import, Roles, Profile Build, Profile Preview, Chat, and Trace.
 - Provides workspace-scoped App Router pages for Import, Roles, Profile Build, Profile Preview, Chat, and Trace Console.
 - Root-level `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are blockers that send users back to the Workbench instead of acting as workspace product surfaces.
 - Keeps Import workspace-scoped under `/workspaces/[workspaceId]/import`; it never creates a workspace during import.
@@ -110,7 +114,7 @@ Status: Task 44 Persona Chat transcript import runtime UI.
 - Submits source import payloads to `POST /api/workspaces/:workspaceId/sources` through same-origin Next proxy routes, which forward to the Fastify Product API.
 - Shows loading, success metadata, Zod/API validation failures, `API_DEPENDENCY_MISSING`, import failures, and an empty result state.
 - On import success, shows `sourceDocumentId`, filename, parse status, message count, source speaker count, quality summary, and next links to workspace-scoped Roles with the imported `sourceDocumentId` query and read-only Trace.
-- Uses read-only shell selectors for route state so browser pages do not create product DTOs.
+- Uses read-only shell selectors for route state and Product API Workspace Home summaries so browser pages do not create product DTOs.
 - Lists workspace Role Registry people as target and context roles only, including displayName, note, createdAt, and updatedAt.
 - Updates target/context role displayName and note through `PATCH /api/workspaces/:workspaceId/roles/:roleId`.
 - Splits imported sources into Pending sources and Processed sources / Source history, with processed history showing metadata only.
@@ -168,7 +172,7 @@ Status: Task 44 Persona Chat transcript import runtime UI.
 - Root `pnpm web:hydration-check` runs the no-extension browser hydration check against a running web server. Set `PERSONA_SIMULATE_HTML_EXTENSION_ATTR=1` to inject the immersive-translate html attribute before hydration.
 - Root `pnpm typecheck` and `pnpm lint` include this module.
 - Root `pnpm test` includes the import client and render tests.
-- The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.
+- The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `GET /api/workspaces/:workspaceId/home-summary`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench, Workspace Home, and Import pages through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `PATCH /api/workspaces/:workspaceId/roles/:roleId`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings`, and `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` endpoints supply the workspace Role Registry through same-origin proxy routes.
 - The Product API `POST /api/workspaces/:workspaceId/profile-builds` endpoint supplies the workspace Profile Build start action through a same-origin proxy route.
 - The Product API `GET /api/workspaces/:workspaceId/profile-preview` endpoint supplies the workspace Profile Preview dashboard through a same-origin proxy route.

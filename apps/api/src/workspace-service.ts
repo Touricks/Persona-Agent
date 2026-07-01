@@ -7,12 +7,14 @@ import {
   type BulkDeleteWorkspacesResponse,
   listWorkspacesResponseSchema,
   workspaceResponseSchema,
+  workspaceHomeSummaryResponseSchema,
   type CreateWorkspaceRequest,
   type CreateWorkspaceResponse,
   type DeleteWorkspaceResponse,
   type ListWorkspacesResponse,
   type UpdateWorkspaceRequest,
   type Workspace,
+  type WorkspaceHomeSummaryResponse,
   type WorkspaceResponse
 } from "@persona-memory/contracts";
 import { WorkspaceRepository, WorkspaceRepositoryError } from "@persona-memory/db";
@@ -51,6 +53,17 @@ export class WorkspaceService {
     const workspace = await this.requireWorkspace(workspaceId);
 
     return workspaceResponseSchema.parse({ workspace });
+  }
+
+  // Reads the workspace home summary from repository-owned product tables.
+  async getWorkspaceHomeSummary(workspaceId: string): Promise<WorkspaceHomeSummaryResponse> {
+    try {
+      const summary = await this.workspaceRepository.getWorkspaceHomeSummary(workspaceId);
+
+      return workspaceHomeSummaryResponseSchema.parse({ summary });
+    } catch (error) {
+      throw mapWorkspaceServiceError(error);
+    }
   }
 
   // Updates user-owned workspace metadata.

@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 44 Persona Chat transcript import idempotency support.
+Status: UI Migration Phase 1 Workspace Home summary repository.
 
 ## Code Files
 
@@ -14,7 +14,8 @@ Status: Task 44 Persona Chat transcript import idempotency support.
 - `src/schema.ts`: Drizzle table schema inventory and canonical table-name list.
 - `src/purge.ts`: workspace purge coverage metadata for workspace-scoped product tables.
 - `src/schema.test.ts`: migration parity, purge coverage, local Postgres migration, comment, index, and representative constraint tests.
-- `src/workspace-repository.ts`: pg-backed repository for workspace catalog create/list/get/update/activity-touch/single-delete/bulk-delete behavior.
+- `src/workspace-repository.ts`: pg-backed repository for workspace catalog create/list/get/update/activity-touch/single-delete/bulk-delete behavior and Workspace Home module summary reads.
+- `src/workspace-repository.test.ts`: isolated-schema repository tests for empty and populated Workspace Home summaries from persisted product tables.
 - `src/source-import-repository.ts`: pg-backed repository for source document metadata, source speakers, canonical messages, and import quality reports.
 - `src/source-import-repository.test.ts`: isolated-schema repository integration tests for transactional source import row persistence.
 - `src/role-repository.ts`: pg-backed repository for target/context workspace role creation/list/update, imported source binding summaries, full-source speaker binding confirmation, pending source deletion, and raw artifact pointer clearing.
@@ -40,7 +41,7 @@ Status: Task 44 Persona Chat transcript import idempotency support.
 - `pnpm db:check` verifies Drizzle schema table names stay in parity with the initial migration and runs DB foundation, source import repository, role repository, profile build repository, Persona Chat read repository, Persona Chat trace repository, Agent Chat transcript import repository, and Trace Console repository tests.
 - Workspace purge coverage metadata lists every workspace-scoped table except the `workspaces` purge root.
 - The migration preserves key v10 boundaries: restore moves heads through audit rows, only `conversation_profile_merge` can create persona commits, `queue_outbox` is durable queue handoff, and Redis/BullMQ is not product truth.
-- `WorkspaceRepository` owns workspace catalog rows, activity ordering, last-activity touch, and single or bulk workspace deletion through the `workspaces` cascade root.
+- `WorkspaceRepository` owns workspace catalog rows, Workspace Home summary module counts/statuses/next actions/activity, last-activity touch, and single or bulk workspace deletion through the `workspaces` cascade root.
 - `SourceImportRepository` persists source document, source speaker, canonical conversation message, and import quality report rows in one transaction.
 - Source import persistence validates workspace existence before insert and maps durable rows through the contracts package schemas.
 - `RoleRepository` manages `workspace_roles` and `speaker_role_bindings`, including target/context Role Registry rows with notes, imported source binding summaries, full-source speaker decisions, pending source deletion, and raw artifact pointer clearing.

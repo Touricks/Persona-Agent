@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import ImportPage from "../../app/import/page";
 import HomePage from "../../app/page";
 import TracePage from "../../app/trace/page";
-import type { Workspace, WorkspaceSummary } from "@persona-memory/contracts";
+import type { Workspace, WorkspaceHomeSummary, WorkspaceSummary } from "@persona-memory/contracts";
 import { ImportConversationPage, ImportResultPanel } from "./ImportConversationPage";
 import type { ImportSubmissionResult } from "./import-client";
 import {
@@ -35,7 +35,7 @@ test("workspace catalog displays workspace identity and timestamps", () => {
   const html = renderToStaticMarkup(<WorkbenchLandingPage initialState={{ status: "ready", workspaces: [workspaceSummary()] }} />);
 
   expect(html).toContain("Web Test Workspace");
-  expect(html).toContain("workspace_web_test");
+  expect(html).toContain("Workspace catalog record");
   expect(html).toContain("2026-06-30T08:00:00.000Z");
   expect(html).toContain("2026-06-30T08:15:00.000Z");
   expect(html).toContain("2026-06-30T08:30:00.000Z");
@@ -99,12 +99,15 @@ test("root-level import page blocks import without workspace id", () => {
   expect(html).not.toContain("Paste raw text");
 });
 
-test("workspace detail renders Workspace Control and scoped module links", () => {
+test("workspace detail renders Workspace Home read model and scoped module links", () => {
   const html = renderToStaticMarkup(
-    <WorkspaceControlPage initialState={{ status: "ready", workspace: workspace() }} workspaceId="workspace_web_test" />
+    <WorkspaceControlPage initialState={{ status: "ready", summary: workspaceHomeSummary() }} workspaceId="workspace_web_test" />
   );
 
-  expect(html).toContain("Workspace Control");
+  expect(html).toContain("Workspace Home");
+  expect(html).toContain("Durable workspace state");
+  expect(html).toContain("Bind source speakers");
+  expect(html).toContain("Latest source import");
   expect(html).toContain("/workspaces/workspace_web_test/import");
   expect(html).toContain("/workspaces/workspace_web_test/roles");
   expect(html).toContain("/workspaces/workspace_web_test/profile/build");
@@ -207,5 +210,49 @@ function workspaceSummary(id = "workspace_web_test", displayName = "Web Test Wor
       profileBuildRunCount: 3,
       chatSessionCount: 4
     }
+  };
+}
+
+// Builds a workspace home summary fixture for Workspace Home render tests.
+function workspaceHomeSummary(): WorkspaceHomeSummary {
+  const baseWorkspace = workspace();
+
+  return {
+    workspace: baseWorkspace,
+    counts: {
+      sourceDocumentCount: 1,
+      pendingSourceDocumentCount: 1,
+      targetRoleCount: 1,
+      contextRoleCount: 1,
+      profileBuildRunCount: 1,
+      activePersonaHeadCount: 0,
+      chatSessionCount: 0,
+      providerTraceCount: 1,
+      chatTraceCount: 0,
+      traceIssueCount: 0
+    },
+    modules: [
+      { key: "import", status: "ready", primaryCount: 1, attentionCount: 1, updatedAt: baseWorkspace.lastActivityAt },
+      { key: "roles", status: "ready", primaryCount: 2, attentionCount: 1, updatedAt: baseWorkspace.lastActivityAt },
+      { key: "profileBuild", status: "ready", primaryCount: 1, attentionCount: 0, updatedAt: baseWorkspace.lastActivityAt },
+      { key: "profilePreview", status: "waiting", primaryCount: 0, attentionCount: 0 },
+      { key: "chat", status: "waiting", primaryCount: 0, attentionCount: 0 },
+      { key: "trace", status: "ready", primaryCount: 1, attentionCount: 0, updatedAt: baseWorkspace.lastActivityAt }
+    ],
+    nextActions: [
+      {
+        key: "roles",
+        label: "Bind source speakers",
+        reason: "There is an imported source that still needs durable role decisions."
+      }
+    ],
+    activity: [
+      {
+        key: "import",
+        label: "Latest source import",
+        occurredAt: baseWorkspace.lastActivityAt,
+        detail: "1 source document"
+      }
+    ]
   };
 }

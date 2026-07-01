@@ -1,10 +1,16 @@
 // Workspace client tests for catalog API payloads and state helpers.
 import { expect, test, vi } from "vitest";
-import type { DeleteWorkspaceResponse, ListWorkspacesResponse, WorkspaceResponse } from "@persona-memory/contracts";
+import type {
+  DeleteWorkspaceResponse,
+  ListWorkspacesResponse,
+  WorkspaceHomeSummaryResponse,
+  WorkspaceResponse
+} from "@persona-memory/contracts";
 import {
   bulkDeleteWorkspaces,
   createWorkspace,
   deleteWorkspace,
+  loadWorkspaceHomeSummary,
   loadWorkspaceCatalog,
   removeWorkspaceFromCatalog,
   renameWorkspace
@@ -48,6 +54,22 @@ test("renames workspace through PATCH /api/workspaces/:workspaceId", async () =>
   expect(requestInit.method).toBe("PATCH");
   expect(JSON.parse(requestInit.body as string)).toEqual({ displayName: "Renamed Workspace" });
   expect(result.status).toBe("ready");
+});
+
+test("loads workspace home summary through GET /api/workspaces/:workspaceId/home-summary", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(workspaceHomeSummaryResponse()));
+  const result = await loadWorkspaceHomeSummary("workspace_web_test", { apiBaseUrl: "http://api.test", fetcher });
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_web_test/home-summary");
+  expect((fetcher.mock.calls[0]?.[1] as RequestInit).method).toBe("GET");
+  expect(result).toMatchObject({
+    status: "ready",
+    summary: {
+      workspace: { id: "workspace_web_test" },
+      counts: { sourceDocumentCount: 1 },
+      modules: expect.arrayContaining([expect.objectContaining({ key: "import", status: "ready" })])
+    }
+  });
 });
 
 test("deletes workspace through DELETE and removes it from catalog state", async () => {
@@ -140,6 +162,52 @@ function workspaceResponse(): WorkspaceResponse {
       createdAt: "2026-06-30T08:00:00.000Z",
       updatedAt: "2026-06-30T08:15:00.000Z",
       lastActivityAt: "2026-06-30T08:30:00.000Z"
+    }
+  };
+}
+
+// Builds a typed workspace home response fixture.
+function workspaceHomeSummaryResponse(): WorkspaceHomeSummaryResponse {
+  const workspace = workspaceResponse().workspace;
+
+  return {
+    summary: {
+      workspace,
+      counts: {
+        sourceDocumentCount: 1,
+        pendingSourceDocumentCount: 1,
+        targetRoleCount: 1,
+        contextRoleCount: 0,
+        profileBuildRunCount: 0,
+        activePersonaHeadCount: 0,
+        chatSessionCount: 0,
+        providerTraceCount: 0,
+        chatTraceCount: 0,
+        traceIssueCount: 0
+      },
+      modules: [
+        { key: "import", status: "ready", primaryCount: 1, attentionCount: 1, updatedAt: workspace.lastActivityAt },
+        { key: "roles", status: "ready", primaryCount: 1, attentionCount: 1, updatedAt: workspace.lastActivityAt },
+        { key: "profileBuild", status: "waiting", primaryCount: 0, attentionCount: 0 },
+        { key: "profilePreview", status: "waiting", primaryCount: 0, attentionCount: 0 },
+        { key: "chat", status: "waiting", primaryCount: 0, attentionCount: 0 },
+        { key: "trace", status: "waiting", primaryCount: 0, attentionCount: 0 }
+      ],
+      nextActions: [
+        {
+          key: "roles",
+          label: "Bind source speakers",
+          reason: "There is an imported source that still needs durable role decisions."
+        }
+      ],
+      activity: [
+        {
+          key: "import",
+          label: "Latest source import",
+          occurredAt: workspace.lastActivityAt,
+          detail: "1 source document"
+        }
+      ]
     }
   };
 }

@@ -15,6 +15,7 @@ import {
   type DeleteWorkspaceResponse,
   type ListWorkspacesResponse,
   type UpdateWorkspaceRequest,
+  type WorkspaceHomeSummaryResponse,
   type WorkspaceResponse
 } from "@persona-memory/contracts";
 import { ApiError } from "../errors";
@@ -101,6 +102,22 @@ export function registerWorkspaceRoutes(
       paramsSchema: workspaceParamsSchema,
       // Reads one durable workspace catalog row.
       handler: ({ params }) => requireWorkspaceService(workspaceService).getWorkspace(params.workspaceId)
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, WorkspaceHomeSummaryResponse, WorkspaceParams>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces/:workspaceId/home-summary",
+      operationId: "getWorkspaceHomeSummary",
+      summary: "Get workspace home summary",
+      tags: ["workspaces"],
+      responseDescription: "Workspace Home module state",
+      paramsSchema: workspaceParamsSchema,
+      // Reads the workspace home dashboard state from repository-backed product tables.
+      handler: ({ params }) => requireWorkspaceService(workspaceService).getWorkspaceHomeSummary(params.workspaceId)
     },
     routes
   );

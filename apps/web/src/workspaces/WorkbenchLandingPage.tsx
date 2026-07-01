@@ -247,7 +247,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
             PersonaMemory Workbench
           </Typography>
           <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Select a durable workspace before importing sources, binding roles, building profiles, chatting, or reading traces.
+            Select a Postgres-backed workspace before importing sources, binding roles, building profiles, chatting, or reading traces.
           </Typography>
         </Stack>
 
@@ -423,10 +423,10 @@ function WorkspaceCatalogCard({
                 <Typography component="h3" variant="h3">
                   {workspace.displayName}
                 </Typography>
-                <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", wordBreak: "break-word" }}>{workspace.id}</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>Workspace catalog record</Typography>
               </Box>
             </Box>
-            <Chip label="workspace" size="small" />
+            <Chip label="Postgres-backed" size="small" />
           </Box>
 
           <Stack spacing={0.6}>
