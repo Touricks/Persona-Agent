@@ -15,6 +15,40 @@ Every direct typescript source file under `apps/` and `packages/` must maintain 
 ## Testing policy
 Ideally, the ONLY place that user need to fill free custom text input is `asking question to agent`. Workspace, person, source, binding, commit, snapshot, document, and trace state must come from existing data modules, backend read models, selectors, or read-only trace views. Consequence: Use playwright to validate the UX flow, whenever user needs to fill a free custom input instead of specific form beyond this place, append a specific reason to docs/logs/logs.md, or fix it if you find it is a mistake.
 
+## Browser Testing Policy
+
+For UI-facing work, browser validation is part of the definition of done. This applies when editing or diagnosing `apps/web`, Next proxy routes, Fastify API routes used by the web app, or workspace flows such as Import, Roles, Profile Build, Profile Preview, Persona Chat, and Trace.
+
+Use this escalation order:
+
+1. Prefer Codex in-app browser via `browser:control-in-app-browser` for localhost pages, the current in-app browser tab, clicks, visible state, screenshots, and console/page errors.
+2. Use Playwright or existing browser scripts when the check should be repeatable or headless, such as hydration checks or route smoke tests.
+3. Use `computer-use` only when the task requires operating the user's actual Chrome UI and the in-app browser or Playwright cannot cover it.
+4. Use `web-access` last for Chrome/CDP browser access that needs real Chrome state, login/session state, browser history, or fallback browser control.
+
+For click/API failures shown in the UI, verify the full runtime path before reporting done:
+
+- browser page state and visible error;
+- same-origin Next proxy request when applicable;
+- Product API route directly, using OpenAPI/curl when useful;
+- service restart state when the route exists in code but not in the running process.
+
+Do not treat unit tests, static inspection, or curl-only checks as sufficient evidence for UI behavior. If browser validation is skipped or blocked, state the reason and the fallback evidence in the final report.
+
+## Postman API Testing Policy
+
+For Product API, Next proxy, or API-backed workflow changes, Postman smoke coverage is part of the implementation checklist. This is especially required for Persona Chat, Profile Build, Import, Roles, Trace, and workspace lifecycle routes.
+
+Use `docs/logs/postman/root.json` only as the baseline template. Do not edit `root.json` directly for module-specific or feature-specific additions. Instead:
+
+1. Copy `docs/logs/postman/root.json` to `docs/logs/postman/version/{YYYYMMDDHHmm}-{summary}.json`.
+2. Add the implemented module's API smoke cases to the copied versioned collection.
+3. Keep collection variables generic, such as `baseUrl`, `workspaceId`, `sessionId`, `sourceDocumentId`, `profileBuildRunId`, and role ids.
+4. Do not store provider keys, bearer tokens, DB URLs, Redis URLs, raw source text, or other secrets in Postman files.
+5. When the implemented feature is Persona Chat, include Postman cases for every implemented chat API path, including success paths and expected typed error envelopes.
+
+Postman checks complement, but do not replace, automated tests, browser validation, OpenAPI/curl checks, or provider readiness checks.
+
 ## MUI MCP
 - Use `npx -y @mui/mcp@latest` to initial mui mcp service.
 - For new or materially changed MUI UI surfaces, query MUI docs through the configured
@@ -109,5 +143,5 @@ Single product-domain docs package under `docs/persona_memory_v10/`, with ADRs i
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/029-postman-chat-trace-observability/plan.md
+at specs/030-chat-session-message-api/plan.md
 <!-- SPECKIT END -->

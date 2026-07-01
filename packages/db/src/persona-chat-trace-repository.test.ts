@@ -19,6 +19,15 @@ interface ChatTraceFixture {
   commitId: string;
 }
 
+interface ChatMemoryRowCounts {
+  personaDocuments: number;
+  personaVersionCommits: number;
+  personaHeads: number;
+  personaProfileBlocks: number;
+  sourceDocuments: number;
+  canonicalMessages: number;
+}
+
 // Opens an isolated schema for Persona Chat trace repository integration tests.
 beforeAll(async () => {
   await bootstrapClient.connect();
@@ -158,6 +167,159 @@ async function expectReplyStatusMismatchRollsBackTurn(): Promise<void> {
   await expect(countChatRows(session.id)).resolves.toEqual({ messages: 0, toolCalls: 0, traces: 0 });
 }
 
+// Verifies session detail and message list reads are durable workspace-scoped views.
+async function expectSessionDetailAndMessageListReadModels(): Promise<void> {
+  const fixture = await createChatTraceFixture();
+  const session = await repository.startPersonaChatSession({
+    workspaceId: fixture.workspaceId,
+    targetRoleId: fixture.targetRoleId,
+    defaultCommitId: fixture.commitId,
+    title: "Detail page"
+  });
+  const sessions = await repository.listPersonaChatSessions(fixture.workspaceId);
+  const detail = await repository.getPersonaChatSessionDetail({ workspaceId: fixture.workspaceId, sessionId: session.id });
+  const messages = await repository.listPersonaChatMessages({ workspaceId: fixture.workspaceId, sessionId: session.id });
+
+  expect(sessions.sessions.map((item) => item.id)).toContain(session.id);
+  expect(detail.session).toMatchObject({ id: session.id, defaultCommitId: fixture.commitId, title: "Detail page" });
+  expect(detail.targetRole).toMatchObject({
+    id: fixture.targetRoleId,
+    displayName: "Target",
+    hasActivePersonaDocument: true,
+    activeCommitId: fixture.commitId,
+    activeCommitNumber: 1
+  });
+  expect(detail.activeCommitNumber).toBe(1);
+  expect(messages.messages).toEqual([]);
+}
+
+// Verifies one user message and its chat-response outbox intent are inserted atomically.
+async function expectAppendUserMessageCreatesOutboxWithoutMemoryMutation(): Promise<void> {
+  const fixture = await createChatTraceFixture();
+  const session = await repository.startPersonaChatSession({
+    workspaceId: fixture.workspaceId,
+    targetRoleId: fixture.targetRoleId,
+    defaultCommitId: fixture.commitId
+  });
+  const beforeMemoryCounts = await countLongTermMemoryRows(fixture.workspaceId);
+  const result = await repository.appendUserMessageAndEnqueueReply({
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    messageText: "How would they answer this?"
+  });
+  const outbox = await pool.query<{
+    queueName: string;
+    jobName: string;
+    jobId: string;
+    payload: { workspaceId: string; sessionId: string; userMessageId: string };
+    status: string;
+  }>(
+    `SELECT
+       queue_name AS "queueName",
+       job_name AS "jobName",
+       job_id AS "jobId",
+       payload,
+       status
+     FROM queue_outbox
+     WHERE id = $1`,
+    [result.outbox.id]
+  );
+  const messages = await repository.listPersonaChatMessages({ workspaceId: fixture.workspaceId, sessionId: session.id });
+  const afterMemoryCounts = await countLongTermMemoryRows(fixture.workspaceId);
+
+  expect(result.message).toMatchObject({ sessionId: session.id, sender: "user", text: "How would they answer this?" });
+  expect(result.responseStatus).toMatchObject({ sessionId: session.id, userMessageId: result.message.id, status: "pending" });
+  expect(result.outbox).toMatchObject({
+    queueName: "chat-response",
+    jobName: "generate_persona_chat_reply",
+    idempotencyKey: `chat:${session.id}:${result.message.id}`
+  });
+  expect(outbox.rows[0]).toMatchObject({
+    queueName: "chat-response",
+    jobName: "generate_persona_chat_reply",
+    jobId: result.outbox.jobId,
+    status: "pending",
+    payload: { workspaceId: fixture.workspaceId, sessionId: session.id, userMessageId: result.message.id }
+  });
+  expect(messages.messages.map((message) => message.id)).toEqual([result.message.id]);
+  expect(afterMemoryCounts).toEqual(beforeMemoryCounts);
+}
+
+// Verifies response status moves from pending to completed when trace and persona reply rows exist.
+async function expectResponseStatusUsesDurableTraceEvidence(): Promise<void> {
+  const fixture = await createChatTraceFixture();
+  const session = await repository.startPersonaChatSession({
+    workspaceId: fixture.workspaceId,
+    targetRoleId: fixture.targetRoleId,
+    defaultCommitId: fixture.commitId
+  });
+  const sent = await repository.appendUserMessageAndEnqueueReply({
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    messageText: "Can you answer?"
+  });
+  const pending = await repository.getPersonaChatResponseStatus({
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    userMessageId: sent.message.id
+  });
+  const traceId = `chat_trace_${randomUUID()}`;
+  const personaMessageId = `chat_message_${randomUUID()}`;
+  await pool.query(
+    `INSERT INTO persona_chat_traces
+       (id, workspace_id, session_id, user_message_id, target_role_ids, used_persona_commit_ids, used_profile_block_ids, tool_call_trace_ids, reply_status, prompt_version, policy_version)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, 'answered', 'prompt.v1', 'policy.v1')`,
+    [
+      traceId,
+      fixture.workspaceId,
+      session.id,
+      sent.message.id,
+      JSON.stringify([fixture.targetRoleId]),
+      JSON.stringify([fixture.commitId]),
+      JSON.stringify([]),
+      JSON.stringify([])
+    ]
+  );
+  await pool.query(
+    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, text, reply_status, trace_id)
+     VALUES ($1, $2, $3, 'persona_agent', 'Persona reply.', 'answered', $4)`,
+    [personaMessageId, fixture.workspaceId, session.id, traceId]
+  );
+  const completed = await repository.getPersonaChatResponseStatus({
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    userMessageId: sent.message.id
+  });
+
+  expect(pending.status).toBe("pending");
+  expect(completed).toMatchObject({ status: "completed", traceId, personaMessageId });
+}
+
+// Verifies inactive sessions reject user messages before message/outbox writes.
+async function expectInactiveSessionRejectsUserMessage(): Promise<void> {
+  const fixture = await createChatTraceFixture();
+  const session = await repository.startPersonaChatSession({
+    workspaceId: fixture.workspaceId,
+    targetRoleId: fixture.targetRoleId,
+    defaultCommitId: fixture.commitId
+  });
+  await pool.query("UPDATE persona_chat_sessions SET status = 'archived' WHERE id = $1", [session.id]);
+
+  await expect(
+    repository.appendUserMessageAndEnqueueReply({
+      workspaceId: fixture.workspaceId,
+      sessionId: session.id,
+      messageText: "This should be rejected."
+    })
+  ).rejects.toMatchObject({ code: "PERSONA_CHAT_SESSION_NOT_ACTIVE" } satisfies Partial<PersonaChatTraceRepositoryError>);
+  await expect(countChatRows(session.id)).resolves.toEqual({ messages: 0, toolCalls: 0, traces: 0 });
+  const outboxCount = await pool.query<{ count: number }>("SELECT count(*)::int AS count FROM queue_outbox WHERE workspace_id = $1", [
+    fixture.workspaceId
+  ]);
+
+  expect(outboxCount.rows[0]?.count).toBe(0);
+}
+
 // Creates workspace, target role, and persona commit rows for chat trace tests.
 async function createChatTraceFixture(): Promise<ChatTraceFixture> {
   const suffix = randomUUID().slice(0, 8);
@@ -176,6 +338,11 @@ async function createChatTraceFixture(): Promise<ChatTraceFixture> {
      VALUES ($1, $2, $3, 1, 'conversation_profile_merge', $4, $5)`,
     [commitId, workspaceId, targetRoleId, `source_${suffix}`, `document_${suffix}`]
   );
+  await pool.query("INSERT INTO persona_heads (workspace_id, target_role_id, active_commit_id) VALUES ($1, $2, $3)", [
+    workspaceId,
+    targetRoleId,
+    commitId
+  ]);
 
   return { workspaceId, targetRoleId, commitId };
 }
@@ -195,5 +362,32 @@ async function countChatRows(sessionId: string): Promise<{ messages: number; too
   };
 }
 
+// Counts long-term memory tables that ordinary Persona Chat messages must not mutate.
+async function countLongTermMemoryRows(workspaceId: string): Promise<ChatMemoryRowCounts> {
+  const result = await pool.query<ChatMemoryRowCounts>(
+    `SELECT
+       (SELECT count(*)::int FROM persona_documents WHERE workspace_id = $1) AS "personaDocuments",
+       (SELECT count(*)::int FROM persona_version_commits WHERE workspace_id = $1) AS "personaVersionCommits",
+       (SELECT count(*)::int FROM persona_heads WHERE workspace_id = $1) AS "personaHeads",
+       (SELECT count(*)::int FROM persona_profile_blocks WHERE workspace_id = $1) AS "personaProfileBlocks",
+       (SELECT count(*)::int FROM source_documents WHERE workspace_id = $1) AS "sourceDocuments",
+       (SELECT count(*)::int FROM canonical_conversation_messages WHERE workspace_id = $1) AS "canonicalMessages"`,
+    [workspaceId]
+  );
+
+  return result.rows[0] ?? {
+    personaDocuments: 0,
+    personaVersionCommits: 0,
+    personaHeads: 0,
+    personaProfileBlocks: 0,
+    sourceDocuments: 0,
+    canonicalMessages: 0
+  };
+}
+
 test("records Persona Chat turn trace with locked reply status", expectRecordTurnPersistsTraceAndStatus);
 test("rolls back Persona Chat turn when reply status tool output is invalid", expectReplyStatusMismatchRollsBackTurn);
+test("reads Persona Chat session detail and empty message list", expectSessionDetailAndMessageListReadModels);
+test("appends user message and queue outbox without long-term memory mutation", expectAppendUserMessageCreatesOutboxWithoutMemoryMutation);
+test("derives Persona Chat response status from durable trace evidence", expectResponseStatusUsesDurableTraceEvidence);
+test("rejects user messages for inactive Persona Chat sessions", expectInactiveSessionRejectsUserMessage);

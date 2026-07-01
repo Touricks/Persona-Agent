@@ -1,6 +1,16 @@
 // Browser-side Persona Chat API client for active-profile session starts.
 import {
+  personaChatMessageListResponseSchema,
+  personaChatResponseStatusSchema,
+  personaChatSessionDetailResponseSchema,
+  personaChatSessionListResponseSchema,
+  sendPersonaChatMessageResponseSchema,
   startPersonaChatSessionResponseSchema,
+  type PersonaChatMessageListResponse,
+  type PersonaChatResponseStatus,
+  type PersonaChatSessionDetailResponse,
+  type PersonaChatSessionListResponse,
+  type SendPersonaChatMessageResponse,
   type StartPersonaChatSessionResponse
 } from "@persona-memory/contracts";
 import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
@@ -14,6 +24,11 @@ export interface PersonaChatApiErrorState {
 }
 
 export type StartPersonaChatSessionResult = StartPersonaChatSessionResponse | PersonaChatApiErrorState;
+export type ListPersonaChatSessionsResult = PersonaChatSessionListResponse | PersonaChatApiErrorState;
+export type GetPersonaChatSessionDetailResult = PersonaChatSessionDetailResponse | PersonaChatApiErrorState;
+export type ListPersonaChatMessagesResult = PersonaChatMessageListResponse | PersonaChatApiErrorState;
+export type SendPersonaChatMessageResult = SendPersonaChatMessageResponse | PersonaChatApiErrorState;
+export type GetPersonaChatResponseStatusResult = PersonaChatResponseStatus | PersonaChatApiErrorState;
 
 export interface PersonaChatApiClientOptions {
   apiBaseUrl?: string;
@@ -23,6 +38,10 @@ export interface PersonaChatApiClientOptions {
 export interface StartPersonaChatSessionParams {
   defaultCommitId?: string;
   targetRoleId: string;
+}
+
+export interface SendPersonaChatMessageParams {
+  messageText: string;
 }
 
 interface ApiErrorEnvelope {
@@ -44,6 +63,76 @@ interface JsonRequestFailure {
 }
 
 type JsonRequestResult = JsonRequestSuccess | JsonRequestFailure;
+
+// Lists durable Persona Chat sessions for one workspace.
+export async function listPersonaChatSessions(
+  workspaceId: string,
+  options: PersonaChatApiClientOptions = {}
+): Promise<ListPersonaChatSessionsResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  if (normalizedWorkspaceId.length === 0) {
+    return clientValidationError("Select a workspace before opening Persona Chat.");
+  }
+
+  const result = await requestJson("GET", buildPersonaChatSessionPath(normalizedWorkspaceId), undefined, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return personaChatSessionListResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Reads one Persona Chat session detail.
+export async function getPersonaChatSessionDetail(
+  workspaceId: string,
+  sessionId: string,
+  options: PersonaChatApiClientOptions = {}
+): Promise<GetPersonaChatSessionDetailResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  const normalizedSessionId = sessionId.trim();
+  if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0) {
+    return clientValidationError("Select a workspace and session before opening Persona Chat.");
+  }
+
+  const result = await requestJson("GET", buildPersonaChatSessionDetailPath(normalizedWorkspaceId, normalizedSessionId), undefined, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return personaChatSessionDetailResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Lists persisted messages for one Persona Chat session.
+export async function listPersonaChatMessages(
+  workspaceId: string,
+  sessionId: string,
+  options: PersonaChatApiClientOptions = {}
+): Promise<ListPersonaChatMessagesResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  const normalizedSessionId = sessionId.trim();
+  if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0) {
+    return clientValidationError("Select a workspace and session before loading messages.");
+  }
+
+  const result = await requestJson("GET", buildPersonaChatMessagesPath(normalizedWorkspaceId, normalizedSessionId), undefined, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return personaChatMessageListResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
 
 // Starts a durable Persona Chat session for an active target profile.
 export async function startPersonaChatSession(
@@ -76,29 +165,104 @@ export async function startPersonaChatSession(
   }
 }
 
+// Sends one user-authored message to a durable Persona Chat session.
+export async function sendPersonaChatMessage(
+  workspaceId: string,
+  sessionId: string,
+  params: SendPersonaChatMessageParams,
+  options: PersonaChatApiClientOptions = {}
+): Promise<SendPersonaChatMessageResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  const normalizedSessionId = sessionId.trim();
+  if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0 || params.messageText.trim().length === 0) {
+    return clientValidationError("Type a message before sending.");
+  }
+
+  const result = await requestJson(
+    "POST",
+    buildPersonaChatMessagesPath(normalizedWorkspaceId, normalizedSessionId),
+    { messageText: params.messageText },
+    options
+  );
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return sendPersonaChatMessageResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Reads response-generation status for one user message.
+export async function getPersonaChatResponseStatus(
+  workspaceId: string,
+  sessionId: string,
+  userMessageId: string,
+  options: PersonaChatApiClientOptions = {}
+): Promise<GetPersonaChatResponseStatusResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  const normalizedSessionId = sessionId.trim();
+  const normalizedUserMessageId = userMessageId.trim();
+  if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0 || normalizedUserMessageId.length === 0) {
+    return clientValidationError("Select a workspace, session, and message before reading response status.");
+  }
+
+  const result = await requestJson(
+    "GET",
+    buildPersonaChatResponseStatusPath(normalizedWorkspaceId, normalizedSessionId, normalizedUserMessageId),
+    undefined,
+    options
+  );
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return personaChatResponseStatusSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
 // Builds the same-origin Persona Chat session start path.
 export function buildPersonaChatSessionPath(workspaceId: string): string {
   return `/api/workspaces/${encodeURIComponent(workspaceId)}/persona-chat/sessions`;
 }
 
+// Builds the same-origin Persona Chat session detail path.
+export function buildPersonaChatSessionDetailPath(workspaceId: string, sessionId: string): string {
+  return `${buildPersonaChatSessionPath(workspaceId)}/${encodeURIComponent(sessionId)}`;
+}
+
+// Builds the same-origin Persona Chat message list/send path.
+export function buildPersonaChatMessagesPath(workspaceId: string, sessionId: string): string {
+  return `${buildPersonaChatSessionDetailPath(workspaceId, sessionId)}/messages`;
+}
+
+// Builds the same-origin Persona Chat response-status path.
+export function buildPersonaChatResponseStatusPath(workspaceId: string, sessionId: string, userMessageId: string): string {
+  return `${buildPersonaChatMessagesPath(workspaceId, sessionId)}/${encodeURIComponent(userMessageId)}/response-status`;
+}
+
 // Sends one JSON request to the configured API surface.
 async function requestJson(
-  method: "POST",
+  method: "GET" | "POST",
   path: string,
-  payload: unknown,
+  payload: unknown | undefined,
   options: PersonaChatApiClientOptions
 ): Promise<JsonRequestResult> {
   const fetcher = options.fetcher ?? fetch;
   const apiBaseUrl = options.apiBaseUrl ?? resolvePersonaMemoryWebApiBaseUrl();
+  const init: RequestInit = { method };
+  if (payload !== undefined) {
+    init.headers = { "content-type": "application/json" };
+    init.body = JSON.stringify(payload);
+  }
 
   try {
-    const response = await fetcher(buildWebApiUrl(path, apiBaseUrl), {
-      method,
-      headers: {
-        "content-type": "application/json"
-      },
-      body: JSON.stringify(payload)
-    });
+    const response = await fetcher(buildWebApiUrl(path, apiBaseUrl), init);
     const body = await readResponseJson(response);
     if (!response.ok) {
       return {
@@ -118,6 +282,15 @@ async function requestJson(
       }
     };
   }
+}
+
+// Builds a client-side validation error without making a network request.
+function clientValidationError(message: string): PersonaChatApiErrorState {
+  return {
+    status: "error",
+    errorCode: "CLIENT_VALIDATION_ERROR",
+    message
+  };
 }
 
 // Reads response JSON while tolerating empty or malformed error bodies.

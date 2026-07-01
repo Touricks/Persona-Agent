@@ -139,15 +139,25 @@ function renderSessionState(sessionState: PersonaChatSessionMutationState, works
           <Typography>
             {result.session.id} · {result.targetRole.displayName} · commit {result.activeCommitId}
           </Typography>
-          <Button
-            LinkComponent={Link}
-            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
-            size="small"
-            sx={{ alignSelf: "flex-start" }}
-            variant="outlined"
-          >
-            Open Trace
-          </Button>
+          <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+            <Button
+              LinkComponent={Link}
+              endIcon={<ArrowForwardIcon />}
+              href={`/workspaces/${encodeURIComponent(workspaceId)}/chat/${encodeURIComponent(result.session.id)}`}
+              size="small"
+              variant="contained"
+            >
+              Open Chat
+            </Button>
+            <Button
+              LinkComponent={Link}
+              href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
+              size="small"
+              variant="outlined"
+            >
+              Open Trace
+            </Button>
+          </Box>
         </Stack>
       </Alert>
     );

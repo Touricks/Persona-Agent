@@ -1,22 +1,37 @@
 // Repository for Persona Chat sessions, messages, tool calls, and trace persistence.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
+  generatePersonaChatReplyTaskSchema,
+  personaChatMessageListResponseSchema,
   personaChatMessageSchema,
+  personaChatOutboxSummarySchema,
+  personaChatResponseStatusSchema,
+  personaChatSessionDetailResponseSchema,
+  personaChatSessionListResponseSchema,
   personaChatSessionSchema,
   personaChatToolCallSchema,
   personaChatTraceSchema,
+  type PersonaChatMessageListResponse,
+  type PersonaChatOutboxSummary,
+  type PersonaChatResponseStatus,
+  type PersonaChatSessionDetailResponse,
+  type PersonaChatSessionListResponse,
   type PersonaChatMessage,
   type PersonaChatSession,
   type PersonaChatToolCall,
   type PersonaChatToolCallStatus,
   type PersonaChatToolKind,
   type PersonaChatTrace,
-  type PersonaReplyStatus
+  type PersonaReplyStatus,
+  type SendPersonaChatMessageResponse
 } from "@persona-memory/contracts";
 
 export type PersonaChatTraceRepositoryErrorCode =
   | "CHAT_SESSION_NOT_FOUND"
+  | "CHAT_MESSAGE_NOT_FOUND"
+  | "PERSONA_CHAT_SESSION_NOT_ACTIVE"
+  | "PERSONA_CHAT_TARGET_NOT_READY"
   | "TARGET_ROLE_NOT_FOUND"
   | "PERSONA_COMMIT_NOT_FOUND"
   | "REPLY_STATUS_TOOLCALL_MISSING"
@@ -28,6 +43,19 @@ export interface StartPersonaChatSessionInput {
   defaultCommitId?: string;
   title?: string;
   sessionId?: string;
+}
+
+export interface WorkspaceScopedChatSessionInput {
+  workspaceId: string;
+  sessionId: string;
+}
+
+export interface SendPersonaChatUserMessageInput extends WorkspaceScopedChatSessionInput {
+  messageText: string;
+}
+
+export interface GetPersonaChatResponseStatusInput extends WorkspaceScopedChatSessionInput {
+  userMessageId: string;
 }
 
 export interface RecordPersonaChatToolCallInput {
@@ -84,6 +112,16 @@ interface PersonaChatSessionScopeRow extends PersonaChatSessionRow {
   targetRoleId: string;
 }
 
+interface PersonaChatSessionDetailRow extends PersonaChatSessionRow {
+  targetDisplayName: string;
+  targetNote: string;
+  targetCreatedAt: Date;
+  targetUpdatedAt: Date;
+  activeCommitId: string | null;
+  activeCommitNumber: number | null;
+  activeCommitCreatedAt: Date | null;
+}
+
 interface PersonaChatMessageRow {
   id: string;
   sessionId: string;
@@ -91,6 +129,20 @@ interface PersonaChatMessageRow {
   text: string;
   replyStatus: PersonaReplyStatus | null;
   createdAt: Date;
+}
+
+interface PersonaChatResponseStatusRow {
+  traceId: string | null;
+  personaMessageId: string | null;
+  outboxStatus: "pending" | "publishing" | "sent" | "failed_retryable" | "failed_final" | null;
+  lastErrorRedacted: string | null;
+}
+
+interface PersonaChatOutboxRow {
+  id: string;
+  queueName: "chat-response";
+  jobName: "generate_persona_chat_reply";
+  jobId: string;
 }
 
 interface PersonaChatToolCallRow {
@@ -154,6 +206,169 @@ export class PersonaChatTraceRepository {
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Lists Persona Chat sessions for one workspace in most-recent-first order.
+  async listPersonaChatSessions(workspaceId: string): Promise<PersonaChatSessionListResponse> {
+    const result = await this.pool.query<PersonaChatSessionRow>(
+      `SELECT
+         id,
+         workspace_id AS "workspaceId",
+         persona_agent_id AS "personaAgentId",
+         target_role_id AS "targetRoleId",
+         default_commit_id AS "defaultCommitId",
+         status,
+         title,
+         created_at AS "createdAt",
+         updated_at AS "updatedAt"
+       FROM persona_chat_sessions
+       WHERE workspace_id = $1
+       ORDER BY updated_at DESC, created_at DESC, id ASC`,
+      [workspaceId]
+    );
+
+    return personaChatSessionListResponseSchema.parse({
+      sessions: result.rows.map(mapPersonaChatSessionRow)
+    });
+  }
+
+  // Reads one chat session with target-role and active commit metadata.
+  async getPersonaChatSessionDetail(input: WorkspaceScopedChatSessionInput): Promise<PersonaChatSessionDetailResponse> {
+    const result = await this.pool.query<PersonaChatSessionDetailRow>(
+      `SELECT
+         pcs.id,
+         pcs.workspace_id AS "workspaceId",
+         pcs.persona_agent_id AS "personaAgentId",
+         pcs.target_role_id AS "targetRoleId",
+         pcs.default_commit_id AS "defaultCommitId",
+         pcs.status,
+         pcs.title,
+         pcs.created_at AS "createdAt",
+         pcs.updated_at AS "updatedAt",
+         wr.display_name AS "targetDisplayName",
+         wr.note AS "targetNote",
+         wr.created_at AS "targetCreatedAt",
+         wr.updated_at AS "targetUpdatedAt",
+         ph.active_commit_id AS "activeCommitId",
+         pvc.commit_number AS "activeCommitNumber",
+         pvc.created_at AS "activeCommitCreatedAt"
+       FROM persona_chat_sessions pcs
+       JOIN workspace_roles wr
+         ON wr.workspace_id = pcs.workspace_id
+        AND wr.id = pcs.target_role_id
+       LEFT JOIN persona_heads ph
+         ON ph.workspace_id = pcs.workspace_id
+        AND ph.target_role_id = pcs.target_role_id
+       LEFT JOIN persona_version_commits pvc
+         ON pvc.workspace_id = pcs.workspace_id
+        AND pvc.target_role_id = pcs.target_role_id
+        AND pvc.id = COALESCE(pcs.default_commit_id, ph.active_commit_id)
+       WHERE pcs.workspace_id = $1 AND pcs.id = $2`,
+      [input.workspaceId, input.sessionId]
+    );
+    const row = result.rows[0];
+    if (row === undefined) {
+      throw new PersonaChatTraceRepositoryError("CHAT_SESSION_NOT_FOUND", `Persona Chat session '${input.sessionId}' was not found.`);
+    }
+
+    return mapPersonaChatSessionDetailRow(row);
+  }
+
+  // Lists immutable chat messages for one workspace-scoped session.
+  async listPersonaChatMessages(input: WorkspaceScopedChatSessionInput): Promise<PersonaChatMessageListResponse> {
+    const client = await this.pool.connect();
+    try {
+      await getChatSessionScope(client, input.workspaceId, input.sessionId);
+      const result = await client.query<PersonaChatMessageRow>(
+        `SELECT
+           id,
+           session_id AS "sessionId",
+           sender,
+           text,
+           reply_status AS "replyStatus",
+           created_at AS "createdAt"
+         FROM persona_chat_messages
+         WHERE workspace_id = $1 AND session_id = $2
+         ORDER BY created_at ASC, id ASC`,
+        [input.workspaceId, input.sessionId]
+      );
+
+      return personaChatMessageListResponseSchema.parse({ messages: result.rows.map(mapPersonaChatMessageRow) });
+    } finally {
+      client.release();
+    }
+  }
+
+  // Persists one user-authored message and a durable chat-response outbox intent atomically.
+  async appendUserMessageAndEnqueueReply(input: SendPersonaChatUserMessageInput): Promise<SendPersonaChatMessageResponse> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await assertSessionCanAcceptUserMessages(client, input.workspaceId, input.sessionId);
+      const message = await insertChatMessage(client, {
+        workspaceId: input.workspaceId,
+        sessionId: input.sessionId,
+        sender: "user",
+        text: input.messageText
+      });
+      const outbox = await insertChatResponseOutbox(client, input.workspaceId, input.sessionId, message.id);
+      await touchChatSession(client, input.workspaceId, input.sessionId);
+      await client.query("COMMIT");
+
+      const responseStatus = personaChatResponseStatusSchema.parse({
+        sessionId: input.sessionId,
+        userMessageId: message.id,
+        status: "pending"
+      });
+
+      return { message, responseStatus, outbox };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Reads durable reply-generation status for one user message.
+  async getPersonaChatResponseStatus(input: GetPersonaChatResponseStatusInput): Promise<PersonaChatResponseStatus> {
+    const client = await this.pool.connect();
+    try {
+      await getChatSessionScope(client, input.workspaceId, input.sessionId);
+      await assertUserMessageExists(client, input);
+      const jobId = deterministicChatResponseJobId(input.sessionId, input.userMessageId);
+      const result = await client.query<PersonaChatResponseStatusRow>(
+        `SELECT
+           pct.id AS "traceId",
+           pcm_reply.id AS "personaMessageId",
+           qo.status AS "outboxStatus",
+           qo.last_error_redacted AS "lastErrorRedacted"
+         FROM persona_chat_messages pcm_user
+         LEFT JOIN persona_chat_traces pct
+           ON pct.workspace_id = pcm_user.workspace_id
+          AND pct.session_id = pcm_user.session_id
+          AND pct.user_message_id = pcm_user.id
+         LEFT JOIN persona_chat_messages pcm_reply
+           ON pcm_reply.workspace_id = pcm_user.workspace_id
+          AND pcm_reply.session_id = pcm_user.session_id
+          AND pcm_reply.trace_id = pct.id
+          AND pcm_reply.sender = 'persona_agent'
+         LEFT JOIN queue_outbox qo
+           ON qo.workspace_id = pcm_user.workspace_id
+          AND qo.job_id = $3
+         WHERE pcm_user.workspace_id = $1
+           AND pcm_user.session_id = $2
+           AND pcm_user.id = $4
+           AND pcm_user.sender = 'user'
+         LIMIT 1`,
+        [input.workspaceId, input.sessionId, jobId, input.userMessageId]
+      );
+      const row = requiredFirstRow(result.rows, "persona chat response status");
+
+      return mapPersonaChatResponseStatusRow(input.sessionId, input.userMessageId, row);
     } finally {
       client.release();
     }
@@ -281,6 +496,48 @@ async function getChatSessionScope(client: PoolClient, workspaceId: string, sess
   return row;
 }
 
+// Verifies a session is active and has a usable target PersonaDocument commit.
+async function assertSessionCanAcceptUserMessages(client: PoolClient, workspaceId: string, sessionId: string): Promise<void> {
+  const result = await client.query<{ status: string; profileClass: string; resolvedCommitId: string | null }>(
+    `SELECT
+       pcs.status,
+       wr.profile_class AS "profileClass",
+       COALESCE(pcs.default_commit_id, ph.active_commit_id) AS "resolvedCommitId"
+     FROM persona_chat_sessions pcs
+     JOIN workspace_roles wr
+       ON wr.workspace_id = pcs.workspace_id
+      AND wr.id = pcs.target_role_id
+     LEFT JOIN persona_heads ph
+       ON ph.workspace_id = pcs.workspace_id
+      AND ph.target_role_id = pcs.target_role_id
+     WHERE pcs.workspace_id = $1 AND pcs.id = $2`,
+    [workspaceId, sessionId]
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new PersonaChatTraceRepositoryError("CHAT_SESSION_NOT_FOUND", `Persona Chat session '${sessionId}' was not found.`);
+  }
+  if (row.status !== "active") {
+    throw new PersonaChatTraceRepositoryError("PERSONA_CHAT_SESSION_NOT_ACTIVE", `Persona Chat session '${sessionId}' is not active.`);
+  }
+  if (row.profileClass !== "target" || row.resolvedCommitId === null) {
+    throw new PersonaChatTraceRepositoryError("PERSONA_CHAT_TARGET_NOT_READY", `Persona Chat session '${sessionId}' has no active target PersonaDocument.`);
+  }
+}
+
+// Verifies a requested response-status message belongs to the workspace-scoped session.
+async function assertUserMessageExists(client: PoolClient, input: GetPersonaChatResponseStatusInput): Promise<void> {
+  const result = await client.query<{ id: string }>(
+    `SELECT id
+     FROM persona_chat_messages
+     WHERE workspace_id = $1 AND session_id = $2 AND id = $3 AND sender = 'user'`,
+    [input.workspaceId, input.sessionId, input.userMessageId]
+  );
+  if (result.rows[0] === undefined) {
+    throw new PersonaChatTraceRepositoryError("CHAT_MESSAGE_NOT_FOUND", `Persona Chat user message '${input.userMessageId}' was not found.`);
+  }
+}
+
 // Inserts one immutable chat message row.
 async function insertChatMessage(
   client: PoolClient,
@@ -317,6 +574,36 @@ async function insertChatMessage(
   );
 
   return mapPersonaChatMessageRow(requiredFirstRow(result.rows, "persona chat message insert"));
+}
+
+// Inserts a durable queue outbox intent for the future chat-response worker.
+async function insertChatResponseOutbox(
+  client: PoolClient,
+  workspaceId: string,
+  sessionId: string,
+  userMessageId: string
+): Promise<PersonaChatOutboxSummary> {
+  const task = generatePersonaChatReplyTaskSchema.parse({
+    queueName: "chat-response",
+    jobName: "generate_persona_chat_reply",
+    payload: {
+      workspaceId,
+      sessionId,
+      userMessageId
+    }
+  });
+  const idempotencyKey = chatResponseIdempotencyKey(sessionId, userMessageId);
+  const result = await client.query<PersonaChatOutboxRow>(
+    `INSERT INTO queue_outbox (id, workspace_id, queue_name, job_name, job_id, payload, status)
+     VALUES ($1, $2, 'chat-response', 'generate_persona_chat_reply', $3, $4::jsonb, 'pending')
+     RETURNING id, queue_name AS "queueName", job_name AS "jobName", job_id AS "jobId"`,
+    [prefixedId("outbox"), workspaceId, deterministicChatResponseJobId(sessionId, userMessageId), JSON.stringify(task.payload)]
+  );
+
+  return personaChatOutboxSummarySchema.parse({
+    ...requiredFirstRow(result.rows, "chat response outbox insert"),
+    idempotencyKey
+  });
 }
 
 // Inserts all Persona Chat tool calls for one user message.
@@ -446,6 +733,62 @@ function mapPersonaChatMessageRow(row: PersonaChatMessageRow): PersonaChatMessag
   });
 }
 
+// Maps a PostgreSQL session detail row into the public read-model DTO.
+function mapPersonaChatSessionDetailRow(row: PersonaChatSessionDetailRow): PersonaChatSessionDetailResponse {
+  const session = mapPersonaChatSessionRow(row);
+  const hasActivePersonaDocument = row.activeCommitId !== null;
+
+  return personaChatSessionDetailResponseSchema.parse({
+    session,
+    targetRole: {
+      id: row.targetRoleId,
+      workspaceId: row.workspaceId,
+      displayName: row.targetDisplayName,
+      note: row.targetNote,
+      hasActivePersonaDocument,
+      ...(row.activeCommitId === null ? {} : { activeCommitId: row.activeCommitId }),
+      ...(row.activeCommitNumber === null ? {} : { activeCommitNumber: row.activeCommitNumber }),
+      ...(row.activeCommitCreatedAt === null ? {} : { activeCommitCreatedAt: row.activeCommitCreatedAt.toISOString() }),
+      createdAt: row.targetCreatedAt.toISOString(),
+      updatedAt: row.targetUpdatedAt.toISOString()
+    },
+    ...(session.defaultCommitId === undefined ? {} : { defaultCommitId: session.defaultCommitId }),
+    ...(row.activeCommitNumber === null ? {} : { activeCommitNumber: row.activeCommitNumber }),
+    ...(row.activeCommitCreatedAt === null ? {} : { activeCommitCreatedAt: row.activeCommitCreatedAt.toISOString() })
+  });
+}
+
+// Maps stored trace/outbox evidence into the user-message response status DTO.
+function mapPersonaChatResponseStatusRow(
+  sessionId: string,
+  userMessageId: string,
+  row: PersonaChatResponseStatusRow
+): PersonaChatResponseStatus {
+  if (row.personaMessageId !== null || row.traceId !== null) {
+    return personaChatResponseStatusSchema.parse({
+      sessionId,
+      userMessageId,
+      status: "completed",
+      ...(row.personaMessageId === null ? {} : { personaMessageId: row.personaMessageId }),
+      ...(row.traceId === null ? {} : { traceId: row.traceId })
+    });
+  }
+  if (row.outboxStatus === "failed_final") {
+    return personaChatResponseStatusSchema.parse({
+      sessionId,
+      userMessageId,
+      status: "failed",
+      failureCode: row.lastErrorRedacted ?? "CHAT_RESPONSE_FAILED"
+    });
+  }
+
+  return personaChatResponseStatusSchema.parse({
+    sessionId,
+    userMessageId,
+    status: "pending"
+  });
+}
+
 // Maps a PostgreSQL chat tool call row into the public DTO.
 function mapPersonaChatToolCallRow(row: PersonaChatToolCallRow): PersonaChatToolCall {
   return personaChatToolCallSchema.parse({
@@ -509,4 +852,15 @@ function requiredFirstRow<Row>(rows: Row[], context: string): Row {
 // Generates repository-owned ids with stable semantic prefixes.
 function prefixedId(prefix: string): string {
   return `${prefix}_${randomUUID()}`;
+}
+
+// Builds the idempotency key shared with the worker queue registry for chat replies.
+function chatResponseIdempotencyKey(sessionId: string, userMessageId: string): string {
+  return `chat:${sessionId}:${userMessageId}`;
+}
+
+// Builds the deterministic job id for queue_outbox without importing worker runtime code.
+function deterministicChatResponseJobId(sessionId: string, userMessageId: string): string {
+  const digest = createHash("sha256").update(chatResponseIdempotencyKey(sessionId, userMessageId)).digest("hex").slice(0, 32);
+  return `pm_chat_response_${digest}`;
 }

@@ -805,6 +805,135 @@ test("persona chat session route starts a session for an active target profile",
   });
 });
 
+test("persona chat session detail routes read sessions and messages", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    await saveActiveApiPersonaDocument(fixture, ready, "commit_api_chat_detail_1", "Chat detail profile summary.");
+    const startResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions`,
+      payload: {
+        targetRoleId: ready.targetRoleId
+      }
+    });
+    const startBody = startResponse.json() as { session: { id: string } };
+    const listResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions`
+    });
+    const detailResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions/${startBody.session.id}`
+    });
+    const messagesResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions/${startBody.session.id}/messages`
+    });
+    const listBody = listResponse.json() as { sessions: Array<{ id: string }> };
+    const detailBody = detailResponse.json() as {
+      session: { defaultCommitId?: string; id: string };
+      targetRole: { activeCommitId?: string; displayName: string; hasActivePersonaDocument: boolean };
+    };
+    const messagesBody = messagesResponse.json() as { messages: unknown[] };
+
+    expect(listResponse.statusCode).toBe(200);
+    expect(listBody.sessions.map((session) => session.id)).toContain(startBody.session.id);
+    expect(detailResponse.statusCode).toBe(200);
+    expect(detailBody.session).toMatchObject({ id: startBody.session.id, defaultCommitId: "commit_api_chat_detail_1" });
+    expect(detailBody.targetRole).toMatchObject({
+      displayName: "Target",
+      hasActivePersonaDocument: true,
+      activeCommitId: "commit_api_chat_detail_1"
+    });
+    expect(messagesResponse.statusCode).toBe(200);
+    expect(messagesBody.messages).toEqual([]);
+  });
+});
+
+test("persona chat message route persists user message and queues response intent", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    await saveActiveApiPersonaDocument(fixture, ready, "commit_api_chat_message_1", "Chat message profile summary.");
+    const startResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions`,
+      payload: {
+        targetRoleId: ready.targetRoleId
+      }
+    });
+    const startBody = startResponse.json() as { session: { id: string } };
+    const beforeMemoryRows = await countApiLongTermMemoryRows(fixture.pool, ready.workspaceId);
+    const sendResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions/${startBody.session.id}/messages`,
+      payload: {
+        messageText: "  How would this target respond?  "
+      }
+    });
+    const sendBody = sendResponse.json() as {
+      message: { id: string; sender: string; text: string };
+      responseStatus: { status: string; userMessageId: string };
+      outbox: { id: string; idempotencyKey: string; jobId: string; jobName: string; queueName: string };
+    };
+    const messagesResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions/${startBody.session.id}/messages`
+    });
+    const statusResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions/${startBody.session.id}/messages/${sendBody.message.id}/response-status`
+    });
+    const outbox = await fixture.pool.query<{ payload: { userMessageId: string }; status: string }>("SELECT payload, status FROM queue_outbox WHERE id = $1", [
+      sendBody.outbox.id
+    ]);
+    const senderCounts = await fixture.pool.query<{ sender: string; count: number }>(
+      "SELECT sender, count(*)::int AS count FROM persona_chat_messages WHERE session_id = $1 GROUP BY sender",
+      [startBody.session.id]
+    );
+    const afterMemoryRows = await countApiLongTermMemoryRows(fixture.pool, ready.workspaceId);
+
+    expect(sendResponse.statusCode).toBe(202);
+    expect(sendBody.message).toMatchObject({ sender: "user", text: "How would this target respond?" });
+    expect(sendBody.responseStatus).toMatchObject({ status: "pending", userMessageId: sendBody.message.id });
+    expect(sendBody.outbox).toMatchObject({
+      queueName: "chat-response",
+      jobName: "generate_persona_chat_reply",
+      idempotencyKey: `chat:${startBody.session.id}:${sendBody.message.id}`
+    });
+    expect(messagesResponse.json()).toMatchObject({ messages: [{ id: sendBody.message.id, sender: "user" }] });
+    expect(statusResponse.json()).toMatchObject({ userMessageId: sendBody.message.id, status: "pending" });
+    expect(outbox.rows[0]).toMatchObject({ payload: { userMessageId: sendBody.message.id }, status: "pending" });
+    expect(senderCounts.rows).toEqual([{ sender: "user", count: 1 }]);
+    expect(afterMemoryRows).toEqual(beforeMemoryRows);
+  });
+});
+
+test("persona chat message route rejects invalid message payloads", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    await saveActiveApiPersonaDocument(fixture, ready, "commit_api_chat_invalid_1", "Chat invalid profile summary.");
+    const startResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions`,
+      payload: {
+        targetRoleId: ready.targetRoleId
+      }
+    });
+    const startBody = startResponse.json() as { session: { id: string } };
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions/${startBody.session.id}/messages`,
+      payload: {
+        messageText: " ",
+        sender: "persona_agent"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ error: { code: "API_VALIDATION_ERROR" } });
+  });
+});
+
 test("persona chat session route rejects targets without active PersonaDocument", async () => {
   await withSourceImportApi(async (fixture) => {
     const workspaceId = await createWorkspaceViaApi(fixture, "Persona Chat Empty Workspace");

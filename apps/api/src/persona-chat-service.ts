@@ -1,6 +1,18 @@
 // Persona Chat API service for target discovery-backed session creation.
 import {
+  personaChatMessageListResponseSchema,
+  personaChatResponseStatusSchema,
+  personaChatSessionDetailResponseSchema,
+  personaChatSessionListResponseSchema,
+  sendPersonaChatMessageRequestSchema,
+  sendPersonaChatMessageResponseSchema,
   startPersonaChatSessionResponseSchema,
+  type PersonaChatMessageListResponse,
+  type PersonaChatResponseStatus,
+  type PersonaChatSessionDetailResponse,
+  type PersonaChatSessionListResponse,
+  type SendPersonaChatMessageRequest,
+  type SendPersonaChatMessageResponse,
   type StartPersonaChatSessionRequest,
   type StartPersonaChatSessionResponse
 } from "@persona-memory/contracts";
@@ -57,6 +69,67 @@ export class PersonaChatService {
       throw mapPersonaChatServiceError(error);
     }
   }
+
+  // Lists durable Persona Chat sessions for a workspace.
+  async listSessions(workspaceId: string): Promise<PersonaChatSessionListResponse> {
+    try {
+      return personaChatSessionListResponseSchema.parse(await this.personaChatTraceRepository.listPersonaChatSessions(workspaceId));
+    } catch (error) {
+      throw mapPersonaChatServiceError(error);
+    }
+  }
+
+  // Reads one durable Persona Chat session detail.
+  async getSessionDetail(workspaceId: string, sessionId: string): Promise<PersonaChatSessionDetailResponse> {
+    try {
+      return personaChatSessionDetailResponseSchema.parse(
+        await this.personaChatTraceRepository.getPersonaChatSessionDetail({ workspaceId, sessionId })
+      );
+    } catch (error) {
+      throw mapPersonaChatServiceError(error);
+    }
+  }
+
+  // Lists persisted Persona Chat messages for one session.
+  async listMessages(workspaceId: string, sessionId: string): Promise<PersonaChatMessageListResponse> {
+    try {
+      return personaChatMessageListResponseSchema.parse(await this.personaChatTraceRepository.listPersonaChatMessages({ workspaceId, sessionId }));
+    } catch (error) {
+      throw mapPersonaChatServiceError(error);
+    }
+  }
+
+  // Persists a user message and creates the durable chat-response outbox intent.
+  async sendMessage(
+    workspaceId: string,
+    sessionId: string,
+    request: SendPersonaChatMessageRequest
+  ): Promise<SendPersonaChatMessageResponse> {
+    try {
+      const parsed = sendPersonaChatMessageRequestSchema.parse(request);
+
+      return sendPersonaChatMessageResponseSchema.parse(
+        await this.personaChatTraceRepository.appendUserMessageAndEnqueueReply({
+          workspaceId,
+          sessionId,
+          messageText: parsed.messageText
+        })
+      );
+    } catch (error) {
+      throw mapPersonaChatServiceError(error);
+    }
+  }
+
+  // Reads durable response-generation status for one user message.
+  async getResponseStatus(workspaceId: string, sessionId: string, userMessageId: string): Promise<PersonaChatResponseStatus> {
+    try {
+      return personaChatResponseStatusSchema.parse(
+        await this.personaChatTraceRepository.getPersonaChatResponseStatus({ workspaceId, sessionId, userMessageId })
+      );
+    } catch (error) {
+      throw mapPersonaChatServiceError(error);
+    }
+  }
 }
 
 // Maps Persona Chat persistence failures into typed Product API errors.
@@ -68,6 +141,12 @@ function mapPersonaChatServiceError(error: unknown): ApiError {
   if (error instanceof PersonaChatTraceRepositoryError) {
     if (error.code === "TARGET_ROLE_NOT_FOUND" || error.code === "PERSONA_COMMIT_NOT_FOUND") {
       return new ApiError(404, error.code, error.message);
+    }
+    if (error.code === "CHAT_SESSION_NOT_FOUND" || error.code === "CHAT_MESSAGE_NOT_FOUND") {
+      return new ApiError(404, error.code, error.message);
+    }
+    if (error.code === "PERSONA_CHAT_SESSION_NOT_ACTIVE" || error.code === "PERSONA_CHAT_TARGET_NOT_READY") {
+      return new ApiError(400, error.code, error.message);
     }
 
     return new ApiError(400, error.code, error.message);

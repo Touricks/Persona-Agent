@@ -15,3 +15,10 @@ export async function POST(request: Request, context: WorkspacePersonaChatSessio
 
   return proxyPersonaMemoryApiRequest(`/api/workspaces/${encodeURIComponent(workspaceId)}/persona-chat/sessions`, request);
 }
+
+// Forwards Persona Chat session list reads to the Fastify Product API.
+export async function GET(request: Request, context: WorkspacePersonaChatSessionRouteContext): Promise<Response> {
+  const { workspaceId } = await context.params;
+
+  return proxyPersonaMemoryApiRequest(`/api/workspaces/${encodeURIComponent(workspaceId)}/persona-chat/sessions`, request);
+}

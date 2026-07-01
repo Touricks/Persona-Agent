@@ -62,6 +62,8 @@ test("persona chat content renders started session state", () => {
   expect(html).toContain("Session ready");
   expect(html).toContain("chat_session_1");
   expect(html).toContain("commit_active_2");
+  expect(html).toContain("Open Chat");
+  expect(html).toContain("/workspaces/workspace_chat_test/chat/chat_session_1");
   expect(html).toContain("/workspaces/workspace_chat_test/trace");
 });
 

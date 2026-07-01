@@ -1,6 +1,6 @@
 # apps/api
 
-Status: Task 29 Persona Chat session start API and observability support.
+Status: Task 41 Persona Chat session detail and message API skeleton.
 
 ## Code Files
 
@@ -10,12 +10,12 @@ Status: Task 29 Persona Chat session start API and observability support.
 - `src/errors.ts`: typed API error classes, validation mapping, redaction, and Fastify error handler registration.
 - `src/index.ts`: public re-export entrypoint for API foundation modules.
 - `src/openapi.ts`: OpenAPI 3.1 document builder from route metadata.
-- `src/persona-chat-service.ts`: Persona Chat session start orchestration that gates sessions on target roles with active PersonaDocuments.
+- `src/persona-chat-service.ts`: Persona Chat orchestration for target-ready session start, session list/detail reads, message list reads, user-message send command, and response-status reads over `PersonaChatTraceRepository`.
 - `src/profile-build-service.ts`: profile build orchestration over `ProfileBuildRepository`.
 - `src/profile-preview-service.ts`: Profile Preview read orchestration over `ProfilePreviewRepository`.
 - `src/role-binding-service.ts`: role registry, speaker binding, pending source deletion, and raw artifact discard orchestration over `RoleRepository`.
 - `src/routes/agent-chat-imports.ts`: Agent Chat transcript import route for explicit user-owned memory update starts.
-- `src/routes/persona-chat.ts`: Persona Chat session creation route.
+- `src/routes/persona-chat.ts`: Persona Chat session list, session creation, session detail, message list, user-message send, and response-status routes.
 - `src/routes/profile-builds.ts`: profile build start route for queued workflow skeleton runs.
 - `src/routes/profile-preview.ts`: Profile Preview route for active or requested PersonaDocument dashboard reads.
 - `src/routes/roles.ts`: workspace role create/list/update routes plus source binding summary, source speaker list, binding confirmation, and pending source deletion routes.
@@ -51,6 +51,12 @@ Status: Task 29 Persona Chat session start API and observability support.
 - Profile Preview only lists target roles as PersonaDocument owners, treats context role requests as `target_not_found`, supports optional `targetRoleId` and `commitId`, and never exposes provider traces or raw source text fields.
 - `POST /api/workspaces/:workspaceId/persona-chat/sessions` starts durable Persona Chat session metadata only after Profile Preview proves the target role has an active PersonaDocument.
 - Persona Chat session start rejects missing target roles with `TARGET_ROLE_NOT_FOUND` and target roles without active PersonaDocuments with `PERSONA_CHAT_TARGET_NOT_READY`.
+- `GET /api/workspaces/:workspaceId/persona-chat/sessions` lists durable workspace Persona Chat sessions.
+- `GET /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId` returns session detail with target role and commit metadata.
+- `GET /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages` returns immutable persisted Persona Chat messages.
+- `POST /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages` accepts only `messageText`, trims it, persists a `user` message, creates a pending `chat-response / generate_persona_chat_reply` outbox intent, and returns `202`.
+- `GET /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages/:userMessageId/response-status` returns durable pending/completed/failed response status for a user message.
+- Persona Chat message send does not create Persona Agent replies, call providers, update profile memory, move PersonaHeads, or import chat transcripts in this API slice.
 - `POST /api/workspaces/:workspaceId/chat-transcript-imports` imports an explicit Persona Chat transcript as an `agent_chat_transcript` source, binds user/persona-agent speakers, and queues a Profile Build for only the allowed owner role.
 - Agent Chat transcript import API errors map missing sessions/owner roles to 404 and ownership-policy violations to 400 without exposing internals.
 - `GET /api/workspaces/:workspaceId/trace` returns read-only workspace summaries for imports, profile builds, Persona Chat sessions, queue outbox, worker runs, and trace issues.
@@ -72,7 +78,7 @@ Status: Task 29 Persona Chat session start API and observability support.
 - Current consumers: future web route integration through OpenAPI and direct Fastify app tests.
 - Current consumers: workspace Profile Build UI uses `POST /api/workspaces/:workspaceId/profile-builds` through the same-origin Next proxy.
 - Current consumers: workspace Profile Preview UI uses `GET /api/workspaces/:workspaceId/profile-preview` through the same-origin Next proxy.
-- Current consumers: workspace Persona Chat UI uses `POST /api/workspaces/:workspaceId/persona-chat/sessions` through the same-origin Next proxy.
+- Current consumers: workspace Persona Chat UI uses session list/detail/message/response-status routes through same-origin Next proxies.
 - Future consumers: deeper `apps/web` trace detail pages, worker task/outbox routes, provider-backed chat reply orchestration, and merge/version result APIs.
 
 ## Local Import Smoke Test

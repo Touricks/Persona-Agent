@@ -27,7 +27,12 @@ import {
   maxBulkDeleteWorkspaceCount,
   personaChatFinalOutputSchema,
   personaChatMessageSchema,
+  personaChatMessageListResponseSchema,
+  personaChatOutboxSummarySchema,
+  personaChatResponseStatusSchema,
   personaChatSessionSchema,
+  personaChatSessionDetailResponseSchema,
+  personaChatSessionListResponseSchema,
   personaChatToolCallSchema,
   personaChatTraceSchema,
   personaDocumentSchema,
@@ -54,6 +59,8 @@ import {
   savePersonaVersionRequestSchema,
   savePersonaVersionResultSchema,
   searchTopicProfileBlockInputSchema,
+  sendPersonaChatMessageRequestSchema,
+  sendPersonaChatMessageResponseSchema,
   sourceDocumentSchema,
   sourceBindingSummaryListResponseSchema,
   sourceBindingSummarySchema,
@@ -852,6 +859,55 @@ function expectCanonicalDtoSchemasToParse(): void {
   ).toMatchObject({ activeCommitId: "commit_1" });
 
   expect(
+    personaChatSessionListResponseSchema.parse({
+      sessions: [
+        {
+          id: "session_1",
+          workspaceId: "workspace_1",
+          personaAgentId: "agent_1",
+          targetRoleId: "role_1",
+          defaultCommitId: "commit_1",
+          status: "active",
+          title: "Planning chat",
+          createdAt: now,
+          updatedAt: now
+        }
+      ]
+    })
+  ).toMatchObject({ sessions: [{ id: "session_1" }] });
+
+  expect(
+    personaChatSessionDetailResponseSchema.parse({
+      session: {
+        id: "session_1",
+        workspaceId: "workspace_1",
+        personaAgentId: "agent_1",
+        targetRoleId: "role_1",
+        defaultCommitId: "commit_1",
+        status: "active",
+        title: "Planning chat",
+        createdAt: now,
+        updatedAt: now
+      },
+      targetRole: {
+        id: "role_1",
+        workspaceId: "workspace_1",
+        displayName: "Target person",
+        note: "Profile owner",
+        hasActivePersonaDocument: true,
+        activeCommitId: "commit_1",
+        activeCommitNumber: 1,
+        activeCommitCreatedAt: now,
+        createdAt: now,
+        updatedAt: now
+      },
+      defaultCommitId: "commit_1",
+      activeCommitNumber: 1,
+      activeCommitCreatedAt: now
+    })
+  ).toMatchObject({ targetRole: { displayName: "Target person" } });
+
+  expect(
     personaChatMessageSchema.parse({
       id: "message_1",
       sessionId: "session_1",
@@ -861,6 +917,66 @@ function expectCanonicalDtoSchemasToParse(): void {
       createdAt: now
     })
   ).toMatchObject({ sender: "persona_agent" });
+
+  expect(
+    personaChatMessageListResponseSchema.parse({
+      messages: [
+        {
+          id: "message_2",
+          sessionId: "session_1",
+          sender: "user",
+          text: "Hello from the user",
+          createdAt: now
+        }
+      ]
+    })
+  ).toMatchObject({ messages: [{ sender: "user" }] });
+
+  expect(sendPersonaChatMessageRequestSchema.parse({ messageText: "  Hello  " })).toEqual({ messageText: "Hello" });
+  expect(() => sendPersonaChatMessageRequestSchema.parse({ messageText: "Hello", sender: "persona_agent" })).toThrow();
+  expect(() => sendPersonaChatMessageRequestSchema.parse({ messageText: " " })).toThrow();
+
+  expect(
+    personaChatResponseStatusSchema.parse({
+      sessionId: "session_1",
+      userMessageId: "message_2",
+      status: "pending"
+    })
+  ).toMatchObject({ status: "pending" });
+
+  expect(
+    personaChatOutboxSummarySchema.parse({
+      id: "outbox_1",
+      queueName: "chat-response",
+      jobName: "generate_persona_chat_reply",
+      jobId: "pm_chat_response_hash",
+      idempotencyKey: "chat:session_1:message_2"
+    })
+  ).toMatchObject({ queueName: "chat-response" });
+
+  expect(
+    sendPersonaChatMessageResponseSchema.parse({
+      message: {
+        id: "message_2",
+        sessionId: "session_1",
+        sender: "user",
+        text: "Hello from the user",
+        createdAt: now
+      },
+      responseStatus: {
+        sessionId: "session_1",
+        userMessageId: "message_2",
+        status: "pending"
+      },
+      outbox: {
+        id: "outbox_1",
+        queueName: "chat-response",
+        jobName: "generate_persona_chat_reply",
+        jobId: "pm_chat_response_hash",
+        idempotencyKey: "chat:session_1:message_2"
+      }
+    })
+  ).toMatchObject({ responseStatus: { status: "pending" } });
 
   expect(
     personaChatToolCallSchema.parse({
