@@ -7,6 +7,7 @@ import {
   assertLocalResetTargets,
   assertNoUnmanagedPortConflict,
   ensureEnvLocal,
+  parseWorkerReadinessOutput,
   pruneStaleServices,
   redactSecretText,
   requireResetConfirmation
@@ -44,6 +45,30 @@ test("redacts secret-bearing text", () => {
   expect(redacted).toContain("REDIS_URL=[redacted]");
   expect(redacted).toContain("TEXT_API_KEY=[redacted]");
   expect(redacted).toContain("Bearer [redacted]");
+});
+
+test("parses worker readiness after pnpm banner output", () => {
+  const readiness = parseWorkerReadinessOutput(`
+> @persona-memory/worker@0.0.0 ready /repo/apps/worker
+> tsx src/readiness-cli.ts -- --json
+
+{
+  "redisPing": "PONG",
+  "queues": [
+    {
+      "queueName": "profile-build",
+      "waiting": 0,
+      "active": 0,
+      "delayed": 0,
+      "failed": 0,
+      "completed": 1
+    }
+  ]
+}
+`);
+
+  expect(readiness.redisPing).toBe("PONG");
+  expect(readiness.queues[0]?.queueName).toBe("profile-build");
 });
 
 test("requires --yes before destructive reset", () => {

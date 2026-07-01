@@ -101,6 +101,7 @@ Status: Task 37 Profile Preview active PersonaDocument dashboard.
 - Shows persisted Profile Build run id, status, source documents, target roles, provider trace counts, all seven logical step labels/descriptions/statuses, and five-domain progress.
 - Derives Profile Build five-domain candidate counts from durable trace `candidateDetail.summaries` when verification rows exist; empty persisted detail still renders honest empty states instead of fake claims.
 - Preserves trace `candidateDetail`, `mergeSummary`, run-scoped version/head movement rows, and retention result through the same-origin Profile Build trace proxy so later UI slices can render extracted, accepted, rejected, merged, and saved state without reading provider output as product truth.
+- Returns a structured `UPSTREAM_RESPONSE_PARSE_ERROR` from the Profile Build trace proxy when a successful upstream response no longer matches the current web contract instead of surfacing an untyped Next 500.
 - Loads Profile Preview data from `GET /api/workspaces/:workspaceId/profile-preview` through a same-origin proxy route.
 - Renders Profile Preview at `/workspaces/:workspaceId/profile/preview` with a target-role selector, no-target/no-document/commit-not-found empty states, and CTAs back to Profile Build and Roles.
 - Displays active commit metadata including commit number, commit id, createdAt, source document count, changed sections, and last profile build run id when available.

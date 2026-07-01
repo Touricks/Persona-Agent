@@ -15,6 +15,8 @@ import {
   type ProfileExtractionProviderResponse
 } from "./profile-extraction-provider";
 
+const profileExtractionMaxOutputTokens = 32768;
+
 export interface RunProfileExtractionInput {
   repository: ProfileBuildRepository;
   provider: ProfileExtractionProvider;
@@ -44,7 +46,7 @@ export async function runProfileExtraction(input: RunProfileExtractionInput): Pr
         jsonSchemaId: registry.outputSchema.schemaId,
         jsonSchema: registry.outputSchema.jsonSchema,
         providerInput: buildProviderExtractionInput(prepared),
-        maxOutputTokens: 2048
+        maxOutputTokens: profileExtractionMaxOutputTokens
       });
     } catch (error) {
       await input.repository.recordProfileExtractionTrace({

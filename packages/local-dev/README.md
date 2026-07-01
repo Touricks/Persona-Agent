@@ -17,6 +17,7 @@ Status: Local runtime command suite for PersonaMemory development, test bootstra
 - `services:stop` stops only processes recorded in `runtime/dev-state/services.json` whose saved cwd still matches the current repository.
 - `provider:check` sends a real Responses API request using `TEXT_BASE_URL`, `TEXT_ENDPOINT_ID`, and `TEXT_API_KEY` without printing secrets.
 - API and Web ports are fixed. If `8787` or `3000` is occupied by an unmanaged process, local commands fail instead of switching ports.
+- Worker readiness parsing tolerates pnpm banner lines and reads the final JSON payload from the worker `ready -- --json` command.
 
 ## Dependencies
 

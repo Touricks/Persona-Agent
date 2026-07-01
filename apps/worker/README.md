@@ -35,6 +35,8 @@ Status: Task 36 Redis/BullMQ/outbox foundation with Profile Build extraction, ve
 - `handleProfileBuildTask` handles only typed `start_profile_build` tasks, marks the run running, calls `runProfileExtraction`, passes parsed candidate signals to the backend verifier, then runs deterministic merge, version save/no-delta, retention cleanup, and final trace writing.
 - Duplicate `start_profile_build` deliveries skip provider extraction after `verify_candidate_signals` has already succeeded and skip the whole chain once `write_trace` has succeeded.
 - `runProfileExtraction` prepares extraction context, uses registered `profile.extract.signal.v1` prompt/schema metadata, calls an injected external provider boundary, parses `ProfileExtractionSignalSet`, and persists provider trace plus extraction step/toolcall summaries.
+- `runProfileExtraction` sends a 32768-token Responses API output budget so long processed sources can return complete structured five-domain candidate JSON instead of being truncated as `incomplete`.
+- The Responses provider defaults to a 300 second request timeout for long profile extraction calls and supports `TEXT_TIMEOUT_MS` for local override.
 - Provider request failures are classified as `retryable_provider`; provider schema rejection records a rejected extraction trace and does not write profile memory.
 - `runProfileMergeAndVersion` reads only accepted `observation_records`, never provider output, excludes rejected/other-role candidates, writes no commit for no-delta runs, and calls existing repository transactions for PersonaVersion save and retention cleanup.
 - Successful merge saves one PersonaVersionCommit/PersonaDocument/profile-block/head/audit set per changed target role; completed-no-delta runs skip commit creation.

@@ -58,6 +58,16 @@ test("reads workspace trace overview from persisted tables", async () => {
   expect(overview.issues).toContainEqual(expect.objectContaining({ traceScope: "profile_build", scopeId: fixture.profileBuildRunId }));
 });
 
+test("maps durable worker run statuses for Trace Console overview", async () => {
+  const fixture = await createTraceConsoleFixture();
+  await insertTraceWorkerRunStatuses(fixture.workspaceId, ["started", "succeeded", "retryable_failed", "final_failed", "cancelled"]);
+  const overview = await traceRepository.getWorkspaceTraceOverview({ workspaceId: fixture.workspaceId });
+
+  expect(overview.workerRuns.map((run) => run.status)).toEqual(
+    expect.arrayContaining(["running", "succeeded", "failed_retryable", "failed_final", "cancelled"])
+  );
+});
+
 test("reads profile build detail with steps tool calls and provider traces", async () => {
   const fixture = await createTraceConsoleFixture();
   const detail = await traceRepository.getProfileBuildTrace({
@@ -293,6 +303,27 @@ function findSpeakerId(speakers: Array<{ id: string; sourceSpeakerLabel: string 
   }
 
   return speaker.id;
+}
+
+// Inserts durable worker run statuses that the Trace Console read model normalizes.
+async function insertTraceWorkerRunStatuses(workspaceId: string, statuses: string[]): Promise<void> {
+  const suffix = randomUUID().slice(0, 8);
+  await Promise.all(
+    statuses.map((status, index) =>
+      pool.query(
+        `INSERT INTO worker_runs
+           (id, workspace_id, queue_name, job_id, worker_name, status, attempt_number, started_at, finished_at)
+         VALUES ($1, $2, 'profile-build', $3, 'profile-build-worker', $4, 1, now(), $5)`,
+        [
+          `worker_run_${suffix}_${index}`,
+          workspaceId,
+          `pm_profile_build_${suffix}_${index}`,
+          status,
+          status === "started" ? null : new Date()
+        ]
+      )
+    )
+  );
 }
 
 // Builds a minimal valid PersonaDocument for run-scoping trace tests.

@@ -62,6 +62,7 @@ Status: Task 37 PostgreSQL Profile Preview read model over active PersonaDocumen
 - Profile Preview supports explicit historical commit reads while defaulting to the active target head.
 - Profile Preview never treats context or other roles as PersonaDocument owners; only target roles are listed as selectable owners.
 - Trace Console Profile Build detail filters PersonaVersionCommits and head movement audits by the selected `profileBuildRunId` through persisted `profile_change_summary` metadata instead of returning all history for the target role.
+- Trace Console overview normalizes durable worker run statuses such as `started`, `retryable_failed`, and `final_failed` into the public read-model statuses `running`, `failed_retryable`, and `failed_final`.
 - `PersonaChatReadRepository` returns model-facing string wrappers for role registry and profile block reads, resolves active commits through `persona_heads`, validates explicit commit scope, reads from `persona_profile_blocks`, and does not query `persona_documents`.
 - `PersonaChatTraceRepository` creates/reuses Persona Agent rows for target roles, creates chat sessions, and records complete chat turns atomically across messages, tool calls, traces, and reply-status-bearing persona messages.
 - Chat turn persistence rejects and rolls back when `assess_persona_reply_status` is missing or its output status does not match the saved reply status.

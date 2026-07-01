@@ -25,7 +25,7 @@ import { collectWorkerReadiness } from "./readiness";
 import { WorkerRunRepository, runWithWorkerRunLog } from "./worker-run-repository";
 import { handleProfileBuildTask } from "./profile-build-handler";
 import { runProfileExtraction } from "./profile-extraction-service";
-import type { ProfileExtractionProvider } from "./profile-extraction-provider";
+import { loadTextProviderConfig, type ProfileExtractionProvider } from "./profile-extraction-provider";
 
 const testRunId = randomUUID().replaceAll("-", "_");
 const testSchema = `persona_worker_${testRunId}`;
@@ -72,6 +72,21 @@ function profileBuildTask(profileBuildRunId = "run_test"): QueueTask {
     }
   };
 }
+
+test("loads text provider config with optional timeout override", () => {
+  const config = loadTextProviderConfig({
+    TEXT_BASE_URL: "https://provider.example/api/v3/responses",
+    TEXT_ENDPOINT_ID: "endpoint_profile",
+    TEXT_API_KEY: "secret",
+    TEXT_TIMEOUT_MS: "240000"
+  });
+
+  expect(config).toMatchObject({
+    baseUrl: "https://provider.example/api/v3",
+    endpointId: "endpoint_profile",
+    timeoutMs: 240000
+  });
+});
 
 // Resolves the Task 3 migration SQL from repo root or package-local test cwd.
 function getMigrationPath(): string {
@@ -363,6 +378,7 @@ test("profile extraction service records parsed provider trace without memory wr
     generateProfileExtraction: async (request) => {
       expect(request.jsonSchemaId).toBe("schema.profile.extract.signal.output.v1");
       expect(request.providerInput.profileBuildRunId).toBe(started.run.id);
+      expect(request.maxOutputTokens).toBe(32768);
 
       return {
         responseId: "resp_test",

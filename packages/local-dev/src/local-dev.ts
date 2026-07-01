@@ -568,8 +568,18 @@ function readWorkerReadiness(cwd: string): WorkerReadiness {
     throw new Error(`Worker readiness failed: ${redactSecretText(result.stderr || result.stdout)}`);
   }
 
-  const parsed = JSON.parse(result.stdout) as WorkerReadiness;
-  return parsed;
+  return parseWorkerReadinessOutput(result.stdout);
+}
+
+// Parses worker readiness stdout while tolerating package-manager banner lines.
+export function parseWorkerReadinessOutput(stdout: string): WorkerReadiness {
+  const jsonStart = stdout.indexOf("{");
+  const jsonEnd = stdout.lastIndexOf("}");
+  if (jsonStart === -1 || jsonEnd < jsonStart) {
+    throw new Error("Worker readiness output did not contain a JSON payload.");
+  }
+
+  return JSON.parse(stdout.slice(jsonStart, jsonEnd + 1)) as WorkerReadiness;
 }
 
 // Formats worker readiness as a compact operator message.

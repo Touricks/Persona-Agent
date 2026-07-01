@@ -482,7 +482,7 @@ export class TraceConsoleRepository {
       queueName: String(row.queueName),
       jobId: String(row.jobId),
       workerName: String(row.workerName),
-      status: row.status,
+      status: mapWorkerRunStatus(row.status),
       attemptNumber: Number(row.attemptNumber),
       startedAt: asDate(row.startedAt).toISOString(),
       ...(row.finishedAt === null ? {} : { finishedAt: asDate(row.finishedAt).toISOString() })
@@ -890,6 +890,26 @@ function extractRetentionResult(
         ? retentionStep.outputSummary.redactedCanonicalMessageCount
         : 0
   };
+}
+
+// Maps durable worker run statuses into the Trace Console public status enum.
+function mapWorkerRunStatus(status: unknown): TraceConsoleOverviewResponse["workerRuns"][number]["status"] {
+  switch (status) {
+    case "started":
+      return "running";
+    case "retryable_failed":
+      return "failed_retryable";
+    case "final_failed":
+      return "failed_final";
+    case "succeeded":
+    case "cancelled":
+    case "running":
+    case "failed_retryable":
+    case "failed_final":
+      return status;
+    default:
+      return "failed_final";
+  }
 }
 
 // Normalizes overview list limits to a bounded read-only value.

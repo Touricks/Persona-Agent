@@ -71,6 +71,26 @@ test("profile build trace proxy preserves upstream missing-run envelope", async 
   expect(body.error.code).toBe("PROFILE_BUILD_RUN_NOT_FOUND");
 });
 
+test("profile build trace proxy returns a typed parse error for old trace detail shapes", async () => {
+  const { candidateDetail, mergeSummary, ...legacyTraceDetail } = rawTraceDetail();
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(legacyTraceDetail));
+  vi.stubGlobal("fetch", fetcher);
+
+  const response = await GET(new Request("http://web.test/api/workspaces/workspace_profile_test/trace/profile-build/run_proxy"), {
+    params: Promise.resolve({
+      workspaceId: "workspace_profile_test",
+      profileBuildRunId: "run_proxy"
+    })
+  });
+  const body = await response.json();
+
+  expect(candidateDetail).toBeDefined();
+  expect(mergeSummary).toBeDefined();
+  expect(response.status).toBe(502);
+  expect(body.error.code).toBe("UPSTREAM_RESPONSE_PARSE_ERROR");
+  expect(body.error.issues).toContainEqual(expect.objectContaining({ path: "candidateDetail" }));
+});
+
 // Builds a raw Fastify Trace Console detail fixture.
 function rawTraceDetail(): TraceConsoleProfileBuildDetailResponse {
   return {

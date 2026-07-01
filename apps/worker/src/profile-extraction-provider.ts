@@ -1,6 +1,8 @@
 // External provider boundary and Responses API client for profile extraction.
 import type { JsonSchemaObject } from "@persona-memory/provider-surface";
 
+const defaultProviderTimeoutMs = 300000;
+
 export interface TextProviderConfig {
   baseUrl: string;
   endpointId: string;
@@ -54,7 +56,7 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
   async generateProfileExtraction(request: ProfileExtractionProviderRequest): Promise<ProfileExtractionProviderResponse> {
     const startedAt = Date.now();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs ?? 60000);
+    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs ?? defaultProviderTimeoutMs);
     try {
       const response = await fetch(`${this.config.baseUrl.replace(/\/$/, "")}/responses`, {
         method: "POST",
@@ -103,6 +105,7 @@ export function loadTextProviderConfig(env: Record<string, string | undefined> =
   const baseUrl = env.TEXT_BASE_URL === undefined ? undefined : normalizeResponsesBaseUrl(env.TEXT_BASE_URL);
   const endpointId = env.TEXT_ENDPOINT_ID;
   const apiKey = env.TEXT_API_KEY;
+  const timeoutMs = parseOptionalPositiveInteger(env.TEXT_TIMEOUT_MS);
   const missing = [
     ["TEXT_BASE_URL", baseUrl],
     ["TEXT_ENDPOINT_ID", endpointId],
@@ -118,13 +121,24 @@ export function loadTextProviderConfig(env: Record<string, string | undefined> =
   return {
     baseUrl,
     endpointId,
-    apiKey
+    apiKey,
+    ...(timeoutMs === undefined ? {} : { timeoutMs })
   };
 }
 
 // Normalizes docs/reference TEXT_BASE_URL values before appending /responses.
 function normalizeResponsesBaseUrl(baseUrl: string): string {
   return baseUrl.replace(/\/responses\/?$/u, "").replace(/\/$/u, "");
+}
+
+// Parses optional positive integer environment values.
+function parseOptionalPositiveInteger(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim().length === 0) {
+    return undefined;
+  }
+
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 // Builds the OpenAI-compatible Responses API JSON-schema request body.

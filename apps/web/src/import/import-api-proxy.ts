@@ -52,9 +52,13 @@ export async function proxyPersonaMemoryApiJsonTransform(
     });
   }
 
-  const transformedBody = transform(parseProxyJson(responseBody));
+  try {
+    const transformedBody = transform(parseProxyJson(responseBody));
 
-  return Response.json(transformedBody, { status: response.status });
+    return Response.json(transformedBody, { status: response.status });
+  } catch (error) {
+    return buildProxyResponseTransformError(error);
+  }
 }
 
 // Resolves the server-side Fastify API base URL used by Next proxy routes.
@@ -83,6 +87,52 @@ function parseProxyJson(responseBody: string): unknown {
   }
 
   return JSON.parse(responseBody);
+}
+
+// Builds a typed proxy error when a successful upstream response does not match the web contract.
+function buildProxyResponseTransformError(error: unknown): Response {
+  const issues = normalizeProxyTransformIssues(error);
+
+  return Response.json(
+    {
+      error: {
+        code: "UPSTREAM_RESPONSE_PARSE_ERROR",
+        message: "Product API returned an unexpected response shape.",
+        issues
+      }
+    },
+    { status: 502 }
+  );
+}
+
+// Normalizes parser issues without coupling the proxy helper to a specific validation library.
+function normalizeProxyTransformIssues(error: unknown): Array<{ path: string; message: string }> {
+  if (typeof error !== "object" || error === null || !("issues" in error)) {
+    return [];
+  }
+
+  const issues = (error as { issues?: unknown }).issues;
+  if (!Array.isArray(issues)) {
+    return [];
+  }
+
+  return issues.flatMap((issue) => {
+    if (typeof issue !== "object" || issue === null) {
+      return [];
+    }
+
+    const candidate = issue as { path?: unknown; message?: unknown };
+    if (!Array.isArray(candidate.path) || typeof candidate.message !== "string") {
+      return [];
+    }
+
+    return [
+      {
+        path: candidate.path.join("."),
+        message: candidate.message
+      }
+    ];
+  });
 }
 
 // Reads request body only for HTTP methods that can carry JSON payloads.
