@@ -41,6 +41,7 @@ interface PersonaCommitReadRow {
 }
 
 interface ProfileBlockReadRow {
+  id: string;
   content: string;
 }
 
@@ -191,7 +192,7 @@ async function getRoleSectionProfileBlock(
   section: RoleProfileBlockSection
 ): Promise<string> {
   const result = await queryable.query<ProfileBlockReadRow>(
-    `SELECT content
+    `SELECT id, content
      FROM persona_profile_blocks
      WHERE workspace_id = $1
        AND target_role_id = $2
@@ -213,7 +214,7 @@ async function getRelationshipSectionProfileBlock(
   personaCommitId: string
 ): Promise<string> {
   const result = await queryable.query<ProfileBlockReadRow>(
-    `SELECT content
+    `SELECT id, content
      FROM persona_profile_blocks
      WHERE workspace_id = $1
        AND target_role_id = $2
@@ -237,7 +238,7 @@ async function searchTopicSectionProfileBlock(
 ): Promise<string> {
   const query = `%${topicHint}%`;
   const result = await queryable.query<ProfileBlockReadRow>(
-    `SELECT content
+    `SELECT id, content
      FROM persona_profile_blocks
      WHERE workspace_id = $1
        AND target_role_id = $2
@@ -262,7 +263,19 @@ function requiredProfileBlock(rows: ProfileBlockReadRow[], message: string): str
     throw new PersonaChatReadRepositoryError("PROFILE_BLOCK_NOT_FOUND", message);
   }
 
-  return row.content;
+  return includeProfileBlockId(row.id, row.content);
+}
+
+// Adds stable block id metadata inside the existing string ProfileBlock wrapper.
+function includeProfileBlockId(blockId: string, content: string): string {
+  if (content.includes(`blockId: ${blockId}`)) {
+    return content;
+  }
+  if (content.startsWith("[ProfileBlock]\n")) {
+    return content.replace("[ProfileBlock]\n", `[ProfileBlock]\nblockId: ${blockId}\n`);
+  }
+
+  return ["[ProfileBlock]", `blockId: ${blockId}`, "content:", content, "[/ProfileBlock]"].join("\n");
 }
 
 // Formats role registry data as a string block for role resolution.

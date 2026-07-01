@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 41 PostgreSQL Persona Chat session detail and message API skeleton.
+Status: Task 42 Persona Chat response worker persistence.
 
 ## Code Files
 
@@ -23,10 +23,10 @@ Status: Task 41 PostgreSQL Persona Chat session detail and message API skeleton.
 - `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction trace behavior, candidate verifier acceptance/rejection/dedupe rules, merge markers, changed version save, duplicate no-delta save, invalid-role rollback, restore without new commits, and retention cleanup without deleting PersonaDocuments.
 - `src/profile-preview-repository.ts`: read-only repository for Profile Preview target selector rows, active/historical commit metadata, sanitized PersonaDocument domains, and relationship counterpart display names.
 - `src/profile-preview-repository.test.ts`: isolated-schema tests for active preview reads, target-only ownership, no-document empty states, historical commit reads, and raw-source-field suppression.
-- `src/persona-chat-read-repository.ts`: pg-backed repository for Persona Chat profile read tools that list workspace roles and retrieve role, relationship, and topic string profile blocks.
+- `src/persona-chat-read-repository.ts`: pg-backed repository for Persona Chat profile read tools that list workspace roles and retrieve role, relationship, and topic string profile blocks with stable `blockId` metadata inside the string wrapper.
 - `src/persona-chat-read-repository.test.ts`: isolated-schema tests for string role blocks, active-head profile block lookup, explicit commit override, relationship memory lookup, topic memory search, and missing-block errors.
-- `src/persona-chat-trace-repository.ts`: pg-backed repository for Persona Chat agent/session creation, session list/detail reads, immutable message list reads, atomic user-message plus `chat-response` outbox persistence, response-status reads, complete user/persona message persistence, tool call trace rows, and saved chat traces.
-- `src/persona-chat-trace-repository.test.ts`: isolated-schema tests for session detail and message list reads, user-message plus outbox persistence, no long-term memory mutation from ordinary chat, response-status derivation, complete chat turn persistence, and rollback when reply status tool output is missing or mismatched.
+- `src/persona-chat-trace-repository.ts`: pg-backed repository for Persona Chat agent/session creation, session list/detail reads, immutable message list reads, atomic user-message plus `chat-response` outbox persistence, response-status reads, complete user/persona message persistence, existing-user-message persona reply persistence, tool call trace rows, saved chat traces, and duplicate reply idempotency.
+- `src/persona-chat-trace-repository.test.ts`: isolated-schema tests for session detail and message list reads, user-message plus outbox persistence, no long-term memory mutation from ordinary chat, response-status derivation, complete chat turn persistence, worker reply idempotency for existing user messages, and rollback when reply status tool output is missing or mismatched.
 - `src/agent-chat-transcript-import-repository.ts`: pg-backed repository for explicit Persona Chat transcript import into source, binding, import quality, profile build, and queue outbox rows.
 - `src/agent-chat-transcript-import-repository.test.ts`: isolated-schema tests for user-owned chat transcript import and rejection of simulated target profile updates.
 - `src/trace-console-repository.ts`: read-only repository for workspace trace overview, run-scoped Profile Build trace detail, candidate observation detail, version/head movement detail, and Persona Chat trace detail.
@@ -65,8 +65,10 @@ Status: Task 41 PostgreSQL Persona Chat session detail and message API skeleton.
 - Trace Console Profile Build detail filters PersonaVersionCommits and head movement audits by the selected `profileBuildRunId` through persisted `profile_change_summary` metadata instead of returning all history for the target role.
 - Trace Console overview normalizes durable worker run statuses such as `started`, `retryable_failed`, and `final_failed` into the public read-model statuses `running`, `failed_retryable`, and `failed_final`.
 - `PersonaChatReadRepository` returns model-facing string wrappers for role registry and profile block reads, resolves active commits through `persona_heads`, validates explicit commit scope, reads from `persona_profile_blocks`, and does not query `persona_documents`.
+- `PersonaChatReadRepository` includes stable `blockId` metadata in returned ProfileBlock strings so chat traces can persist actual profile block references while still avoiding raw DB-row JSON.
 - `PersonaChatTraceRepository` creates/reuses Persona Agent rows for target roles, creates chat sessions, lists sessions, reads session detail with target/commit metadata, lists immutable messages, and records complete chat turns atomically across messages, tool calls, traces, and reply-status-bearing persona messages.
 - Persona Chat user-message send persistence writes one `persona_chat_messages(sender='user')` row and one pending `queue_outbox(chat-response/generate_persona_chat_reply)` row in the same transaction with deterministic `chat:{sessionId}:{userMessageId}` idempotency key semantics.
+- Persona Chat worker reply persistence locks the existing user message, returns an existing completed reply on duplicate delivery, and otherwise writes one `persona_agent` message, tool calls, and chat trace in one transaction.
 - Persona Chat response status is derived from durable Postgres rows: pending from user message/outbox state, completed from saved trace/persona reply rows, and failed from final outbox failure evidence.
 - Ordinary Persona Chat user-message sends do not write `persona_documents`, `persona_version_commits`, `persona_heads`, `persona_profile_blocks`, source rows, or canonical conversation messages.
 - Chat turn persistence rejects and rolls back when `assess_persona_reply_status` is missing or its output status does not match the saved reply status.

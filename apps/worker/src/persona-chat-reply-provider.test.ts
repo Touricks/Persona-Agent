@@ -1,0 +1,122 @@
+// Unit tests for the Responses API Persona Chat final reply provider boundary.
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  PersonaChatReplyProviderError,
+  ResponsesPersonaChatReplyProvider,
+  type PersonaChatReplyProviderRequest
+} from "./persona-chat-reply-provider";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+test("Responses Persona Chat reply provider calls JSON-schema surface and writes local trace", async () => {
+  const traceRoot = await mkdtemp(join(tmpdir(), "persona-chat-reply-provider-success-"));
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody({ messageText: "A profile-grounded reply." })));
+  vi.stubGlobal("fetch", fetcher);
+
+  try {
+    const provider = new ResponsesPersonaChatReplyProvider(providerConfig(), {
+      enabled: true,
+      traceFilePath: join(traceRoot, ".persona", "traces", "model-calls.jsonl")
+    });
+    const result = await provider.generatePersonaReply(providerRequest());
+    const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+    const requestBody = JSON.parse(String(requestInit.body)) as Record<string, unknown>;
+    const traceLine = await readSingleTraceLine(traceRoot);
+
+    expect(fetcher.mock.calls[0]?.[0]).toBe("https://provider.example/api/v3/responses");
+    expect((requestInit.headers as Record<string, string>).Authorization).toBe("Bearer secret-key");
+    expect(requestBody).toMatchObject({
+      model: "endpoint_chat",
+      store: false,
+      stream: false
+    });
+    expect(JSON.stringify(requestBody)).toContain("schema_persona_reply_generate_output_v1");
+    expect(result.finalOutput).toEqual({ messageText: "A profile-grounded reply." });
+    expect(result.responseId).toBe("resp_chat_success");
+    expect(traceLine.status).toBe("succeeded");
+    expect(traceLine.providerSurfaceId).toBe("persona.reply.generate.v1");
+    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v1");
+    expect(JSON.stringify(traceLine)).not.toContain("secret-key");
+  } finally {
+    await rm(traceRoot, { force: true, recursive: true });
+  }
+});
+
+test("Responses Persona Chat reply provider rejects schema-invalid final output", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody({ messageText: "hi", replyStatus: "answered" })));
+  vi.stubGlobal("fetch", fetcher);
+  const provider = new ResponsesPersonaChatReplyProvider(providerConfig(), { enabled: false, traceFilePath: "" });
+
+  await expect(provider.generatePersonaReply(providerRequest())).rejects.toBeInstanceOf(PersonaChatReplyProviderError);
+  await expect(provider.generatePersonaReply(providerRequest())).rejects.toThrow();
+});
+
+test("Responses Persona Chat reply provider raises retryable boundary error on HTTP failure", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ error: { code: "rate_limit" } }, 429));
+  vi.stubGlobal("fetch", fetcher);
+  const provider = new ResponsesPersonaChatReplyProvider(providerConfig(), { enabled: false, traceFilePath: "" });
+
+  await expect(provider.generatePersonaReply(providerRequest())).rejects.toMatchObject({
+    name: "PersonaChatReplyProviderError",
+    retryable: true
+  });
+});
+
+// Builds a representative provider config for test calls.
+function providerConfig(): ConstructorParameters<typeof ResponsesPersonaChatReplyProvider>[0] {
+  return {
+    apiKey: "secret-key",
+    baseUrl: "https://provider.example/api/v3/responses",
+    endpointId: "endpoint_chat",
+    timeoutMs: 1000
+  };
+}
+
+// Builds a representative Persona Chat reply provider request.
+function providerRequest(): PersonaChatReplyProviderRequest {
+  return {
+    lockedReplyStatus: "answered",
+    profileBlocks: ["[ProfileBlock]\nrole: Alice\ncontent:\n- Uses concise planning language.\n[/ProfileBlock]"],
+    userMessage: "How would Alice respond?"
+  };
+}
+
+// Builds a successful Responses API body with output text nested under output content.
+function providerSuccessBody(output: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: "resp_chat_success",
+    status: "completed",
+    output: [
+      {
+        type: "message",
+        content: [
+          {
+            type: "output_text",
+            text: JSON.stringify(output)
+          }
+        ]
+      }
+    ],
+    usage: { input_tokens: 22, output_tokens: 8 }
+  };
+}
+
+// Creates a Response object for provider fetch tests.
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" }
+  });
+}
+
+// Reads the first local provider trace JSON line from a temp workspace root.
+async function readSingleTraceLine(traceRoot: string): Promise<Record<string, unknown>> {
+  const content = await readFile(join(traceRoot, ".persona", "traces", "model-calls.jsonl"), "utf8");
+
+  return JSON.parse(content.trim()) as Record<string, unknown>;
+}

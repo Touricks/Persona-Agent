@@ -1,11 +1,19 @@
 // Local development Worker process for implemented PersonaMemory BullMQ queues.
 import { Pool } from "pg";
-import { AgentChatTranscriptImportRepository, ProfileBuildRepository } from "@persona-memory/db";
+import { PersonaChatOrchestrator } from "@persona-memory/deepagent-runtime";
+import {
+  AgentChatTranscriptImportRepository,
+  PersonaChatReadRepository,
+  PersonaChatTraceRepository,
+  ProfileBuildRepository
+} from "@persona-memory/db";
 import { BullMqTaskClient } from "./bullmq-task-client";
 import { loadEnvLocal } from "./env";
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
+import { handleChatResponseTask } from "./chat-response-handler";
 import { handleProfileBuildTask } from "./profile-build-handler";
 import { loadTextProviderConfig, ResponsesProfileExtractionProvider } from "./profile-extraction-provider";
+import { ResponsesPersonaChatReplyProvider } from "./persona-chat-reply-provider";
 import { publishPendingOutbox } from "./outbox-publisher";
 import { QueueOutboxRepository } from "./outbox-repository";
 import { loadRedisRuntimeConfig } from "./redis-config";
@@ -29,7 +37,16 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const taskClient = new BullMqTaskClient(redisConfig);
   const workerRunRepository = new WorkerRunRepository(pool);
   const profileBuildRepository = new ProfileBuildRepository(pool);
-  const profileExtractionProvider = new ResponsesProfileExtractionProvider(loadTextProviderConfig());
+  const textProviderConfig = loadTextProviderConfig();
+  const profileExtractionProvider = new ResponsesProfileExtractionProvider(textProviderConfig);
+  const personaChatRepository = new PersonaChatTraceRepository(pool);
+  const personaChatReadRepository = new PersonaChatReadRepository(pool);
+  const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(textProviderConfig);
+  const personaChatOrchestrator = new PersonaChatOrchestrator({
+    profileReader: personaChatReadRepository,
+    provider: personaChatReplyProvider,
+    repository: personaChatRepository
+  });
   const chatImportRepository = new AgentChatTranscriptImportRepository(pool);
   const outboxRepository = new QueueOutboxRepository(pool);
 
@@ -49,6 +66,14 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       handler: async (task) => {
         await handleAgentChatTranscriptImportTask({ repository: chatImportRepository, task });
       }
+    }),
+    createQueueWorker({
+      config: redisConfig,
+      queueName: "chat-response",
+      workerRunRepository,
+      handler: async (task) => {
+        await handleChatResponseTask({ orchestrator: personaChatOrchestrator, task });
+      }
     })
   ];
 
@@ -61,7 +86,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
     JSON.stringify({
       status: "ready",
       service: "persona-memory-worker",
-      queues: ["profile-build", "chat-transcript-import"],
+      queues: ["profile-build", "chat-transcript-import", "chat-response"],
       outboxPublisher: "enabled"
     })
   );

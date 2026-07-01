@@ -1,6 +1,6 @@
 # apps/web
 
-Status: Task 41 Persona Chat session detail and message API skeleton.
+Status: Task 42 Persona Chat response worker orchestration.
 
 ## Code Files
 
@@ -41,7 +41,7 @@ Status: Task 41 Persona Chat session detail and message API skeleton.
 - `src/index.ts`: public exports for shell code.
 - `src/chat/PersonaChatPage.tsx`: client-rendered Persona Chat entry page that lists target roles with active PersonaDocuments, starts durable chat sessions, and links primary next action to the chat session detail page.
 - `src/chat/PersonaChatPage.test.tsx`: server-rendered React tests for target discovery, active/no-profile states, started session display, and API errors.
-- `src/chat/PersonaChatSessionPage.tsx`: client-rendered durable Persona Chat session detail page that loads session detail, messages, response statuses, sends user messages, and renders pending reply state without fake Persona Agent replies.
+- `src/chat/PersonaChatSessionPage.tsx`: client-rendered durable Persona Chat session detail page that loads session detail, messages, response statuses, sends user messages, renders pending reply state, and displays worker-persisted Persona Agent replies without browser-generated fake replies.
 - `src/chat/PersonaChatSessionPage.test.tsx`: server-rendered React tests for empty sessions, pending user-message state, persisted persona replies, and API errors.
 - `src/chat/persona-chat-client.ts`: contract-backed Persona Chat API client for session list/detail/start, message list/send, and response status.
 - `src/chat/persona-chat-client.test.ts`: Vitest coverage for Persona Chat route path construction, session/detail/message/status request parsing, payloads, and error envelopes.
@@ -128,7 +128,8 @@ Status: Task 41 Persona Chat session detail and message API skeleton.
 - Renders `/workspaces/:workspaceId/chat/:sessionId` from durable session detail, message list, and response-status APIs.
 - Sends ordinary user-authored chat messages through `POST /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages`; the browser authors only `messageText`.
 - Displays persisted user messages and a durable pending Persona Agent reply state after send or refresh, without generating or synthesizing Persona Agent replies in the browser.
-- Does not generate Persona Chat replies, proactive messages, or provider-backed chat content from the web UI in this slice.
+- Displays worker-persisted Persona Agent replies after refresh or status reload when durable `persona_chat_messages` and `persona_chat_traces` rows exist.
+- Does not generate Persona Chat replies, proactive messages, or provider-backed chat content from the web UI; generation is owned by the `chat-response` worker.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
 - Avoids `/test` routes and keeps Trace Console read-only.

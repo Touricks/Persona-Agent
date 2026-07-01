@@ -11,12 +11,14 @@ import {
 import {
   AgentChatTranscriptImportRepository,
   PersonaChatTraceRepository,
+  PersonaChatTraceRepositoryError,
   ProfileBuildRepository,
   RoleRepository,
   SourceImportRepository
 } from "@persona-memory/db";
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { BullMqTaskClient } from "./bullmq-task-client";
+import { handleChatResponseTask } from "./chat-response-handler";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { buildDeterministicJobId, buildQueueTaskIdempotencyKey } from "./queue-registry";
 import { QueueOutboxRepository } from "./outbox-repository";
@@ -26,6 +28,8 @@ import { WorkerRunRepository, runWithWorkerRunLog } from "./worker-run-repositor
 import { handleProfileBuildTask } from "./profile-build-handler";
 import { runProfileExtraction } from "./profile-extraction-service";
 import { loadTextProviderConfig, type ProfileExtractionProvider } from "./profile-extraction-provider";
+import { WorkerFinalValidationError, WorkerProviderError } from "./errors";
+import { PersonaChatReplyProviderError } from "./persona-chat-reply-provider";
 
 const testRunId = randomUUID().replaceAll("-", "_");
 const testSchema = `persona_worker_${testRunId}`;
@@ -161,6 +165,66 @@ test("queue contracts parse task payloads and reject invalid payloads", () => {
       payload: { workspaceId: "workspace_test" }
     })
   ).toThrow();
+});
+
+test("chat-response handler parses payload and delegates to orchestrator", async () => {
+  const orchestrator = {
+    generateReply: async (input: { workspaceId: string; sessionId: string; userMessageId: string }) => ({
+      status: "completed",
+      ...input
+    })
+  };
+  const result = await handleChatResponseTask({
+    orchestrator,
+    task: {
+      queueName: "chat-response",
+      jobName: "generate_persona_chat_reply",
+      payload: {
+        workspaceId: "workspace_test",
+        sessionId: "session_test",
+        userMessageId: "message_test"
+      }
+    }
+  });
+
+  expect(result).toEqual({
+    status: "completed",
+    workspaceId: "workspace_test",
+    sessionId: "session_test",
+    userMessageId: "message_test"
+  });
+});
+
+test("chat-response handler classifies provider and durable validation failures", async () => {
+  await expect(
+    handleChatResponseTask({
+      orchestrator: {
+        async generateReply() {
+          throw new PersonaChatReplyProviderError("Provider timed out.", true);
+        }
+      },
+      task: {
+        queueName: "chat-response",
+        jobName: "generate_persona_chat_reply",
+        payload: { workspaceId: "workspace_test", sessionId: "session_test", userMessageId: "message_test" }
+      }
+    })
+  ).rejects.toBeInstanceOf(WorkerProviderError);
+
+  await expect(
+    handleChatResponseTask({
+      orchestrator: {
+        async generateReply() {
+          throw new PersonaChatTraceRepositoryError("CHAT_SESSION_NOT_FOUND", "Missing chat session.");
+        }
+      },
+      task: {
+        queueName: "chat-response",
+        jobName: "generate_persona_chat_reply",
+        payload: { workspaceId: "workspace_test", sessionId: "session_test", userMessageId: "message_test" }
+      }
+    })
+  ).rejects.toBeInstanceOf(WorkerFinalValidationError);
 });
 
 test("typed task client enqueues deterministic BullMQ jobs", async () => {

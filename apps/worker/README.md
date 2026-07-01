@@ -1,11 +1,12 @@
 # apps/worker
 
-Status: Task 29 Profile Build provider local JSONL trace observability.
+Status: Task 42 Persona Chat response worker orchestration.
 
 ## Code Files
 
 - `src/agent-chat-transcript-import-handler.ts`: `import_agent_chat_transcript` worker handler that delegates user-owned transcript import to `AgentChatTranscriptImportRepository`.
 - `src/bullmq-task-client.ts`: typed BullMQ producer client, deterministic enqueue, queue depth, Redis ping, and test queue cleanup helpers.
+- `src/chat-response-handler.ts`: `generate_persona_chat_reply` worker handler that parses chat-response tasks, delegates to `PersonaChatOrchestrator`, and maps provider/repository/schema failures into worker runtime classifications.
 - `src/dev-worker.ts`: local development Worker process that starts implemented queue handlers, injects the Responses API profile extraction provider, and runs the periodic queue outbox publisher.
 - `src/env.ts`: repository-local `.env.local` loader for worker runtime commands.
 - `src/errors.ts`: worker runtime error classes, failure classification, and redaction helpers.
@@ -17,10 +18,12 @@ Status: Task 29 Profile Build provider local JSONL trace observability.
 - `src/profile-build-handler.ts`: `start_profile_build` worker orchestrator that marks the run started, calls extraction, verifies candidates, runs deterministic merge/version save, applies retention cleanup, and finalizes trace.
 - `src/profile-extraction-provider.ts`: external provider boundary, `.env` config loader, docs/reference-aligned base URL normalization, and OpenAI-compatible Responses API client for profile extraction.
 - `src/profile-extraction-provider.test.ts`: unit tests for Responses API request shape, successful local model-call trace output, and HTTP failure trace output.
+- `src/persona-chat-reply-provider.ts`: external provider boundary for `persona.reply.generate.v1`, registry-owned prompt/schema lookup, docs/reference-aligned Responses API request shape, local model-call trace output, and status-free final output parsing.
+- `src/persona-chat-reply-provider.test.ts`: unit tests for Persona Chat reply provider JSON-schema request shape, local trace redaction, schema rejection, and retryable HTTP provider failures.
 - `src/profile-extraction-service.ts`: profile extraction workflow service that resolves provider-surface registry metadata, calls an injected provider, parses contract output, and records trace-only extraction state.
 - `src/profile-merge-service.ts`: deterministic worker merge service that converts accepted backend-owned observations into five-domain PersonaDocument candidates, calls repository save/retention/finalize methods, and handles completed-no-delta runs.
 - `src/queue-registry.ts`: queue names, deterministic idempotency keys, BullMQ-safe job ids, and worker naming helpers.
-- `src/queue-runtime.test.ts`: Redis/Postgres integration tests for queue payloads, deterministic enqueue, outbox replay, worker run idempotency, Profile Build orchestration idempotency, extraction/verification behavior, provider failure classification, Agent Chat transcript import handling, and readiness.
+- `src/queue-runtime.test.ts`: Redis/Postgres integration tests for queue payloads, deterministic enqueue, outbox replay, worker run idempotency, Profile Build orchestration idempotency, extraction/verification behavior, provider failure classification, Agent Chat transcript import handling, chat-response handler classification, and readiness.
 - `src/readiness.ts`: Redis ping and BullMQ queue depth readiness aggregation.
 - `src/readiness-cli.ts`: CLI readiness probe for local worker Redis and queue-depth checks.
 - `src/redis-config.ts`: Redis runtime config loader with repository Docker defaults.
@@ -48,15 +51,17 @@ Status: Task 29 Profile Build provider local JSONL trace observability.
 - Successful merge saves one PersonaVersionCommit/PersonaDocument/profile-block/head/audit set per changed target role; completed-no-delta runs skip commit creation.
 - Retention cleanup is invoked only after completed or completed-no-delta state and preserves already persisted retention summaries on duplicate delivery.
 - `handleAgentChatTranscriptImportTask` handles typed `import_agent_chat_transcript` tasks and writes only transcript source/binding/profile-build queue state through `AgentChatTranscriptImportRepository`.
+- `handleChatResponseTask` handles typed `generate_persona_chat_reply` tasks and delegates reply generation to `PersonaChatOrchestrator` without raw SQL in the handler.
+- `ResponsesPersonaChatReplyProvider` calls the registered `persona.reply.generate.v1` surface through the OpenAI-compatible Responses API, validates the status-free final output schema, writes optional local JSONL model-call traces, and classifies HTTP/provider failures for worker retry.
 - Extraction and orchestration tests mock only the external provider boundary; accepted candidates are verified and merged through real repository logic, while rejected provider output never creates PersonaDocument, PersonaVersionCommit, or PersonaHead rows.
 - Agent Chat import handler tests use real Postgres rows and verify no evidence, observation, PersonaDocument, PersonaVersionCommit, or PersonaHead rows are written.
 - Readiness reports Redis ping and queue depth for every registered queue.
-- `pnpm --filter @persona-memory/worker dev` starts implemented local worker handlers for `profile-build` and `chat-transcript-import`, plus a periodic durable outbox publisher.
+- `pnpm --filter @persona-memory/worker dev` starts implemented local worker handlers for `profile-build`, `chat-transcript-import`, and `chat-response`, plus a periodic durable outbox publisher.
 - `pnpm --filter @persona-memory/worker ready -- --json` reports Redis and queue readiness for local command orchestration.
 
 ## Dependencies
 
-- Runtime: `@persona-memory/contracts`, `@persona-memory/db`, `@persona-memory/provider-surface`, `bullmq`, `ioredis`, `pg`, `pino`.
+- Runtime: `@persona-memory/contracts`, `@persona-memory/db`, `@persona-memory/deepagent-runtime`, `@persona-memory/provider-surface`, `bullmq`, `ioredis`, `pg`, `pino`.
 - Runtime services for integration tests: repository-owned Redis and Postgres from Docker Compose.
 - Test/dev inherited from the root workspace: TypeScript, Vitest, ESLint, and TypeScript ESLint.
 

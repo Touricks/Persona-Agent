@@ -245,6 +245,117 @@ async function expectAppendUserMessageCreatesOutboxWithoutMemoryMutation(): Prom
   expect(afterMemoryCounts).toEqual(beforeMemoryCounts);
 }
 
+// Verifies the worker path records a reply for an existing user message exactly once.
+async function expectRecordReplyForExistingUserMessageIsIdempotent(): Promise<void> {
+  const fixture = await createChatTraceFixture();
+  const session = await repository.startPersonaChatSession({
+    workspaceId: fixture.workspaceId,
+    targetRoleId: fixture.targetRoleId,
+    defaultCommitId: fixture.commitId
+  });
+  const sent = await repository.appendUserMessageAndEnqueueReply({
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    messageText: "How would this target respond?"
+  });
+  const beforeMemoryCounts = await countLongTermMemoryRows(fixture.workspaceId);
+  const input = {
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    userMessageId: sent.message.id,
+    personaMessageText: "They would answer from existing profile blocks.",
+    targetRoleIds: [fixture.targetRoleId],
+    usedPersonaCommitIds: [fixture.commitId],
+    usedProfileBlockIds: ["block_role_1"],
+    replyStatus: "answered" as const,
+    promptVersion: "prompt.persona.reply.generate.v1",
+    policyVersion: "persona-memory-v10-p0",
+    modelRef: "model.chat.v1",
+    toolCalls: [
+      {
+        toolName: "get_role_profile_block",
+        toolKind: "profile_read" as const,
+        inputSummary: { section: "role_profile" },
+        outputSummary: { profileBlockIds: ["block_role_1"], outputLength: 42 },
+        status: "succeeded" as const
+      },
+      {
+        toolName: "assess_persona_reply_status",
+        toolKind: "reply_status" as const,
+        inputSummary: { profileBlockIds: ["block_role_1"] },
+        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
+        status: "succeeded" as const
+      },
+      {
+        toolName: "generate_persona_reply",
+        toolKind: "trace" as const,
+        inputSummary: { lockedReplyStatus: "answered", profileBlockCount: 1 },
+        outputSummary: { outputTextLength: 42 },
+        status: "succeeded" as const
+      }
+    ]
+  };
+  const first = await repository.recordPersonaChatReplyForUserMessage(input);
+  const second = await repository.recordPersonaChatReplyForUserMessage(input);
+  const messages = await repository.listPersonaChatMessages({ workspaceId: fixture.workspaceId, sessionId: session.id });
+  const responseStatus = await repository.getPersonaChatResponseStatus({
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    userMessageId: sent.message.id
+  });
+  const rowCounts = await countChatRows(session.id);
+  const afterMemoryCounts = await countLongTermMemoryRows(fixture.workspaceId);
+
+  expect(first.status).toBe("created");
+  expect(second.status).toBe("already_completed");
+  expect(second.personaMessage.id).toBe(first.personaMessage.id);
+  expect(second.trace.id).toBe(first.trace.id);
+  expect(messages.messages.map((message) => message.sender)).toEqual(["user", "persona_agent"]);
+  expect(responseStatus).toMatchObject({
+    status: "completed",
+    userMessageId: sent.message.id,
+    personaMessageId: first.personaMessage.id,
+    traceId: first.trace.id
+  });
+  expect(rowCounts).toEqual({ messages: 2, toolCalls: 3, traces: 1 });
+  expect(afterMemoryCounts).toEqual(beforeMemoryCounts);
+}
+
+// Verifies worker reply persistence rejects missing user messages.
+async function expectRecordReplyRejectsMissingUserMessage(): Promise<void> {
+  const fixture = await createChatTraceFixture();
+  const session = await repository.startPersonaChatSession({
+    workspaceId: fixture.workspaceId,
+    targetRoleId: fixture.targetRoleId,
+    defaultCommitId: fixture.commitId
+  });
+
+  await expect(
+    repository.recordPersonaChatReplyForUserMessage({
+      workspaceId: fixture.workspaceId,
+      sessionId: session.id,
+      userMessageId: "chat_message_missing",
+      personaMessageText: "No write should happen.",
+      targetRoleIds: [fixture.targetRoleId],
+      usedPersonaCommitIds: [fixture.commitId],
+      usedProfileBlockIds: [],
+      replyStatus: "insufficient_profile",
+      promptVersion: "prompt.persona.reply.generate.v1",
+      policyVersion: "persona-memory-v10-p0",
+      toolCalls: [
+        {
+          toolName: "assess_persona_reply_status",
+          toolKind: "reply_status",
+          inputSummary: {},
+          outputSummary: { status: "insufficient_profile", reasonCode: "missing_role_profile" },
+          status: "succeeded"
+        }
+      ]
+    })
+  ).rejects.toMatchObject({ code: "CHAT_MESSAGE_NOT_FOUND" } satisfies Partial<PersonaChatTraceRepositoryError>);
+  await expect(countChatRows(session.id)).resolves.toEqual({ messages: 0, toolCalls: 0, traces: 0 });
+}
+
 // Verifies response status moves from pending to completed when trace and persona reply rows exist.
 async function expectResponseStatusUsesDurableTraceEvidence(): Promise<void> {
   const fixture = await createChatTraceFixture();
@@ -389,5 +500,7 @@ test("records Persona Chat turn trace with locked reply status", expectRecordTur
 test("rolls back Persona Chat turn when reply status tool output is invalid", expectReplyStatusMismatchRollsBackTurn);
 test("reads Persona Chat session detail and empty message list", expectSessionDetailAndMessageListReadModels);
 test("appends user message and queue outbox without long-term memory mutation", expectAppendUserMessageCreatesOutboxWithoutMemoryMutation);
+test("records worker Persona Chat reply for an existing user message idempotently", expectRecordReplyForExistingUserMessageIsIdempotent);
+test("rejects worker Persona Chat reply when the user message is missing", expectRecordReplyRejectsMissingUserMessage);
 test("derives Persona Chat response status from durable trace evidence", expectResponseStatusUsesDurableTraceEvidence);
 test("rejects user messages for inactive Persona Chat sessions", expectInactiveSessionRejectsUserMessage);

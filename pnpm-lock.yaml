@@ -114,6 +114,9 @@ importers:
       '@persona-memory/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@persona-memory/deepagent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/deepagent-runtime
       '@persona-memory/provider-surface':
         specifier: workspace:*
         version: link:../../packages/provider-surface

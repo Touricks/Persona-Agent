@@ -5,6 +5,9 @@ import {
   getRoleProfileBlockInputSchema,
   listWorkspaceRolesToolInputSchema,
   personaChatFinalOutputSchema,
+  personaChatMessageListResponseSchema,
+  personaChatResponseStatusSchema,
+  personaChatSessionDetailResponseSchema,
   personaReplyGenerateInputSchema,
   profileReadToolOutputSchema,
   replyStatusDecisionSchema,
@@ -14,6 +17,10 @@ import {
   type GetRoleProfileBlockInput,
   type ListWorkspaceRolesToolInput,
   type PersonaChatFinalOutput,
+  type PersonaChatMessage,
+  type PersonaChatMessageListResponse,
+  type PersonaChatResponseStatus,
+  type PersonaChatSessionDetailResponse,
   type PersonaReplyGenerateInput,
   type PersonaReplyStatus,
   type ProfileReadToolOutput,
@@ -21,7 +28,7 @@ import {
   type ReplyStatusReasonCode,
   type SearchTopicProfileBlockInput
 } from "@persona-memory/contracts";
-import { getToolSurface, type SurfaceId, type ToolSurfaceEntry } from "@persona-memory/provider-surface";
+import { getProviderPromptTemplate, getToolSurface, type SurfaceId, type ToolSurfaceEntry } from "@persona-memory/provider-surface";
 
 export const personaChatProfileReadToolNames = [
   "list_workspace_roles",
@@ -59,12 +66,287 @@ export type BuildPersonaReplyGenerateInput = Readonly<{
   userMessage: string;
 }>;
 
+export type PersonaChatOrchestratorRepository = Readonly<{
+  getPersonaChatSessionDetail(input: { workspaceId: string; sessionId: string }): Promise<PersonaChatSessionDetailResponse>;
+  getPersonaChatResponseStatus(input: { workspaceId: string; sessionId: string; userMessageId: string }): Promise<PersonaChatResponseStatus>;
+  listPersonaChatMessages(input: { workspaceId: string; sessionId: string }): Promise<PersonaChatMessageListResponse>;
+  recordPersonaChatReplyForUserMessage(input: PersonaChatReplyPersistenceInput): Promise<PersonaChatReplyPersistenceResult>;
+}>;
+
+export type PersonaChatFinalReplyProvider = Readonly<{
+  generatePersonaReply(input: PersonaReplyGenerateInput): Promise<PersonaChatFinalReplyProviderResponse>;
+}>;
+
+export interface PersonaChatFinalReplyProviderResponse {
+  responseId: string | null;
+  modelRef: string;
+  finalOutput: PersonaChatFinalOutput;
+  outputTextLength: number;
+  redactedResponse: Record<string, unknown>;
+  tokenUsage?: Record<string, unknown>;
+  latencyMs: number;
+}
+
+export interface PersonaChatReplyPersistenceToolCallInput {
+  toolName: string;
+  toolKind: "profile_read" | "reply_status" | "workflow_control" | "trace";
+  inputSummary: Record<string, unknown>;
+  outputSummary: Record<string, unknown>;
+  status: "started" | "succeeded" | "rejected" | "failed";
+}
+
+export interface PersonaChatReplyPersistenceInput {
+  workspaceId: string;
+  sessionId: string;
+  userMessageId: string;
+  personaMessageText: string;
+  targetRoleIds: string[];
+  usedPersonaCommitIds: string[];
+  usedProfileBlockIds: string[];
+  toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+  replyStatus: PersonaReplyStatus;
+  modelRef?: string;
+  promptVersion: string;
+  policyVersion: string;
+}
+
+export interface PersonaChatReplyPersistenceResult {
+  status: "created" | "already_completed";
+  personaMessage: PersonaChatMessage;
+  trace: { id: string; replyStatus: PersonaReplyStatus };
+}
+
+export interface PersonaChatOrchestratorResult {
+  status: "completed" | "already_completed";
+  sessionId: string;
+  userMessageId: string;
+  personaMessageId?: string;
+  traceId?: string;
+  replyStatus?: PersonaReplyStatus;
+}
+
+export interface PersonaChatOrchestratorInput {
+  workspaceId: string;
+  sessionId: string;
+  userMessageId: string;
+}
+
 const profileReadToolSurfaceIds = {
   list_workspace_roles: "profile.read.workspace_roles.v1",
   get_role_profile_block: "profile.read.role_block.v1",
   get_relationship_profile_block: "profile.read.relationship_block.v1",
   search_topic_profile_block: "profile.read.topic_block.v1"
 } as const satisfies Record<PersonaChatProfileReadToolName, SurfaceId>;
+
+const personaReplyPromptTemplateId = "prompt.persona.reply.generate.v1";
+const roleProfileSections = ["role_profile", "dialogue_style", "decision_action"] as const;
+
+export class PersonaChatOrchestrator {
+  private readonly profileReadTools: readonly PersonaChatProfileReadTool[];
+  private readonly provider: PersonaChatFinalReplyProvider;
+  private readonly repository: PersonaChatOrchestratorRepository;
+
+  // Creates a Persona Chat orchestrator from durable repositories and provider boundaries.
+  constructor(input: {
+    profileReader: PersonaChatProfileReadToolReader;
+    provider: PersonaChatFinalReplyProvider;
+    repository: PersonaChatOrchestratorRepository;
+  }) {
+    this.profileReadTools = createPersonaChatProfileReadTools(input.profileReader);
+    this.provider = input.provider;
+    this.repository = input.repository;
+  }
+
+  // Generates or returns an existing Persona Agent reply for one persisted user message.
+  async generateReply(input: PersonaChatOrchestratorInput): Promise<PersonaChatOrchestratorResult> {
+    const existingStatus = personaChatResponseStatusSchema.parse(await this.repository.getPersonaChatResponseStatus(input));
+    if (existingStatus.status === "completed") {
+      return {
+        status: "already_completed",
+        sessionId: input.sessionId,
+        userMessageId: input.userMessageId,
+        ...(existingStatus.personaMessageId === undefined ? {} : { personaMessageId: existingStatus.personaMessageId }),
+        ...(existingStatus.traceId === undefined ? {} : { traceId: existingStatus.traceId })
+      };
+    }
+
+    const detail = personaChatSessionDetailResponseSchema.parse(await this.repository.getPersonaChatSessionDetail(input));
+    const messages = personaChatMessageListResponseSchema.parse(await this.repository.listPersonaChatMessages(input));
+    const userMessage = requireUserMessage(messages.messages, input.userMessageId);
+    const resolvedCommitId = resolveChatCommitId(detail);
+    const retrieval = await this.retrieveProfileBlocks({
+      workspaceId: input.workspaceId,
+      targetRoleId: detail.session.targetRoleId,
+      ...(resolvedCommitId === undefined ? {} : { personaCommitId: resolvedCommitId }),
+      userMessageText: userMessage.text
+    });
+    const statusToolCall = assessPersonaReplyStatus({
+      workspaceId: input.workspaceId,
+      sessionId: input.sessionId,
+      userMessageId: input.userMessageId,
+      resolvedRoleIds: [detail.session.targetRoleId],
+      retrievedProfileBlockIds: retrieval.profileBlockIds,
+      questionOrMessage: userMessage.text,
+      ambiguitySignals: detectAmbiguitySignals(userMessage.text),
+      missingProfileSignals: retrieval.missingProfileSignals
+    });
+    const finalInput = buildPersonaReplyGenerateInput({
+      statusToolCall,
+      profileBlocks: retrieval.profileBlocks,
+      userMessage: userMessage.text
+    });
+    const providerResult = await this.provider.generatePersonaReply(finalInput);
+    const finalOutput = parsePersonaChatFinalOutput(providerResult.finalOutput);
+    validateFinalReplyOutput(finalOutput);
+    const prompt = requirePersonaReplyPrompt();
+    const persistence = await this.repository.recordPersonaChatReplyForUserMessage({
+      workspaceId: input.workspaceId,
+      sessionId: input.sessionId,
+      userMessageId: input.userMessageId,
+      personaMessageText: finalOutput.messageText,
+      targetRoleIds: [detail.session.targetRoleId],
+      usedPersonaCommitIds: resolvedCommitId === undefined ? [] : [resolvedCommitId],
+      usedProfileBlockIds: retrieval.profileBlockIds,
+      toolCalls: [
+        ...retrieval.toolCalls,
+        {
+          toolName: "assess_persona_reply_status",
+          toolKind: "reply_status",
+          inputSummary: {
+            retrievedProfileBlockCount: retrieval.profileBlockIds.length,
+            ambiguitySignalCount: detectAmbiguitySignals(userMessage.text).length,
+            missingProfileSignalCount: retrieval.missingProfileSignals.length
+          },
+          outputSummary: statusToolCall.decision,
+          status: "succeeded"
+        },
+        {
+          toolName: "generate_persona_reply",
+          toolKind: "trace",
+          inputSummary: {
+            lockedReplyStatus: statusToolCall.decision.status,
+            profileBlockCount: retrieval.profileBlocks.length,
+            userMessageLength: userMessage.text.length
+          },
+          outputSummary: {
+            providerResponseId: providerResult.responseId,
+            outputTextLength: providerResult.outputTextLength,
+            optionalActionHint: finalOutput.optionalActionHint ?? null,
+            latencyMs: providerResult.latencyMs
+          },
+          status: "succeeded"
+        }
+      ],
+      replyStatus: statusToolCall.decision.status,
+      modelRef: providerResult.modelRef,
+      promptVersion: prompt.promptVersion,
+      policyVersion: prompt.policyVersion
+    });
+
+    return {
+      status: persistence.status === "already_completed" ? "already_completed" : "completed",
+      sessionId: input.sessionId,
+      userMessageId: input.userMessageId,
+      personaMessageId: persistence.personaMessage.id,
+      traceId: persistence.trace.id,
+      replyStatus: persistence.trace.replyStatus
+    };
+  }
+
+  // Runs the deterministic P0 profile retrieval plan and records summaries for persistence.
+  private async retrieveProfileBlocks(input: {
+    workspaceId: string;
+    targetRoleId: string;
+    personaCommitId?: string;
+    userMessageText: string;
+  }): Promise<{
+    profileBlocks: string[];
+    profileBlockIds: string[];
+    missingProfileSignals: string[];
+    toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+  }> {
+    const profileBlocks: string[] = [];
+    const profileBlockIds: string[] = [];
+    const missingProfileSignals: string[] = [];
+    const toolCalls: PersonaChatReplyPersistenceToolCallInput[] = [];
+    const roles = await callPersonaChatProfileReadTool(this.profileReadTools, "list_workspace_roles", { workspaceId: input.workspaceId });
+    toolCalls.push({
+      toolName: "list_workspace_roles",
+      toolKind: "profile_read",
+      inputSummary: { workspaceId: input.workspaceId },
+      outputSummary: summarizeProfileBlock(roles.profileBlock),
+      status: "succeeded"
+    });
+
+    for (const section of roleProfileSections) {
+      try {
+        const output = await callPersonaChatProfileReadTool(this.profileReadTools, "get_role_profile_block", {
+          workspaceId: input.workspaceId,
+          roleId: input.targetRoleId,
+          ...(input.personaCommitId === undefined ? {} : { personaCommitId: input.personaCommitId }),
+          section
+        });
+        const blockIds = extractProfileBlockIds(output.profileBlock);
+        profileBlocks.push(output.profileBlock);
+        profileBlockIds.push(...blockIds);
+        toolCalls.push({
+          toolName: "get_role_profile_block",
+          toolKind: "profile_read",
+          inputSummary: { roleId: input.targetRoleId, section },
+          outputSummary: { ...summarizeProfileBlock(output.profileBlock), profileBlockIds: blockIds },
+          status: "succeeded"
+        });
+      } catch (error) {
+        missingProfileSignals.push(`${section} profile block is missing`);
+        toolCalls.push({
+          toolName: "get_role_profile_block",
+          toolKind: "profile_read",
+          inputSummary: { roleId: input.targetRoleId, section },
+          outputSummary: { error: summarizeError(error) },
+          status: "failed"
+        });
+      }
+    }
+
+    const topicHint = inferTopicHint(input.userMessageText);
+    if (topicHint !== undefined) {
+      try {
+        const output = await callPersonaChatProfileReadTool(this.profileReadTools, "search_topic_profile_block", {
+          workspaceId: input.workspaceId,
+          roleId: input.targetRoleId,
+          ...(input.personaCommitId === undefined ? {} : { personaCommitId: input.personaCommitId }),
+          topicHint
+        });
+        const blockIds = extractProfileBlockIds(output.profileBlock);
+        profileBlocks.push(output.profileBlock);
+        profileBlockIds.push(...blockIds);
+        toolCalls.push({
+          toolName: "search_topic_profile_block",
+          toolKind: "profile_read",
+          inputSummary: { roleId: input.targetRoleId, topicHint },
+          outputSummary: { ...summarizeProfileBlock(output.profileBlock), profileBlockIds: blockIds },
+          status: "succeeded"
+        });
+      } catch (error) {
+        missingProfileSignals.push("topic memory is missing");
+        toolCalls.push({
+          toolName: "search_topic_profile_block",
+          toolKind: "profile_read",
+          inputSummary: { roleId: input.targetRoleId, topicHint },
+          outputSummary: { error: summarizeError(error) },
+          status: "failed"
+        });
+      }
+    }
+
+    return {
+      profileBlocks,
+      profileBlockIds: [...new Set(profileBlockIds)],
+      missingProfileSignals,
+      toolCalls
+    };
+  }
+}
 
 // Creates registered Persona Chat profile read tool bindings around a read repository.
 export function createPersonaChatProfileReadTools(reader: PersonaChatProfileReadToolReader): readonly PersonaChatProfileReadTool[] {
@@ -259,4 +541,108 @@ function assertReplyStatusToolCall(statusToolCall: PersonaReplyStatusToolCall): 
 // Narrows unknown status values to the contract-owned PersonaReplyStatus enum.
 function isPersonaReplyStatus(value: unknown): value is PersonaReplyStatus {
   return value === "answered" || value === "needs_clarification" || value === "insufficient_profile";
+}
+
+// Finds the existing persisted user message that triggered reply generation.
+function requireUserMessage(messages: readonly PersonaChatMessage[], userMessageId: string): PersonaChatMessage {
+  const message = messages.find((item) => item.id === userMessageId && item.sender === "user");
+  if (message === undefined) {
+    throw new Error(`Persona Chat user message '${userMessageId}' was not found.`);
+  }
+
+  return message;
+}
+
+// Resolves the commit selected by a session or active target head.
+function resolveChatCommitId(detail: PersonaChatSessionDetailResponse): string | undefined {
+  return detail.session.defaultCommitId ?? detail.targetRole.activeCommitId ?? detail.defaultCommitId;
+}
+
+// Loads registered final reply prompt metadata for persistence.
+function requirePersonaReplyPrompt(): NonNullable<ReturnType<typeof getProviderPromptTemplate>> {
+  const prompt = getProviderPromptTemplate(personaReplyPromptTemplateId);
+  if (prompt === undefined || prompt.surfaceId !== "persona.reply.generate.v1") {
+    throw new Error("Persona Chat final reply prompt template is not registered.");
+  }
+
+  return prompt;
+}
+
+// Extracts a conservative topic hint from direct user wording.
+function inferTopicHint(userMessageText: string): string | undefined {
+  const lower = userMessageText.toLowerCase();
+  for (const candidate of ["planning", "communication", "decision", "relationship", "work", "design"]) {
+    if (lower.includes(candidate)) {
+      return candidate;
+    }
+  }
+
+  return undefined;
+}
+
+// Detects ambiguity signals without using free-form model output.
+function detectAmbiguitySignals(userMessageText: string): string[] {
+  const lower = userMessageText.toLowerCase();
+  const signals: string[] = [];
+  if (lower.includes("which target") || lower.includes("which person") || lower.includes("who should")) {
+    signals.push("target role is ambiguous");
+  }
+  if (lower.includes("which counterpart") || lower.includes("which relationship")) {
+    signals.push("counterpart role is ambiguous");
+  }
+  if (lower.includes("what topic") || lower.includes("which topic")) {
+    signals.push("topic is ambiguous");
+  }
+
+  return signals;
+}
+
+// Summarizes a ProfileBlock string without storing full raw block text in tool-call summaries.
+function summarizeProfileBlock(profileBlock: string): Record<string, unknown> {
+  return {
+    outputLength: profileBlock.length,
+    section: firstRegexCapture(profileBlock, /^section:\s*(.+)$/imu),
+    roleId: firstRegexCapture(profileBlock, /^role:\s*(.+)$/imu),
+    commitId: firstRegexCapture(profileBlock, /^commit:\s*(.+)$/imu)
+  };
+}
+
+// Extracts profile block ids from the string wrapper when the repository includes them.
+function extractProfileBlockIds(profileBlock: string): string[] {
+  const ids = [...profileBlock.matchAll(/^blockId:\s*(\S+)$/gimu)].map((match) => match[1]).filter((value): value is string => value !== undefined);
+  if (ids.length > 0) {
+    return ids;
+  }
+
+  const digest = simpleDeterministicDigest(profileBlock);
+  return [`profile_block_${digest}`];
+}
+
+// Returns the first regex capture or undefined.
+function firstRegexCapture(value: string, pattern: RegExp): string | undefined {
+  const capture = pattern.exec(value)?.[1]?.trim();
+  return capture === undefined || capture.length === 0 ? undefined : capture;
+}
+
+// Produces a short deterministic non-cryptographic digest for fallback block references.
+function simpleDeterministicDigest(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return (hash >>> 0).toString(16);
+}
+
+// Summarizes errors for trace output without leaking raw stack traces.
+function summarizeError(error: unknown): string {
+  return error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
+}
+
+// Enforces final reply text boundaries that do not require another model call.
+function validateFinalReplyOutput(finalOutput: PersonaChatFinalOutput): void {
+  if (/\b(i am|i'm)\s+the\s+real\b/iu.test(finalOutput.messageText)) {
+    throw new Error("Persona Chat final reply must not claim to be the real person.");
+  }
 }

@@ -85,11 +85,46 @@ export interface RecordPersonaChatTurnInput {
   traceId?: string;
 }
 
+export interface RecordPersonaChatReplyForUserMessageInput {
+  workspaceId: string;
+  sessionId: string;
+  userMessageId: string;
+  personaMessageId?: string;
+  personaMessageText: string;
+  targetRoleIds: string[];
+  usedPersonaCommitIds: string[];
+  usedProfileBlockIds: string[];
+  toolCalls: RecordPersonaChatToolCallInput[];
+  replyStatus: PersonaReplyStatus;
+  modelRef?: string;
+  promptVersion: string;
+  policyVersion: string;
+  traceId?: string;
+}
+
 export interface RecordPersonaChatTurnResult {
   userMessage: PersonaChatMessage;
   personaMessage: PersonaChatMessage;
   toolCalls: PersonaChatToolCall[];
   trace: PersonaChatTrace;
+}
+
+export type RecordPersonaChatReplyForUserMessageResult = RecordPersonaChatTurnResult & {
+  status: "created" | "already_completed";
+};
+
+interface PersonaChatTraceInsertInput {
+  workspaceId: string;
+  sessionId: string;
+  targetRoleIds: string[];
+  usedPersonaCommitIds: string[];
+  usedProfileBlockIds: string[];
+  toolCalls: RecordPersonaChatToolCallInput[];
+  replyStatus: PersonaReplyStatus;
+  modelRef?: string;
+  promptVersion: string;
+  policyVersion: string;
+  traceId?: string;
 }
 
 interface PersonaAgentRow {
@@ -410,6 +445,45 @@ export class PersonaChatTraceRepository {
       client.release();
     }
   }
+
+  // Records a Persona Agent reply for an existing user message with DB-backed idempotency.
+  async recordPersonaChatReplyForUserMessage(
+    input: RecordPersonaChatReplyForUserMessageInput
+  ): Promise<RecordPersonaChatReplyForUserMessageResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await getChatSessionScope(client, input.workspaceId, input.sessionId);
+      const userMessage = await getUserMessageForUpdate(client, input);
+      const existing = await getExistingReplyForUserMessage(client, input, userMessage);
+      if (existing !== undefined) {
+        await client.query("COMMIT");
+        return existing;
+      }
+
+      const toolCalls = await insertChatToolCalls(client, input, userMessage.id);
+      requireReplyStatusToolCall(toolCalls, input.replyStatus);
+      const trace = await insertChatTrace(client, input, userMessage.id, toolCalls.map((toolCall) => toolCall.id));
+      const personaMessage = await insertChatMessage(client, {
+        workspaceId: input.workspaceId,
+        sessionId: input.sessionId,
+        sender: "persona_agent",
+        text: input.personaMessageText,
+        replyStatus: input.replyStatus,
+        traceId: trace.id,
+        ...(input.personaMessageId === undefined ? {} : { messageId: input.personaMessageId })
+      });
+      await touchChatSession(client, input.workspaceId, input.sessionId);
+      await client.query("COMMIT");
+
+      return { status: "created", userMessage, personaMessage, toolCalls, trace };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
 }
 
 // Creates or refreshes the one Persona Agent row for a target role.
@@ -538,6 +612,32 @@ async function assertUserMessageExists(client: PoolClient, input: GetPersonaChat
   }
 }
 
+// Locks and reads an existing user-authored message before reply generation persistence.
+async function getUserMessageForUpdate(
+  client: PoolClient,
+  input: { workspaceId: string; sessionId: string; userMessageId: string }
+): Promise<PersonaChatMessage> {
+  const result = await client.query<PersonaChatMessageRow>(
+    `SELECT
+       id,
+       session_id AS "sessionId",
+       sender,
+       text,
+       reply_status AS "replyStatus",
+       created_at AS "createdAt"
+     FROM persona_chat_messages
+     WHERE workspace_id = $1 AND session_id = $2 AND id = $3 AND sender = 'user'
+     FOR UPDATE`,
+    [input.workspaceId, input.sessionId, input.userMessageId]
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new PersonaChatTraceRepositoryError("CHAT_MESSAGE_NOT_FOUND", `Persona Chat user message '${input.userMessageId}' was not found.`);
+  }
+
+  return mapPersonaChatMessageRow(row);
+}
+
 // Inserts one immutable chat message row.
 async function insertChatMessage(
   client: PoolClient,
@@ -609,7 +709,7 @@ async function insertChatResponseOutbox(
 // Inserts all Persona Chat tool calls for one user message.
 async function insertChatToolCalls(
   client: PoolClient,
-  input: RecordPersonaChatTurnInput,
+  input: PersonaChatTraceInsertInput,
   userMessageId: string
 ): Promise<PersonaChatToolCall[]> {
   const rows: PersonaChatToolCall[] = [];
@@ -663,7 +763,7 @@ function requireReplyStatusToolCall(toolCalls: PersonaChatToolCall[], replyStatu
 // Inserts the immutable chat trace row.
 async function insertChatTrace(
   client: PoolClient,
-  input: RecordPersonaChatTurnInput,
+  input: PersonaChatTraceInsertInput,
   userMessageId: string,
   toolCallTraceIds: string[]
 ): Promise<PersonaChatTrace> {
@@ -699,6 +799,93 @@ async function insertChatTrace(
   );
 
   return mapPersonaChatTraceRow(requiredFirstRow(result.rows, "persona chat trace insert"));
+}
+
+// Returns an existing completed reply for one user message to make duplicate jobs idempotent.
+async function getExistingReplyForUserMessage(
+  client: PoolClient,
+  input: RecordPersonaChatReplyForUserMessageInput,
+  userMessage: PersonaChatMessage
+): Promise<RecordPersonaChatReplyForUserMessageResult | undefined> {
+  const traceResult = await client.query<PersonaChatTraceRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       session_id AS "sessionId",
+       user_message_id AS "userMessageId",
+       target_role_ids AS "targetRoleIds",
+       used_persona_commit_ids AS "usedPersonaCommitIds",
+       used_profile_block_ids AS "usedProfileBlockIds",
+       tool_call_trace_ids AS "toolCallTraceIds",
+       reply_status AS "replyStatus",
+       created_at AS "createdAt"
+     FROM persona_chat_traces
+     WHERE workspace_id = $1 AND session_id = $2 AND user_message_id = $3
+     ORDER BY created_at ASC, id ASC
+     LIMIT 1`,
+    [input.workspaceId, input.sessionId, input.userMessageId]
+  );
+  const traceRow = traceResult.rows[0];
+  if (traceRow === undefined) {
+    return undefined;
+  }
+
+  const trace = mapPersonaChatTraceRow(traceRow);
+  const personaMessageResult = await client.query<PersonaChatMessageRow>(
+    `SELECT
+       id,
+       session_id AS "sessionId",
+       sender,
+       text,
+       reply_status AS "replyStatus",
+       created_at AS "createdAt"
+     FROM persona_chat_messages
+     WHERE workspace_id = $1
+       AND session_id = $2
+       AND trace_id = $3
+       AND sender = 'persona_agent'
+     ORDER BY created_at ASC, id ASC
+     LIMIT 1`,
+    [input.workspaceId, input.sessionId, trace.id]
+  );
+  const personaMessageRow = personaMessageResult.rows[0];
+  if (personaMessageRow === undefined) {
+    return undefined;
+  }
+
+  return {
+    status: "already_completed",
+    userMessage,
+    personaMessage: mapPersonaChatMessageRow(personaMessageRow),
+    toolCalls: await listChatToolCallsByIds(client, trace.toolCallTraceIds),
+    trace
+  };
+}
+
+// Reads tool call rows by stored trace id order.
+async function listChatToolCallsByIds(client: PoolClient, toolCallTraceIds: string[]): Promise<PersonaChatToolCall[]> {
+  if (toolCallTraceIds.length === 0) {
+    return [];
+  }
+  const result = await client.query<PersonaChatToolCallRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       session_id AS "sessionId",
+       user_message_id AS "userMessageId",
+       tool_name AS "toolName",
+       tool_kind AS "toolKind",
+       input_summary AS "inputSummary",
+       output_summary AS "outputSummary",
+       status,
+       created_at AS "createdAt"
+     FROM persona_chat_tool_calls
+     WHERE id = ANY($1::text[])
+     ORDER BY array_position($1::text[], id)`,
+    [toolCallTraceIds]
+  );
+
+  return result.rows.map(mapPersonaChatToolCallRow);
 }
 
 // Refreshes session updated_at after a turn is persisted.
