@@ -1,22 +1,22 @@
 # apps/worker
 
-Status: Task 18 Redis/BullMQ/outbox foundation with Profile Build skeleton, extraction service, and Agent Chat transcript import handler.
+Status: Task 35 Redis/BullMQ/outbox foundation with Profile Build extraction/verification orchestration and Agent Chat transcript import handler.
 
 ## Code Files
 
 - `src/agent-chat-transcript-import-handler.ts`: `import_agent_chat_transcript` worker handler that delegates user-owned transcript import to `AgentChatTranscriptImportRepository`.
 - `src/bullmq-task-client.ts`: typed BullMQ producer client, deterministic enqueue, queue depth, Redis ping, and test queue cleanup helpers.
-- `src/dev-worker.ts`: local development Worker process that starts implemented queue handlers and the periodic queue outbox publisher.
+- `src/dev-worker.ts`: local development Worker process that starts implemented queue handlers, injects the Responses API profile extraction provider, and runs the periodic queue outbox publisher.
 - `src/env.ts`: repository-local `.env.local` loader for worker runtime commands.
 - `src/errors.ts`: worker runtime error classes, failure classification, and redaction helpers.
 - `src/index.ts`: public re-export entrypoint for worker runtime infrastructure.
 - `src/outbox-publisher.ts`: durable `queue_outbox` replay into BullMQ through the typed task client.
 - `src/outbox-repository.ts`: Postgres repository for claiming, marking, and inspecting queue outbox rows.
-- `src/profile-build-handler.ts`: `start_profile_build` worker handler that delegates idempotent skeleton state writes to `ProfileBuildRepository`.
-- `src/profile-extraction-provider.ts`: external provider boundary, `.env` config loader, and OpenAI-compatible Responses API client for profile extraction.
+- `src/profile-build-handler.ts`: `start_profile_build` worker orchestrator that marks the run started, calls extraction, verifies candidates, and leaves merge pending for Phase 4.
+- `src/profile-extraction-provider.ts`: external provider boundary, `.env` config loader, docs/reference-aligned base URL normalization, and OpenAI-compatible Responses API client for profile extraction.
 - `src/profile-extraction-service.ts`: profile extraction workflow service that resolves provider-surface registry metadata, calls an injected provider, parses contract output, and records trace-only extraction state.
 - `src/queue-registry.ts`: queue names, deterministic idempotency keys, BullMQ-safe job ids, and worker naming helpers.
-- `src/queue-runtime.test.ts`: Redis/Postgres integration tests for queue payloads, deterministic enqueue, outbox replay, worker run idempotency, profile build handler idempotency, profile extraction trace-only behavior, Agent Chat transcript import handling, and readiness.
+- `src/queue-runtime.test.ts`: Redis/Postgres integration tests for queue payloads, deterministic enqueue, outbox replay, worker run idempotency, Profile Build orchestration idempotency, extraction/verification behavior, provider failure classification, Agent Chat transcript import handling, and readiness.
 - `src/readiness.ts`: Redis ping and BullMQ queue depth readiness aggregation.
 - `src/readiness-cli.ts`: CLI readiness probe for local worker Redis and queue-depth checks.
 - `src/redis-config.ts`: Redis runtime config loader with repository Docker defaults.
@@ -30,13 +30,16 @@ Status: Task 18 Redis/BullMQ/outbox foundation with Profile Build skeleton, extr
 - `QueueOutboxRepository` and `publishPendingOutbox` replay durable `queue_outbox` rows into BullMQ and mark rows `sent`, `failed_retryable`, or `failed_final`.
 - `WorkerRunRepository` and `runWithWorkerRunLog` write `worker_runs` lifecycle rows and skip duplicate job attempts by `job_id` + `attempt_number`.
 - `createQueueWorker` creates BullMQ workers that parse payloads and use worker run logging before handler execution.
-- `handleProfileBuildTask` handles only typed `start_profile_build` tasks and writes run/step/toolcall skeleton state through `ProfileBuildRepository`.
+- `handleProfileBuildTask` intentionally consolidates Phase 3 Profile Build orchestration in the `profile-build` queue because current extraction input is run-scoped rather than target/section/chunk-scoped.
+- `handleProfileBuildTask` handles only typed `start_profile_build` tasks, marks the run running, calls `runProfileExtraction`, passes parsed candidate signals to the backend verifier, and marks `merge_profile_patch` as queued/pending for Phase 4.
+- Duplicate `start_profile_build` deliveries skip provider extraction after `verify_candidate_signals` has already succeeded and only reassert merge pending state.
 - `runProfileExtraction` prepares extraction context, uses registered `profile.extract.signal.v1` prompt/schema metadata, calls an injected external provider boundary, parses `ProfileExtractionSignalSet`, and persists provider trace plus extraction step/toolcall summaries.
+- Provider request failures are classified as `retryable_provider`; provider schema rejection records a rejected extraction trace and does not write profile memory.
 - `handleAgentChatTranscriptImportTask` handles typed `import_agent_chat_transcript` tasks and writes only transcript source/binding/profile-build queue state through `AgentChatTranscriptImportRepository`.
-- Extraction service tests mock only the external provider boundary and verify no evidence, observation, PersonaDocument, PersonaVersionCommit, or PersonaHead rows are written.
+- Extraction and orchestration tests mock only the external provider boundary; accepted candidates are verified through real repository logic, while rejected provider output never creates PersonaDocument, PersonaVersionCommit, or PersonaHead rows.
 - Agent Chat import handler tests use real Postgres rows and verify no evidence, observation, PersonaDocument, PersonaVersionCommit, or PersonaHead rows are written.
 - Readiness reports Redis ping and queue depth for every registered queue.
-- `pnpm --filter @persona-memory/worker dev` starts only implemented local worker handlers for `profile-build` and `chat-transcript-import`, plus a periodic durable outbox publisher.
+- `pnpm --filter @persona-memory/worker dev` starts implemented local worker handlers for `profile-build` and `chat-transcript-import`, plus a periodic durable outbox publisher.
 - `pnpm --filter @persona-memory/worker ready -- --json` reports Redis and queue readiness for local command orchestration.
 
 ## Dependencies

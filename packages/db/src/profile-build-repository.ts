@@ -137,6 +137,23 @@ export interface VerifyProfileExtractionCandidatesResult {
   workflowToolCall: WorkflowToolCall;
 }
 
+export interface GetProfileBuildStepInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  stepName: string;
+}
+
+export interface MarkProfileBuildMergePendingInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  reason: string;
+}
+
+export interface MarkProfileBuildMergePendingResult {
+  step: ProfileBuildStep;
+  workflowToolCall: WorkflowToolCall;
+}
+
 interface Queryable {
   query<Row extends QueryResultRow>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>;
 }
@@ -453,6 +470,55 @@ export class ProfileBuildRepository {
       await client.query("COMMIT");
 
       return { candidateDetail, step, workflowToolCall };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Reads one persisted profile build step for idempotent worker orchestration.
+  async getProfileBuildStep(input: GetProfileBuildStepInput): Promise<ProfileBuildStep | undefined> {
+    const client = await this.pool.connect();
+    try {
+      return await getProfileBuildStep(client, input);
+    } finally {
+      client.release();
+    }
+  }
+
+  // Marks merge as pending for a later phase without writing PersonaDocument state.
+  async markProfileBuildMergePending(input: MarkProfileBuildMergePendingInput): Promise<MarkProfileBuildMergePendingResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      if (run.status !== "running") {
+        throw new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_NOT_READY", `Profile build run '${input.profileBuildRunId}' is not running.`);
+      }
+      const outputSummary = {
+        blockedReason: input.reason,
+        nextPhase: "phase_4_merge_policy"
+      };
+      const step = await upsertProfileBuildStep(client, {
+        id: deterministicStepId(run.id, "merge_profile_patch"),
+        run,
+        stepName: "merge_profile_patch",
+        status: "queued",
+        inputRef: { profileBuildRunId: run.id },
+        outputSummary,
+        markFinished: false
+      });
+      const workflowToolCall = await upsertWorkflowToolCall(client, run, {
+        toolName: "merge_profile_patch",
+        toolKind: "merge",
+        status: "queued",
+        outputSummary
+      });
+      await client.query("COMMIT");
+
+      return { step, workflowToolCall };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -2065,6 +2131,7 @@ async function upsertWorkflowToolCallSkeleton(client: PoolClient, run: ProfileBu
     { toolName: "classify_roles", toolKind: "role_classification", status: "succeeded", outputSummary: { ready: true } },
     { toolName: "start_profile_build", toolKind: "trace", status: "succeeded", outputSummary: { runStatus: run.status } },
     { toolName: "extract_profile_patch", toolKind: "extract", status: "queued", outputSummary: {} },
+    { toolName: "verify_candidate_signals", toolKind: "trace", status: "queued", outputSummary: {} },
     { toolName: "merge_profile_patch", toolKind: "merge", status: "queued", outputSummary: {} },
     { toolName: "save_persona_version", toolKind: "version_save", status: "queued", outputSummary: {} },
     { toolName: "write_trace", toolKind: "trace", status: "queued", outputSummary: {} }
@@ -2172,6 +2239,29 @@ async function upsertWorkflowToolCall(
   );
 
   return mapWorkflowToolCallRow(requiredFirstRow(result.rows, "workflow tool call upsert"));
+}
+
+// Reads one profile build step by name within a workspace-scoped run.
+async function getProfileBuildStep(client: PoolClient, input: GetProfileBuildStepInput): Promise<ProfileBuildStep | undefined> {
+  const result = await client.query<ProfileBuildStepRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       step_name AS "stepName",
+       status,
+       input_ref AS "inputRef",
+       output_summary AS "outputSummary",
+       error_summary AS "errorSummary",
+       started_at AS "startedAt",
+       finished_at AS "finishedAt",
+       created_at AS "createdAt"
+     FROM profile_build_steps
+     WHERE workspace_id = $1 AND profile_build_run_id = $2 AND step_name = $3`,
+    [input.workspaceId, input.profileBuildRunId, input.stepName]
+  );
+  const row = result.rows[0];
+  return row === undefined ? undefined : mapProfileBuildStepRow(row);
 }
 
 // Lists profile build steps for a run in trace order.

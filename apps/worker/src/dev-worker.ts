@@ -5,6 +5,7 @@ import { BullMqTaskClient } from "./bullmq-task-client";
 import { loadEnvLocal } from "./env";
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { handleProfileBuildTask } from "./profile-build-handler";
+import { loadTextProviderConfig, ResponsesProfileExtractionProvider } from "./profile-extraction-provider";
 import { publishPendingOutbox } from "./outbox-publisher";
 import { QueueOutboxRepository } from "./outbox-repository";
 import { loadRedisRuntimeConfig } from "./redis-config";
@@ -28,6 +29,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const taskClient = new BullMqTaskClient(redisConfig);
   const workerRunRepository = new WorkerRunRepository(pool);
   const profileBuildRepository = new ProfileBuildRepository(pool);
+  const profileExtractionProvider = new ResponsesProfileExtractionProvider(loadTextProviderConfig());
   const chatImportRepository = new AgentChatTranscriptImportRepository(pool);
   const outboxRepository = new QueueOutboxRepository(pool);
 
@@ -37,7 +39,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       queueName: "profile-build",
       workerRunRepository,
       handler: async (task) => {
-        await handleProfileBuildTask({ repository: profileBuildRepository, task });
+        await handleProfileBuildTask({ repository: profileBuildRepository, provider: profileExtractionProvider, task });
       }
     }),
     createQueueWorker({

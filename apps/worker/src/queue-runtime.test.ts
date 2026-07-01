@@ -113,6 +113,20 @@ test("queue contracts parse task payloads and reject invalid payloads", () => {
   expect(queueTaskSchema.parse(profileBuildTask()).jobName).toBe("start_profile_build");
   expect(
     queueTaskSchema.parse({
+      queueName: "profile-extraction",
+      jobName: "extract_profile_patch",
+      payload: {
+        workspaceId: "workspace_test",
+        profileBuildRunId: "profile_build_run_test",
+        targetRoleId: "role_target",
+        section: "dialogue_style",
+        chunkRef: "source:all",
+        chunkHash: "chunk_hash_test"
+      }
+    }).jobName
+  ).toBe("extract_profile_patch");
+  expect(
+    queueTaskSchema.parse({
       queueName: "chat-transcript-import",
       jobName: "import_agent_chat_transcript",
       payload: {
@@ -226,9 +240,10 @@ test("worker run wrapper records attempts and skips duplicate execution", async 
   expect(runs[0]?.status).toBe("succeeded");
 });
 
-test("profile build handler marks skeleton state idempotently", async () => {
+test("profile build handler orchestrates extraction verification and merge pending idempotently", async () => {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const started = await createReadyProfileBuildRun();
+  const provider = providerReturningAcceptedSignal(started.run.id);
   const task = queueTaskSchema.parse({
     queueName: "profile-build",
     jobName: "start_profile_build",
@@ -238,18 +253,39 @@ test("profile build handler marks skeleton state idempotently", async () => {
     }
   });
 
-  const first = await handleProfileBuildTask({ repository: profileBuildRepository, task });
-  const second = await handleProfileBuildTask({ repository: profileBuildRepository, task });
+  const first = await handleProfileBuildTask({ repository: profileBuildRepository, provider, task });
+  const second = await handleProfileBuildTask({ repository: profileBuildRepository, provider, task });
   const toolCallCount = await pool.query<{ count: number }>(
     "SELECT count(*)::int AS count FROM workflow_tool_calls WHERE profile_build_run_id = $1",
     [started.run.id]
   );
+  const runStatus = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+  const mergeStep = await pool.query<{ status: string; output_summary: Record<string, unknown> }>(
+    "SELECT status, output_summary FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'merge_profile_patch'",
+    [started.run.id]
+  );
+  const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
-  expect(first.run.status).toBe("running");
-  expect(second.run.status).toBe("running");
-  expect(first.workflowToolCalls).toHaveLength(7);
-  expect(second.workflowToolCalls).toHaveLength(7);
-  expect(toolCallCount.rows[0]?.count).toBe(7);
+  expect(first.started.run.status).toBe("running");
+  expect(first.extraction?.step).toMatchObject({ stepName: "extract_profile_patch", status: "succeeded" });
+  expect(first.verification?.step).toMatchObject({ stepName: "verify_candidate_signals", status: "succeeded" });
+  expect(first.mergePending.step).toMatchObject({ stepName: "merge_profile_patch", status: "queued" });
+  expect(second.started.run.status).toBe("running");
+  expect(second.skippedReason).toBe("verification_already_succeeded");
+  expect(provider.callCount()).toBe(1);
+  expect(toolCallCount.rows[0]?.count).toBe(8);
+  expect(runStatus.rows[0]?.status).toBe("running");
+  expect(mergeStep.rows[0]).toMatchObject({
+    status: "queued",
+    output_summary: expect.objectContaining({ nextPhase: "phase_4_merge_policy" })
+  });
+  expect(memoryCounts).toMatchObject({
+    evidenceRefs: 1,
+    observationRecords: 1,
+    personaDocuments: 0,
+    personaVersionCommits: 0,
+    personaHeads: 0
+  });
 });
 
 test("profile extraction service records parsed provider trace without memory writes", async () => {
@@ -356,6 +392,99 @@ test("profile extraction service rejects invalid provider output and records tra
   expect(memoryCounts.evidenceRefs).toBe(0);
 });
 
+test("profile build handler rejects provider schema output without product memory writes", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  const provider: ProfileExtractionProvider = {
+    // External provider boundary fake for handler-level schema rejection coverage.
+    generateProfileExtraction: async () => ({
+      responseId: "resp_handler_rejected",
+      modelRef: "model.test",
+      parsedJson: {
+        workspaceId: "workspace_test",
+        signals: []
+      },
+      outputTextLength: 20,
+      redactedResponse: { responseId: "resp_handler_rejected", outputTextLength: 20 },
+      latencyMs: 10
+    })
+  };
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: {
+      workspaceId: "workspace_test",
+      profileBuildRunId: started.run.id
+    }
+  });
+
+  await expect(handleProfileBuildTask({ repository: profileBuildRepository, provider, task })).rejects.toMatchObject({
+    classification: "final_validation"
+  });
+
+  const traceRows = await pool.query<{ parse_status: string }>(
+    "SELECT parse_status FROM provider_traces WHERE profile_build_run_id = $1",
+    [started.run.id]
+  );
+  const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
+
+  expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["rejected"]);
+  expect(memoryCounts).toEqual({
+    evidenceRefs: 0,
+    observationRecords: 0,
+    personaDocuments: 0,
+    personaVersionCommits: 0,
+    personaHeads: 0
+  });
+});
+
+test("profile build worker run classifies provider failures as retryable", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const workerRunRepository = new WorkerRunRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  const provider: ProfileExtractionProvider = {
+    // External provider boundary fake for retryable provider failure classification.
+    generateProfileExtraction: async () => {
+      throw new Error("provider temporarily unavailable");
+    }
+  };
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: {
+      workspaceId: "workspace_test",
+      profileBuildRunId: started.run.id
+    }
+  });
+  const jobId = `job_provider_failure_${randomUUID()}`;
+
+  await expect(
+    runWithWorkerRunLog(
+      workerRunRepository,
+      {
+        workspaceId: "workspace_test",
+        queueName: "profile-build",
+        jobId,
+        workerName: "profile-build-worker",
+        attemptNumber: 1
+      },
+      async () => {
+        await handleProfileBuildTask({ repository: profileBuildRepository, provider, task });
+      }
+    )
+  ).rejects.toMatchObject({ classification: "retryable_provider" });
+
+  const runs = await workerRunRepository.listByJobId(jobId);
+  const traceRows = await pool.query<{ parse_status: string }>(
+    "SELECT parse_status FROM provider_traces WHERE profile_build_run_id = $1",
+    [started.run.id]
+  );
+
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({ status: "retryable_failed", queueName: "profile-build" });
+  expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["failed"]);
+});
+
 test("agent chat transcript import handler queues user-owned profile build", async () => {
   const importRepository = new AgentChatTranscriptImportRepository(pool);
   const scope = await createReadyAgentChatImportScope();
@@ -403,6 +532,50 @@ test("readiness helper reports Redis ping and queue depth", async () => {
     await client.close();
   }
 });
+
+// Creates an external provider boundary fake that returns one scope-backed accepted signal.
+function providerReturningAcceptedSignal(expectedRunId: string): ProfileExtractionProvider & { callCount(): number } {
+  let calls = 0;
+
+  return {
+    callCount: () => calls,
+    generateProfileExtraction: async (request) => {
+      calls += 1;
+      expect(request.jsonSchemaId).toBe("schema.profile.extract.signal.output.v1");
+      expect(request.providerInput.profileBuildRunId).toBe(expectedRunId);
+      const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
+      const messages = request.providerInput.messages as Array<{ messageId: string; text: string }>;
+      const targetRoleId = targetRoles[0]?.id;
+      const message = messages[0];
+      if (targetRoleId === undefined || message === undefined) {
+        throw new Error("Expected extraction request to include target role and message scope.");
+      }
+
+      return {
+        responseId: "resp_orchestrated",
+        modelRef: "model.test",
+        parsedJson: {
+          signals: [
+            {
+              targetRoleHint: targetRoleId,
+              section: "dialogue_style",
+              observations: [
+                {
+                  claim: "Target prefers concise replies.",
+                  evidencePointers: [{ messageId: message.messageId, quote: message.text }]
+                }
+              ]
+            }
+          ]
+        },
+        outputTextLength: 120,
+        redactedResponse: { responseId: "resp_orchestrated", outputTextLength: 120 },
+        tokenUsage: { total_tokens: 42 },
+        latencyMs: 25
+      };
+    }
+  };
+}
 
 // Creates a ready profile build run using source import and role binding repositories.
 async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["startProfileBuild"]> {
@@ -569,7 +742,14 @@ async function countWorkerProductMemoryRows(profileBuildRunId: string): Promise<
   personaHeads: number;
 }> {
   const [evidenceRefs, observationRecords, personaDocuments, personaVersionCommits, personaHeads] = await Promise.all([
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM evidence_refs"),
+    pool.query<{ count: number }>(
+      `SELECT count(DISTINCT er.id)::int AS count
+       FROM evidence_refs er
+       JOIN observation_records obs
+         ON obs.profile_build_run_id = $1
+        AND obs.evidence_ref_ids ? er.id`,
+      [profileBuildRunId]
+    ),
     pool.query<{ count: number }>("SELECT count(*)::int AS count FROM observation_records WHERE profile_build_run_id = $1", [
       profileBuildRunId
     ]),

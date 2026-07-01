@@ -44,7 +44,10 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
 
   // Creates a Responses API profile extraction provider.
   constructor(config: TextProviderConfig) {
-    this.config = config;
+    this.config = {
+      ...config,
+      baseUrl: normalizeResponsesBaseUrl(config.baseUrl)
+    };
   }
 
   // Calls the configured Responses API endpoint and returns parsed provider output.
@@ -97,7 +100,7 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
 
 // Loads provider config from an environment object without exposing secret values.
 export function loadTextProviderConfig(env: Record<string, string | undefined> = process.env): TextProviderConfig {
-  const baseUrl = env.TEXT_BASE_URL?.replace(/\/$/, "");
+  const baseUrl = env.TEXT_BASE_URL === undefined ? undefined : normalizeResponsesBaseUrl(env.TEXT_BASE_URL);
   const endpointId = env.TEXT_ENDPOINT_ID;
   const apiKey = env.TEXT_API_KEY;
   const missing = [
@@ -117,6 +120,11 @@ export function loadTextProviderConfig(env: Record<string, string | undefined> =
     endpointId,
     apiKey
   };
+}
+
+// Normalizes docs/reference TEXT_BASE_URL values before appending /responses.
+function normalizeResponsesBaseUrl(baseUrl: string): string {
+  return baseUrl.replace(/\/responses\/?$/u, "").replace(/\/$/u, "");
 }
 
 // Builds the OpenAI-compatible Responses API JSON-schema request body.
