@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 42 Persona Chat response worker persistence.
+Status: Task 43 Persona Chat Trace Console detail read models.
 
 ## Code Files
 
@@ -29,8 +29,8 @@ Status: Task 42 Persona Chat response worker persistence.
 - `src/persona-chat-trace-repository.test.ts`: isolated-schema tests for session detail and message list reads, user-message plus outbox persistence, no long-term memory mutation from ordinary chat, response-status derivation, complete chat turn persistence, worker reply idempotency for existing user messages, and rollback when reply status tool output is missing or mismatched.
 - `src/agent-chat-transcript-import-repository.ts`: pg-backed repository for explicit Persona Chat transcript import into source, binding, import quality, profile build, and queue outbox rows.
 - `src/agent-chat-transcript-import-repository.test.ts`: isolated-schema tests for user-owned chat transcript import and rejection of simulated target profile updates.
-- `src/trace-console-repository.ts`: read-only repository for workspace trace overview, run-scoped Profile Build trace detail, candidate observation detail, version/head movement detail, and Persona Chat trace detail.
-- `src/trace-console-repository.test.ts`: isolated-schema tests for read-only Trace Console overview/detail responses, run-scoped Profile Build version/head reads, reply-status audit, and not-found errors.
+- `src/trace-console-repository.ts`: read-only repository for workspace trace overview, run-scoped Profile Build trace detail, candidate observation detail, version/head movement detail, Persona Chat session trace detail, and message-scoped Persona Chat trace detail.
+- `src/trace-console-repository.test.ts`: isolated-schema tests for read-only Trace Console overview/detail responses, run-scoped Profile Build version/head reads, message-scoped Persona Chat trace reads, reply-status audit, and not-found errors.
 - `src/index.ts`: public re-export entrypoint.
 
 ## Implemented Business Logic
@@ -64,6 +64,7 @@ Status: Task 42 Persona Chat response worker persistence.
 - Profile Preview never treats context or other roles as PersonaDocument owners; only target roles are listed as selectable owners.
 - Trace Console Profile Build detail filters PersonaVersionCommits and head movement audits by the selected `profileBuildRunId` through persisted `profile_change_summary` metadata instead of returning all history for the target role.
 - Trace Console overview normalizes durable worker run statuses such as `started`, `retryable_failed`, and `final_failed` into the public read-model statuses `running`, `failed_retryable`, and `failed_final`.
+- Trace Console Persona Chat message detail filters messages to the selected user message and the associated `persona_agent` reply linked by the persisted chat trace, so multi-turn sessions do not make one message trace ambiguous.
 - `PersonaChatReadRepository` returns model-facing string wrappers for role registry and profile block reads, resolves active commits through `persona_heads`, validates explicit commit scope, reads from `persona_profile_blocks`, and does not query `persona_documents`.
 - `PersonaChatReadRepository` includes stable `blockId` metadata in returned ProfileBlock strings so chat traces can persist actual profile block references while still avoiding raw DB-row JSON.
 - `PersonaChatTraceRepository` creates/reuses Persona Agent rows for target roles, creates chat sessions, lists sessions, reads session detail with target/commit metadata, lists immutable messages, and records complete chat turns atomically across messages, tool calls, traces, and reply-status-bearing persona messages.

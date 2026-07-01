@@ -792,8 +792,11 @@ export class TraceConsoleRepository {
     }
   }
 
-  // Lists chat messages for a session.
+  // Lists chat messages for a session or the selected user-message trace pair.
   private async listChatMessages(input: TraceConsoleChatInput): Promise<PersonaChatMessage[]> {
+    if (input.userMessageId !== undefined) {
+      return this.listChatMessagesForUserMessage(input.workspaceId, input.sessionId, input.userMessageId);
+    }
     const result = await this.pool.query<ChatMessageRow>(
       `SELECT
          id,
@@ -806,6 +809,35 @@ export class TraceConsoleRepository {
        WHERE workspace_id = $1 AND session_id = $2
        ORDER BY created_at ASC, id ASC`,
       [input.workspaceId, input.sessionId]
+    );
+
+    return result.rows.map(mapChatMessageRow);
+  }
+
+  // Lists the selected user message and its associated persona-agent reply.
+  private async listChatMessagesForUserMessage(workspaceId: string, sessionId: string, userMessageId: string): Promise<PersonaChatMessage[]> {
+    const result = await this.pool.query<ChatMessageRow>(
+      `WITH selected_trace AS (
+         SELECT id
+         FROM persona_chat_traces
+         WHERE workspace_id = $1 AND session_id = $2 AND user_message_id = $3
+       )
+       SELECT
+         pcm.id,
+         pcm.session_id AS "sessionId",
+         pcm.sender,
+         pcm.text,
+         pcm.reply_status AS "replyStatus",
+         pcm.created_at AS "createdAt"
+       FROM persona_chat_messages pcm
+       WHERE pcm.workspace_id = $1
+         AND pcm.session_id = $2
+         AND (
+           (pcm.id = $3 AND pcm.sender = 'user')
+           OR (pcm.sender = 'persona_agent' AND pcm.trace_id IN (SELECT id FROM selected_trace))
+         )
+       ORDER BY pcm.created_at ASC, pcm.id ASC`,
+      [workspaceId, sessionId, userMessageId]
     );
 
     return result.rows.map(mapChatMessageRow);

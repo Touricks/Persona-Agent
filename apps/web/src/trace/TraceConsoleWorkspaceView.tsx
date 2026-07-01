@@ -6,6 +6,7 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -17,6 +18,7 @@ import {
   Stack,
   Typography
 } from "@mui/material";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type { TraceConsoleOverviewResponse } from "@persona-memory/contracts";
 
@@ -48,14 +50,14 @@ export function TraceConsoleWorkspaceView({ workspaceId, state }: TraceConsoleWo
           </Typography>
         </Stack>
 
-        {state.status === "ready" ? renderReadyTraceConsole(state.data) : renderUnavailableTraceConsole(state)}
+        {state.status === "ready" ? renderReadyTraceConsole(dataWithWorkspace(state.data, workspaceId)) : renderUnavailableTraceConsole(state)}
       </Stack>
     </AppShell>
   );
 }
 
 // Renders the data-backed Trace Console overview.
-function renderReadyTraceConsole(data: TraceConsoleOverviewResponse): ReactNode {
+function renderReadyTraceConsole({ data, workspaceId }: { data: TraceConsoleOverviewResponse; workspaceId: string }): ReactNode {
   const metrics = [
     { label: "Imports", value: data.imports.length, detail: "persisted sources" },
     { label: "Profile Builds", value: data.profileBuilds.length, detail: "run records" },
@@ -81,7 +83,7 @@ function renderReadyTraceConsole(data: TraceConsoleOverviewResponse): ReactNode 
           {renderProfileBuildSection(data)}
         </Grid>
         <Grid size={{ xs: 12, lg: 6 }}>
-          {renderChatSection(data)}
+          {renderChatSection(data, workspaceId)}
         </Grid>
         <Grid size={{ xs: 12, lg: 6 }}>
           {renderQueueSection(data)}
@@ -158,7 +160,7 @@ function renderProfileBuildSection(data: TraceConsoleOverviewResponse): ReactNod
 }
 
 // Renders Persona Chat trace summary rows.
-function renderChatSection(data: TraceConsoleOverviewResponse): ReactNode {
+function renderChatSection(data: TraceConsoleOverviewResponse, workspaceId: string): ReactNode {
   return (
     <TraceSection title="Persona Chat" emptyLabel="No chat sessions recorded">
       {data.chatSessions.map((item) => (
@@ -168,6 +170,15 @@ function renderChatSection(data: TraceConsoleOverviewResponse): ReactNode {
             secondary={`${item.messageCount} messages / ${item.toolCallCount} tools / updated ${formatDate(item.updatedAt)}`}
           />
           <Chip label={`${item.traceCount} traces`} size="small" />
+          <Button
+            LinkComponent={Link}
+            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace/chat/${encodeURIComponent(item.sessionId)}`}
+            size="small"
+            sx={{ ml: 1 }}
+            variant="outlined"
+          >
+            Open Detail
+          </Button>
         </ListItem>
       ))}
     </TraceSection>
@@ -259,4 +270,9 @@ function formatDate(value: string): string {
 // Shortens stable ids without hiding their identity entirely.
 function shortId(value: string): string {
   return value.length > 14 ? `${value.slice(0, 10)}...` : value;
+}
+
+// Carries workspace id alongside overview data for link rendering.
+function dataWithWorkspace(data: TraceConsoleOverviewResponse, workspaceId: string): { data: TraceConsoleOverviewResponse; workspaceId: string } {
+  return { data, workspaceId };
 }

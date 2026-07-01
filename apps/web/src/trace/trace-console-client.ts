@@ -1,8 +1,11 @@
 // Trace Console fetch client for contract-validated read-only workspace views.
 import {
+  traceConsoleChatDetailResponseSchema,
   traceConsoleOverviewResponseSchema,
+  type TraceConsoleChatDetailResponse,
   type TraceConsoleOverviewResponse
 } from "@persona-memory/contracts";
+import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
 
 export interface TraceConsoleReadyState {
   status: "ready";
@@ -18,27 +21,103 @@ export interface TraceConsoleUnavailableState {
 
 export type TraceConsoleOverviewState = TraceConsoleReadyState | TraceConsoleUnavailableState;
 
-// Fetches a workspace Trace Console overview from the Product API.
-export async function getTraceConsoleOverview(workspaceId: string): Promise<TraceConsoleOverviewState> {
-  const url = buildTraceConsoleOverviewUrl(workspaceId);
+export interface TraceConsoleChatDetailReadyState {
+  status: "ready";
+  data: TraceConsoleChatDetailResponse;
+}
+
+export type TraceConsoleChatDetailState = TraceConsoleChatDetailReadyState | TraceConsoleUnavailableState;
+
+export interface TraceConsoleClientOptions {
+  apiBaseUrl?: string;
+  fetcher?: typeof fetch;
+}
+
+// Fetches a workspace Trace Console overview through the same-origin API by default.
+export async function getTraceConsoleOverview(
+  workspaceId: string,
+  options: TraceConsoleClientOptions = {}
+): Promise<TraceConsoleOverviewState> {
+  const result = await requestTraceJson(buildTraceConsoleOverviewPath(workspaceId), workspaceId, options);
+  if (result.status === "unavailable") {
+    return result;
+  }
 
   try {
-    const response = await fetch(url, { cache: "no-store" });
+    return {
+      status: "ready",
+      data: traceConsoleOverviewResponseSchema.parse(result.body)
+    };
+  } catch (error) {
+    return {
+      status: "unavailable",
+      workspaceId,
+      message: error instanceof Error ? error.message : "Trace Console response could not be parsed."
+    };
+  }
+}
+
+// Fetches a session-level Persona Chat trace detail.
+export async function getTraceConsoleChatSessionDetail(
+  workspaceId: string,
+  sessionId: string,
+  options: TraceConsoleClientOptions = {}
+): Promise<TraceConsoleChatDetailState> {
+  return getTraceConsoleChatDetail(buildTraceConsoleChatSessionPath(workspaceId, sessionId), workspaceId, options);
+}
+
+// Fetches a message-level Persona Chat trace detail.
+export async function getTraceConsoleChatMessageDetail(
+  workspaceId: string,
+  sessionId: string,
+  userMessageId: string,
+  options: TraceConsoleClientOptions = {}
+): Promise<TraceConsoleChatDetailState> {
+  return getTraceConsoleChatDetail(buildTraceConsoleChatMessagePath(workspaceId, sessionId, userMessageId), workspaceId, options);
+}
+
+// Builds the same-origin Trace Console overview path.
+export function buildTraceConsoleOverviewPath(workspaceId: string): string {
+  return `/api/workspaces/${encodeURIComponent(workspaceId)}/trace`;
+}
+
+// Builds the same-origin Persona Chat session trace path.
+export function buildTraceConsoleChatSessionPath(workspaceId: string, sessionId: string): string {
+  return `${buildTraceConsoleOverviewPath(workspaceId)}/chat/${encodeURIComponent(sessionId)}`;
+}
+
+// Builds the same-origin Persona Chat message trace path.
+export function buildTraceConsoleChatMessagePath(workspaceId: string, sessionId: string, userMessageId: string): string {
+  return `${buildTraceConsoleChatSessionPath(workspaceId, sessionId)}/${encodeURIComponent(userMessageId)}`;
+}
+
+interface TraceJsonReadyState {
+  status: "ready";
+  body: unknown;
+}
+
+type TraceJsonState = TraceJsonReadyState | TraceConsoleUnavailableState;
+
+// Fetches and parses one Trace Console JSON response.
+async function requestTraceJson(path: string, workspaceId: string, options: TraceConsoleClientOptions): Promise<TraceJsonState> {
+  const fetcher = options.fetcher ?? fetch;
+  const apiBaseUrl = options.apiBaseUrl ?? resolvePersonaMemoryWebApiBaseUrl();
+
+  try {
+    const response = await fetcher(buildWebApiUrl(path, apiBaseUrl), { cache: "no-store" });
+    const body = await readTraceResponseJson(response);
     if (!response.ok) {
+      const envelope = body as { error?: { message?: unknown } };
+
       return {
         status: "unavailable",
         workspaceId,
-        message: `Trace Console API returned ${response.status}.`,
+        message: typeof envelope.error?.message === "string" ? envelope.error.message : `Trace Console API returned ${response.status}.`,
         statusCode: response.status
       };
     }
 
-    const body = await response.json();
-
-    return {
-      status: "ready",
-      data: traceConsoleOverviewResponseSchema.parse(body)
-    };
+    return { status: "ready", body };
   } catch (error) {
     return {
       status: "unavailable",
@@ -48,17 +127,41 @@ export async function getTraceConsoleOverview(workspaceId: string): Promise<Trac
   }
 }
 
-// Builds the absolute Product API URL for a workspace trace overview.
-function buildTraceConsoleOverviewUrl(workspaceId: string): string {
-  const baseUrl = resolvePersonaMemoryApiBaseUrl();
-  const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/trace`;
+// Fetches and parses a chat Trace Console detail response.
+async function getTraceConsoleChatDetail(
+  path: string,
+  workspaceId: string,
+  options: TraceConsoleClientOptions
+): Promise<TraceConsoleChatDetailState> {
+  const result = await requestTraceJson(path, workspaceId, options);
+  if (result.status === "unavailable") {
+    return result;
+  }
 
-  return new URL(path, baseUrl).toString();
+  try {
+    return {
+      status: "ready",
+      data: traceConsoleChatDetailResponseSchema.parse(result.body)
+    };
+  } catch (error) {
+    return {
+      status: "unavailable",
+      workspaceId,
+      message: error instanceof Error ? error.message : "Trace Console chat detail response could not be parsed."
+    };
+  }
 }
 
-// Resolves the Product API base URL used by server-rendered web routes.
-function resolvePersonaMemoryApiBaseUrl(): string {
-  const configuredBaseUrl = process.env.PERSONA_MEMORY_API_BASE_URL ?? process.env.NEXT_PUBLIC_PERSONA_MEMORY_API_BASE_URL;
+// Reads JSON while preserving malformed upstream bodies as visible errors.
+async function readTraceResponseJson(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (text.length === 0) {
+    return {};
+  }
 
-  return configuredBaseUrl ?? "http://127.0.0.1:3000";
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return { error: { message: text } };
+  }
 }

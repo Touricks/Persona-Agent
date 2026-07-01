@@ -74,6 +74,8 @@ test("persona chat session content renders completed persona reply when persiste
   expect(html).toContain("Persona Agent");
   expect(html).toContain("Persona reply.");
   expect(html).toContain("Persona Agent reply completed");
+  expect(html).toContain("/workspaces/workspace_chat_test/trace/chat/chat_session_1/chat_message_user");
+  expect(html).toContain("Open Trace");
 });
 
 test("persona chat session content renders API error state", () => {
@@ -157,7 +159,7 @@ function chatMessage({
   text: string;
 }): PersonaChatMessage {
   return {
-    id: `chat_message_${sender}`,
+    id: sender === "user" ? "chat_message_user" : "chat_message_persona_agent",
     sessionId: "chat_session_1",
     sender,
     text,

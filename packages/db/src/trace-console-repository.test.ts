@@ -53,7 +53,7 @@ test("reads workspace trace overview from persisted tables", async () => {
 
   expect(overview.imports).toContainEqual(expect.objectContaining({ sourceDocumentId: fixture.sourceDocumentId }));
   expect(overview.profileBuilds).toContainEqual(expect.objectContaining({ profileBuildRunId: fixture.profileBuildRunId }));
-  expect(overview.chatSessions).toContainEqual(expect.objectContaining({ sessionId: fixture.chatSessionId, traceCount: 1 }));
+  expect(overview.chatSessions).toContainEqual(expect.objectContaining({ sessionId: fixture.chatSessionId, traceCount: 2 }));
   expect(overview.queueOutbox.length).toBeGreaterThan(0);
   expect(overview.issues).toContainEqual(expect.objectContaining({ traceScope: "profile_build", scopeId: fixture.profileBuildRunId }));
 });
@@ -130,6 +130,11 @@ test("reads chat detail and reply-status audit", async () => {
 
   expect(detail.session.id).toBe(fixture.chatSessionId);
   expect(detail.messages.map((message) => message.sender).sort()).toEqual(["persona_agent", "user"]);
+  expect(detail.messages.map((message) => message.text)).toEqual(
+    expect.arrayContaining(["How would this profile answer?", "It would answer from stored profile blocks."])
+  );
+  expect(detail.messages.map((message) => message.text)).not.toContain("Second trace question");
+  expect(detail.messages.map((message) => message.text)).not.toContain("Second trace answer");
   expect(detail.toolCalls.map((toolCall) => toolCall.toolName)).toContain("assess_persona_reply_status");
   expect(detail.traces).toHaveLength(1);
   expect(detail.replyStatusAudit).toEqual({
@@ -268,6 +273,27 @@ async function createTraceConsoleFixture(): Promise<TraceConsoleFixture> {
     sessionId: chatSession.id,
     userMessageText: "How would this profile answer?",
     personaMessageText: "It would answer from stored profile blocks.",
+    targetRoleIds: [targetRole.id],
+    usedPersonaCommitIds: [],
+    usedProfileBlockIds: [],
+    replyStatus: "answered",
+    promptVersion: "prompt.persona.reply.generate.v1",
+    policyVersion: "policy.v1",
+    toolCalls: [
+      {
+        toolName: "assess_persona_reply_status",
+        toolKind: "reply_status",
+        inputSummary: { profileBlockIds: [] },
+        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
+        status: "succeeded"
+      }
+    ]
+  });
+  await chatRepository.recordPersonaChatTurn({
+    workspaceId: workspace.id,
+    sessionId: chatSession.id,
+    userMessageText: "Second trace question",
+    personaMessageText: "Second trace answer",
     targetRoleIds: [targetRole.id],
     usedPersonaCommitIds: [],
     usedProfileBlockIds: [],

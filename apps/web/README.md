@@ -1,6 +1,6 @@
 # apps/web
 
-Status: Task 42 Persona Chat response worker orchestration.
+Status: Task 43 Persona Chat Trace Console detail UI.
 
 ## Code Files
 
@@ -19,6 +19,9 @@ Status: Task 42 Persona Chat response worker orchestration.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/route.ts`: same-origin Next proxy for Product API Persona Chat session detail reads.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/messages/route.ts`: same-origin Next proxy for Product API Persona Chat message list and user-message sends.
 - `app/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/messages/[userMessageId]/response-status/route.ts`: same-origin Next proxy for Product API Persona Chat response-status reads.
+- `app/api/workspaces/[workspaceId]/trace/route.ts`: same-origin Next proxy for Product API Trace Console overview reads.
+- `app/api/workspaces/[workspaceId]/trace/chat/[sessionId]/route.ts`: same-origin Next proxy for Product API Persona Chat session trace detail reads.
+- `app/api/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/route.ts`: same-origin Next proxy for Product API Persona Chat message trace detail reads.
 - `app/api/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]/route.ts`: same-origin Next proxy for persisted Product API Profile Build trace detail with web-facing explainability fields.
 - `app/api/workspaces/[workspaceId]/sources/route.ts`: same-origin Next proxy for Product API source binding summary reads and source imports.
 - `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/route.ts`: same-origin Next proxy for Product API pending source deletion.
@@ -37,6 +40,8 @@ Status: Task 42 Persona Chat response worker orchestration.
 - `app/workspaces/[workspaceId]/chat/page.tsx`: workspace-scoped Persona Chat target discovery and session start route.
 - `app/workspaces/[workspaceId]/chat/[sessionId]/page.tsx`: workspace-scoped durable Persona Chat session detail route with persisted message list and composer.
 - `app/workspaces/[workspaceId]/trace/page.tsx`: workspace-scoped Trace Console page backed by Product API read models.
+- `app/workspaces/[workspaceId]/trace/chat/[sessionId]/page.tsx`: workspace-scoped read-only Persona Chat session trace detail route.
+- `app/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/page.tsx`: workspace-scoped read-only Persona Chat message trace detail route.
 - `app/globals.css`: global document and base link styles.
 - `src/index.ts`: public exports for shell code.
 - `src/chat/PersonaChatPage.tsx`: client-rendered Persona Chat entry page that lists target roles with active PersonaDocuments, starts durable chat sessions, and links primary next action to the chat session detail page.
@@ -71,7 +76,13 @@ Status: Task 42 Persona Chat response worker orchestration.
 - `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route, role, profile, and chat selectors.
 - `src/shell/theme.ts`: MUI theme tokens for the operational shell.
 - `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered MUI view for contract-validated Trace Console overview data.
-- `src/trace/trace-console-client.ts`: server-side fetch client for `GET /api/workspaces/:workspaceId/trace`.
+- `src/trace/TraceConsoleWorkspaceView.test.tsx`: server-rendered React tests for Trace Console overview chat detail navigation.
+- `src/trace/TraceConsoleChatDetailView.tsx`: client-rendered read-only Persona Chat trace detail view for session-level and message-level audit evidence.
+- `src/trace/TraceConsoleChatDetailView.test.tsx`: server-rendered React tests for ordered tool calls, reply-status proof, unavailable states, and read-only guardrails.
+- `src/trace/trace-console-client.ts`: fetch client for same-origin Trace Console overview, chat session trace detail, and chat message trace detail.
+- `src/trace/trace-console-client.test.ts`: Vitest coverage for Trace Console route path construction, response parsing, and error envelopes.
+- `src/trace/trace-console-proxy.test.ts`: Vitest coverage for Trace Console same-origin proxy forwarding and upstream typed error preservation.
+- `src/trace/trace-page-base-url.ts`: server-side helper that resolves the current Next request origin so server components call same-origin Trace Console proxy routes.
 - `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, single delete, and multi-select bulk delete states.
 - `src/workspaces/WorkspaceControlPage.tsx`: client-rendered workspace detail shell that loads one workspace by route param and renders workspace-scoped module cards.
 - `src/workspaces/WorkspaceModulePages.tsx`: compatibility export for the data-backed Persona Chat module page.
@@ -129,10 +140,14 @@ Status: Task 42 Persona Chat response worker orchestration.
 - Sends ordinary user-authored chat messages through `POST /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages`; the browser authors only `messageText`.
 - Displays persisted user messages and a durable pending Persona Agent reply state after send or refresh, without generating or synthesizing Persona Agent replies in the browser.
 - Displays worker-persisted Persona Agent replies after refresh or status reload when durable `persona_chat_messages` and `persona_chat_traces` rows exist.
+- Adds a secondary message-level `Open Trace` link for completed Persona Chat replies when durable trace evidence exists.
 - Does not generate Persona Chat replies, proactive messages, or provider-backed chat content from the web UI; generation is owned by the `chat-response` worker.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
+- Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]` as a read-only Persona Chat session trace detail route for session metadata, target role id, default commit id, message counts, tool-call counts, trace counts, and reply-status audit summary.
+- Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]` as a read-only Persona Chat message trace detail route that shows the selected user message, saved Persona Agent reply, target role ids, used commit ids, used profile block ids, tool calls in order, reply-status tool output, final response provider summary, saved replyStatus, and status-order proof.
+- Links Trace Console Persona Chat overview rows to session-level chat trace detail.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
-- Avoids `/test` routes and keeps Trace Console read-only.
+- Avoids `/test` routes, rerun buttons, transcript import actions, manual DTO builders, and keeps Trace Console read-only.
 
 ## Dependencies
 
@@ -154,9 +169,9 @@ Status: Task 42 Persona Chat response worker orchestration.
 - The Product API `POST /api/workspaces/:workspaceId/profile-builds` endpoint supplies the workspace Profile Build start action through a same-origin proxy route.
 - The Product API `GET /api/workspaces/:workspaceId/profile-preview` endpoint supplies the workspace Profile Preview dashboard through a same-origin proxy route.
 - The Product API `POST /api/workspaces/:workspaceId/persona-chat/sessions` endpoint supplies the workspace Persona Chat session start action through a same-origin proxy route.
+- The Product API `GET /api/workspaces/:workspaceId/trace`, `GET /api/workspaces/:workspaceId/trace/chat/:sessionId`, and `GET /api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` endpoints supply Trace Console overview and Persona Chat trace detail through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` endpoint supplies persisted Profile Build trace detail through a same-origin explainability proxy route.
-- The Product API `GET /api/workspaces/:workspaceId/trace` endpoint supplies the workspace Trace Console page.
-- Future product UI slices will add Persona Chat runtime, proactive behavior, version switching UX, and deeper Trace Console detail pages on this shell.
+- Future product UI slices will add Persona Chat transcript import, proactive behavior, version switching UX, and additional Trace Console detail surfaces on this shell.
 
 ## Local Import Workflow
 

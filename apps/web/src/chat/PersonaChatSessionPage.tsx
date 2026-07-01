@@ -237,7 +237,7 @@ function renderViewState(state: PersonaChatSessionViewState, workspaceId: string
   return (
     <Stack spacing={2}>
       {renderSessionSummary(state.detail, workspaceId)}
-      {renderMessages(state.messages, state.responseStatuses)}
+      {renderMessages(state.messages, state.responseStatuses, workspaceId, state.detail.session.id)}
     </Stack>
   );
 }
@@ -266,7 +266,12 @@ function renderSessionSummary(detail: PersonaChatSessionDetailResponse, workspac
             <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/preview`} size="small" variant="outlined">
               Open Profile Preview
             </Button>
-            <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`} size="small" variant="outlined">
+            <Button
+              LinkComponent={Link}
+              href={`/workspaces/${encodeURIComponent(workspaceId)}/trace/chat/${encodeURIComponent(detail.session.id)}`}
+              size="small"
+              variant="outlined"
+            >
               Open Trace
             </Button>
           </Box>
@@ -277,7 +282,12 @@ function renderSessionSummary(detail: PersonaChatSessionDetailResponse, workspac
 }
 
 // Renders the immutable message timeline and pending reply indicators.
-function renderMessages(messages: PersonaChatMessage[], responseStatuses: Record<string, PersonaChatResponseStatus>): ReactNode {
+function renderMessages(
+  messages: PersonaChatMessage[],
+  responseStatuses: Record<string, PersonaChatResponseStatus>,
+  workspaceId: string,
+  sessionId: string
+): ReactNode {
   return (
     <Card>
       <CardContent>
@@ -289,7 +299,7 @@ function renderMessages(messages: PersonaChatMessage[], responseStatuses: Record
             <Alert severity="info">No messages yet.</Alert>
           ) : (
             <Stack divider={<Divider flexItem />} spacing={1.5}>
-              {messages.map((message) => renderMessage(message, responseStatuses[message.id]))}
+              {messages.map((message) => renderMessage(message, responseStatuses[message.id], workspaceId, sessionId))}
             </Stack>
           )}
         </Stack>
@@ -299,7 +309,12 @@ function renderMessages(messages: PersonaChatMessage[], responseStatuses: Record
 }
 
 // Renders one chat message with sender and durable response status.
-function renderMessage(message: PersonaChatMessage, responseStatus: PersonaChatResponseStatus | undefined): ReactNode {
+function renderMessage(
+  message: PersonaChatMessage,
+  responseStatus: PersonaChatResponseStatus | undefined,
+  workspaceId: string,
+  sessionId: string
+): ReactNode {
   const isUserMessage = message.sender === "user";
 
   return (
@@ -310,15 +325,29 @@ function renderMessage(message: PersonaChatMessage, responseStatus: PersonaChatR
         {message.replyStatus === undefined ? null : <Chip color="success" label={message.replyStatus} size="small" />}
       </Box>
       <Typography sx={{ whiteSpace: "pre-wrap" }}>{message.text}</Typography>
-      {isUserMessage && responseStatus !== undefined ? renderResponseStatus(responseStatus) : null}
+      {isUserMessage && responseStatus !== undefined ? renderResponseStatus(responseStatus, workspaceId, sessionId) : null}
     </Stack>
   );
 }
 
 // Renders the durable reply-generation status for a user message.
-function renderResponseStatus(responseStatus: PersonaChatResponseStatus): ReactNode {
+function renderResponseStatus(responseStatus: PersonaChatResponseStatus, workspaceId: string, sessionId: string): ReactNode {
   if (responseStatus.status === "completed") {
-    return <Chip color="success" label="Persona Agent reply completed" size="small" sx={{ alignSelf: "flex-start" }} />;
+    return (
+      <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+        <Chip color="success" label="Persona Agent reply completed" size="small" />
+        {responseStatus.traceId === undefined ? null : (
+          <Button
+            LinkComponent={Link}
+            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace/chat/${encodeURIComponent(sessionId)}/${encodeURIComponent(responseStatus.userMessageId)}`}
+            size="small"
+            variant="outlined"
+          >
+            Open Trace
+          </Button>
+        )}
+      </Box>
+    );
   }
   if (responseStatus.status === "failed") {
     return <Chip color="error" label="Persona Agent reply failed" size="small" sx={{ alignSelf: "flex-start" }} />;
