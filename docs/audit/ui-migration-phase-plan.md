@@ -2,7 +2,7 @@
 
 Date: 2026-07-01
 
-Status: Phase 0 source alignment and plan lock
+Status: Phase 7 QA/regression evidence complete
 
 Primary sources:
 - UI target source: `docs/reference/UI_design/`
@@ -68,6 +68,41 @@ hook/client/helper first, then retire the rendered old component.
 | Phase 5 | `s6.md` | Persona Chat and explicit chat transcript import | Harden chat role filtering if needed; reuse chat/session/import APIs | Chat landing, session list, split chat layout, backend-owned reply status, memory context, explicit import policy/result | Typecheck, test, lint, replyStatus/memory-write scans, browser chat/import smoke, Postman chat smoke | Revert UI only; ordinary chat must still not write long-term memory. |
 | Phase 6 | `s7.md` | Trace Console overview and detail | Add standalone read-only profile-build trace page if missing; no write APIs | Observatory trace timeline, filters, read-only drawer/detail, chat detail migration | Typecheck, test, lint, no-write trace scans, browser trace smoke | Remove trace detail UI route if it cannot stay read-only. |
 | Phase 7 | `s8.md` | QA, regression, evidence pack | None unless trivial test/doc fixes | Browser smoke evidence and final gap register | Full required checks, Playwright/browser smoke, no dual UI gate | Defer unresolved items to P0 blocker/P0/P1/Do-not-build register. |
+
+## Phase Completion Status
+
+| Phase | Status | Evidence |
+|---|---|---|
+| Phase 0 | Done | Source alignment and plan artifacts under `docs/audit/`. |
+| Phase 1 | Done | `docs/logs/task_summary/045-ui-migration-phase1-workspace-home.md` |
+| Phase 2 | Done | `docs/logs/task_summary/046-ui-migration-phase2-import-roles.md` |
+| Phase 3 | Done | `docs/logs/task_summary/047-ui-migration-phase3-profile-build.md` |
+| Phase 4 | Done | `docs/logs/task_summary/048-ui-migration-phase4-profile-preview-restore.md` |
+| Phase 5 | Done | `docs/logs/task_summary/049-ui-migration-phase5-chat-import.md` |
+| Phase 6 | Done | `docs/logs/task_summary/050-ui-migration-phase6-trace-console.md` |
+| Phase 7 | Done | `docs/audit/ui-migration-evidence-pack.md` |
+
+## Deferred Follow-up Register
+
+| Item | Classification | Follow-up |
+|---|---|---|
+| Dedicated Persona Agent card/read model | P1 | Add only if future product scope needs first-class agent settings/status beyond active profile readiness. |
+| Chat role-list filtering hardening | P1 safety | Filter `PersonaChatReadRepository.listWorkspaceRoleRows()` to target/context before richer role-resolution UX. |
+| Queue runtime/docs alignment | P1 ops | Clarify consolidated `profile-build` worker runtime versus dedicated queue contract names. |
+| Raw-id polish in secondary audit/detail surfaces | P1 | Keep ids secondary/copyable in trace/audit surfaces; avoid primary UX labels. |
+| Hydration suppression hardening | P1 | Current browser hydration check passes; narrow further only with separate SSR/style hardening scope. |
+| Local pnpm shell alignment | P1 ops | Continue using `npx -y pnpm@9.15.4 ...` until shell pnpm matches root package manager bounds. |
+| Full repeatable Playwright E2E script | P1 quality | Existing script covers hydration only; implement route workflow smoke when CI/browser budget allows. |
+| Newman/Postman runner | P1 quality | Install or run Newman in CI for versioned collections. |
+
+## Do-Not-Build Register
+
+- Agentopia simulation.
+- Rewards, MBTI, Big Five, numeric personality traits, or proactive sending.
+- Trace Console write, repair, replay, or manual DTO construction.
+- `/test` route.
+- Ordinary Persona Chat automatic long-term memory writes.
+- Final-response-owned `replyStatus`.
 
 ## Speckit-Style Task List
 
