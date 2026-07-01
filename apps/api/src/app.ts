@@ -4,9 +4,11 @@ import { buildOpenApiDocument, type OpenApiRoute } from "./openapi";
 import { registerApiErrorHandler } from "./errors";
 import type { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import type { ProfileBuildService } from "./profile-build-service";
+import type { ProfilePreviewService } from "./profile-preview-service";
 import type { RoleBindingService } from "./role-binding-service";
 import { registerAgentChatImportRoutes } from "./routes/agent-chat-imports";
 import { registerProfileBuildRoutes } from "./routes/profile-builds";
+import { registerProfilePreviewRoutes } from "./routes/profile-preview";
 import { registerRoleRoutes } from "./routes/roles";
 import { registerSystemRoutes } from "./routes/system";
 import { registerTraceConsoleRoutes } from "./routes/trace-console";
@@ -20,6 +22,7 @@ export interface CreateApiAppOptions {
   logger?: boolean;
   agentChatTranscriptImportService?: AgentChatTranscriptImportService;
   profileBuildService?: ProfileBuildService;
+  profilePreviewService?: ProfilePreviewService;
   roleBindingService?: RoleBindingService;
   sourceImportService?: SourceImportService;
   traceConsoleService?: TraceConsoleService;
@@ -39,6 +42,7 @@ export async function createApiApp(options: CreateApiAppOptions = {}): Promise<F
   registerWorkspaceRoutes(app, routes, options.workspaceService, options.sourceImportService);
   registerRoleRoutes(app, routes, options.roleBindingService);
   registerProfileBuildRoutes(app, routes, options.profileBuildService);
+  registerProfilePreviewRoutes(app, routes, options.profilePreviewService);
   registerAgentChatImportRoutes(app, routes, options.agentChatTranscriptImportService);
   registerTraceConsoleRoutes(app, routes, options.traceConsoleService);
   app.get("/openapi.json", async () => buildOpenApiDocument(routes));

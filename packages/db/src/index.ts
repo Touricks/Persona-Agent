@@ -2,6 +2,7 @@
 export * from "./schema";
 export * from "./purge";
 export * from "./profile-build-repository";
+export * from "./profile-preview-repository";
 export * from "./persona-chat-read-repository";
 export * from "./persona-chat-trace-repository";
 export * from "./agent-chat-transcript-import-repository";

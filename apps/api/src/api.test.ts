@@ -12,6 +12,7 @@ import {
   AgentChatTranscriptImportRepository,
   PersonaChatTraceRepository,
   ProfileBuildRepository,
+  ProfilePreviewRepository,
   RoleRepository,
   SourceImportRepository,
   TraceConsoleRepository,
@@ -22,6 +23,7 @@ import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { redactApiErrorMessage } from "./errors";
 import { ProfileBuildService } from "./profile-build-service";
+import { ProfilePreviewService } from "./profile-preview-service";
 import { RoleBindingService } from "./role-binding-service";
 import { createRuntimeApiApp, type RuntimeApiApp } from "./server";
 import { SourceImportService } from "./source-import-service";
@@ -36,6 +38,7 @@ interface SourceImportApiFixture {
   workspaceRepository: WorkspaceRepository;
   roleRepository: RoleRepository;
   profileBuildRepository: ProfileBuildRepository;
+  profilePreviewRepository: ProfilePreviewRepository;
   chatRepository: PersonaChatTraceRepository;
   agentChatTranscriptImportRepository: AgentChatTranscriptImportRepository;
   traceConsoleRepository: TraceConsoleRepository;
@@ -52,6 +55,7 @@ interface RuntimeSourceImportApiFixture {
   repository: SourceImportRepository;
   workspaceRepository: WorkspaceRepository;
   roleRepository: RoleRepository;
+  profileBuildRepository: ProfileBuildRepository;
   artifactWorkspaceDir: string;
   testSchema: string;
 }
@@ -89,6 +93,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const workspaceRepository = new WorkspaceRepository(pool);
   const roleRepository = new RoleRepository(pool);
   const profileBuildRepository = new ProfileBuildRepository(pool);
+  const profilePreviewRepository = new ProfilePreviewRepository(pool);
   const chatRepository = new PersonaChatTraceRepository(pool);
   const agentChatTranscriptImportRepository = new AgentChatTranscriptImportRepository(pool);
   const traceConsoleRepository = new TraceConsoleRepository(pool);
@@ -98,6 +103,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const sourceImportService = new SourceImportService({ repository, workspaceService, artifactStore });
   const roleBindingService = new RoleBindingService({ roleRepository, artifactStore, workspaceService });
   const profileBuildService = new ProfileBuildService({ profileBuildRepository });
+  const profilePreviewService = new ProfilePreviewService({ profilePreviewRepository });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
   const traceConsoleService = new TraceConsoleService({ traceConsoleRepository });
   const app = await createApiApp({
@@ -105,6 +111,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
     sourceImportService,
     roleBindingService,
     profileBuildService,
+    profilePreviewService,
     agentChatTranscriptImportService,
     traceConsoleService
   });
@@ -117,6 +124,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
     workspaceRepository,
     roleRepository,
     profileBuildRepository,
+    profilePreviewRepository,
     chatRepository,
     agentChatTranscriptImportRepository,
     traceConsoleRepository,
@@ -169,6 +177,7 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
     bootstrapClient,
     repository: new SourceImportRepository(pool),
     workspaceRepository: new WorkspaceRepository(pool),
+    profileBuildRepository: new ProfileBuildRepository(pool),
     roleRepository: new RoleRepository(pool),
     artifactWorkspaceDir,
     testSchema
@@ -282,6 +291,16 @@ test("runtime server bootstrap injects workspace source import role binding and 
       status: "ready"
     });
     expect(body.checks).toContainEqual({
+      name: "profile-preview-service",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
+      name: "postgres-profile-preview-repository",
+      source: "runtime-dependency",
+      status: "ready"
+    });
+    expect(body.checks).toContainEqual({
       name: "trace-console-service",
       source: "runtime-dependency",
       status: "ready"
@@ -324,6 +343,7 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/roles");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-builds");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-preview");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/chat-transcript-imports");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId");
@@ -646,6 +666,110 @@ test("runtime profile build route uses real ProfileBuildService dependencies", a
     expect(body.run).toMatchObject({ status: "queued" });
     expect(traceResponse.statusCode).toBe(200);
     expect(traceBody.profileBuilds?.map((run) => run.profileBuildRunId)).toContain(body.run?.id);
+  });
+});
+
+test("runtime profile preview route uses real ProfilePreviewService dependencies", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const workspaceResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "Runtime Preview Workspace" }
+    });
+    const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
+    const previewResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceBody.workspace.id}/profile-preview`
+    });
+    const previewBody = previewResponse.json() as { emptyStateReason?: string; targetRoles?: unknown[]; error?: { code: string } };
+
+    expect(workspaceResponse.statusCode).toBe(201);
+    expect(previewResponse.statusCode).toBe(200);
+    expect(previewBody).not.toMatchObject({ error: { code: "API_DEPENDENCY_MISSING" } });
+    expect(previewBody).toMatchObject({ emptyStateReason: "no_target_roles", targetRoles: [] });
+  });
+});
+
+test("profile preview route returns no-document empty state for target role", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Profile Preview Empty API Workspace");
+    const targetRoleId = await createRoleViaApi(fixture, workspaceId, "Preview Empty Target", "target");
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(targetRoleId)}`
+    });
+    const body = response.json() as { emptyStateReason?: string; selectedTargetRoleId?: string; personaDocument?: unknown };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.selectedTargetRoleId).toBe(targetRoleId);
+    expect(body.emptyStateReason).toBe("target_has_no_active_persona_document");
+    expect(body.personaDocument).toBeUndefined();
+  });
+});
+
+test("profile preview route returns active sanitized PersonaDocument dashboard", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    const startResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: {
+        sourceDocumentIds: [ready.sourceDocumentId],
+        targetRoleIds: [ready.targetRoleId],
+        contextRoleIds: [ready.contextRoleId],
+        otherRoleIds: [],
+        policyVersion: "policy.preview.v1",
+        promptVersion: "prompt.preview.v1"
+      }
+    });
+    const startBody = startResponse.json() as { run: { id: string } };
+    await fixture.profileBuildRepository.markProfileBuildStarted({
+      workspaceId: ready.workspaceId,
+      profileBuildRunId: startBody.run.id
+    });
+    await fixture.profileBuildRepository.savePersonaVersion({
+      workspaceId: ready.workspaceId,
+      profileBuildRunId: startBody.run.id,
+      targetRoleId: ready.targetRoleId,
+      documentVersion: "persona-document.v10",
+      personaDocument: buildApiPreviewPersonaDocument(ready, "commit_api_preview_1", "API profile summary."),
+      sourceManifest: { profileBuildRunId: startBody.run.id, sourceDocumentIds: [ready.sourceDocumentId] },
+      profileChangeSummary: { profileBuildRunId: startBody.run.id, changedSections: ["role_profile"] }
+    });
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(ready.targetRoleId)}`
+    });
+    const body = response.json() as {
+      activeCommit?: { lastProfileBuildRunId?: string; personaCommitId?: string };
+      personaDocument?: { relationshipMemories?: Array<{ counterpartRoleId: string }>; roleProfile?: { summary: string } };
+      roleDisplayNames?: Record<string, string>;
+      selectedTargetRoleId?: string;
+      targetRoles?: Array<{ id: string }>;
+    };
+    const serializedBody = JSON.stringify(body);
+    const contextResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(ready.contextRoleId)}`
+    });
+    const contextBody = contextResponse.json() as { emptyStateReason?: string; personaDocument?: unknown; targetRoles?: Array<{ id: string }> };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.selectedTargetRoleId).toBe(ready.targetRoleId);
+    expect(body.targetRoles?.map((role) => role.id)).toEqual([ready.targetRoleId]);
+    expect(body.activeCommit).toMatchObject({ personaCommitId: "commit_api_preview_1", lastProfileBuildRunId: startBody.run.id });
+    expect(body.personaDocument).toMatchObject({
+      roleProfile: { summary: "API profile summary." },
+      relationshipMemories: [{ counterpartRoleId: ready.contextRoleId }]
+    });
+    expect(body.roleDisplayNames?.[ready.contextRoleId]).toBe("Context");
+    expect(serializedBody).not.toContain("RAW_SOURCE_QUOTE");
+    expect(serializedBody).not.toContain("sourceSummary");
+    expect(serializedBody).not.toContain("examples");
+    expect(contextResponse.statusCode).toBe(200);
+    expect(contextBody.emptyStateReason).toBe("target_not_found");
+    expect(contextBody.personaDocument).toBeUndefined();
+    expect(contextBody.targetRoles?.map((role) => role.id)).toEqual([ready.targetRoleId]);
   });
 });
 
@@ -1547,6 +1671,54 @@ async function bindSpeakersViaApi(
   });
 
   expect(response.statusCode).toBe(201);
+}
+
+// Builds one API preview PersonaDocument fixture with raw quote-bearing optional fields.
+function buildApiPreviewPersonaDocument(scope: ReadyProfileBuildApiScope, personaCommitId: string, summary: string) {
+  const fact = { factId: "fact_api_1", statement: "Target prefers practical answers.", sourceSummary: "RAW_SOURCE_QUOTE" };
+  const pattern = { patternId: "pattern_api_1", summary: "Keeps responses concise.", examples: ["RAW_SOURCE_QUOTE"], limits: ["Avoid unsupported claims"] };
+
+  return {
+    workspaceId: scope.workspaceId,
+    targetRoleId: scope.targetRoleId,
+    personaCommitId,
+    roleProfile: {
+      summary,
+      identityFacts: [fact],
+      valuesAndMotivations: [pattern],
+      preferencesAndBoundaries: [pattern]
+    },
+    dialogueStyleProfile: {
+      summary: "Direct dialogue.",
+      tonePatterns: [pattern],
+      expressionPatterns: [pattern],
+      repairAndBoundaryPatterns: [pattern]
+    },
+    decisionActionProfile: {
+      summary: "Evidence-oriented decisions.",
+      goalPatterns: [pattern],
+      tradeoffPatterns: [pattern],
+      riskAndEvidencePatterns: [pattern]
+    },
+    relationshipMemories: [
+      {
+        counterpartRoleId: scope.contextRoleId,
+        summary: "Target -> context relationship.",
+        knownFactsAboutCounterpart: [fact],
+        interactionPatterns: [pattern],
+        relationshipBoundaries: [pattern]
+      }
+    ],
+    topicMemories: [
+      {
+        topicKey: "planning",
+        normalizedTopic: "Planning",
+        summary: "Cares about concrete plans.",
+        stanceOrPreference: [pattern],
+        ongoingThreads: [pattern]
+      }
+    ]
+  };
 }
 
 // Counts long-term memory rows that API chat import must not create directly.

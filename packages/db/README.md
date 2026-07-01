@@ -1,6 +1,6 @@
 # packages/db
 
-Status: Task 36 PostgreSQL source import, role registry, speaker binding, profile build persistence, extraction trace persistence, candidate verification read model, deterministic merge handoff, PersonaDocument version save, head restore, retention cleanup, run-scoped Trace Console detail, Persona Chat profile reads, Persona Chat trace persistence, and Agent Chat transcript import.
+Status: Task 37 PostgreSQL Profile Preview read model over active PersonaDocument versions.
 
 ## Code Files
 
@@ -21,6 +21,8 @@ Status: Task 36 PostgreSQL source import, role registry, speaker binding, profil
 - `src/role-repository.test.ts`: isolated-schema repository tests for role note CRUD, target/context registry filtering, source binding summaries, five-decision binding actions, pending source deletion, and raw artifact pointer clearing.
 - `src/profile-build-repository.ts`: pg-backed repository for Profile Build run creation, readiness validation, queue outbox intent, worker skeleton state, extraction input preparation, provider trace/step/toolcall recording, backend-owned candidate verification, deterministic merge input reads, merge/no-delta/final-trace summaries, PersonaDocument version save transactions, restore head movement, and discard-after-merge source retention cleanup.
 - `src/profile-build-repository.test.ts`: isolated-schema tests for queued run creation, readiness rejection, outbox rows, idempotent worker skeleton rows, extraction trace behavior, candidate verifier acceptance/rejection/dedupe rules, merge markers, changed version save, duplicate no-delta save, invalid-role rollback, restore without new commits, and retention cleanup without deleting PersonaDocuments.
+- `src/profile-preview-repository.ts`: read-only repository for Profile Preview target selector rows, active/historical commit metadata, sanitized PersonaDocument domains, and relationship counterpart display names.
+- `src/profile-preview-repository.test.ts`: isolated-schema tests for active preview reads, target-only ownership, no-document empty states, historical commit reads, and raw-source-field suppression.
 - `src/persona-chat-read-repository.ts`: pg-backed repository for Persona Chat profile read tools that list workspace roles and retrieve role, relationship, and topic string profile blocks.
 - `src/persona-chat-read-repository.test.ts`: isolated-schema tests for string role blocks, active-head profile block lookup, explicit commit override, relationship memory lookup, topic memory search, and missing-block errors.
 - `src/persona-chat-trace-repository.ts`: pg-backed repository for Persona Chat agent/session creation, atomic user/persona message persistence, tool call trace rows, and saved chat traces.
@@ -55,6 +57,10 @@ Status: Task 36 PostgreSQL source import, role registry, speaker binding, profil
 - Persona version save validates target-role ownership, hashes PersonaDocument content, creates commit/document/profile block/head/audit rows in one transaction for changed documents, and completes duplicate document hashes as `completed_no_delta` without creating a new commit.
 - Restore moves `persona_heads.active_commit_id` back to an existing target-role commit and appends a `persona_head_move_audits` restore row without inserting `persona_version_commits`, `persona_documents`, or `persona_profile_blocks`.
 - Retention cleanup runs only after successful profile build completion, marks discard-after-merge sources `discarded`, clears raw storage pointers, redacts canonical message text, and preserves PersonaDocument/version history.
+- `ProfilePreviewRepository` reads target roles, active heads, commit metadata, PersonaDocuments, and relationship counterpart role names without mutating workflow or version state.
+- Profile Preview sanitizes quote-bearing optional PersonaDocument fields such as fact `sourceSummary` and pattern `examples` before returning dashboard data.
+- Profile Preview supports explicit historical commit reads while defaulting to the active target head.
+- Profile Preview never treats context or other roles as PersonaDocument owners; only target roles are listed as selectable owners.
 - Trace Console Profile Build detail filters PersonaVersionCommits and head movement audits by the selected `profileBuildRunId` through persisted `profile_change_summary` metadata instead of returning all history for the target role.
 - `PersonaChatReadRepository` returns model-facing string wrappers for role registry and profile block reads, resolves active commits through `persona_heads`, validates explicit commit scope, reads from `persona_profile_blocks`, and does not query `persona_documents`.
 - `PersonaChatTraceRepository` creates/reuses Persona Agent rows for target roles, creates chat sessions, and records complete chat turns atomically across messages, tool calls, traces, and reply-status-bearing persona messages.
@@ -70,5 +76,5 @@ Status: Task 36 PostgreSQL source import, role registry, speaker binding, profil
 ## Consumers
 
 - Current consumers: root `pnpm db:migrate`, `pnpm db:check`, `pnpm typecheck`, `pnpm test`, and `pnpm lint`.
-- Current consumers: `apps/api` source import, role binding, profile build, and Agent Chat transcript import services; `apps/worker` profile build and Agent Chat transcript import handlers; API and worker integration tests.
+- Current consumers: `apps/api` source import, role binding, profile build, profile preview, and Agent Chat transcript import services; `apps/worker` profile build and Agent Chat transcript import handlers; API and worker integration tests.
 - Future consumers: queue/outbox runtime, profile build workflow, Persona Chat orchestration, and trace/read-model APIs.

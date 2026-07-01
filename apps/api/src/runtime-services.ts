@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Pool } from "pg";
 import {
   ProfileBuildRepository,
+  ProfilePreviewRepository,
   RoleRepository,
   SourceImportRepository,
   TraceConsoleRepository,
@@ -18,6 +19,7 @@ import {
 } from "@persona-memory/object-store";
 import type { SystemReadinessCheck } from "./routes/system";
 import { ProfileBuildService } from "./profile-build-service";
+import { ProfilePreviewService } from "./profile-preview-service";
 import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
 import { TraceConsoleService } from "./trace-console-service";
@@ -36,6 +38,7 @@ export interface CreateApiRuntimeServicesOptions {
 
 export interface ApiRuntimeServices {
   profileBuildService: ProfileBuildService;
+  profilePreviewService: ProfilePreviewService;
   roleBindingService: RoleBindingService;
   sourceImportService: SourceImportService;
   traceConsoleService: TraceConsoleService;
@@ -92,12 +95,16 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
   const profileBuildService = new ProfileBuildService({
     profileBuildRepository: new ProfileBuildRepository(pool)
   });
+  const profilePreviewService = new ProfilePreviewService({
+    profilePreviewRepository: new ProfilePreviewRepository(pool)
+  });
   const traceConsoleService = new TraceConsoleService({
     traceConsoleRepository: new TraceConsoleRepository(pool)
   });
 
   return {
     profileBuildService,
+    profilePreviewService,
     roleBindingService,
     sourceImportService,
     traceConsoleService,
@@ -120,6 +127,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "postgres-profile-build-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "postgres-profile-preview-repository",
         status: "ready",
         source: "runtime-dependency"
       },
@@ -150,6 +162,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "profile-build-service",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "profile-preview-service",
         status: "ready",
         source: "runtime-dependency"
       },

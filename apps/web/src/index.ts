@@ -3,6 +3,7 @@
 export { AppShell } from "./shell/AppShell";
 export { getActiveShellRoute, getWorkspaceShellReadModel } from "./shell/read-model";
 export { ProfileBuildPage } from "./profile/ProfileBuildPage";
+export { ProfilePreviewPage } from "./profile/ProfilePreviewPage";
 export { RoleRegistryPage } from "./roles/RoleRegistryPage";
 export { TraceConsoleWorkspaceView } from "./trace/TraceConsoleWorkspaceView";
 export { getTraceConsoleOverview } from "./trace/trace-console-client";

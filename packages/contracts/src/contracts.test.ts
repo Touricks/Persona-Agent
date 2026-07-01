@@ -32,6 +32,7 @@ import {
   personaChatTraceSchema,
   personaDocumentSchema,
   personaHeadSchema,
+  profilePreviewResponseSchema,
   personaVersionCommitSchema,
   profileBlockSchema,
   profileBuildDomainMetadataMap,
@@ -608,6 +609,43 @@ function expectCanonicalDtoSchemasToParse(): void {
     updatedAt: now
   });
   expect(personaHead).toMatchObject({ activeCommitId: "commit_1" });
+
+  expect(
+    profilePreviewResponseSchema.parse({
+      workspaceId: "workspace_1",
+      targetRoles: [
+        {
+          id: "role_1",
+          workspaceId: "workspace_1",
+          displayName: "Alice",
+          note: "Target owner",
+          hasActivePersonaDocument: true,
+          activeCommitId: "commit_1",
+          activeCommitNumber: 1,
+          activeCommitCreatedAt: now,
+          createdAt: now,
+          updatedAt: now
+        }
+      ],
+      selectedTargetRoleId: "role_1",
+      activeCommit: {
+        personaDocumentId: "persona_doc_1",
+        personaCommitId: "commit_1",
+        commitNumber: 1,
+        createdAt: now,
+        sourceManifestHash: "sha256:source",
+        profileDocumentHash: "sha256:profile",
+        lastProfileBuildRunId: "run_1",
+        changedSections: ["role_profile"],
+        sourceDocumentCount: 1
+      },
+      personaDocument,
+      roleDisplayNames: {
+        role_1: "Alice",
+        role_2: "Bob"
+      }
+    })
+  ).toMatchObject({ selectedTargetRoleId: "role_1", activeCommit: { commitNumber: 1 } });
 
   expect(
     savePersonaVersionRequestSchema.parse({

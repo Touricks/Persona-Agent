@@ -805,6 +805,81 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
+    dtoName: "ProfilePreviewTargetRole",
+    topLevelFields: [
+      "id",
+      "workspaceId",
+      "displayName",
+      "note",
+      "hasActivePersonaDocument",
+      "activeCommitId",
+      "activeCommitNumber",
+      "activeCommitCreatedAt",
+      "createdAt",
+      "updatedAt"
+    ],
+    fieldOwnership: {
+      id: "db",
+      workspaceId: "orchestrator",
+      displayName: "user_action",
+      note: "user_action",
+      hasActivePersonaDocument: "db",
+      activeCommitId: "db",
+      activeCommitNumber: "db",
+      activeCommitCreatedAt: "db",
+      createdAt: "db",
+      updatedAt: "db"
+    }
+  },
+  {
+    dtoName: "ProfilePreviewCommitMetadata",
+    topLevelFields: [
+      "personaDocumentId",
+      "personaCommitId",
+      "commitNumber",
+      "parentCommitId",
+      "createdAt",
+      "sourceManifestHash",
+      "profileDocumentHash",
+      "lastProfileBuildRunId",
+      "changedSections",
+      "sourceDocumentCount"
+    ],
+    fieldOwnership: {
+      personaDocumentId: "db",
+      personaCommitId: "db",
+      commitNumber: "db",
+      parentCommitId: "db",
+      createdAt: "db",
+      sourceManifestHash: "validator",
+      profileDocumentHash: "validator",
+      lastProfileBuildRunId: "orchestrator",
+      changedSections: "merger",
+      sourceDocumentCount: "orchestrator"
+    }
+  },
+  {
+    dtoName: "ProfilePreviewResponse",
+    topLevelFields: [
+      "workspaceId",
+      "targetRoles",
+      "selectedTargetRoleId",
+      "emptyStateReason",
+      "activeCommit",
+      "personaDocument",
+      "roleDisplayNames"
+    ],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      targetRoles: "db",
+      selectedTargetRoleId: "orchestrator",
+      emptyStateReason: "orchestrator",
+      activeCommit: "db",
+      personaDocument: "db",
+      roleDisplayNames: "db"
+    }
+  },
+  {
     dtoName: "PersonaHead",
     topLevelFields: ["workspaceId", "targetRoleId", "activeCommitId", "updatedAt"],
     fieldOwnership: {

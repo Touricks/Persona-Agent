@@ -8,7 +8,6 @@ import type {
 } from "@persona-memory/contracts";
 import { ProfileBuildContent } from "./ProfileBuildPage";
 import type { ProfileBuildReadyState } from "./profile-build-client";
-import { ProfilePreviewPlaceholderPage } from "./ProfilePreviewPlaceholderPage";
 import { ProfileRouteIndexPage } from "./ProfileRouteIndexPage";
 
 test("profile build content renders processed sources target roles and start action", () => {
@@ -31,14 +30,6 @@ test("profile route index links to split build and preview routes", () => {
   expect(html).toContain("/workspaces/workspace_profile_test/profile/build");
   expect(html).toContain("Open Profile Preview");
   expect(html).toContain("/workspaces/workspace_profile_test/profile/preview");
-});
-
-test("profile preview route renders placeholder only", () => {
-  const html = renderToStaticMarkup(<ProfilePreviewPlaceholderPage workspaceId="workspace_profile_test" />);
-
-  expect(html).toContain("Profile Preview");
-  expect(html).toContain("Preview will appear after a successful PersonaDocument version exists.");
-  expect(html).not.toContain("Role &amp; Identity");
 });
 
 test("profile build content blocks start without processed source or target role", () => {

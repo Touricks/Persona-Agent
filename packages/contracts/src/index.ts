@@ -5,6 +5,7 @@ export * from "./profile-build";
 export * from "./queue";
 export * from "./persona-document";
 export * from "./version";
+export * from "./profile-preview";
 export * from "./chat";
 export * from "./trace-console";
 export * from "./gate-metadata";
