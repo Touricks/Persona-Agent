@@ -1,7 +1,7 @@
-// Workspace-scoped Profile App Router page.
+// Workspace-scoped Profile compatibility App Router page.
 import type { ReactNode } from "react";
 
-import { ProfileBuildPage } from "../../../../src/profile/ProfileBuildPage";
+import { ProfileRouteIndexPage } from "../../../../src/profile/ProfileRouteIndexPage";
 
 interface WorkspaceProfilePageProps {
   params: Promise<{
@@ -9,9 +9,9 @@ interface WorkspaceProfilePageProps {
   }>;
 }
 
-// Renders the Profile Build page inside the selected workspace.
+// Renders compatibility links for split Profile routes inside the selected workspace.
 export default async function ProfilePage({ params }: WorkspaceProfilePageProps): Promise<ReactNode> {
   const { workspaceId } = await params;
 
-  return <ProfileBuildPage workspaceId={workspaceId} />;
+  return <ProfileRouteIndexPage workspaceId={workspaceId} />;
 }

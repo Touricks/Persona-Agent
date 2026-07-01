@@ -27,6 +27,36 @@ export async function proxyPersonaMemoryApiPost(path: string, request: Request):
   return proxyPersonaMemoryApiRequest(path, request);
 }
 
+// Proxies a Product API JSON response and maps successful payloads through a read-only adapter.
+export async function proxyPersonaMemoryApiJsonTransform(
+  path: string,
+  request: Request,
+  transform: (body: unknown) => unknown
+): Promise<Response> {
+  const upstreamUrl = new URL(path, resolveServerPersonaMemoryApiBaseUrl()).toString();
+  const requestBody = await readProxyRequestBody(request);
+  const requestHeaders = buildProxyRequestHeaders(request, requestBody);
+  const response = await fetch(upstreamUrl, {
+    method: request.method,
+    headers: requestHeaders,
+    ...(requestBody === undefined ? {} : { body: requestBody }),
+    cache: "no-store"
+  });
+  const responseBody = await response.text();
+  if (!response.ok) {
+    return new Response(responseBody, {
+      status: response.status,
+      headers: {
+        "content-type": response.headers.get("content-type") ?? "application/json"
+      }
+    });
+  }
+
+  const transformedBody = transform(parseProxyJson(responseBody));
+
+  return Response.json(transformedBody, { status: response.status });
+}
+
 // Resolves the server-side Fastify API base URL used by Next proxy routes.
 function resolveServerPersonaMemoryApiBaseUrl(): string {
   return (
@@ -44,6 +74,15 @@ function buildProxyRequestHeaders(request: Request, requestBody: string | undefi
   }
 
   return headers;
+}
+
+// Parses upstream JSON so route-local transforms can stay explicit and validated.
+function parseProxyJson(responseBody: string): unknown {
+  if (responseBody.length === 0) {
+    return {};
+  }
+
+  return JSON.parse(responseBody);
 }
 
 // Reads request body only for HTTP methods that can carry JSON payloads.

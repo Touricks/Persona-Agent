@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   idStringSchema,
   isoDateTimeStringSchema,
+  profileSectionSchema,
   strictContractObject
 } from "./core";
 import {
@@ -12,8 +13,10 @@ import {
   personaChatTraceSchema
 } from "./chat";
 import {
+  profileBuildExplainabilityStepNameSchema,
   profileBuildRunSchema,
   profileBuildStepSchema,
+  profileBuildStepViewStatusSchema,
   providerTraceSchema,
   workflowToolCallSchema
 } from "./profile-build";
@@ -103,6 +106,32 @@ export const traceConsoleProfileBuildDetailResponseSchema = strictContractObject
   issues: z.array(traceIssueSchema)
 });
 
+export const traceConsoleProfileBuildStepViewSchema = strictContractObject({
+  stepName: profileBuildExplainabilityStepNameSchema,
+  label: z.string().min(1),
+  description: z.string().min(1),
+  status: profileBuildStepViewStatusSchema,
+  hasPersistedRow: z.boolean(),
+  outputSummary: z.record(z.string(), z.unknown()),
+  errorSummary: z.record(z.string(), z.unknown()).optional(),
+  startedAt: isoDateTimeStringSchema.optional(),
+  finishedAt: isoDateTimeStringSchema.optional()
+});
+
+export const traceConsoleProfileBuildDomainProgressSchema = strictContractObject({
+  section: profileSectionSchema,
+  label: z.string().min(1),
+  status: z.enum(["not_started", "recorded"]),
+  candidateCount: z.number().int().nonnegative(),
+  verifiedCount: z.number().int().nonnegative(),
+  rejectedCount: z.number().int().nonnegative()
+});
+
+export const traceConsoleProfileBuildExplainabilityResponseSchema = traceConsoleProfileBuildDetailResponseSchema.extend({
+  stepViews: z.array(traceConsoleProfileBuildStepViewSchema),
+  domainProgress: z.array(traceConsoleProfileBuildDomainProgressSchema)
+});
+
 export const traceConsoleReplyStatusAuditSchema = strictContractObject({
   statusToolCallCount: z.number().int().nonnegative(),
   personaMessageCount: z.number().int().nonnegative(),
@@ -126,5 +155,8 @@ export type TraceQueueOutboxSummary = z.infer<typeof traceQueueOutboxSummarySche
 export type TraceWorkerRunSummary = z.infer<typeof traceWorkerRunSummarySchema>;
 export type TraceConsoleOverviewResponse = z.infer<typeof traceConsoleOverviewResponseSchema>;
 export type TraceConsoleProfileBuildDetailResponse = z.infer<typeof traceConsoleProfileBuildDetailResponseSchema>;
+export type TraceConsoleProfileBuildStepView = z.infer<typeof traceConsoleProfileBuildStepViewSchema>;
+export type TraceConsoleProfileBuildDomainProgress = z.infer<typeof traceConsoleProfileBuildDomainProgressSchema>;
+export type TraceConsoleProfileBuildExplainabilityResponse = z.infer<typeof traceConsoleProfileBuildExplainabilityResponseSchema>;
 export type TraceConsoleReplyStatusAudit = z.infer<typeof traceConsoleReplyStatusAuditSchema>;
 export type TraceConsoleChatDetailResponse = z.infer<typeof traceConsoleChatDetailResponseSchema>;

@@ -2,10 +2,12 @@
 import {
   sourceBindingSummaryListResponseSchema,
   startProfileBuildResponseSchema,
+  traceConsoleProfileBuildExplainabilityResponseSchema,
   workspaceRoleListResponseSchema,
   type SourceBindingSummary,
   type StartProfileBuildRequest,
   type StartProfileBuildResponse,
+  type TraceConsoleProfileBuildExplainabilityResponse,
   type WorkspaceRole
 } from "@persona-memory/contracts";
 import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
@@ -29,6 +31,7 @@ export interface ProfileBuildReadyState {
 
 export type ProfileBuildViewState = { status: "loading" } | ProfileBuildReadyState | ProfileBuildApiErrorState;
 export type StartProfileBuildResult = StartProfileBuildResponse | ProfileBuildApiErrorState;
+export type ProfileBuildRunDetailResult = TraceConsoleProfileBuildExplainabilityResponse | ProfileBuildApiErrorState;
 
 export interface ProfileBuildApiClientOptions {
   apiBaseUrl?: string;
@@ -109,6 +112,29 @@ export async function startProfileBuild(
 
   try {
     return startProfileBuildResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Loads one persisted Profile Build run detail through the same-origin Trace Console proxy.
+export async function loadProfileBuildRunDetail(
+  workspaceId: string,
+  profileBuildRunId: string,
+  options: ProfileBuildApiClientOptions = {}
+): Promise<ProfileBuildRunDetailResult> {
+  const result = await requestJson(
+    "GET",
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(profileBuildRunId)}`,
+    undefined,
+    options
+  );
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return traceConsoleProfileBuildExplainabilityResponseSchema.parse(result.body);
   } catch (error) {
     return responseParseError(error);
   }

@@ -1,6 +1,6 @@
 # apps/web
 
-Status: Task 27 workspace Profile Build start surface.
+Status: Task 33 Profile Build explainability route split.
 
 ## Code Files
 
@@ -14,6 +14,7 @@ Status: Task 27 workspace Profile Build start surface.
 - `app/api/workspaces/[workspaceId]/roles/route.ts`: same-origin Next proxy for Product API workspace role reads and creation.
 - `app/api/workspaces/[workspaceId]/roles/[roleId]/route.ts`: same-origin Next proxy for Product API workspace role display-field updates.
 - `app/api/workspaces/[workspaceId]/profile-builds/route.ts`: same-origin Next proxy for Product API Profile Build start route.
+- `app/api/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]/route.ts`: same-origin Next proxy for persisted Product API Profile Build trace detail with web-facing explainability fields.
 - `app/api/workspaces/[workspaceId]/sources/route.ts`: same-origin Next proxy for Product API source binding summary reads and source imports.
 - `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/route.ts`: same-origin Next proxy for Product API pending source deletion.
 - `app/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/speaker-bindings/route.ts`: same-origin Next proxy for Product API source speaker binding confirmation.
@@ -25,7 +26,9 @@ Status: Task 27 workspace Profile Build start surface.
 - `app/workspaces/[workspaceId]/page.tsx`: workspace detail route with Workspace Control module cards.
 - `app/workspaces/[workspaceId]/import/page.tsx`: workspace-scoped Import route for Feishu text and canonical JSONL source import.
 - `app/workspaces/[workspaceId]/roles/page.tsx`: workspace-scoped data-backed Role Registry and source speaker binding route.
-- `app/workspaces/[workspaceId]/profile/page.tsx`: workspace-scoped Profile Build start route.
+- `app/workspaces/[workspaceId]/profile/page.tsx`: backward-compatible workspace-scoped Profile index with links to Profile Build and Profile Preview.
+- `app/workspaces/[workspaceId]/profile/build/page.tsx`: workspace-scoped Profile Build workflow and explainability route.
+- `app/workspaces/[workspaceId]/profile/preview/page.tsx`: workspace-scoped Profile Preview placeholder route for future active PersonaDocument display.
 - `app/workspaces/[workspaceId]/chat/page.tsx`: workspace-scoped read-only Persona Chat shell route.
 - `app/workspaces/[workspaceId]/trace/page.tsx`: workspace-scoped Trace Console page backed by Product API read models.
 - `app/globals.css`: global document and base link styles.
@@ -35,10 +38,15 @@ Status: Task 27 workspace Profile Build start surface.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
-- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for processed source scope, target/context role scope, build start, and queued response states.
-- `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build ready, empty, queued, and API error states.
-- `src/profile/profile-build-client.ts`: contract-backed Profile Build API client for source/role read models, default build request construction, and build start submission.
-- `src/profile/profile-build-client.test.ts`: Vitest coverage for Profile Build API requests, default scope construction, and dependency error mapping.
+- `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for processed source scope, target/context role scope, build start, persisted run polling, seven-step explanations, and five-domain empty progress.
+- `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build ready, empty, persisted explainability, route index, placeholder, and API error states.
+- `src/profile/ProfilePreviewPlaceholderPage.tsx`: Phase 1 Profile Preview empty state that does not render a PersonaDocument dashboard before a saved version exists.
+- `src/profile/ProfileRouteIndexPage.tsx`: compatibility page for old workspace `/profile` links with navigation to split Build and Preview routes.
+- `src/profile/profile-build-client.ts`: contract-backed Profile Build API client for source/role read models, default build request construction, build start submission, and persisted trace detail loading.
+- `src/profile/profile-build-client.test.ts`: Vitest coverage for Profile Build API requests, persisted trace detail requests, default scope construction, and dependency error mapping.
+- `src/profile/profile-build-explainability.ts`: adapter that preserves persisted Trace Console detail and adds seven logical step views plus five-domain placeholder progress.
+- `src/profile/profile-build-explainability.test.ts`: Vitest coverage for step expansion, domain placeholders, and polling status selection.
+- `src/profile/profile-build-trace-proxy.test.ts`: Vitest coverage for the Next trace detail proxy, Fastify route reuse, response preservation, and missing-run error pass-through.
 - `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for target/context people, role display-field editing, pending and processed source lists, pending source deletion, and full-source speaker binding decisions.
 - `src/roles/RoleRegistryPage.test.tsx`: server-rendered React and helper tests for target/context registry rendering, source history split, five-decision speaker binding, and legacy action removal.
 - `src/roles/role-binding-client.ts`: contract-backed Role Registry API client for source summaries, roles, role updates, source speakers, binding confirmation, and pending source deletion.
@@ -66,7 +74,7 @@ Status: Task 27 workspace Profile Build start surface.
 - Creates workspaces through explicit user action with `POST /api/workspaces` and a `displayName` payload.
 - Supports in-memory multi-select on Workbench Landing and deletes selected workspaces through `POST /api/workspaces/bulk-delete` after confirmation.
 - Enters workspace detail at `/workspaces/[workspaceId]`, loads the workspace by route param, and shows a not-found state with a Workbench link when missing.
-- Provides workspace-scoped App Router pages for Import, Roles, Profile, Chat, and Trace Console.
+- Provides workspace-scoped App Router pages for Import, Roles, Profile Build, Profile Preview, Chat, and Trace Console.
 - Root-level `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are blockers that send users back to the Workbench instead of acting as workspace product surfaces.
 - Keeps Import workspace-scoped under `/workspaces/[workspaceId]/import`; it never creates a workspace during import.
 - Supports Feishu text and canonical JSONL using the current `sourceFormat` enum values: `feishu_text` and `canonical_jsonl`.
@@ -82,9 +90,14 @@ Status: Task 27 workspace Profile Build start surface.
 - Requires every active source speaker to have exactly one valid draft decision before enabling one source-level `Commit bindings` action.
 - Supports the five public binding decisions: existing target, new target, existing context, new context, and other.
 - Keeps `other` out of the Role Registry; it creates no role and is only submitted as a discard decision for the selected source speaker.
+- Keeps old `/workspaces/:workspaceId/profile` links compatible through a Profile index page that links to `/profile/build` and `/profile/preview`.
 - Starts Profile Build from processed source history and target/context workspace roles through `POST /api/workspaces/:workspaceId/profile-builds`.
 - Uses fixed P0 policy and prompt versions for the Profile Build start request so Profile Build does not introduce new free-text product inputs.
-- Shows queued Profile Build run, step, and outbox metadata returned by the Product API without implementing provider extraction or PersonaDocument generation.
+- Polls persisted Profile Build trace detail through `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` after start instead of treating the browser start response as durable truth.
+- Shows persisted Profile Build run id, status, source documents, target roles, provider trace counts, all seven logical step labels/descriptions/statuses, and five-domain progress placeholders.
+- Adds honest Profile Build empty states for extraction, verified candidates, and PersonaDocument version save when the persisted trace detail has no such records.
+- Keeps Profile Preview as a placeholder until a successful PersonaDocument version exists; it does not implement the five-domain dashboard in Phase 1.
+- Does not call provider extraction, verifier, merge, version save, retention cleanup, or PersonaDocument generation from the Profile Build UI.
 - Keeps Chat display-only until API-backed read models and runtime workflows are implemented in later slices.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only overview for imports, profile builds, Persona Chat sessions, queues, workers, and trace issues.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
@@ -108,6 +121,7 @@ Status: Task 27 workspace Profile Build start surface.
 - The Product API `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/bulk-delete`, `GET /api/workspaces/:workspaceId`, `PATCH /api/workspaces/:workspaceId`, `DELETE /api/workspaces/:workspaceId`, and `POST /api/workspaces/:workspaceId/sources` endpoints supply the Workbench and Import pages through same-origin proxy routes.
 - The Product API `GET /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/roles`, `PATCH /api/workspaces/:workspaceId/roles/:roleId`, `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings`, and `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` endpoints supply the workspace Role Registry through same-origin proxy routes.
 - The Product API `POST /api/workspaces/:workspaceId/profile-builds` endpoint supplies the workspace Profile Build start action through a same-origin proxy route.
+- The Product API `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` endpoint supplies persisted Profile Build trace detail through a same-origin explainability proxy route.
 - The Product API `GET /api/workspaces/:workspaceId/trace` endpoint supplies the workspace Trace Console page.
 - Future product UI slices will add provider-backed profile extraction, PersonaDocument version review, Persona Chat runtime, and deeper Trace Console detail pages on this shell.
 
@@ -128,4 +142,4 @@ Manual equivalent:
 4. Start web with `npx -y pnpm@9.15.4 dev:web`.
 5. Open `http://127.0.0.1:3000`, create or enter a workspace, open Import from the workspace sidebar, upload or paste a Feishu text transcript, and submit. Import uses the selected workspace id from `/workspaces/[workspaceId]/import`.
 6. Click `Go to Roles` from the import result, verify the imported source appears under Pending sources, assign one valid decision for each source speaker, commit bindings, and confirm the source moves to Processed sources / Source history.
-7. Open Profile, confirm the processed source and target people are listed, start Profile Build, and verify a queued run appears.
+7. Open Profile Build, confirm the processed source and target people are listed, start Profile Build, and verify persisted run detail, seven explained steps, and five-domain empty progress appear.

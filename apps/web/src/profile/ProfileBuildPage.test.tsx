@@ -3,11 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type {
   SourceBindingSummary,
-  StartProfileBuildResponse,
+  TraceConsoleProfileBuildExplainabilityResponse,
   WorkspaceRole
 } from "@persona-memory/contracts";
 import { ProfileBuildContent } from "./ProfileBuildPage";
 import type { ProfileBuildReadyState } from "./profile-build-client";
+import { ProfilePreviewPlaceholderPage } from "./ProfilePreviewPlaceholderPage";
+import { ProfileRouteIndexPage } from "./ProfileRouteIndexPage";
 
 test("profile build content renders processed sources target roles and start action", () => {
   const html = renderProfileBuildContent({ state: readyState() });
@@ -20,6 +22,23 @@ test("profile build content renders processed sources target roles and start act
   expect(html).toContain("Context people");
   expect(html).toContain("Bob Context");
   expect(html).toContain("Start Profile Build");
+});
+
+test("profile route index links to split build and preview routes", () => {
+  const html = renderToStaticMarkup(<ProfileRouteIndexPage workspaceId="workspace_profile_test" />);
+
+  expect(html).toContain("Open Profile Build");
+  expect(html).toContain("/workspaces/workspace_profile_test/profile/build");
+  expect(html).toContain("Open Profile Preview");
+  expect(html).toContain("/workspaces/workspace_profile_test/profile/preview");
+});
+
+test("profile preview route renders placeholder only", () => {
+  const html = renderToStaticMarkup(<ProfilePreviewPlaceholderPage workspaceId="workspace_profile_test" />);
+
+  expect(html).toContain("Profile Preview");
+  expect(html).toContain("Preview will appear after a successful PersonaDocument version exists.");
+  expect(html).not.toContain("Role &amp; Identity");
 });
 
 test("profile build content blocks start without processed source or target role", () => {
@@ -36,13 +55,27 @@ test("profile build content blocks start without processed source or target role
   expect(html).toContain("A processed source and one target person are required before Profile Build can start.");
 });
 
-test("profile build content renders queued run response", () => {
-  const html = renderProfileBuildContent({ state: readyState(), startResult: startResponse() });
+test("profile build content renders persisted run explainability", () => {
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: runDetailResponse() }
+  });
 
-  expect(html).toContain("Build queued");
+  expect(html).toContain("Build run loaded from persisted trace state.");
   expect(html).toContain("profile_build_run_web");
-  expect(html).toContain("prepare_build: queued");
-  expect(html).toContain("start_profile_build");
+  expect(html).toContain("Prepare build");
+  expect(html).toContain("Extract five-domain profile candidates");
+  expect(html).toContain("This step has not started yet.");
+  expect(html).toContain("Role &amp; Identity");
+  expect(html).toContain("Dialogue Style");
+  expect(html).toContain("Decision / Action");
+  expect(html).toContain("Relationships");
+  expect(html).toContain("Topics");
+  expect(html).toContain("Extraction has not run yet.");
+  expect(html).toContain("No verified candidates have been recorded.");
+  expect(html).toContain("No PersonaDocument version has been saved.");
+  expect(html).toContain("/api/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web");
+  expect(html).not.toContain("Alice prefers concise replies");
 });
 
 test("profile build content renders API error state", () => {
@@ -50,13 +83,14 @@ test("profile build content renders API error state", () => {
     <ProfileBuildContent
       isStarting={false}
       onStartBuild={vi.fn()}
-      startResult={undefined}
+      runDetailState={{ status: "idle" }}
       state={{
         status: "error",
         errorCode: "API_DEPENDENCY_MISSING",
         message: "Profile build service is not configured.",
         statusCode: 503
       }}
+      workspaceId="workspace_profile_test"
     />
   );
 
@@ -67,17 +101,18 @@ test("profile build content renders API error state", () => {
 // Renders Profile Build content with default no-op callbacks.
 function renderProfileBuildContent({
   state,
-  startResult
+  runDetailState = { status: "idle" }
 }: {
-  startResult?: StartProfileBuildResponse;
+  runDetailState?: Parameters<typeof ProfileBuildContent>[0]["runDetailState"];
   state: ProfileBuildReadyState;
 }): string {
   return renderToStaticMarkup(
     <ProfileBuildContent
       isStarting={false}
       onStartBuild={vi.fn()}
-      startResult={startResult}
+      runDetailState={runDetailState}
       state={state}
+      workspaceId="workspace_profile_test"
     />
   );
 }
@@ -151,8 +186,8 @@ function contextRole(): WorkspaceRole {
   };
 }
 
-// Builds a queued Profile Build response fixture.
-function startResponse(): StartProfileBuildResponse {
+// Builds a persisted Profile Build run detail fixture.
+function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
   return {
     run: {
       id: "profile_build_run_web",
@@ -181,11 +216,76 @@ function startResponse(): StartProfileBuildResponse {
         createdAt: "2026-06-30T09:00:00.000Z"
       }
     ],
-    outbox: {
-      id: "queue_outbox_web",
-      queueName: "profile-build",
-      jobName: "start_profile_build",
-      jobId: "profile-build:profile_build_run_web"
-    }
+    workflowToolCalls: [],
+    providerTraces: [],
+    versionCommits: [],
+    headMovements: [],
+    issues: [],
+    stepViews: [
+      {
+        stepName: "prepare_build",
+        label: "Prepare build",
+        description: "Validate source readiness, speaker bindings, target roles, and build policy before queued work starts.",
+        status: "succeeded",
+        hasPersistedRow: true,
+        outputSummary: { prepared: true },
+        finishedAt: "2026-06-30T09:00:00.000Z"
+      },
+      {
+        stepName: "extract_profile_patch",
+        label: "Extract five-domain profile candidates",
+        description: "Collect candidate profile observations across the five PersonaDocument domains without writing product memory.",
+        status: "not_started",
+        hasPersistedRow: false,
+        outputSummary: {}
+      },
+      {
+        stepName: "verify_candidate_signals",
+        label: "Verify candidate signals",
+        description: "Check candidate observations against canonical evidence, speaker bindings, role classes, and product policy.",
+        status: "not_started",
+        hasPersistedRow: false,
+        outputSummary: {}
+      },
+      {
+        stepName: "merge_profile_patch",
+        label: "Merge profile changes",
+        description: "Merge verified observations into backend-owned profile changes for each target role.",
+        status: "not_started",
+        hasPersistedRow: false,
+        outputSummary: {}
+      },
+      {
+        stepName: "save_persona_version",
+        label: "Save Persona version",
+        description: "Persist a changed PersonaDocument version, profile blocks, active head, and head movement audit.",
+        status: "not_started",
+        hasPersistedRow: false,
+        outputSummary: {}
+      },
+      {
+        stepName: "retention_cleanup",
+        label: "Apply source retention",
+        description: "Discard or redact raw source artifacts after a successful merge according to the source retention policy.",
+        status: "not_started",
+        hasPersistedRow: false,
+        outputSummary: {}
+      },
+      {
+        stepName: "write_trace",
+        label: "Finalize build trace",
+        description: "Finalize persisted trace summaries, warnings, and issues so the run can be audited.",
+        status: "not_started",
+        hasPersistedRow: false,
+        outputSummary: {}
+      }
+    ],
+    domainProgress: [
+      { section: "role_profile", label: "Role & Identity", status: "not_started", candidateCount: 0, verifiedCount: 0, rejectedCount: 0 },
+      { section: "dialogue_style", label: "Dialogue Style", status: "not_started", candidateCount: 0, verifiedCount: 0, rejectedCount: 0 },
+      { section: "decision_action", label: "Decision / Action", status: "not_started", candidateCount: 0, verifiedCount: 0, rejectedCount: 0 },
+      { section: "relationship_memory", label: "Relationships", status: "not_started", candidateCount: 0, verifiedCount: 0, rejectedCount: 0 },
+      { section: "topic_memory", label: "Topics", status: "not_started", candidateCount: 0, verifiedCount: 0, rejectedCount: 0 }
+    ]
   };
 }

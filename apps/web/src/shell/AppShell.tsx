@@ -41,7 +41,8 @@ const routeIcons: Record<ShellRouteKey, ReactNode> = {
   workspace: <DashboardOutlinedIcon fontSize="small" />,
   import: <UploadFileIcon fontSize="small" />,
   roles: <GroupsOutlinedIcon fontSize="small" />,
-  profile: <ContactPageIcon fontSize="small" />,
+  profileBuild: <ContactPageIcon fontSize="small" />,
+  profilePreview: <DashboardOutlinedIcon fontSize="small" />,
   chat: <ChatBubbleOutlineOutlinedIcon fontSize="small" />,
   trace: <ManageSearchIcon fontSize="small" />
 };

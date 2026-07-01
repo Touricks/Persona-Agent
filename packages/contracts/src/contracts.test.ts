@@ -34,9 +34,12 @@ import {
   personaHeadSchema,
   personaVersionCommitSchema,
   profileBlockSchema,
+  profileBuildDomainMetadataMap,
+  profileBuildExplainabilityStepNames,
   profileBuildRunSchema,
   profileBuildScopeSchema,
   profileBuildStepSchema,
+  profileBuildStepMetadataMap,
   profileExtractionSignalSetSchema,
   profileReadToolOutputSchema,
   profileMergePatchSchema,
@@ -59,6 +62,7 @@ import {
   startProfileBuildRequestSchema,
   startProfileBuildResponseSchema,
   traceConsoleChatDetailResponseSchema,
+  traceConsoleProfileBuildExplainabilityResponseSchema,
   traceConsoleOverviewResponseSchema,
   traceConsoleProfileBuildDetailResponseSchema,
   traceIssueSchema,
@@ -442,6 +446,64 @@ function expectCanonicalDtoSchemasToParse(): void {
       }
     })
   ).toMatchObject({ run: { status: "queued" } });
+
+  expect(profileBuildExplainabilityStepNames).toEqual([
+    "prepare_build",
+    "extract_profile_patch",
+    "verify_candidate_signals",
+    "merge_profile_patch",
+    "save_persona_version",
+    "retention_cleanup",
+    "write_trace"
+  ]);
+  expect(profileBuildStepMetadataMap.prepare_build.label).toBe("Prepare build");
+  expect(profileBuildStepMetadataMap.extract_profile_patch.label).toBe("Extract five-domain profile candidates");
+  expect(profileBuildStepMetadataMap.write_trace.label).toBe("Finalize build trace");
+  expect(profileBuildDomainMetadataMap.role_profile.label).toBe("Role & Identity");
+  expect(profileBuildDomainMetadataMap.dialogue_style.label).toBe("Dialogue Style");
+  expect(profileBuildDomainMetadataMap.decision_action.label).toBe("Decision / Action");
+  expect(profileBuildDomainMetadataMap.relationship_memory.label).toBe("Relationships");
+  expect(profileBuildDomainMetadataMap.topic_memory.label).toBe("Topics");
+  const profileBuildExplainabilityResponse = traceConsoleProfileBuildExplainabilityResponseSchema.parse({
+    run: profileBuildRun,
+    steps: [profileBuildStep],
+    workflowToolCalls: [],
+    providerTraces: [],
+    versionCommits: [],
+    headMovements: [],
+    issues: [],
+    stepViews: [
+      {
+        stepName: "prepare_build",
+        label: "Prepare build",
+        description: "Validate build scope.",
+        status: "succeeded",
+        hasPersistedRow: true,
+        outputSummary: { prepared: true },
+        finishedAt: now
+      },
+      {
+        stepName: "extract_profile_patch",
+        label: "Extract five-domain profile candidates",
+        description: "Run extraction.",
+        status: "not_started",
+        hasPersistedRow: false,
+        outputSummary: {}
+      }
+    ],
+    domainProgress: [
+      {
+        section: "role_profile",
+        label: "Role & Identity",
+        status: "not_started",
+        candidateCount: 0,
+        verifiedCount: 0,
+        rejectedCount: 0
+      }
+    ]
+  });
+  expect(profileBuildExplainabilityResponse.stepViews).toContainEqual(expect.objectContaining({ label: "Prepare build" }));
+  expect(profileBuildExplainabilityResponse.domainProgress).toContainEqual(expect.objectContaining({ label: "Role & Identity" }));
 
   expect(
     candidateObservationSchema.parse({

@@ -107,7 +107,8 @@ test("workspace detail renders Workspace Control and scoped module links", () =>
   expect(html).toContain("Workspace Control");
   expect(html).toContain("/workspaces/workspace_web_test/import");
   expect(html).toContain("/workspaces/workspace_web_test/roles");
-  expect(html).toContain("/workspaces/workspace_web_test/profile");
+  expect(html).toContain("/workspaces/workspace_web_test/profile/build");
+  expect(html).toContain("/workspaces/workspace_web_test/profile/preview");
   expect(html).toContain("/workspaces/workspace_web_test/chat");
   expect(html).toContain("/workspaces/workspace_web_test/trace");
 });

@@ -9,6 +9,55 @@ import {
 import { personaDocumentSchema } from "./persona-document";
 import { headMovementAuditSchema, personaHeadSchema, personaVersionCommitSchema } from "./version";
 
+export const profileBuildExplainabilityStepNames = [
+  "prepare_build",
+  "extract_profile_patch",
+  "verify_candidate_signals",
+  "merge_profile_patch",
+  "save_persona_version",
+  "retention_cleanup",
+  "write_trace"
+] as const;
+
+export const profileBuildStepMetadataMap = {
+  prepare_build: {
+    label: "Prepare build",
+    description: "Validate source readiness, speaker bindings, target roles, and build policy before queued work starts."
+  },
+  extract_profile_patch: {
+    label: "Extract five-domain profile candidates",
+    description: "Collect candidate profile observations across the five PersonaDocument domains without writing product memory."
+  },
+  verify_candidate_signals: {
+    label: "Verify candidate signals",
+    description: "Check candidate observations against canonical evidence, speaker bindings, role classes, and product policy."
+  },
+  merge_profile_patch: {
+    label: "Merge profile changes",
+    description: "Merge verified observations into backend-owned profile changes for each target role."
+  },
+  save_persona_version: {
+    label: "Save Persona version",
+    description: "Persist a changed PersonaDocument version, profile blocks, active head, and head movement audit."
+  },
+  retention_cleanup: {
+    label: "Apply source retention",
+    description: "Discard or redact raw source artifacts after a successful merge according to the source retention policy."
+  },
+  write_trace: {
+    label: "Finalize build trace",
+    description: "Finalize persisted trace summaries, warnings, and issues so the run can be audited."
+  }
+} as const satisfies Record<(typeof profileBuildExplainabilityStepNames)[number], { label: string; description: string }>;
+
+export const profileBuildDomainMetadataMap = {
+  role_profile: { label: "Role & Identity" },
+  dialogue_style: { label: "Dialogue Style" },
+  decision_action: { label: "Decision / Action" },
+  relationship_memory: { label: "Relationships" },
+  topic_memory: { label: "Topics" }
+} as const;
+
 export const profileBuildScopeSchema = strictContractObject({
   workspaceId: idStringSchema,
   sourceDocumentIds: z.array(idStringSchema),
@@ -28,6 +77,18 @@ export const profileBuildRunStatusSchema = z.enum([
 ]);
 
 export const profileBuildStepStatusSchema = z.enum(["queued", "running", "succeeded", "rejected", "failed", "skipped"]);
+
+export const profileBuildStepViewStatusSchema = z.enum([
+  "not_started",
+  "queued",
+  "running",
+  "succeeded",
+  "rejected",
+  "failed",
+  "skipped"
+]);
+
+export const profileBuildExplainabilityStepNameSchema = z.enum(profileBuildExplainabilityStepNames);
 
 export const workflowToolKindSchema = z.enum([
   "normalize",
@@ -212,6 +273,8 @@ export const retentionCleanupResultSchema = strictContractObject({
 export type ProfileBuildScope = z.infer<typeof profileBuildScopeSchema>;
 export type ProfileBuildRunStatus = z.infer<typeof profileBuildRunStatusSchema>;
 export type ProfileBuildStepStatus = z.infer<typeof profileBuildStepStatusSchema>;
+export type ProfileBuildStepViewStatus = z.infer<typeof profileBuildStepViewStatusSchema>;
+export type ProfileBuildExplainabilityStepName = z.infer<typeof profileBuildExplainabilityStepNameSchema>;
 export type WorkflowToolKind = z.infer<typeof workflowToolKindSchema>;
 export type StartProfileBuildRequest = z.infer<typeof startProfileBuildRequestSchema>;
 export type ProfileBuildRun = z.infer<typeof profileBuildRunSchema>;

@@ -2,7 +2,15 @@
 
 export type ShellSurfaceStatus = "ready" | "waiting" | "blocked";
 export type ShellScope = "catalog" | "workspace";
-export type ShellRouteKey = "workbench" | "workspace" | "import" | "roles" | "profile" | "chat" | "trace";
+export type ShellRouteKey =
+  | "workbench"
+  | "workspace"
+  | "import"
+  | "roles"
+  | "profileBuild"
+  | "profilePreview"
+  | "chat"
+  | "trace";
 
 export interface WorkspaceShellRoute {
   key: ShellRouteKey;
@@ -51,7 +59,7 @@ interface WorkspaceShellReadModelOptions {
 interface ShellRouteDescriptor {
   key: ShellRouteKey;
   label: string;
-  pathSegment?: "import" | "roles" | "profile" | "chat" | "trace";
+  pathSegment?: "import" | "roles" | "profile/build" | "profile/preview" | "chat" | "trace";
   description: string;
   status: ShellSurfaceStatus;
 }
@@ -78,10 +86,17 @@ const workspaceRouteDescriptors: readonly ShellRouteDescriptor[] = [
     status: "waiting"
   },
   {
-    key: "profile",
-    label: "Profile",
-    pathSegment: "profile",
-    description: "Five-domain PersonaDocument read surface",
+    key: "profileBuild",
+    label: "Profile Build",
+    pathSegment: "profile/build",
+    description: "Workflow state and run explainability",
+    status: "waiting"
+  },
+  {
+    key: "profilePreview",
+    label: "Profile Preview",
+    pathSegment: "profile/preview",
+    description: "Active five-domain PersonaDocument preview",
     status: "waiting"
   },
   {

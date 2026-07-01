@@ -3,10 +3,12 @@ import { expect, test, vi } from "vitest";
 import type {
   SourceBindingSummaryListResponse,
   StartProfileBuildResponse,
+  TraceConsoleProfileBuildExplainabilityResponse,
   WorkspaceRoleListResponse
 } from "@persona-memory/contracts";
 import {
   buildDefaultProfileBuildRequest,
+  loadProfileBuildRunDetail,
   loadProfileBuildView,
   startProfileBuild
 } from "./profile-build-client";
@@ -61,6 +63,23 @@ test("starts profile build through one POST", async () => {
   expect(requestInit.method).toBe("POST");
   expect(JSON.parse(requestInit.body as string)).toEqual(request);
   expect(result).toMatchObject({ run: { status: "queued" }, outbox: { jobName: "start_profile_build" } });
+});
+
+test("loads persisted profile build run detail through trace proxy", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(runDetailResponse()));
+  const result = await loadProfileBuildRunDetail("workspace_profile_test", "profile_build_run_web", {
+    apiBaseUrl: "http://api.test",
+    fetcher
+  });
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    "http://api.test/api/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web"
+  );
+  expect(result).toMatchObject({
+    run: { id: "profile_build_run_web", status: "queued" },
+    stepViews: [{ label: "Prepare build" }],
+    domainProgress: [{ label: "Role & Identity" }]
+  });
 });
 
 test("maps ProfileBuildService dependency errors", async () => {
@@ -192,6 +211,39 @@ function startResponse(): StartProfileBuildResponse {
       jobName: "start_profile_build",
       jobId: "profile-build:profile_build_run_web"
     }
+  };
+}
+
+// Builds a persisted Profile Build run detail fixture.
+function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
+  return {
+    run: startResponse().run,
+    steps: startResponse().steps,
+    workflowToolCalls: [],
+    providerTraces: [],
+    versionCommits: [],
+    headMovements: [],
+    issues: [],
+    stepViews: [
+      {
+        stepName: "prepare_build",
+        label: "Prepare build",
+        description: "Validate source readiness, speaker bindings, target roles, and build policy before queued work starts.",
+        status: "queued",
+        hasPersistedRow: true,
+        outputSummary: {}
+      }
+    ],
+    domainProgress: [
+      {
+        section: "role_profile",
+        label: "Role & Identity",
+        status: "not_started",
+        candidateCount: 0,
+        verifiedCount: 0,
+        rejectedCount: 0
+      }
+    ]
   };
 }
 
