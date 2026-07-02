@@ -6,10 +6,10 @@ import {
   listWorkspacesResponseSchema,
   workspaceHomeSummaryResponseSchema,
   workspaceResponseSchema,
-  workspaceSchema,
   type BulkDeleteWorkspacesResponse,
   type DeleteWorkspaceResponse,
   type Workspace,
+  type WorkspaceActiveProfileSummary,
   type WorkspaceHomeSummary,
   type WorkspaceSummary
 } from "@persona-memory/contracts";
@@ -32,7 +32,7 @@ export type BulkDeleteWorkspacesResult = BulkDeleteWorkspacesResponse | Workspac
 
 export type WorkspaceDetailState =
   | { status: "loading" }
-  | { status: "ready"; workspace: Workspace }
+  | { status: "ready"; workspace: Workspace; activeProfile?: WorkspaceActiveProfileSummary }
   | { status: "not-found"; workspaceId: string; message: string }
   | WorkspaceApiErrorState;
 
@@ -92,11 +92,12 @@ export async function createWorkspace(displayName: string, options: WorkspaceApi
   }
 
   try {
-    const response = createWorkspaceResponseSchema.parse(result.body);
+    const record = createWorkspaceResponseSchema.parse(result.body).workspace;
 
     return {
       status: "ready",
-      workspace: workspaceSchema.parse(response.workspace)
+      // A freshly created workspace may omit lastActivityAt; creation itself is the first activity.
+      workspace: { ...record, lastActivityAt: record.lastActivityAt ?? record.createdAt }
     };
   } catch (error) {
     return responseParseError(error);
@@ -113,9 +114,12 @@ export async function loadWorkspace(workspaceId: string, options: WorkspaceApiCl
   }
 
   try {
+    const response = workspaceResponseSchema.parse(result.body);
+
     return {
       status: "ready",
-      workspace: workspaceResponseSchema.parse(result.body).workspace
+      workspace: response.workspace,
+      ...(response.activeProfile === undefined ? {} : { activeProfile: response.activeProfile })
     };
   } catch (error) {
     return responseParseError(error);

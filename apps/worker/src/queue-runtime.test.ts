@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { UnrecoverableError, type Job } from "bullmq";
 import { Pool } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import {
@@ -25,6 +26,7 @@ import { QueueOutboxRepository } from "./outbox-repository";
 import { publishPendingOutbox } from "./outbox-publisher";
 import { collectWorkerReadiness } from "./readiness";
 import { WorkerRunRepository, runWithWorkerRunLog } from "./worker-run-repository";
+import { createQueueWorker, exhaustionFailureCode, handleWorkerJobFailure, wrapWorkerErrorForRetry, type JobExhaustionInput } from "./worker-runtime";
 import { handleProfileBuildTask } from "./profile-build-handler";
 import { runProfileExtraction } from "./profile-extraction-service";
 import { loadTextProviderConfig, type ProfileExtractionProvider } from "./profile-extraction-provider";
@@ -675,6 +677,270 @@ test("readiness helper reports Redis ping and queue depth", async () => {
     await client.close();
   }
 });
+
+test("worker job failure handler ignores attempts that still have retries left", async () => {
+  const exhausted: JobExhaustionInput[] = [];
+  await handleWorkerJobFailure({
+    queueName: "profile-build",
+    job: fakeFailedJob({ attemptsMade: 1, attempts: 3 }),
+    error: new WorkerProviderError("Provider unavailable."),
+    onJobExhausted: async (input) => {
+      exhausted.push(input);
+    }
+  });
+
+  expect(exhausted).toHaveLength(0);
+});
+
+test("worker job failure handler invokes exhaustion callback on the final attempt", async () => {
+  const exhausted: JobExhaustionInput[] = [];
+  const error = new WorkerProviderError("Provider unavailable.");
+  await handleWorkerJobFailure({
+    queueName: "profile-build",
+    job: fakeFailedJob({ attemptsMade: 3, attempts: 3 }),
+    error,
+    onJobExhausted: async (input) => {
+      exhausted.push(input);
+    }
+  });
+
+  expect(exhausted).toHaveLength(1);
+  expect(exhausted[0]?.jobId).toBe("job_fake_failure");
+  expect(exhausted[0]?.error).toBe(error);
+  expect(exhausted[0]?.task).toEqual({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: { workspaceId: "workspace_test", profileBuildRunId: "run_fake_failure" }
+  });
+});
+
+test("worker job failure handler treats UnrecoverableError as exhausted with retries left", async () => {
+  const exhausted: JobExhaustionInput[] = [];
+  await handleWorkerJobFailure({
+    queueName: "profile-build",
+    job: fakeFailedJob({ attemptsMade: 1, attempts: 3 }),
+    error: new UnrecoverableError("Final validation failure."),
+    onJobExhausted: async (input) => {
+      exhausted.push(input);
+    }
+  });
+
+  expect(exhausted).toHaveLength(1);
+});
+
+test("worker job failure handler never throws for missing jobs or failing callbacks", async () => {
+  await expect(
+    handleWorkerJobFailure({
+      queueName: "profile-build",
+      job: undefined,
+      error: new WorkerProviderError("Provider unavailable."),
+      onJobExhausted: async () => {
+        throw new Error("callback should not run without a job");
+      }
+    })
+  ).resolves.toBeUndefined();
+
+  await expect(
+    handleWorkerJobFailure({
+      queueName: "profile-build",
+      job: fakeFailedJob({ attemptsMade: 3, attempts: 3 }),
+      error: new WorkerProviderError("Provider unavailable."),
+      onJobExhausted: async () => {
+        throw new Error("callback exploded");
+      }
+    })
+  ).resolves.toBeUndefined();
+});
+
+test("wrapWorkerErrorForRetry converts final classifications into UnrecoverableError", () => {
+  const finalError = new WorkerFinalValidationError("Malformed payload.");
+  const wrappedFinal = wrapWorkerErrorForRetry(finalError);
+  expect(wrappedFinal).toBeInstanceOf(UnrecoverableError);
+  expect((wrappedFinal as Error).message).toBe("Malformed payload.");
+  expect(exhaustionFailureCode(wrappedFinal as Error)).toBe("WORKER_FINAL_VALIDATION");
+
+  const retryableError = new WorkerProviderError("Provider timed out.");
+  expect(wrapWorkerErrorForRetry(retryableError)).toBe(retryableError);
+  expect(exhaustionFailureCode(retryableError)).toBe("WORKER_RETRYABLE_PROVIDER");
+});
+
+test("queue worker invokes exhaustion callback exactly once after retryable attempts run out", { timeout: 30_000 }, async () => {
+  const workerRunRepository = new WorkerRunRepository(pool);
+  const client = new BullMqTaskClient(redisConfig);
+  const exhausted: JobExhaustionInput[] = [];
+  const task: QueueTask = {
+    queueName: "chat-response",
+    jobName: "generate_persona_chat_reply",
+    payload: { workspaceId: "workspace_test", sessionId: "session_exhaust_retryable", userMessageId: `message_${randomUUID()}` }
+  };
+  const worker = createQueueWorker({
+    config: redisConfig,
+    queueName: "chat-response",
+    workerRunRepository,
+    handler: async () => {
+      throw new WorkerProviderError("Provider unavailable for exhaustion test.");
+    },
+    onJobExhausted: async (input) => {
+      exhausted.push(input);
+    }
+  });
+
+  try {
+    const enqueued = await client.enqueue(task);
+    await waitForCondition(() => exhausted.length >= 1, 25_000);
+    // Give a grace window so a second spurious callback would be observed.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    expect(exhausted).toHaveLength(1);
+    expect(exhausted[0]?.jobId).toBe(enqueued.jobId);
+    const attempts = await workerRunRepository.listByJobId(enqueued.jobId);
+    expect(attempts).toHaveLength(3);
+    expect(attempts.every((attempt) => attempt.status === "retryable_failed")).toBe(true);
+  } finally {
+    await worker.close();
+    await client.close();
+  }
+});
+
+test("queue worker fails final classified errors immediately without retries", { timeout: 30_000 }, async () => {
+  const workerRunRepository = new WorkerRunRepository(pool);
+  const client = new BullMqTaskClient(redisConfig);
+  const exhausted: JobExhaustionInput[] = [];
+  const task: QueueTask = {
+    queueName: "chat-response",
+    jobName: "generate_persona_chat_reply",
+    payload: { workspaceId: "workspace_test", sessionId: "session_exhaust_final", userMessageId: `message_${randomUUID()}` }
+  };
+  const worker = createQueueWorker({
+    config: redisConfig,
+    queueName: "chat-response",
+    workerRunRepository,
+    handler: async () => {
+      throw new WorkerFinalValidationError("Malformed payload for final failure test.");
+    },
+    onJobExhausted: async (input) => {
+      exhausted.push(input);
+    }
+  });
+
+  try {
+    const enqueued = await client.enqueue(task);
+    await waitForCondition(() => exhausted.length >= 1, 25_000);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    expect(exhausted).toHaveLength(1);
+    const attempts = await workerRunRepository.listByJobId(enqueued.jobId);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]?.status).toBe("final_failed");
+  } finally {
+    await worker.close();
+    await client.close();
+  }
+});
+
+test("job exhaustion flips chat outbox to failed_final so response status reports failed", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const outboxRepository = new QueueOutboxRepository(pool);
+  const scope = await createChatReplyStatusScope();
+  const sent = await chatRepository.appendUserMessageAndEnqueueReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    messageText: "Will this reply ever arrive?"
+  });
+
+  await outboxRepository.markFailedFinalByJobId("workspace_test", sent.outbox.jobId, "CHAT_REPLY_PROVIDER_FAILURE");
+  const failedStatus = await chatRepository.getPersonaChatResponseStatus({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: sent.message.id
+  });
+
+  expect(failedStatus).toMatchObject({ status: "failed", failureCode: "CHAT_REPLY_PROVIDER_FAILURE" });
+});
+
+test("failed_final outbox flip never overrides a durable completed reply", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const outboxRepository = new QueueOutboxRepository(pool);
+  const scope = await createChatReplyStatusScope();
+  const sent = await chatRepository.appendUserMessageAndEnqueueReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    messageText: "This reply lands before the flip."
+  });
+  const traceId = `chat_trace_${randomUUID()}`;
+  const personaMessageId = `chat_message_${randomUUID()}`;
+  await pool.query(
+    `INSERT INTO persona_chat_traces
+       (id, workspace_id, session_id, user_message_id, target_role_ids, used_persona_commit_ids, used_profile_block_ids, tool_call_trace_ids, reply_status, prompt_version, policy_version)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, 'answered', 'prompt.v1', 'policy.v1')`,
+    [traceId, "workspace_test", scope.sessionId, sent.message.id, JSON.stringify([scope.personaTargetRoleId]), JSON.stringify([]), JSON.stringify([]), JSON.stringify([])]
+  );
+  await pool.query(
+    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, text, reply_status, trace_id)
+     VALUES ($1, $2, $3, 'persona_agent', 'Persona reply.', 'answered', $4)`,
+    [personaMessageId, "workspace_test", scope.sessionId, traceId]
+  );
+
+  await outboxRepository.markFailedFinalByJobId("workspace_test", sent.outbox.jobId, "CHAT_REPLY_PROVIDER_FAILURE");
+  const status = await chatRepository.getPersonaChatResponseStatus({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: sent.message.id
+  });
+
+  expect(status).toMatchObject({ status: "completed", traceId, personaMessageId });
+});
+
+// Creates a chat session whose target role has an active PersonaDocument head so user messages enqueue replies.
+async function createChatReplyStatusScope(): Promise<{ sessionId: string; personaTargetRoleId: string }> {
+  const suffix = randomUUID().slice(0, 8);
+  const targetRoleId = `role_reply_status_${suffix}`;
+  const commitId = `commit_reply_status_${suffix}`;
+  await pool.query(
+    "INSERT INTO workspace_roles (id, workspace_id, display_name, aliases, profile_class) VALUES ($1, 'workspace_test', $2, '[]'::jsonb, 'target')",
+    [targetRoleId, `Reply Status Target ${suffix}`]
+  );
+  await pool.query(
+    `INSERT INTO persona_version_commits
+       (id, workspace_id, target_role_id, commit_number, trigger, source_manifest_hash, profile_document_hash)
+     VALUES ($1, 'workspace_test', $2, 1, 'conversation_profile_merge', $3, $4)`,
+    [commitId, targetRoleId, `source_${suffix}`, `document_${suffix}`]
+  );
+  await pool.query("INSERT INTO persona_heads (workspace_id, target_role_id, active_commit_id) VALUES ('workspace_test', $1, $2)", [
+    targetRoleId,
+    commitId
+  ]);
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const session = await chatRepository.startPersonaChatSession({
+    workspaceId: "workspace_test",
+    targetRoleId,
+    title: "Reply status scope"
+  });
+
+  return { sessionId: session.id, personaTargetRoleId: targetRoleId };
+}
+
+// Builds a minimal BullMQ job double for failure handler unit tests.
+function fakeFailedJob(input: { attemptsMade: number; attempts?: number }): Job {
+  return {
+    id: "job_fake_failure",
+    name: "start_profile_build",
+    data: { workspaceId: "workspace_test", profileBuildRunId: "run_fake_failure" },
+    attemptsMade: input.attemptsMade,
+    opts: { attempts: input.attempts ?? 3 }
+  } as unknown as Job;
+}
+
+// Polls a condition until true or the timeout elapses.
+async function waitForCondition(condition: () => boolean, timeoutMs: number): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > timeoutMs) {
+      throw new Error("Timed out waiting for condition");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
 
 // Creates an external provider boundary fake that returns one scope-backed accepted signal.
 function providerReturningAcceptedSignal(expectedRunId: string): ProfileExtractionProvider & { callCount(): number } {

@@ -386,7 +386,7 @@ test("workspace route reports missing dependency only when service is deliberate
     const response = await app.inject({
       method: "POST",
       url: "/api/workspaces",
-      payload: { displayName: "Missing Service Workspace" }
+      payload: { displayName: "Missing Svc WS" }
     });
     const body = response.json() as { error: { code: string; message: string } };
 
@@ -463,6 +463,33 @@ test("workspace route lists empty workspaces", async () => {
   });
 });
 
+test("workspace routes reject display names longer than 15 characters", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const tooLong = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "Sixteen chars!!!" }
+    });
+    expect(tooLong.statusCode).toBe(400);
+    expect((tooLong.json() as { error: { code: string } }).error.code).toBe("API_VALIDATION_ERROR");
+
+    const cjkResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      payload: { displayName: "工作区名称一二三四五六七八九十" }
+    });
+    expect(cjkResponse.statusCode).toBe(201);
+
+    const created = cjkResponse.json() as { workspace: { id: string } };
+    const renameTooLong = await fixture.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${created.workspace.id}`,
+      payload: { displayName: "abcdefghijklmnop" }
+    });
+    expect(renameTooLong.statusCode).toBe(400);
+  });
+});
+
 test("workspace route creates a durable workspace", async () => {
   await withSourceImportApi(async (fixture) => {
     const response = await fixture.app.inject({
@@ -493,7 +520,7 @@ test("workspace route gets updates and deletes a workspace", async () => {
     const updateResponse = await fixture.app.inject({
       method: "PATCH",
       url: workspaceUrl,
-      payload: { displayName: "Renamed Workspace" }
+      payload: { displayName: "Renamed WS" }
     });
     const updateBody = updateResponse.json() as { workspace: { id: string; displayName: string } };
     const listResponse = await fixture.app.inject({ method: "GET", url: "/api/workspaces" });
@@ -506,12 +533,12 @@ test("workspace route gets updates and deletes a workspace", async () => {
     expect(createResponse.statusCode).toBe(201);
     expect(getResponse.statusCode).toBe(200);
     expect(updateResponse.statusCode).toBe(200);
-    expect(updateBody.workspace).toMatchObject({ id: createBody.workspace.id, displayName: "Renamed Workspace" });
+    expect(updateBody.workspace).toMatchObject({ id: createBody.workspace.id, displayName: "Renamed WS" });
     expect(listResponse.statusCode).toBe(200);
     expect(listBody.workspaces).toContainEqual(
       expect.objectContaining({
         id: createBody.workspace.id,
-        displayName: "Renamed Workspace",
+        displayName: "Renamed WS",
         counts: expect.objectContaining({
           sourceDocumentCount: 0,
           workspaceRoleCount: 0,
@@ -534,7 +561,7 @@ test("workspace route gets updates and deletes a workspace", async () => {
 
 test("workspace home summary route returns repository-backed module state", async () => {
   await withSourceImportApi(async (fixture) => {
-    const workspaceId = await createWorkspaceViaApi(fixture, "Home Summary API Workspace");
+    const workspaceId = await createWorkspaceViaApi(fixture, "Home Summary WS");
     const emptyResponse = await fixture.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspaceId}/home-summary`
@@ -603,8 +630,8 @@ test("workspace bulk delete rejects invalid workspaceIds payloads", async () => 
 
 test("workspace bulk delete returns missing ids and deletes none when any workspace is missing", async () => {
   await withSourceImportApi(async (fixture) => {
-    const firstWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Missing First");
-    const secondWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Missing Second");
+    const firstWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Miss One");
+    const secondWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Miss Two");
     const missingWorkspaceId = "workspace_bulk_missing";
     const response = await fixture.app.inject({
       method: "POST",
@@ -626,9 +653,9 @@ test("workspace bulk delete returns missing ids and deletes none when any worksp
 
 test("workspace bulk delete removes selected workspaces and cascades workspace-scoped rows", async () => {
   await withSourceImportApi(async (fixture) => {
-    const firstWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Delete First");
-    const secondWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Delete Second");
-    const remainingWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Delete Remaining");
+    const firstWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Del One");
+    const secondWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Del Two");
+    const remainingWorkspaceId = await createWorkspaceViaApi(fixture, "Bulk Del Keep");
     await importCanonicalSourceViaApi(fixture, firstWorkspaceId);
     await importCanonicalSourceViaApi(fixture, secondWorkspaceId);
     await importCanonicalSourceViaApi(fixture, remainingWorkspaceId);
@@ -685,7 +712,7 @@ test("runtime source import route uses real DB and ArtifactStore dependencies", 
     const workspaceResponse = await fixture.app.inject({
       method: "POST",
       url: "/api/workspaces",
-      payload: { displayName: "Runtime Import Workspace" }
+      payload: { displayName: "Runtime Import" }
     });
     const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
     const importResponse = await fixture.app.inject({
@@ -725,7 +752,7 @@ test("runtime role routes use real RoleBindingService dependencies", async () =>
     const workspaceResponse = await fixture.app.inject({
       method: "POST",
       url: "/api/workspaces",
-      payload: { displayName: "Runtime Role Workspace" }
+      payload: { displayName: "Runtime Roles" }
     });
     const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
     const rolesResponse = await fixture.app.inject({
@@ -780,7 +807,7 @@ test("runtime profile preview route uses real ProfilePreviewService dependencies
     const workspaceResponse = await fixture.app.inject({
       method: "POST",
       url: "/api/workspaces",
-      payload: { displayName: "Runtime Preview Workspace" }
+      payload: { displayName: "Runtime Preview" }
     });
     const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
     const previewResponse = await fixture.app.inject({
@@ -828,7 +855,7 @@ test("runtime agent chat transcript import route uses real AgentChatTranscriptIm
 
 test("profile preview route returns no-document empty state for target role", async () => {
   await withSourceImportApi(async (fixture) => {
-    const workspaceId = await createWorkspaceViaApi(fixture, "Profile Preview Empty API Workspace");
+    const workspaceId = await createWorkspaceViaApi(fixture, "Preview Empty");
     const targetRoleId = await createRoleViaApi(fixture, workspaceId, "Preview Empty Target", "target");
     const response = await fixture.app.inject({
       method: "GET",
@@ -1097,7 +1124,7 @@ test("persona chat message route rejects invalid message payloads", async () => 
 
 test("persona chat session route rejects targets without active PersonaDocument", async () => {
   await withSourceImportApi(async (fixture) => {
-    const workspaceId = await createWorkspaceViaApi(fixture, "Persona Chat Empty Workspace");
+    const workspaceId = await createWorkspaceViaApi(fixture, "Chat Empty WS");
     const targetRoleId = await createRoleViaApi(fixture, workspaceId, "Empty Chat Target", "target");
     const response = await fixture.app.inject({
       method: "POST",
@@ -1115,7 +1142,7 @@ test("persona chat session route rejects targets without active PersonaDocument"
 
 test("successful source import touches workspace lastActivityAt", async () => {
   await withSourceImportApi(async (fixture) => {
-    const workspaceId = await createWorkspaceViaApi(fixture, "Activity Touch Workspace");
+    const workspaceId = await createWorkspaceViaApi(fixture, "Activity Touch");
     const oldActivityAt = "2026-01-01T00:00:00.000Z";
     await fixture.pool.query("UPDATE workspaces SET last_activity_at = $2 WHERE id = $1", [workspaceId, oldActivityAt]);
 
@@ -1141,7 +1168,7 @@ test("source import route rejects invalid payload through Zod", async () => {
     const workspaceResponse = await fixture.app.inject({
       method: "POST",
       url: "/api/workspaces",
-      payload: { displayName: "Invalid Payload Workspace" }
+      payload: { displayName: "Invalid Payload" }
     });
     const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
     const importResponse = await fixture.app.inject({
@@ -1168,7 +1195,7 @@ test("source import route persists Feishu transcript rows and raw artifact", asy
     const workspaceResponse = await fixture.app.inject({
       method: "POST",
       url: "/api/workspaces",
-      payload: { displayName: "Feishu Import Workspace" }
+      payload: { displayName: "Feishu Import" }
     });
     const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
 
@@ -1217,7 +1244,7 @@ test("source import route rejects malformed canonical JSONL without source rows"
     const workspaceResponse = await fixture.app.inject({
       method: "POST",
       url: "/api/workspaces",
-      payload: { displayName: "Rejected Import Workspace" }
+      payload: { displayName: "Rejected Import" }
     });
     const workspaceBody = workspaceResponse.json() as { workspace: { id: string } };
 
@@ -1242,7 +1269,7 @@ test("source import route rejects malformed canonical JSONL without source rows"
 
 test("role registry routes create list and update workspace roles", async () => {
   await withSourceImportApi(async (fixture) => {
-    const workspaceId = await createWorkspaceViaApi(fixture, "Role Route Workspace");
+    const workspaceId = await createWorkspaceViaApi(fixture, "Role Route WS");
     const createResponse = await fixture.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/roles`,
@@ -1298,7 +1325,7 @@ test("role registry routes create list and update workspace roles", async () => 
 
 test("speaker binding routes commit five-decision source bindings", async () => {
   await withSourceImportApi(async (fixture) => {
-    const workspaceId = await createWorkspaceViaApi(fixture, "Binding Route Workspace");
+    const workspaceId = await createWorkspaceViaApi(fixture, "Binding Route");
     const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
     const speakersResponse = await fixture.app.inject({
       method: "GET",
@@ -1442,7 +1469,7 @@ test("speaker binding routes commit five-decision source bindings", async () => 
 
 test("source route deletes pending unbound source only", async () => {
   await withSourceImportApi(async (fixture) => {
-    const workspaceId = await createWorkspaceViaApi(fixture, "Pending Source Delete Workspace");
+    const workspaceId = await createWorkspaceViaApi(fixture, "Pending Del WS");
     const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
     const rawPointer = await fixture.pool.query<{ storageUri: string | null }>(
       `SELECT storage_uri AS "storageUri" FROM source_documents WHERE id = $1`,
@@ -1559,7 +1586,7 @@ test("profile build route rejects source discarded by retention cleanup", async 
 
 test("profile build route rejects incomplete source speaker bindings", async () => {
   await withSourceImportApi(async (fixture) => {
-    const workspaceId = await createWorkspaceViaApi(fixture, "Incomplete Build API Workspace");
+    const workspaceId = await createWorkspaceViaApi(fixture, "Incomplete WS");
     const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
     const roleResponse = await fixture.app.inject({
       method: "POST",
@@ -1900,7 +1927,7 @@ interface TraceConsoleApiScope {
 
 // Prepares a source, classified roles, and confirmed bindings through public API routes.
 async function prepareProfileBuildScopeViaApi(fixture: ApiInjectFixture): Promise<ReadyProfileBuildApiScope> {
-  const workspaceId = await createWorkspaceViaApi(fixture, "Profile Build API Workspace");
+  const workspaceId = await createWorkspaceViaApi(fixture, "Build API WS");
   const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
   const speakersResponse = await fixture.app.inject({
     method: "GET",
@@ -1921,7 +1948,7 @@ async function prepareProfileBuildScopeViaApi(fixture: ApiInjectFixture): Promis
 
 // Prepares a Persona Chat transcript and separate user-owned target role for import route tests.
 async function prepareAgentChatImportScopeViaApi(fixture: AgentChatImportApiFixture): Promise<AgentChatImportApiScope> {
-  const workspaceId = await createWorkspaceViaApi(fixture, "Agent Chat Import API Workspace");
+  const workspaceId = await createWorkspaceViaApi(fixture, "Chat Import WS");
   const userRoleId = await createRoleViaApi(fixture, workspaceId, "User Owner", "target");
   const personaTargetRoleId = await createRoleViaApi(fixture, workspaceId, "Persona Target", "target");
   const session = await fixture.chatRepository.startPersonaChatSession({

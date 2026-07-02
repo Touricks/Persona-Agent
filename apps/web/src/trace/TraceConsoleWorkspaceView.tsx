@@ -16,9 +16,11 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { TraceConsoleOverviewResponse } from "@persona-memory/contracts";
 
 import { AppShell } from "../shell/AppShell";
+import { DraggableDialog } from "../shell/DraggableDialog";
 import type { TraceConsoleOverviewState, TraceConsoleUnavailableState } from "./trace-console-client";
 
 interface TraceConsoleWorkspaceViewProps {
+  expandListsForServerRender?: boolean;
   workspaceId: string;
   state: TraceConsoleOverviewState;
 }
@@ -73,7 +75,7 @@ const traceCategoryOptions: TraceCategoryOption[] = [
 ];
 
 // Renders a workspace-scoped Trace Console view.
-export function TraceConsoleWorkspaceView({ workspaceId, state }: TraceConsoleWorkspaceViewProps): ReactNode {
+export function TraceConsoleWorkspaceView({ workspaceId, state, expandListsForServerRender = false }: TraceConsoleWorkspaceViewProps): ReactNode {
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
       <Box data-screen-label="Trace Console" sx={{ maxWidth: 1180 }}>
@@ -87,14 +89,14 @@ export function TraceConsoleWorkspaceView({ workspaceId, state }: TraceConsoleWo
           A calm record of what happened to imports, bindings, builds, and chats. This surface reads trace rows and does not edit product data.
         </Typography>
 
-        {state.status === "ready" ? <ReadyTraceConsole data={state.data} workspaceId={workspaceId} /> : renderUnavailableTraceConsole(state)}
+        {state.status === "ready" ? <ReadyTraceConsole data={state.data} expandListsForServerRender={expandListsForServerRender} workspaceId={workspaceId} /> : renderUnavailableTraceConsole(state)}
       </Box>
     </AppShell>
   );
 }
 
 // Renders the data-backed Trace Console overview.
-function ReadyTraceConsole({ data, workspaceId }: { data: TraceConsoleOverviewResponse; workspaceId: string }): ReactNode {
+function ReadyTraceConsole({ data, workspaceId, expandListsForServerRender = false }: { data: TraceConsoleOverviewResponse; expandListsForServerRender?: boolean; workspaceId: string }): ReactNode {
   const events = useMemo(() => buildTraceEvents(data, workspaceId), [data, workspaceId]);
   const [categoryFilter, setCategoryFilter] = useState<TraceCategoryFilter>("all");
   const [selectedEvent, setSelectedEvent] = useState<TraceEvent | undefined>(events[0]);
@@ -122,7 +124,7 @@ function ReadyTraceConsole({ data, workspaceId }: { data: TraceConsoleOverviewRe
 
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "196px minmax(0, 1fr) 340px" } }}>
         <TraceCategoryFilters categoryFilter={categoryFilter} events={events} onChange={setCategoryFilter} />
-        <TraceEventTimeline events={visibleEvents} onSelect={setSelectedEvent} selectedEventId={selectedEvent?.id} />
+        <TraceEventTimeline events={visibleEvents} expandListsForServerRender={expandListsForServerRender} onSelect={setSelectedEvent} selectedEventId={selectedEvent?.id} />
         <TraceEventDetailPanel event={selectedEvent} />
       </Box>
     </Stack>
@@ -227,13 +229,18 @@ function TraceFilterButton({ active, count, label, onClick }: { active: boolean;
 function TraceEventTimeline({
   events,
   onSelect,
-  selectedEventId
+  selectedEventId,
+  expandListsForServerRender = false
 }: {
   events: TraceEvent[];
+  expandListsForServerRender?: boolean;
   onSelect(event: TraceEvent): void;
   selectedEventId: string | undefined;
 }): ReactNode {
-  if (events.length === 0) {
+  const [expanded, setExpanded] = useState(expandListsForServerRender);
+  const newestEvent = events[0];
+
+  if (newestEvent === undefined) {
     return (
       <Box sx={{ ...glassPanelSx, minHeight: 260 }}>
         <Typography sx={{ color: "text.secondary", textAlign: "center" }}>No trace events recorded for this category.</Typography>
@@ -242,16 +249,42 @@ function TraceEventTimeline({
   }
 
   return (
-    <Box sx={{ maxHeight: 640, overflowY: "auto", pr: 0.5 }}>
+    <Box sx={{ pr: 0.5 }}>
       <Typography component="h2" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.05rem", fontWeight: 900, mb: 1 }}>
         Observatory event timeline
       </Typography>
       <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", mb: 1.5 }}>
         Read-only detail drawer opens from timeline rows; links stay on workspace-scoped trace routes.
       </Typography>
-      {events.map((event) => (
-        <TraceEventTimelineItem key={event.id} event={event} onSelect={onSelect} selected={event.id === selectedEventId} />
-      ))}
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between", mb: 1 }}>
+        <Chip label={`${events.length} total`} size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.06)", color: "text.secondary", fontWeight: 700 }} />
+        {events.length <= 1 ? null : (
+          <Button onClick={() => setExpanded(true)} size="small" variant="outlined">
+            Expand
+          </Button>
+        )}
+      </Stack>
+      <TraceEventTimelineItem event={newestEvent} onSelect={onSelect} selected={newestEvent.id === selectedEventId} />
+      <DraggableDialog
+        disablePortalForServerRender={expandListsForServerRender}
+        onClose={() => setExpanded(false)}
+        open={expanded}
+        title="Observatory event timeline"
+      >
+        <Box sx={{ pr: 0.5 }}>
+          {events.map((event) => (
+            <TraceEventTimelineItem
+              event={event}
+              key={event.id}
+              onSelect={(selected) => {
+                onSelect(selected);
+                setExpanded(false);
+              }}
+              selected={event.id === selectedEventId}
+            />
+          ))}
+        </Box>
+      </DraggableDialog>
     </Box>
   );
 }

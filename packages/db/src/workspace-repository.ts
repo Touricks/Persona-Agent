@@ -174,6 +174,38 @@ export class WorkspaceRepository {
     return row === undefined ? undefined : mapWorkspaceRow(row);
   }
 
+  // Reads the newest active persona head summary for the workspace detail read model.
+  async getWorkspaceActiveProfileSummary(workspaceId: string): Promise<WorkspaceActiveProfileSummary | undefined> {
+    const result = await this.pool.query<WorkspaceActiveProfileSummary>(
+      `SELECT
+         pvc.commit_number AS "commitNumber",
+         wr.display_name AS "targetRoleDisplayName",
+         (count(*) OVER ())::int AS "activeHeadCount"
+       FROM persona_heads ph
+       JOIN persona_version_commits pvc
+         ON pvc.id = ph.active_commit_id
+        AND pvc.workspace_id = ph.workspace_id
+        AND pvc.target_role_id = ph.target_role_id
+       JOIN workspace_roles wr
+         ON wr.id = ph.target_role_id
+        AND wr.workspace_id = ph.workspace_id
+      WHERE ph.workspace_id = $1
+        AND ph.active_commit_id IS NOT NULL
+      ORDER BY ph.updated_at DESC, pvc.created_at DESC, pvc.commit_number DESC, pvc.id ASC
+      LIMIT 1`,
+      [workspaceId]
+    );
+    const row = result.rows[0];
+
+    return row === undefined
+      ? undefined
+      : {
+          commitNumber: row.commitNumber,
+          targetRoleDisplayName: row.targetRoleDisplayName,
+          activeHeadCount: row.activeHeadCount
+        };
+  }
+
   // Reads the workspace home summary from durable workspace-scoped product tables.
   async getWorkspaceHomeSummary(workspaceId: string): Promise<WorkspaceHomeSummary> {
     const result = await this.pool.query<WorkspaceHomeSummaryRow>(

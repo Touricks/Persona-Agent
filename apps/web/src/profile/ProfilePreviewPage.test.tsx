@@ -29,7 +29,7 @@ test("profile preview content renders no-document empty state with build CTA", (
 
   expect(html).toContain("Target role");
   expect(html).toContain("Alice Target");
-  expect(html).toContain("No active PersonaDocument");
+  expect(html).toContain("No active Persona profile");
   expect(html).toContain("Open Profile Build");
   expect(html).toContain("/workspaces/workspace_profile_test/profile/build");
 });
@@ -109,6 +109,7 @@ test("profile preview content renders API error state", () => {
 function renderProfilePreviewContent(preview: ProfilePreviewResponse): string {
   return renderToStaticMarkup(
     <ProfilePreviewContent
+      expandListsForServerRender
       onCommitSelect={vi.fn()}
       onRestoreCommit={vi.fn(async () => true)}
       onTargetRoleChange={vi.fn()}

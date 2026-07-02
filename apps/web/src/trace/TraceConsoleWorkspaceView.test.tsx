@@ -6,7 +6,7 @@ import { TraceConsoleWorkspaceView } from "./TraceConsoleWorkspaceView";
 
 test("Trace Console overview renders data-backed Observatory categories and detail links", () => {
   const html = renderToStaticMarkup(
-    <TraceConsoleWorkspaceView workspaceId="workspace_trace_test" state={{ status: "ready", data: traceOverview() }} />
+    <TraceConsoleWorkspaceView expandListsForServerRender workspaceId="workspace_trace_test" state={{ status: "ready", data: traceOverview() }} />
   );
 
   expect(html).toContain("Observatory event timeline");

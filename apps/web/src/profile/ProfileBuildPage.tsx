@@ -27,6 +27,7 @@ import {
   type WorkspaceRole
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
+import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { shouldPollProfileBuildRun } from "./profile-build-explainability";
 import {
   buildDefaultProfileBuildRequest,
@@ -48,6 +49,7 @@ interface ProfileBuildPageProps {
 }
 
 interface ProfileBuildContentProps {
+  expandListsForServerRender?: boolean;
   isStarting: boolean;
   onStartBuild(): void;
   runDetailState: ProfileBuildRunDetailState;
@@ -212,7 +214,8 @@ export function ProfileBuildContent({
   runDetailState,
   isStarting,
   onStartBuild,
-  workspaceId
+  workspaceId,
+  expandListsForServerRender = false
 }: ProfileBuildContentProps): ReactNode {
   if (state.status === "loading") {
     return (
@@ -240,6 +243,7 @@ export function ProfileBuildContent({
 
   return (
     <ProfileBuildReadyContent
+      expandListsForServerRender={expandListsForServerRender}
       isStarting={isStarting}
       onStartBuild={onStartBuild}
       runDetailState={runDetailState}
@@ -255,8 +259,10 @@ function ProfileBuildReadyContent({
   runDetailState,
   isStarting,
   onStartBuild,
-  workspaceId
+  workspaceId,
+  expandListsForServerRender = false
 }: {
+  expandListsForServerRender?: boolean;
   isStarting: boolean;
   onStartBuild(): void;
   runDetailState: ProfileBuildRunDetailState;
@@ -284,7 +290,7 @@ function ProfileBuildReadyContent({
       <Grid container spacing={2.25}>
         <Grid size={{ xs: 12, lg: 8 }}>
           <Stack spacing={2.25}>
-            <ProfileBuildSteps steps={runDetail?.stepViews} />
+            <ProfileBuildSteps expandListsForServerRender={expandListsForServerRender} steps={runDetail?.stepViews} />
             <ProfileBuildDomainProgressCards domainProgress={runDetail?.domainProgress} />
           </Stack>
         </Grid>
@@ -300,6 +306,7 @@ function ProfileBuildReadyContent({
             />
             <ProfileBuildScopeCard
               contextRoles={contextRoles}
+              expandListsForServerRender={expandListsForServerRender}
               processedSources={processedSources}
               targetRoles={targetRoles}
             />
@@ -333,7 +340,7 @@ function TargetScopeStrip({
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography sx={panelEyebrowSx}>Target scope</Typography>
           <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", lineHeight: 1.6, mt: 0.5 }}>
-            Target owns PersonaDocument and Persona Agent. Context can become RelationshipMemory counterpart. Other / excluded speakers never enter Profile Build.
+            People included in this build.
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1, justifyContent: { xs: "flex-start", md: "flex-end" } }}>
@@ -465,12 +472,16 @@ function ReadinessFact({
 function ProfileBuildScopeCard({
   processedSources,
   targetRoles,
-  contextRoles
+  contextRoles,
+  expandListsForServerRender = false
 }: {
   contextRoles: WorkspaceRole[];
+  expandListsForServerRender?: boolean;
   processedSources: SourceBindingSummary[];
   targetRoles: WorkspaceRole[];
 }): ReactNode {
+  const newestProcessedSource = selectNewestProcessedSource(processedSources);
+
   return (
     <Box sx={{ ...glassPanelSx, height: "100%", p: { xs: 2, md: 2.25 } }}>
       <Stack spacing={2}>
@@ -478,14 +489,28 @@ function ProfileBuildScopeCard({
           Build scope
         </Typography>
 
-        <ScopeSection
-          emptyLabel="Process a source in Role Registry before starting Profile Build."
-          items={processedSources}
-          renderItem={(source) => (
-            <SourceScopeItem key={source.sourceDocumentId} source={source} />
+        <Stack spacing={1}>
+          <Typography sx={{ color: "#c7cede", fontSize: "0.78rem", fontWeight: 900 }}>Processed sources</Typography>
+          {newestProcessedSource === undefined ? (
+            <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)" }}>
+              Process a source in Role Registry before starting Profile Build.
+            </Box>
+          ) : (
+            <ExpandableListSection
+              count={processedSources.length}
+              dialogTitle="Processed sources"
+              disablePortalForServerRender={expandListsForServerRender}
+              initialExpanded={expandListsForServerRender}
+              latest={<SourceScopeItem source={newestProcessedSource} />}
+            >
+              <Stack spacing={1}>
+                {processedSources.map((source) => (
+                  <SourceScopeItem key={source.sourceDocumentId} source={source} />
+                ))}
+              </Stack>
+            </ExpandableListSection>
           )}
-          title="Processed sources"
-        />
+        </Stack>
 
         <ScopeSection
           emptyLabel="Create or bind one target person before starting Profile Build."
@@ -507,6 +532,11 @@ function ProfileBuildScopeCard({
       </Stack>
     </Box>
   );
+}
+
+// Returns the most recently imported processed source for the collapsed scope view.
+function selectNewestProcessedSource(sources: SourceBindingSummary[]): SourceBindingSummary | undefined {
+  return [...sources].sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
 }
 
 // Renders a titled scope list with a compact empty state.
@@ -619,7 +649,7 @@ function ProfileBuildActionCard({
           <Box sx={noticePanelSx}>
             {unavailableProcessedSourceCount} processed source
             {unavailableProcessedSourceCount === 1 ? " has" : "s have"} already been discarded after Profile Build retention.
-            Open Profile Preview to inspect saved PersonaDocuments, or re-upload the source before starting another build.
+            Open Profile Preview to inspect saved Persona profiles, or re-upload the source before starting another build.
           </Box>
         )}
         {renderRunDetailState(runDetailState)}
@@ -778,11 +808,11 @@ function BuildRunOutcomeBanner({ detail }: { detail: TraceConsoleProfileBuildExp
     },
     completed: {
       title: "Build completed",
-      body: "A PersonaDocument version was saved when the workflow produced accepted changes."
+      body: "A Persona profile version was saved when the workflow produced accepted changes."
     },
     completed_no_delta: {
       title: "No profile delta",
-      body: "No PersonaDocument version was saved for this run."
+      body: "No profile version was saved for this run."
     },
     failed: {
       title: "Build failed",
@@ -790,7 +820,7 @@ function BuildRunOutcomeBanner({ detail }: { detail: TraceConsoleProfileBuildExp
     },
     cancelled: {
       title: "Build cancelled",
-      body: "The workflow did not complete and no new PersonaDocument version should be assumed."
+      body: "The workflow did not complete and no new profile version should be assumed."
     }
   };
   const copy = copyByStatus[detail.run.status];
@@ -914,7 +944,7 @@ function MergeVersionRetentionSummary({
       )}
 
       {savedVersions.length === 0 ? (
-        <Box sx={noticePanelSx}>No PersonaDocument version was saved for this run.</Box>
+        <Box sx={noticePanelSx}>No profile version was saved for this run.</Box>
       ) : (
         <Stack spacing={1}>
           {savedVersions.map((commit) => {
@@ -996,8 +1026,15 @@ function BuildRunSummaryList({
 }
 
 // Renders the seven logical build steps with user-facing labels and explanations.
-function ProfileBuildSteps({ steps }: { steps: TraceConsoleProfileBuildStepView[] | undefined }): ReactNode {
+function ProfileBuildSteps({
+  steps,
+  expandListsForServerRender = false
+}: {
+  expandListsForServerRender?: boolean;
+  steps: TraceConsoleProfileBuildStepView[] | undefined;
+}): ReactNode {
   const rows: TimelineStepRow[] = steps ?? buildUnavailableStepRows();
+  const currentStep = selectCurrentStepRow(rows);
 
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 211, 238, 0.30)" }}>
@@ -1005,47 +1042,76 @@ function ProfileBuildSteps({ steps }: { steps: TraceConsoleProfileBuildStepView[
         <Typography component="h2" sx={panelEyebrowSx}>
           Mission Control Timeline
         </Typography>
-        <Stack spacing={0}>
-          {rows.map((step) => (
-            <Box key={step.stepName} sx={{ borderLeft: "2px solid rgba(255, 255, 255, 0.10)", pb: 2, pl: 2.3, position: "relative" }}>
-              <Box
-                aria-hidden="true"
-                sx={{
-                  background: stepDotColor(step.status),
-                  borderRadius: "50%",
-                  boxShadow: step.status === "running" ? "0 0 18px rgba(34, 211, 238, 0.58)" : "none",
-                  height: 12,
-                  left: -7,
-                  position: "absolute",
-                  top: 3,
-                  width: 12
-                }}
-              />
-              <Stack spacing={0.8}>
-                <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-                  <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{step.label}</Typography>
-                  <StepStatusChip status={step.status} />
-                </Box>
-                <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }} variant="body2">
-                  {step.description}
-                </Typography>
-                {step.status === "not_available" ? (
-                  <Typography sx={{ color: "#8a93a8" }} variant="body2">
-                    Not available yet. Start a build or wait for persisted trace detail.
-                  </Typography>
-                ) : null}
-                {step.status === "not_started" || (step.status === "queued" && step.startedAt === undefined) ? (
-                  <Typography sx={{ color: "text.secondary" }} variant="body2">
-                    This step has not started yet.
-                  </Typography>
-                ) : null}
-                {step.startedAt === undefined ? null : <BuildRunField label="startedAt" value={step.startedAt} />}
-                {step.finishedAt === undefined ? null : <BuildRunField label="finishedAt" value={step.finishedAt} />}
-                {step.errorSummary === undefined ? null : <BuildRunField label="Redacted error" value={JSON.stringify(step.errorSummary)} />}
-              </Stack>
-            </Box>
-          ))}
-        </Stack>
+        <ExpandableListSection
+          count={rows.length}
+          dialogTitle="Mission Control Timeline"
+          disablePortalForServerRender={expandListsForServerRender}
+          expandLabel="Expand all steps"
+          initialExpanded={expandListsForServerRender}
+          latest={currentStep === undefined ? null : <ProfileBuildStepRow step={currentStep} />}
+        >
+          <Stack spacing={0}>
+            {rows.map((step) => (
+              <ProfileBuildStepRow key={step.stepName} step={step} />
+            ))}
+          </Stack>
+        </ExpandableListSection>
+      </Stack>
+    </Box>
+  );
+}
+
+// Picks the step to show while the timeline is collapsed: running first, then last finished, then first row.
+function selectCurrentStepRow(rows: TimelineStepRow[]): TimelineStepRow | undefined {
+  const runningStep = rows.find((row) => row.status === "running");
+  if (runningStep !== undefined) {
+    return runningStep;
+  }
+
+  const finishedStatuses = new Set(["succeeded", "failed", "rejected", "skipped"]);
+  const lastFinishedStep = [...rows].reverse().find((row) => finishedStatuses.has(row.status));
+
+  return lastFinishedStep ?? rows[0];
+}
+
+// Renders one Mission Control timeline step row.
+function ProfileBuildStepRow({ step }: { step: TimelineStepRow }): ReactNode {
+  return (
+    <Box sx={{ borderLeft: "2px solid rgba(255, 255, 255, 0.10)", pb: 2, pl: 2.3, position: "relative" }}>
+      <Box
+        aria-hidden="true"
+        sx={{
+          background: stepDotColor(step.status),
+          borderRadius: "50%",
+          boxShadow: step.status === "running" ? "0 0 18px rgba(34, 211, 238, 0.58)" : "none",
+          height: 12,
+          left: -7,
+          position: "absolute",
+          top: 3,
+          width: 12
+        }}
+      />
+      <Stack spacing={0.8}>
+        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+          <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{step.label}</Typography>
+          <StepStatusChip status={step.status} />
+        </Box>
+        <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }} variant="body2">
+          {step.description}
+        </Typography>
+        {step.status === "not_available" ? (
+          <Typography sx={{ color: "#8a93a8" }} variant="body2">
+            Not available yet. Start a build or wait for persisted trace detail.
+          </Typography>
+        ) : null}
+        {step.status === "not_started" || (step.status === "queued" && step.startedAt === undefined) ? (
+          <Typography sx={{ color: "text.secondary" }} variant="body2">
+            This step has not started yet.
+          </Typography>
+        ) : null}
+        {step.startedAt === undefined ? null : <BuildRunField label="startedAt" value={step.startedAt} />}
+        {step.finishedAt === undefined ? null : <BuildRunField label="finishedAt" value={step.finishedAt} />}
+        {step.errorSummary === undefined ? null : <BuildRunField label="Redacted error" value={JSON.stringify(step.errorSummary)} />}
       </Stack>
     </Box>
   );

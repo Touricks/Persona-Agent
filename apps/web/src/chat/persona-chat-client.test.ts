@@ -7,6 +7,7 @@ import {
   buildPersonaChatSessionDetailPath,
   buildPersonaChatSessionPath,
   buildWorkspaceRolesPath,
+  decideChatResponsePollAction,
   getPersonaChatResponseStatus,
   getPersonaChatSessionDetail,
   importPersonaChatTranscript,
@@ -14,6 +15,7 @@ import {
   listPersonaChatSessions,
   listWorkspaceRolesForChat,
   sendPersonaChatMessage,
+  shouldPollPersonaChatResponse,
   startPersonaChatSession
 } from "./persona-chat-client";
 
@@ -49,6 +51,34 @@ test("starts persona chat session through same-origin API", async () => {
     activeCommitId: "commit_active_1",
     session: { id: "chat_session_1" }
   });
+});
+
+test("polls only pending persona chat response statuses", () => {
+  expect(shouldPollPersonaChatResponse("pending")).toBe(true);
+  expect(shouldPollPersonaChatResponse("completed")).toBe(false);
+  expect(shouldPollPersonaChatResponse("failed")).toBe(false);
+});
+
+test("decides chat response poll actions from status results", () => {
+  expect(
+    decideChatResponsePollAction({ sessionId: "chat_session_1", userMessageId: "chat_message_user", status: "pending" })
+  ).toEqual({ action: "reschedule" });
+
+  const failedStatus = {
+    sessionId: "chat_session_1",
+    userMessageId: "chat_message_user",
+    status: "failed" as const,
+    failureCode: "WORKER_RETRYABLE_PROVIDER"
+  };
+  expect(decideChatResponsePollAction(failedStatus)).toEqual({ action: "apply_failed", responseStatus: failedStatus });
+
+  expect(
+    decideChatResponsePollAction({ sessionId: "chat_session_1", userMessageId: "chat_message_user", status: "completed" })
+  ).toEqual({ action: "reload_conversation" });
+
+  expect(
+    decideChatResponsePollAction({ status: "error", errorCode: "CHAT_STATUS_UNAVAILABLE", message: "Status route failed." })
+  ).toEqual({ action: "stop" });
 });
 
 test("maps persona chat API errors", async () => {

@@ -69,8 +69,16 @@ export const workspaceRecordSchema = strictContractObject({
   lastActivityAt: isoDateTimeStringSchema.optional()
 });
 
+export const workspaceDisplayNameMaxLength = 15;
+
+const workspaceDisplayNameRequestSchema = z
+  .string()
+  .refine((value) => value.trim().length >= 1 && value.trim().length <= workspaceDisplayNameMaxLength, {
+    message: `Workspace display name must be 1-${workspaceDisplayNameMaxLength} characters.`
+  });
+
 export const createWorkspaceRequestSchema = strictContractObject({
-  displayName: z.string()
+  displayName: workspaceDisplayNameRequestSchema
 });
 
 export const createWorkspaceResponseSchema = strictContractObject({
@@ -78,7 +86,8 @@ export const createWorkspaceResponseSchema = strictContractObject({
 });
 
 export const workspaceResponseSchema = strictContractObject({
-  workspace: workspaceSchema
+  workspace: workspaceSchema,
+  activeProfile: workspaceActiveProfileSummarySchema.optional()
 });
 
 export const workspaceHomeModuleKeySchema = z.enum(["import", "roles", "profileBuild", "profilePreview", "chat", "trace"]);
@@ -132,7 +141,7 @@ export const workspaceHomeSummaryResponseSchema = strictContractObject({
 });
 
 export const updateWorkspaceRequestSchema = strictContractObject({
-  displayName: z.string().optional()
+  displayName: workspaceDisplayNameRequestSchema.optional()
 });
 
 export const listWorkspacesResponseSchema = strictContractObject({

@@ -23,6 +23,7 @@ import { useEffect, useState } from "react";
 import type { WorkspaceHomeActivity, WorkspaceHomeModule, WorkspaceHomeNextAction } from "@persona-memory/contracts";
 
 import { AppShell } from "../shell/AppShell";
+import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { getWorkspaceShellReadModel } from "../shell/read-model";
 import { loadWorkspaceHomeSummary, type WorkspaceHomeState } from "./workspace-client";
 
@@ -339,18 +340,39 @@ function WorkspaceHomeActivityPanel({ activity, nextAction, routes, workspaceId 
         {activity.length === 0 ? (
           <Typography sx={{ color: "text.secondary", py: 0.5 }}>No activity recorded yet.</Typography>
         ) : (
-          <Stack spacing={0}>
-            {activity.map((item) => (
-              <Box key={`${item.key}-${item.occurredAt}`} sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.9 }}>
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
-                  <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>{formatDisplayDate(item.occurredAt)}</Typography>
-                  <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{item.label}</Typography>
-                  {item.detail === undefined ? null : <Typography sx={{ color: "text.secondary" }}>{item.detail}</Typography>}
-                </Stack>
-              </Box>
-            ))}
-          </Stack>
+          <ExpandableListSection
+            count={activity.length}
+            dialogTitle="Recent activity"
+            latest={(() => {
+              const newestActivity = selectNewestActivity(activity);
+              return newestActivity === undefined ? null : <WorkspaceActivityRow item={newestActivity} />;
+            })()}
+          >
+            <Stack spacing={0}>
+              {activity.map((item) => (
+                <WorkspaceActivityRow item={item} key={`${item.key}-${item.occurredAt}`} />
+              ))}
+            </Stack>
+          </ExpandableListSection>
         )}
+      </Stack>
+    </Box>
+  );
+}
+
+// Returns the most recent activity entry for the collapsed view.
+function selectNewestActivity(activity: readonly WorkspaceHomeActivity[]): WorkspaceHomeActivity | undefined {
+  return [...activity].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))[0];
+}
+
+// Renders one recent-activity row shared by the collapsed view and the expanded dialog.
+function WorkspaceActivityRow({ item }: { item: WorkspaceHomeActivity }): ReactNode {
+  return (
+    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.9 }}>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
+        <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>{formatDisplayDate(item.occurredAt)}</Typography>
+        <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{item.label}</Typography>
+        {item.detail === undefined ? null : <Typography sx={{ color: "text.secondary" }}>{item.detail}</Typography>}
       </Stack>
     </Box>
   );

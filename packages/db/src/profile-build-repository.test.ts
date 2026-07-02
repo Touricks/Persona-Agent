@@ -1074,6 +1074,80 @@ function findSpeakerId(sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: s
   return speaker.id;
 }
 
+// Verifies job exhaustion marks a running run and its unfinished steps failed exactly once.
+async function expectMarkRunFailedTransitionsRunningRunAndSteps(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+
+  const failedRun = await profileBuildRepository.markProfileBuildRunFailed({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    failureCode: "WORKER_RETRYABLE_PROVIDER"
+  });
+
+  expect(failedRun?.status).toBe("failed");
+  expect(failedRun?.resultSummary).toMatchObject({ failureCode: "WORKER_RETRYABLE_PROVIDER" });
+
+  const steps = await pool.query<{ status: string }>(
+    "SELECT status FROM profile_build_steps WHERE profile_build_run_id = $1",
+    [started.run.id]
+  );
+  expect(steps.rows.length).toBeGreaterThan(0);
+  expect(steps.rows.every((row) => row.status !== "queued" && row.status !== "running")).toBe(true);
+  expect(steps.rows.some((row) => row.status === "failed")).toBe(true);
+
+  const secondAttempt = await profileBuildRepository.markProfileBuildRunFailed({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    failureCode: "WORKER_FINAL_VALIDATION"
+  });
+  const persisted = await pool.query<{ status: string; result_summary: { failureCode?: string } }>(
+    "SELECT status, result_summary FROM profile_build_runs WHERE id = $1",
+    [started.run.id]
+  );
+
+  expect(secondAttempt).toBeUndefined();
+  expect(persisted.rows[0]?.status).toBe("failed");
+  expect(persisted.rows[0]?.result_summary.failureCode).toBe("WORKER_RETRYABLE_PROVIDER");
+}
+
+// Verifies mark-failed is a no-op guard for runs that already reached a terminal success status.
+async function expectMarkRunFailedSkipsFinishedRuns(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await pool.query("UPDATE profile_build_runs SET status = 'completed' WHERE id = $1", [started.run.id]);
+
+  const result = await profileBuildRepository.markProfileBuildRunFailed({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    failureCode: "WORKER_RETRYABLE_PROVIDER"
+  });
+  const persisted = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+
+  expect(result).toBeUndefined();
+  expect(persisted.rows[0]?.status).toBe("completed");
+}
+
 test("starts queued build runs with initial steps and outbox intent", expectStartBuildCreatesRunStepsAndOutbox);
 test("rejects build start when speaker bindings are incomplete", expectStartBuildRejectsIncompleteBindings);
 test("marks profile build started idempotently", expectMarkStartedIsIdempotent);
@@ -1094,3 +1168,5 @@ test("rejects context-role PersonaDocument save without partial rows", expectSav
 test("restores existing PersonaHead without creating versions", expectRestorePersonaHeadMovesHeadWithoutNewCommit);
 test("cleans up discard retention without deleting PersonaDocuments", expectRetentionCleanupDiscardsSourceWithoutDeletingDocuments);
 test("rejects build start for source discarded by retention cleanup", expectStartBuildRejectsDiscardedSource);
+test("marks running build run failed once with redacted failure summary", expectMarkRunFailedTransitionsRunningRunAndSteps);
+test("mark run failed never touches runs that already finished", expectMarkRunFailedSkipsFinishedRuns);

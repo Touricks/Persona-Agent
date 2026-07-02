@@ -18,7 +18,7 @@ import { publishPendingOutbox } from "./outbox-publisher";
 import { QueueOutboxRepository } from "./outbox-repository";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { WorkerRunRepository } from "./worker-run-repository";
-import { createQueueWorker } from "./worker-runtime";
+import { createQueueWorker, exhaustionFailureCode } from "./worker-runtime";
 
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
 
@@ -57,6 +57,20 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       workerRunRepository,
       handler: async (task) => {
         await handleProfileBuildTask({ repository: profileBuildRepository, provider: profileExtractionProvider, task });
+      },
+      onJobExhausted: async ({ task, error }) => {
+        if (task.jobName !== "start_profile_build") {
+          return;
+        }
+        const failureCode = exhaustionFailureCode(error);
+        const failedRun = await profileBuildRepository.markProfileBuildRunFailed({
+          workspaceId: task.payload.workspaceId,
+          profileBuildRunId: task.payload.profileBuildRunId,
+          failureCode
+        });
+        if (failedRun !== undefined) {
+          console.log(JSON.stringify({ event: "profile_build_marked_failed", profileBuildRunId: failedRun.id, failureCode }));
+        }
       }
     }),
     createQueueWorker({
@@ -73,6 +87,14 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       workerRunRepository,
       handler: async (task) => {
         await handleChatResponseTask({ orchestrator: personaChatOrchestrator, task });
+      },
+      onJobExhausted: async ({ task, jobId, error }) => {
+        if (task.jobName !== "generate_persona_chat_reply") {
+          return;
+        }
+        const failureCode = exhaustionFailureCode(error);
+        await outboxRepository.markFailedFinalByJobId(task.payload.workspaceId, jobId, failureCode);
+        console.log(JSON.stringify({ event: "chat_reply_marked_failed", jobId, failureCode }));
       }
     })
   ];

@@ -6,6 +6,7 @@ import {
   deleteWorkspaceResponseSchema,
   type BulkDeleteWorkspacesResponse,
   listWorkspacesResponseSchema,
+  workspaceDisplayNameMaxLength,
   workspaceResponseSchema,
   workspaceHomeSummaryResponseSchema,
   type CreateWorkspaceRequest,
@@ -48,11 +49,15 @@ export class WorkspaceService {
     return listWorkspacesResponseSchema.parse({ workspaces });
   }
 
-  // Reads one workspace by id.
+  // Reads one workspace by id, including the newest active profile summary for shell surfaces.
   async getWorkspace(workspaceId: string): Promise<WorkspaceResponse> {
     const workspace = await this.requireWorkspace(workspaceId);
+    const activeProfile = await this.workspaceRepository.getWorkspaceActiveProfileSummary(workspaceId);
 
-    return workspaceResponseSchema.parse({ workspace });
+    return workspaceResponseSchema.parse({
+      workspace,
+      ...(activeProfile === undefined ? {} : { activeProfile })
+    });
   }
 
   // Reads the workspace home summary from repository-owned product tables.
@@ -123,8 +128,12 @@ export class WorkspaceService {
 // Trims and validates the user-owned workspace display name.
 function normalizeWorkspaceDisplayName(displayName: string): string {
   const normalized = displayName.trim();
-  if (normalized.length === 0) {
-    throw new ApiError(400, "WORKSPACE_DISPLAY_NAME_INVALID", "Workspace display name is required.");
+  if (normalized.length === 0 || normalized.length > workspaceDisplayNameMaxLength) {
+    throw new ApiError(
+      400,
+      "WORKSPACE_DISPLAY_NAME_INVALID",
+      `Workspace display name must be 1-${workspaceDisplayNameMaxLength} characters.`
+    );
   }
 
   return normalized;

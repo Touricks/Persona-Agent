@@ -23,3 +23,24 @@ test("workspace shell read model uses a neutral loading label before the workspa
 
   expect(readModel.workspaceName).toBe("Loading workspace");
 });
+
+test("workspace shell read model labels the newest active profile commit", () => {
+  const withHead = getWorkspaceShellReadModel({
+    workspaceId: "workspace_shell_test",
+    activeProfile: { commitNumber: 4, targetRoleDisplayName: "Alice", activeHeadCount: 1 }
+  });
+  const withoutHead = getWorkspaceShellReadModel({ workspaceId: "workspace_shell_test" });
+
+  expect(withHead.activeProfileLabel).toBe("Profile commit #4");
+  expect(withoutHead.activeProfileLabel).toBe("No profile version yet");
+});
+
+test("workspace shell renders the active profile line under the workspace name", () => {
+  const html = renderToStaticMarkup(
+    <AppShell activeRoute="chat" workspaceDisplayName="Local Test" workspaceId="workspace_shell_test">
+      <main>Chat content</main>
+    </AppShell>
+  );
+
+  expect(html).toContain("No profile version yet");
+});

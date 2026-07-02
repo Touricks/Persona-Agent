@@ -103,6 +103,19 @@ export class QueueOutboxRepository {
     );
   }
 
+  // Marks a sent outbox row failed_final after BullMQ retries are exhausted; idempotent by job id.
+  async markFailedFinalByJobId(workspaceId: string, jobId: string, redactedError: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE queue_outbox
+          SET status = 'failed_final',
+              last_error_redacted = $3,
+              next_attempt_at = NULL,
+              updated_at = now()
+        WHERE workspace_id = $1 AND job_id = $2 AND status <> 'failed_final'`,
+      [workspaceId, jobId, redactedError]
+    );
+  }
+
   // Finds one outbox row by id.
   async getById(id: string): Promise<QueueOutboxRow | undefined> {
     const result = await this.pool.query<QueueOutboxRowRecord>("SELECT * FROM queue_outbox WHERE id = $1", [id]);

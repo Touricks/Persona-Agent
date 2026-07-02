@@ -56,6 +56,12 @@ export interface StartProfileBuildInput extends StartProfileBuildRequest {
   profileBuildRunId?: string;
 }
 
+export interface MarkProfileBuildRunFailedInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  failureCode: string;
+}
+
 export interface MarkProfileBuildStartedInput {
   workspaceId: string;
   profileBuildRunId: string;
@@ -847,6 +853,59 @@ export class ProfileBuildRepository {
         discardedSourceDocumentIds,
         redactedCanonicalMessageCount
       });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Marks an unfinished run and its pending steps failed after worker retries are exhausted; no-op once terminal.
+  async markProfileBuildRunFailed(input: MarkProfileBuildRunFailedInput): Promise<ProfileBuildRun | undefined> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query<ProfileBuildRunRow>(
+        `UPDATE profile_build_runs
+            SET status = 'failed',
+                result_summary = coalesce(result_summary, '{}'::jsonb) || $1::jsonb,
+                updated_at = now()
+          WHERE workspace_id = $2 AND id = $3 AND status IN ('queued', 'running')
+          RETURNING
+            id,
+            workspace_id AS "workspaceId",
+            source_document_ids AS "sourceDocumentIds",
+            target_role_ids AS "targetRoleIds",
+            context_role_ids AS "contextRoleIds",
+            other_role_ids AS "otherRoleIds",
+            status,
+            policy_version AS "policyVersion",
+            prompt_version AS "promptVersion",
+            model_ref AS "modelRef",
+            result_summary AS "resultSummary",
+            warnings,
+            created_at AS "createdAt",
+            updated_at AS "updatedAt"`,
+        [JSON.stringify({ failureCode: input.failureCode }), input.workspaceId, input.profileBuildRunId]
+      );
+      const row = result.rows[0];
+      if (row === undefined) {
+        await client.query("ROLLBACK");
+        return undefined;
+      }
+
+      await client.query(
+        `UPDATE profile_build_steps
+            SET status = 'failed',
+                error_summary = coalesce(error_summary, '{}'::jsonb) || $2::jsonb,
+                finished_at = now()
+          WHERE profile_build_run_id = $1 AND status IN ('queued', 'running')`,
+        [input.profileBuildRunId, JSON.stringify({ failureCode: input.failureCode })]
+      );
+      await client.query("COMMIT");
+
+      return mapProfileBuildRunRow(row);
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;

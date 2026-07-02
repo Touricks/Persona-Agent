@@ -28,7 +28,7 @@ import {
 import Link from "next/link";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
-import type { WorkspaceSummary } from "@persona-memory/contracts";
+import { workspaceDisplayNameMaxLength, type WorkspaceSummary } from "@persona-memory/contracts";
 
 import { AppShell, BrandMark } from "../shell/AppShell";
 import {
@@ -654,14 +654,20 @@ function WorkspaceCatalogCard({
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
               <TextField
                 fullWidth
+                helperText={`${renameDisplayName.trim().length}/${workspaceDisplayNameMaxLength}`}
                 label="Display name"
                 onChange={(event) => {
                   onRenameDisplayNameChange(event.target.value);
                 }}
                 size="small"
+                slotProps={{ htmlInput: { maxLength: workspaceDisplayNameMaxLength } }}
                 value={renameDisplayName}
               />
-              <Button disabled={isMutating} type="submit" variant="contained">
+              <Button
+                disabled={isMutating || renameDisplayName.trim().length === 0 || renameDisplayName.trim().length > workspaceDisplayNameMaxLength}
+                type="submit"
+                variant="contained"
+              >
                 Save
               </Button>
               <Button disabled={isMutating} onClick={onCancelRename} variant="outlined">
@@ -804,11 +810,13 @@ function CreateWorkspaceDialog({ displayName, isMutating, onCancel, onChange, on
             <TextField
               autoFocus
               fullWidth
+              helperText={`${displayName.trim().length}/${workspaceDisplayNameMaxLength}`}
               label="Workspace name"
               onChange={(event) => {
                 onChange(event.target.value);
               }}
               size="small"
+              slotProps={{ htmlInput: { maxLength: workspaceDisplayNameMaxLength } }}
               value={displayName}
             />
           </Stack>
@@ -817,7 +825,11 @@ function CreateWorkspaceDialog({ displayName, isMutating, onCancel, onChange, on
           <Button disabled={isMutating} onClick={onCancel} variant="outlined">
             Cancel
           </Button>
-          <Button disabled={isMutating || displayName.trim().length === 0} type="submit" variant="contained">
+          <Button
+            disabled={isMutating || displayName.trim().length === 0 || displayName.trim().length > workspaceDisplayNameMaxLength}
+            type="submit"
+            variant="contained"
+          >
             Create Workspace
           </Button>
         </DialogActions>

@@ -26,7 +26,7 @@ export const profileBuildStepMetadataMap = {
   },
   extract_profile_patch: {
     label: "Extract five-domain profile candidates",
-    description: "Collect candidate profile observations across the five PersonaDocument domains without writing product memory."
+    description: "Collect candidate profile observations across the five Persona profile domains without writing product memory."
   },
   verify_candidate_signals: {
     label: "Verify candidate signals",
@@ -38,7 +38,7 @@ export const profileBuildStepMetadataMap = {
   },
   save_persona_version: {
     label: "Save Persona version",
-    description: "Persist a changed PersonaDocument version, profile blocks, active head, and head movement audit."
+    description: "Persist a changed Persona profile version, profile blocks, active head, and head movement audit."
   },
   retention_cleanup: {
     label: "Apply source retention",

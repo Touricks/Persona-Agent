@@ -29,7 +29,7 @@ export function ProfileRouteIndexPage({ workspaceId }: ProfileRouteIndexPageProp
             Profile
           </Typography>
           <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Profile is split into workflow explainability and saved PersonaDocument preview surfaces.
+            Profile is split into workflow explainability and saved Persona profile preview surfaces.
           </Typography>
         </Stack>
 

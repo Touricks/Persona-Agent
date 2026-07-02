@@ -153,7 +153,7 @@ function profileBuildTraceDetail(): TraceConsoleProfileBuildExplainabilityRespon
       {
         stepName: "extract_profile_patch",
         label: "Extract five-domain profile candidates",
-        description: "Collect candidate profile observations across the five PersonaDocument domains without writing product memory.",
+        description: "Collect candidate profile observations across the five Persona profile domains without writing product memory.",
         status: "succeeded",
         hasPersistedRow: true,
         outputSummary: { candidateCount: 1 },

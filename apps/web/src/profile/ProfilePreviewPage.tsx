@@ -36,6 +36,7 @@ import type {
   TopicMemory
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
+import { ExpandableListSection } from "../shell/ExpandableListSection";
 import {
   loadProfilePreview,
   restoreProfilePreviewHead,
@@ -52,6 +53,7 @@ interface ProfilePreviewPageProps {
 }
 
 interface ProfilePreviewContentProps {
+  expandListsForServerRender?: boolean;
   onCommitSelect(commitId: string): void;
   onRestoreCommit(targetRoleId: string, version: ProfilePreviewVersionTimelineItem): Promise<boolean>;
   onTargetRoleChange(targetRoleId: string): void;
@@ -140,7 +142,7 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
             Profile Preview
           </Typography>
           <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 760 }}>
-            Browse active and historical five-domain PersonaDocument read models for target people.
+            Browse active and historical five-domain Persona profiles for target people.
           </Typography>
         </Stack>
 
@@ -169,7 +171,8 @@ export function ProfilePreviewContent({
   onTargetRoleChange,
   onCommitSelect,
   onRestoreCommit,
-  restoreState
+  restoreState,
+  expandListsForServerRender = false
 }: ProfilePreviewContentProps): ReactNode {
   if (state.status === "loading") {
     return (
@@ -188,6 +191,7 @@ export function ProfilePreviewContent({
 
   return (
     <ProfilePreviewReadyContent
+      expandListsForServerRender={expandListsForServerRender}
       onCommitSelect={onCommitSelect}
       onRestoreCommit={onRestoreCommit}
       onTargetRoleChange={onTargetRoleChange}
@@ -219,8 +223,10 @@ function ProfilePreviewReadyContent({
   onTargetRoleChange,
   onCommitSelect,
   onRestoreCommit,
-  restoreState
+  restoreState,
+  expandListsForServerRender = false
 }: {
+  expandListsForServerRender?: boolean;
   onCommitSelect(commitId: string): void;
   onRestoreCommit(targetRoleId: string, version: ProfilePreviewVersionTimelineItem): Promise<boolean>;
   onTargetRoleChange(targetRoleId: string): void;
@@ -302,6 +308,7 @@ function ProfilePreviewReadyContent({
             <Grid size={{ xs: 12, lg: 4 }}>
               <Stack spacing={2.25} sx={{ position: { lg: "sticky" }, top: 24 }}>
                 <ProfilePreviewVersionTimelineCard
+                  expandListsForServerRender={expandListsForServerRender}
                   isRestoring={restoreState.status === "restoring"}
                   onCommitSelect={onCommitSelect}
                   onRestoreCommit={onRestoreCommit}
@@ -641,8 +648,10 @@ function ProfilePreviewVersionTimelineCard({
   selectedTargetRole,
   onCommitSelect,
   onRestoreCommit,
-  isRestoring
+  isRestoring,
+  expandListsForServerRender = false
 }: {
+  expandListsForServerRender?: boolean;
   isRestoring: boolean;
   onCommitSelect(commitId: string): void;
   onRestoreCommit(targetRoleId: string, version: ProfilePreviewVersionTimelineItem): Promise<boolean>;
@@ -666,6 +675,49 @@ function ProfilePreviewVersionTimelineCard({
     }
   }
 
+  const newestVersion = versionTimeline.find((version) => version.isActive) ?? versionTimeline[0];
+
+  // Renders one version row; used by both the collapsed view and the expanded dialog.
+  function renderVersionItem(version: ProfilePreviewVersionTimelineItem): ReactNode {
+    return (
+      <Box
+        key={version.personaCommitId}
+        sx={{
+          ...nestedPanelSx,
+          borderColor: version.isSelected ? "rgba(34, 211, 238, 0.32)" : "rgba(255, 255, 255, 0.08)"
+        }}
+      >
+        <Stack spacing={1}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between" }}>
+            <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 900 }}>Version #{version.commitNumber}</Typography>
+            <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
+              <Chip label={version.isActive ? "Active version" : "Historical version"} size="small" sx={version.isActive ? successChipSx : warningChipSx} />
+              {version.isSelected ? <Chip label="Previewing" size="small" sx={infoChipSx} /> : null}
+            </Stack>
+          </Stack>
+          <Typography sx={{ color: "text.secondary", fontSize: "0.8rem", lineHeight: 1.6 }}>
+            {versionTimelineSecondaryText(version)}
+          </Typography>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+            <Button disabled={version.isSelected} onClick={() => onCommitSelect(version.personaCommitId)} size="small" variant="outlined">
+              Preview version
+            </Button>
+            <Button
+              color="warning"
+              disabled={version.isActive || isRestoring}
+              onClick={() => setPendingRestoreVersion(version)}
+              size="small"
+              startIcon={<RestoreIcon />}
+              variant="outlined"
+            >
+              Restore version
+            </Button>
+          </Stack>
+        </Stack>
+      </Box>
+    );
+  }
+
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(251, 191, 36, 0.26)" }}>
       <Stack spacing={1.5}>
@@ -677,45 +729,16 @@ function ProfilePreviewVersionTimelineCard({
             Active and historical Persona versions for this target. Restore moves only the active pointer.
           </Typography>
         </Stack>
-        <Stack spacing={1.1}>
-          {versionTimeline.map((version) => (
-            <Box
-              key={version.personaCommitId}
-              sx={{
-                ...nestedPanelSx,
-                borderColor: version.isSelected ? "rgba(34, 211, 238, 0.32)" : "rgba(255, 255, 255, 0.08)"
-              }}
-            >
-              <Stack spacing={1}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between" }}>
-                  <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 900 }}>Version #{version.commitNumber}</Typography>
-                  <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
-                    <Chip label={version.isActive ? "Active version" : "Historical version"} size="small" sx={version.isActive ? successChipSx : warningChipSx} />
-                    {version.isSelected ? <Chip label="Previewing" size="small" sx={infoChipSx} /> : null}
-                  </Stack>
-                </Stack>
-                <Typography sx={{ color: "text.secondary", fontSize: "0.8rem", lineHeight: 1.6 }}>
-                  {versionTimelineSecondaryText(version)}
-                </Typography>
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-                  <Button disabled={version.isSelected} onClick={() => onCommitSelect(version.personaCommitId)} size="small" variant="outlined">
-                    Preview version
-                  </Button>
-                  <Button
-                    color="warning"
-                    disabled={version.isActive || isRestoring}
-                    onClick={() => setPendingRestoreVersion(version)}
-                    size="small"
-                    startIcon={<RestoreIcon />}
-                    variant="outlined"
-                  >
-                    Restore version
-                  </Button>
-                </Stack>
-              </Stack>
-            </Box>
-          ))}
-        </Stack>
+        <ExpandableListSection
+          count={versionTimeline.length}
+          dialogTitle="Version timeline"
+          disablePortalForServerRender={expandListsForServerRender}
+          expandLabel="Expand all versions"
+          initialExpanded={expandListsForServerRender}
+          latest={newestVersion === undefined ? null : renderVersionItem(newestVersion)}
+        >
+          <Stack spacing={1.1}>{versionTimeline.map((version) => renderVersionItem(version))}</Stack>
+        </ExpandableListSection>
       </Stack>
       <RestorePersonaVersionDialog
         commitNumber={pendingRestoreVersion?.commitNumber}
@@ -1079,10 +1102,10 @@ function emptyStateTitle(reason: ProfilePreviewResponse["emptyStateReason"]): st
     return "Target role not found";
   }
   if (reason === "commit_not_found") {
-    return "PersonaDocument commit not found";
+    return "Profile version not found";
   }
 
-  return "No active PersonaDocument";
+  return "No active Persona profile";
 }
 
 // Returns an empty-state body for a preview reason.

@@ -95,6 +95,17 @@ test("lists workspace catalog active profile commit from persisted head state", 
   expect(summary?.activeProfile?.targetRoleDisplayName).toContain("Target");
 });
 
+test("reads workspace active profile summary for the detail read model", async () => {
+  const fixture = await createWorkspaceHomeFixture();
+  const activeProfile = await workspaceRepository.getWorkspaceActiveProfileSummary(fixture.workspaceId);
+
+  expect(activeProfile).toMatchObject({ activeHeadCount: 1, commitNumber: 1 });
+  expect(activeProfile?.targetRoleDisplayName).toContain("Target");
+
+  const emptyWorkspace = await workspaceRepository.createWorkspace({ displayName: "No Head WS" });
+  await expect(workspaceRepository.getWorkspaceActiveProfileSummary(emptyWorkspace.id)).resolves.toBeUndefined();
+});
+
 // Resolves migration SQL whether tests run from repo root or package root.
 function resolveMigrationPath(): string {
   const packageRootPath = join(process.cwd(), "migrations/0000_persona_memory_v10.sql");

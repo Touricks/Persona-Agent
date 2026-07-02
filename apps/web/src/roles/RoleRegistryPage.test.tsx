@@ -75,9 +75,9 @@ test("speaker panel renders five decisions and removes legacy action buttons", (
   expect(html).toContain("Existing context");
   expect(html).toContain("New context");
   expect(html).toContain("Other");
-  expect(html).toContain("Target = owns Persona Profile / Persona Agent.");
-  expect(html).toContain("Context = can appear in target RelationshipMemory, but has no full profile.");
-  expect(html).toContain("Other = discarded after import; creates no role.");
+  expect(html).toContain("Target = gets a full Persona profile and can chat.");
+  expect(html).toContain("Context = appears only inside a target");
+  expect(html).toContain("Other = excluded from profile building.");
   expect(html).not.toContain("Unknown");
   expect(html).not.toContain("Ignore");
   expect(html).not.toContain("Create other");
@@ -101,6 +101,7 @@ test("ready content keeps draft decisions visible after a failed commit can pres
 test("role registry renders empty source and API error states", () => {
   const emptyHtml = renderToStaticMarkup(
     <RoleRegistryContent
+      expandListsForServerRender
       draftDecisions={{}}
       mutationKind="idle"
       onCommitBindings={vi.fn()}
@@ -113,6 +114,7 @@ test("role registry renders empty source and API error states", () => {
   );
   const errorHtml = renderToStaticMarkup(
     <RoleRegistryContent
+      expandListsForServerRender
       draftDecisions={{}}
       mutationKind="idle"
       onCommitBindings={vi.fn()}
@@ -175,6 +177,7 @@ function renderRoleRegistry({
 }): string {
   return renderToStaticMarkup(
     <RoleRegistryContent
+      expandListsForServerRender
       draftDecisions={draftDecisions}
       mutationKind="idle"
       onCommitBindings={vi.fn()}

@@ -34,6 +34,7 @@ import type {
   WorkspaceRole
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
+import { ExpandableListSection } from "../shell/ExpandableListSection";
 import {
   confirmSpeakerBinding,
   deletePendingSource,
@@ -51,6 +52,7 @@ interface RoleRegistryPageProps {
 }
 
 interface RoleRegistryContentProps {
+  expandListsForServerRender?: boolean;
   state: RoleBindingViewState;
   draftDecisions: SpeakerDraftDecisionMap;
   mutationKind: RoleRegistryMutationKind;
@@ -335,7 +337,8 @@ export function RoleRegistryContent({
   onDraftDecisionChange,
   onCommitBindings,
   onStartRoleEdit,
-  onRequestDeleteSource
+  onRequestDeleteSource,
+  expandListsForServerRender = false
 }: RoleRegistryContentProps): ReactNode {
   if (state.status === "loading") {
     return (
@@ -362,6 +365,7 @@ export function RoleRegistryContent({
   return (
     <Box sx={{ mt: 3 }}>
       <RoleRegistryReadyContent
+        expandListsForServerRender={expandListsForServerRender}
         draftDecisions={draftDecisions}
         mutationKind={mutationKind}
         onCommitBindings={onCommitBindings}
@@ -384,8 +388,10 @@ function RoleRegistryReadyContent({
   onDraftDecisionChange,
   onCommitBindings,
   onStartRoleEdit,
-  onRequestDeleteSource
+  onRequestDeleteSource,
+  expandListsForServerRender = false
 }: {
+  expandListsForServerRender?: boolean;
   state: RoleBindingReadyState;
   draftDecisions: SpeakerDraftDecisionMap;
   mutationKind: RoleRegistryMutationKind;
@@ -425,6 +431,7 @@ function RoleRegistryReadyContent({
         </Grid>
         <Grid size={{ xs: 12, lg: 4 }}>
           <SourceLists
+            expandListsForServerRender={expandListsForServerRender}
             onRequestDeleteSource={onRequestDeleteSource}
             onSelectSource={onSelectSource}
             pendingSources={sources.pendingSources}
@@ -550,14 +557,18 @@ function SourceLists({
   processedSources,
   selectedSourceDocumentId,
   onSelectSource,
-  onRequestDeleteSource
+  onRequestDeleteSource,
+  expandListsForServerRender = false
 }: {
+  expandListsForServerRender?: boolean;
   pendingSources: SourceBindingSummary[];
   processedSources: SourceBindingSummary[];
   selectedSourceDocumentId: string | undefined;
   onSelectSource(sourceDocumentId: string): void;
   onRequestDeleteSource(source: SourceBindingSummary): void;
 }): ReactNode {
+  const newestProcessedSource = [...processedSources].sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+
   return (
     <Stack spacing={2}>
       <Box sx={{ ...glassPanelSx, borderColor: "rgba(245, 158, 11, 0.28)", p: 2 }}>
@@ -592,17 +603,33 @@ function SourceLists({
             </Typography>
             <Chip label={processedSources.length} size="small" sx={{ bgcolor: "rgba(45, 212, 191, 0.14)", color: "#5eead4" }} />
           </Box>
-          {processedSources.length === 0 ? (
+          {newestProcessedSource === undefined ? (
             <Typography sx={{ color: "text.secondary" }}>No processed sources.</Typography>
           ) : (
-            processedSources.map((source) => (
-              <ProcessedSourcePanel
-                key={source.sourceDocumentId}
-                onSelectSource={onSelectSource}
-                selected={source.sourceDocumentId === selectedSourceDocumentId}
-                source={source}
-              />
-            ))
+            <ExpandableListSection
+              count={processedSources.length}
+              dialogTitle="All processed sources"
+              disablePortalForServerRender={expandListsForServerRender}
+              initialExpanded={expandListsForServerRender}
+              latest={
+                <ProcessedSourcePanel
+                  onSelectSource={onSelectSource}
+                  selected={newestProcessedSource.sourceDocumentId === selectedSourceDocumentId}
+                  source={newestProcessedSource}
+                />
+              }
+            >
+              <Stack spacing={1.4}>
+                {processedSources.map((source) => (
+                  <ProcessedSourcePanel
+                    key={source.sourceDocumentId}
+                    onSelectSource={onSelectSource}
+                    selected={source.sourceDocumentId === selectedSourceDocumentId}
+                    source={source}
+                  />
+                ))}
+              </Stack>
+            </ExpandableListSection>
           )}
         </Stack>
       </Box>
@@ -792,9 +819,9 @@ function SpeakerBindingPanel({
         </Box>
 
         <Box sx={{ background: "rgba(139, 92, 246, 0.08)", border: "1px solid rgba(139, 92, 246, 0.25)", borderRadius: 2.5, color: "#e0d4fc", p: 1.5 }}>
-          <Typography component="p">Target = owns Persona Profile / Persona Agent.</Typography>
-          <Typography component="p">Context = can appear in target RelationshipMemory, but has no full profile.</Typography>
-          <Typography component="p">Other = discarded after import; creates no role.</Typography>
+          <Typography component="p">Target = gets a full Persona profile and can chat.</Typography>
+          <Typography component="p">Context = appears only inside a target&apos;s relationship memory.</Typography>
+          <Typography component="p">Other = excluded from profile building.</Typography>
         </Box>
 
         {sourceSpeakers.length === 0 ? (

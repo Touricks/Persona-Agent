@@ -81,7 +81,9 @@ import {
   workflowToolCallSchema,
   assessPersonaReplyStatusInputSchema,
   personaReplyGenerateInputSchema,
+  workspaceDisplayNameMaxLength,
   workspaceRecordSchema,
+  workspaceResponseSchema,
   workspaceHomeSummaryResponseSchema,
   workspaceSchema,
   workspaceSummarySchema,
@@ -104,8 +106,8 @@ const allowedFieldOwners = new Set([
 
 // Verifies representative valid DTOs parse through the exported Zod schemas.
 function expectCanonicalDtoSchemasToParse(): void {
-  expect(createWorkspaceRequestSchema.parse({ displayName: "Research workspace" })).toMatchObject({
-    displayName: "Research workspace"
+  expect(createWorkspaceRequestSchema.parse({ displayName: "Research space" })).toMatchObject({
+    displayName: "Research space"
   });
 
   const workspaceRecord = workspaceRecordSchema.parse({
@@ -186,8 +188,8 @@ function expectCanonicalDtoSchemasToParse(): void {
       modules: expect.arrayContaining([expect.objectContaining({ key: "import" })])
     }
   });
-  expect(updateWorkspaceRequestSchema.parse({ displayName: "Updated workspace" })).toMatchObject({
-    displayName: "Updated workspace"
+  expect(updateWorkspaceRequestSchema.parse({ displayName: "Updated space" })).toMatchObject({
+    displayName: "Updated space"
   });
   expect(deleteWorkspaceResponseSchema.parse({ workspaceId: "workspace_1", deletedAt: now })).toMatchObject({
     workspaceId: "workspace_1"
@@ -1551,6 +1553,43 @@ function expectDeprecatedDtoNamesToStayUnexported(): void {
   expect(backendOwnedDtoContracts.map((contract) => contract.dtoName)).not.toContain("EvidenceGap");
   expect(backendOwnedDtoContracts.map((contract) => contract.dtoName)).not.toContain("PersonaAnswerMode");
 }
+
+// Verifies workspace display name requests enforce the 15-character product limit.
+function expectWorkspaceDisplayNameLimit(): void {
+  expect(workspaceDisplayNameMaxLength).toBe(15);
+  expect(createWorkspaceRequestSchema.parse({ displayName: "工作区名称一二三四五六七八九十" })).toMatchObject({
+    displayName: "工作区名称一二三四五六七八九十"
+  });
+  expect(createWorkspaceRequestSchema.parse({ displayName: "  Padded name  " })).toMatchObject({
+    displayName: "  Padded name  "
+  });
+  expect(() => createWorkspaceRequestSchema.parse({ displayName: "Sixteen chars!!!" })).toThrow();
+  expect(() => createWorkspaceRequestSchema.parse({ displayName: "   " })).toThrow();
+  expect(() => updateWorkspaceRequestSchema.parse({ displayName: "abcdefghijklmnop" })).toThrow();
+}
+
+// Verifies the workspace detail response can carry the optional active profile summary.
+function expectWorkspaceResponseActiveProfile(): void {
+  const workspaceRecord = workspaceRecordSchema.parse({
+    id: "workspace_head",
+    displayName: "Head Workspace",
+    createdAt: now,
+    updatedAt: now,
+    lastActivityAt: now
+  });
+  expect(
+    workspaceResponseSchema.parse({
+      workspace: workspaceRecord,
+      activeProfile: { commitNumber: 3, targetRoleDisplayName: "Alice", activeHeadCount: 1 }
+    })
+  ).toMatchObject({ activeProfile: { commitNumber: 3 } });
+  expect(workspaceResponseSchema.parse({ workspace: workspaceRecord })).toMatchObject({
+    workspace: { id: "workspace_head" }
+  });
+}
+
+test("enforces workspace display name 15-character limit", expectWorkspaceDisplayNameLimit);
+test("carries optional active profile in workspace detail response", expectWorkspaceResponseActiveProfile);
 
 test("parses canonical PersonaMemory v10 DTOs", expectCanonicalDtoSchemasToParse);
 test("validates bulk workspace delete request constraints", expectBulkWorkspaceDeleteRequestConstraints);

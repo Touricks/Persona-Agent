@@ -20,5 +20,7 @@ coverage/
 runtime/dev-logs/
 runtime/dev-state/
 .playwright-cli/
+.playwright-mcp/
+.claude/worktrees/
 
-docs/data/
+docs/

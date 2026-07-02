@@ -1,5 +1,5 @@
 // Read-only shell selectors for PersonaMemory workbench and workspace routes.
-import type { WorkspaceHomeModule } from "@persona-memory/contracts";
+import type { WorkspaceActiveProfileSummary, WorkspaceHomeModule } from "@persona-memory/contracts";
 
 export type ShellSurfaceStatus = "ready" | "waiting" | "blocked" | "unknown";
 export type ShellScope = "catalog" | "workspace";
@@ -45,6 +45,7 @@ export interface ShellReadModel {
   scope: ShellScope;
   workspaceId?: string;
   workspaceName: string;
+  activeProfileLabel?: string;
   routeSummary: string;
   routes: readonly WorkspaceShellRoute[];
   roleItems: readonly RoleShellItem[];
@@ -56,6 +57,7 @@ interface WorkspaceShellReadModelOptions {
   moduleStates?: readonly WorkspaceHomeModule[];
   workspaceId?: string;
   workspaceDisplayName?: string;
+  activeProfile?: WorkspaceActiveProfileSummary;
 }
 
 interface ShellRouteDescriptor {
@@ -175,6 +177,8 @@ export function getWorkspaceShellReadModel(options: WorkspaceShellReadModelOptio
     scope: "workspace",
     workspaceId: options.workspaceId,
     workspaceName: options.workspaceDisplayName ?? "Loading workspace",
+    activeProfileLabel:
+      options.activeProfile === undefined ? "No profile version yet" : `Profile commit #${options.activeProfile.commitNumber}`,
     routeSummary: "Profile Build and Persona Chat",
     routes: buildWorkspaceRoutes(options.workspaceId, options.moduleStates)
   };

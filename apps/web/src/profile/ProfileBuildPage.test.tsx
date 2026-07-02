@@ -16,9 +16,9 @@ test("profile build content renders processed sources target roles and start act
   expect(html).toContain("Build readiness");
   expect(html).toContain("Source readiness");
   expect(html).toContain("Binding readiness");
-  expect(html).toContain("Target owns PersonaDocument and Persona Agent.");
-  expect(html).toContain("Context can become RelationshipMemory counterpart.");
-  expect(html).toContain("Other / excluded speakers never enter Profile Build.");
+  expect(html).toContain("People included in this build.");
+  expect(html).not.toContain("Target owns PersonaDocument and Persona Agent.");
+  expect(html).not.toContain("RelationshipMemory counterpart");
   expect(html).toContain("Build scope");
   expect(html).toContain("Processed sources");
   expect(html).toContain("processed.txt");
@@ -28,6 +28,15 @@ test("profile build content renders processed sources target roles and start act
   expect(html).toContain("Bob Context");
   expect(html).toContain("Start Profile Build");
   expect(html).not.toContain(">source_processed<");
+});
+
+test("mission control timeline collapses to the current step with an expand action", () => {
+  const html = renderCollapsedProfileBuildContent(readyState());
+
+  expect(html).toContain("Prepare build");
+  expect(html).not.toContain("Extract five-domain profile candidates");
+  expect(html).toContain("7 total");
+  expect(html).toContain("Expand all steps");
 });
 
 test("profile route index links to split build and preview routes", () => {
@@ -74,7 +83,7 @@ test("profile build content renders persisted run explainability", () => {
   });
 
   expect(html).toContain("Build completed");
-  expect(html).toContain("A PersonaDocument version was saved when the workflow produced accepted changes.");
+  expect(html).toContain("A Persona profile version was saved when the workflow produced accepted changes.");
   expect(html).toContain("Run metadata");
   expect(html).not.toContain(">profileBuildRunId<");
   expect(html).toContain("Prepare build");
@@ -128,7 +137,7 @@ test("profile build content explains no-delta and failed run states", () => {
   });
 
   expect(noDeltaHtml).toContain("No profile delta");
-  expect(noDeltaHtml).toContain("No PersonaDocument version was saved for this run.");
+  expect(noDeltaHtml).toContain("No profile version was saved for this run.");
   expect(failedHtml).toContain("Build failed");
   expect(failedHtml).toContain("Redacted error");
   expect(failedHtml).toContain("PROVIDER_TIMEOUT");
@@ -165,9 +174,23 @@ function renderProfileBuildContent({
 }): string {
   return renderToStaticMarkup(
     <ProfileBuildContent
+      expandListsForServerRender
       isStarting={false}
       onStartBuild={vi.fn()}
       runDetailState={runDetailState}
+      state={state}
+      workspaceId="workspace_profile_test"
+    />
+  );
+}
+
+// Renders Profile Build content with collapsed lists, matching production defaults.
+function renderCollapsedProfileBuildContent(state: ProfileBuildReadyState): string {
+  return renderToStaticMarkup(
+    <ProfileBuildContent
+      isStarting={false}
+      onStartBuild={vi.fn()}
+      runDetailState={{ status: "idle" }}
       state={state}
       workspaceId="workspace_profile_test"
     />
@@ -382,7 +405,7 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
       {
         stepName: "extract_profile_patch",
         label: "Extract five-domain profile candidates",
-        description: "Collect candidate profile observations across the five PersonaDocument domains without writing product memory.",
+        description: "Collect candidate profile observations across the five Persona profile domains without writing product memory.",
         status: "not_started",
         hasPersistedRow: false,
         outputSummary: {}
@@ -406,7 +429,7 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
       {
         stepName: "save_persona_version",
         label: "Save Persona version",
-        description: "Persist a changed PersonaDocument version, profile blocks, active head, and head movement audit.",
+        description: "Persist a changed Persona profile version, profile blocks, active head, and head movement audit.",
         status: "not_started",
         hasPersistedRow: false,
         outputSummary: {}

@@ -327,6 +327,32 @@ export function buildPersonaChatResponseStatusPath(workspaceId: string, sessionI
   return `${buildPersonaChatMessagesPath(workspaceId, sessionId)}/${encodeURIComponent(userMessageId)}/response-status`;
 }
 
+export type ChatResponsePollDecision =
+  | { action: "reschedule" }
+  | { action: "stop" }
+  | { action: "apply_failed"; responseStatus: PersonaChatResponseStatus }
+  | { action: "reload_conversation" };
+
+// True while a persona reply is still being generated for a user message.
+export function shouldPollPersonaChatResponse(status: PersonaChatResponseStatus["status"]): boolean {
+  return status === "pending";
+}
+
+// Maps one polled response-status result onto the next reply-polling action.
+export function decideChatResponsePollAction(result: GetPersonaChatResponseStatusResult): ChatResponsePollDecision {
+  if (result.status === "error") {
+    return { action: "stop" };
+  }
+  if (shouldPollPersonaChatResponse(result.status)) {
+    return { action: "reschedule" };
+  }
+  if (result.status === "failed") {
+    return { action: "apply_failed", responseStatus: result };
+  }
+
+  return { action: "reload_conversation" };
+}
+
 // Sends one JSON request to the configured API surface.
 async function requestJson(
   method: "GET" | "POST",

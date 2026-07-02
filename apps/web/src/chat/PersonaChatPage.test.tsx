@@ -9,7 +9,38 @@ import type {
   ProfilePreviewResponse,
   WorkspaceRole
 } from "@persona-memory/contracts";
-import { PersonaChatContent } from "./PersonaChatPage";
+import { PersonaChatContent, derivePendingPoll } from "./PersonaChatPage";
+
+test("derives pending poll target from the newest pending user message", () => {
+  const pendingState = {
+    status: "ready" as const,
+    messages: [chatMessage({ sender: "user", text: "Hi" })],
+    responseStatuses: {
+      chat_message_user: { sessionId: "chat_session_1", userMessageId: "chat_message_user", status: "pending" as const }
+    },
+    session: chatSession(),
+    targetRole: targetRole({ hasActivePersonaDocument: true }),
+    traceState: readyTraceState()
+  };
+  expect(derivePendingPoll(pendingState)).toEqual({ sessionId: "chat_session_1", userMessageId: "chat_message_user" });
+
+  const completedState = {
+    ...pendingState,
+    responseStatuses: { chat_message_user: responseStatus("chat_message_user") }
+  };
+  expect(derivePendingPoll(completedState)).toBeUndefined();
+
+  expect(derivePendingPoll({ status: "loading" })).toBeUndefined();
+  expect(
+    derivePendingPoll({
+      status: "ready",
+      messages: pendingState.messages,
+      responseStatuses: pendingState.responseStatuses,
+      targetRole: pendingState.targetRole,
+      traceState: pendingState.traceState
+    })
+  ).toBeUndefined();
+});
 
 test("persona chat content renders no-target empty state", () => {
   const html = renderPersonaChatContent({

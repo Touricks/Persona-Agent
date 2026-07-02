@@ -33,7 +33,7 @@ const landingStars = buildLandingStars(70);
 
 const trustChips = [
   "Workspace-scoped memory",
-  "Versioned PersonaDocuments",
+  "Versioned Persona profiles",
   "Read-only trace history",
   "No raw chat shown by default after retention cleanup"
 ] as const;
@@ -60,7 +60,7 @@ const landingFeatures: readonly LandingFeature[] = [
     title: "Bind speakers"
   },
   {
-    body: "Generate five-domain PersonaDocuments for target roles.",
+    body: "Generate five-domain Persona profiles for target people.",
     chip: "Memory build",
     chipBg: "rgba(167,139,250,0.12)",
     chipColor: "#c4b5fd",

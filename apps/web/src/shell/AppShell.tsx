@@ -28,7 +28,7 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { WorkspaceHomeModule } from "@persona-memory/contracts";
+import type { WorkspaceActiveProfileSummary, WorkspaceHomeModule } from "@persona-memory/contracts";
 import { loadWorkspace } from "../workspaces/workspace-client";
 
 import {
@@ -99,17 +99,21 @@ interface AppShellProps {
 // Renders the application frame and active page content.
 export function AppShell({ activeRoute, children, moduleStates, workspaceDisplayName, workspaceId }: AppShellProps): ReactNode {
   const [loadedWorkspaceDisplayName, setLoadedWorkspaceDisplayName] = useState<string | undefined>(undefined);
+  const [loadedActiveProfile, setLoadedActiveProfile] = useState<WorkspaceActiveProfileSummary | undefined>(undefined);
   const [workspaceNameLoadFailed, setWorkspaceNameLoadFailed] = useState(false);
 
+  // Always reads the workspace detail once so the sidebar can show the newest profile commit.
   useEffect(() => {
-    if (workspaceId === undefined || workspaceDisplayName !== undefined) {
+    if (workspaceId === undefined) {
       setLoadedWorkspaceDisplayName(undefined);
+      setLoadedActiveProfile(undefined);
       setWorkspaceNameLoadFailed(false);
       return;
     }
 
     let cancelled = false;
     setLoadedWorkspaceDisplayName(undefined);
+    setLoadedActiveProfile(undefined);
     setWorkspaceNameLoadFailed(false);
     void loadWorkspace(workspaceId).then((nextState) => {
       if (cancelled) {
@@ -117,6 +121,7 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
       }
       if (nextState.status === "ready") {
         setLoadedWorkspaceDisplayName(nextState.workspace.displayName);
+        setLoadedActiveProfile(nextState.activeProfile);
         return;
       }
       setWorkspaceNameLoadFailed(true);
@@ -125,12 +130,13 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
     return () => {
       cancelled = true;
     };
-  }, [workspaceDisplayName, workspaceId]);
+  }, [workspaceId]);
 
   const resolvedWorkspaceDisplayName = workspaceDisplayName ?? loadedWorkspaceDisplayName ?? (workspaceNameLoadFailed ? "Workspace unavailable" : undefined);
   const readModel = getWorkspaceShellReadModel({
     ...(moduleStates === undefined ? {} : { moduleStates }),
     ...(resolvedWorkspaceDisplayName === undefined ? {} : { workspaceDisplayName: resolvedWorkspaceDisplayName }),
+    ...(loadedActiveProfile === undefined ? {} : { activeProfile: loadedActiveProfile }),
     ...(workspaceId === undefined ? {} : { workspaceId })
   });
   const activeRouteItem = getActiveShellRoute(activeRoute, readModel);
@@ -421,9 +427,14 @@ function WorkspaceIdentityCard({ readModel }: { readModel: ShellReadModel }): Re
         p: 1.35
       }}
     >
-      <Typography noWrap sx={{ fontWeight: 900 }}>
+      <Typography noWrap sx={{ fontWeight: 900 }} title={readModel.workspaceName}>
         {readModel.workspaceName}
       </Typography>
+      {readModel.activeProfileLabel === undefined ? null : (
+        <Typography noWrap sx={{ color: "text.secondary", fontSize: "0.74rem", mt: 0.35 }}>
+          {readModel.activeProfileLabel}
+        </Typography>
+      )}
     </Box>
   );
 }

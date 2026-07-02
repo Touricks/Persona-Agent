@@ -45,6 +45,7 @@ import { AppShell } from "../shell/AppShell";
 import { loadProfilePreview, type ProfilePreviewApiErrorState, type ProfilePreviewViewState } from "../profile/profile-preview-client";
 import { getTraceConsoleChatSessionDetail, type TraceConsoleChatDetailState } from "../trace/trace-console-client";
 import {
+  decideChatResponsePollAction,
   getPersonaChatResponseStatus,
   getPersonaChatSessionDetail,
   importPersonaChatTranscript,
@@ -52,6 +53,7 @@ import {
   listPersonaChatSessions,
   listWorkspaceRolesForChat,
   sendPersonaChatMessage,
+  shouldPollPersonaChatResponse,
   startPersonaChatSession,
   type ListPersonaChatSessionsResult,
   type PersonaChatApiErrorState,
@@ -119,6 +121,12 @@ type MemorySectionKey = "role_profile" | "dialogue_style" | "decision_action" | 
 
 const chatImportPolicyVersion = "persona-memory-v10-p0";
 const chatImportPromptVersion = "prompt.agent-chat-import.v1";
+const personaChatResponsePollIntervalMs = 2000;
+
+interface PendingResponsePoll {
+  sessionId: string;
+  userMessageId: string;
+}
 
 const unavailableTraceState = (workspaceId: string): TraceConsoleChatDetailState => ({
   status: "unavailable",
@@ -138,6 +146,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
   const [selectedImportOwnerRoleId, setSelectedImportOwnerRoleId] = useState("");
   const [contactSearch, setContactSearch] = useState("");
   const [messageText, setMessageText] = useState("");
+  const [pendingPoll, setPendingPoll] = useState<PendingResponsePoll | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -201,6 +210,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
     void loadConversationForTarget(workspaceId, selectedTarget, sessionListState.sessions, initialSessionId).then((nextState) => {
       if (!cancelled) {
         setConversationState(nextState);
+        setPendingPoll(derivePendingPoll(nextState));
       }
     });
 
@@ -208,6 +218,58 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
       cancelled = true;
     };
   }, [initialSessionId, selectedTargetRoleId, sessionListState, viewState, workspaceId]);
+
+  // Polls the durable response status for an in-flight persona reply, mirroring Profile Build polling.
+  useEffect(() => {
+    if (pendingPoll === undefined) {
+      return;
+    }
+
+    const { sessionId, userMessageId } = pendingPoll;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function pollResponseStatus(): Promise<void> {
+      const result = await getPersonaChatResponseStatus(workspaceId, sessionId, userMessageId);
+      if (cancelled) {
+        return;
+      }
+
+      const decision = decideChatResponsePollAction(result);
+      if (decision.action === "reschedule") {
+        timer = setTimeout(() => {
+          void pollResponseStatus();
+        }, personaChatResponsePollIntervalMs);
+        return;
+      }
+      if (decision.action === "apply_failed") {
+        setConversationState((current) =>
+          current.status === "ready"
+            ? { ...current, responseStatuses: { ...current.responseStatuses, [userMessageId]: decision.responseStatus } }
+            : current
+        );
+        setPendingPoll(undefined);
+        return;
+      }
+      if (decision.action === "reload_conversation") {
+        const refreshed = await loadConversationBySession(workspaceId, sessionId);
+        if (cancelled) {
+          return;
+        }
+        setConversationState(refreshed);
+      }
+      setPendingPoll(undefined);
+    }
+
+    void pollResponseStatus();
+
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    };
+  }, [pendingPoll, workspaceId]);
 
   useEffect(() => {
     if (importOwnerRolesState.status !== "ready") {
@@ -266,6 +328,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
     setRequestState({ status: "idle" });
     const refreshedConversation = await loadConversationBySession(workspaceId, sessionId);
     setConversationState(refreshedConversation);
+    setPendingPoll(derivePendingPoll(refreshedConversation));
     const refreshedList = await loadPersonaChatSessionList(workspaceId);
     setSessionListState(refreshedList);
   }
@@ -425,6 +488,26 @@ async function loadConversationBySession(workspaceId: string, sessionId: string)
     targetRole: detail.targetRole,
     traceState
   };
+}
+
+// Finds the newest user message still awaiting a persona reply so polling survives reloads and deep links.
+export function derivePendingPoll(state: PersonaChatConversationViewState): PendingResponsePoll | undefined {
+  if (state.status !== "ready" || state.session === undefined) {
+    return undefined;
+  }
+
+  for (let index = state.messages.length - 1; index >= 0; index -= 1) {
+    const message = state.messages[index];
+    if (message === undefined || message.sender !== "user") {
+      continue;
+    }
+    const responseStatus = state.responseStatuses[message.id];
+    if (responseStatus !== undefined && shouldPollPersonaChatResponse(responseStatus.status)) {
+      return { sessionId: state.session.id, userMessageId: message.id };
+    }
+  }
+
+  return undefined;
 }
 
 // Loads backend-owned response status for each persisted user message.
