@@ -18,7 +18,7 @@ export interface WorkspaceShellRoute {
   label: string;
   href: string;
   description: string;
-  status: ShellSurfaceStatus;
+  status?: ShellSurfaceStatus;
 }
 
 export interface RoleShellItem {
@@ -63,7 +63,7 @@ interface ShellRouteDescriptor {
   label: string;
   pathSegment?: "import" | "roles" | "profile/build" | "profile/preview" | "chat" | "trace";
   description: string;
-  status: ShellSurfaceStatus;
+  usesModuleStatus: boolean;
 }
 
 const workspaceRouteDescriptors: readonly ShellRouteDescriptor[] = [
@@ -71,49 +71,49 @@ const workspaceRouteDescriptors: readonly ShellRouteDescriptor[] = [
     key: "workspace",
     label: "Workspace",
     description: "Sources, roles, versions, chats, and trace records",
-    status: "ready"
+    usesModuleStatus: false
   },
   {
     key: "import",
     label: "Import",
     pathSegment: "import",
     description: "Upload Feishu text or canonical JSONL sources",
-    status: "ready"
+    usesModuleStatus: true
   },
   {
     key: "roles",
     label: "Roles",
     pathSegment: "roles",
     description: "Target and context role registry",
-    status: "waiting"
+    usesModuleStatus: true
   },
   {
     key: "profileBuild",
     label: "Profile Build",
     pathSegment: "profile/build",
     description: "Workflow state and run explainability",
-    status: "waiting"
+    usesModuleStatus: true
   },
   {
     key: "profilePreview",
     label: "Profile Preview",
     pathSegment: "profile/preview",
     description: "Active five-domain PersonaDocument preview",
-    status: "waiting"
+    usesModuleStatus: true
   },
   {
     key: "chat",
     label: "Chat",
     pathSegment: "chat",
     description: "Profile-grounded Persona Chat entry",
-    status: "waiting"
+    usesModuleStatus: true
   },
   {
     key: "trace",
     label: "Trace",
     pathSegment: "trace",
     description: "Read-only workflow and chat audit state",
-    status: "ready"
+    usesModuleStatus: true
   }
 ];
 
@@ -121,9 +121,8 @@ const catalogRoutes: readonly WorkspaceShellRoute[] = [
   {
     key: "workbench",
     label: "Workbench",
-    href: "/",
-    description: "Workspace Catalog",
-    status: "ready"
+    href: "/workbench",
+    description: "Workspace Catalog"
   }
 ];
 
@@ -175,7 +174,7 @@ export function getWorkspaceShellReadModel(options: WorkspaceShellReadModelOptio
     ...catalogReadModel,
     scope: "workspace",
     workspaceId: options.workspaceId,
-    workspaceName: options.workspaceDisplayName ?? "PersonaMemory",
+    workspaceName: options.workspaceDisplayName ?? "Loading workspace",
     routeSummary: "Profile Build and Persona Chat",
     routes: buildWorkspaceRoutes(options.workspaceId, options.moduleStates)
   };
@@ -193,18 +192,29 @@ export function getActiveShellRoute(activeRoute: ShellRouteKey, readModel: Shell
 }
 
 // Builds workspace-scoped navigation routes from the durable workspace id.
-function buildWorkspaceRoutes(workspaceId: string, moduleStates: readonly WorkspaceHomeModule[] = []): readonly WorkspaceShellRoute[] {
+function buildWorkspaceRoutes(workspaceId: string, moduleStates: readonly WorkspaceHomeModule[] | undefined): readonly WorkspaceShellRoute[] {
   const encodedWorkspaceId = encodeURIComponent(workspaceId);
   const workspaceBaseHref = `/workspaces/${encodedWorkspaceId}`;
-  const statusByRouteKey = new Map<ShellRouteKey, ShellSurfaceStatus>(
-    moduleStates.map((moduleState) => [moduleState.key, moduleState.status])
-  );
+  const statusByRouteKey =
+    moduleStates === undefined
+      ? undefined
+      : new Map<ShellRouteKey, ShellSurfaceStatus>(moduleStates.map((moduleState) => [moduleState.key, moduleState.status]));
 
-  return workspaceRouteDescriptors.map((route) => ({
-    key: route.key,
-    label: route.label,
-    href: route.pathSegment === undefined ? workspaceBaseHref : `${workspaceBaseHref}/${route.pathSegment}`,
-    description: route.description,
-    status: statusByRouteKey.get(route.key) ?? route.status
-  }));
+  return workspaceRouteDescriptors.map((route) => {
+    const baseRoute = {
+      key: route.key,
+      label: route.label,
+      href: route.pathSegment === undefined ? workspaceBaseHref : `${workspaceBaseHref}/${route.pathSegment}`,
+      description: route.description
+    };
+
+    if (!route.usesModuleStatus || statusByRouteKey === undefined) {
+      return baseRoute;
+    }
+
+    return {
+      ...baseRoute,
+      status: statusByRouteKey.get(route.key) ?? "unknown"
+    };
+  });
 }

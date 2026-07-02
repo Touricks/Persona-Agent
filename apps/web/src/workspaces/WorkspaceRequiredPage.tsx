@@ -36,7 +36,7 @@ export function WorkspaceRequiredPage({ surfaceName }: WorkspaceRequiredPageProp
             <Typography sx={{ color: "text.secondary", maxWidth: 720 }}>
               Open a workspace from the Workbench catalog, then use the workspace-scoped navigation for Import, Roles, Profile, Chat, and Trace.
             </Typography>
-            <Button LinkComponent={Link} href="/" startIcon={<ArrowBackIcon />} sx={{ alignSelf: "flex-start" }} variant="contained">
+            <Button LinkComponent={Link} href="/workbench" startIcon={<ArrowBackIcon />} sx={{ alignSelf: "flex-start" }} variant="contained">
               Back to Workbench
             </Button>
           </Stack>

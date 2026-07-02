@@ -133,7 +133,7 @@ export async function getPersonaChatSessionDetail(
   const normalizedWorkspaceId = workspaceId.trim();
   const normalizedSessionId = sessionId.trim();
   if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0) {
-    return clientValidationError("Select a workspace and session before opening Persona Chat.");
+    return clientValidationError("Select a workspace and conversation before opening Persona Chat.");
   }
 
   const result = await requestJson("GET", buildPersonaChatSessionDetailPath(normalizedWorkspaceId, normalizedSessionId), undefined, options);
@@ -157,7 +157,7 @@ export async function listPersonaChatMessages(
   const normalizedWorkspaceId = workspaceId.trim();
   const normalizedSessionId = sessionId.trim();
   if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0) {
-    return clientValidationError("Select a workspace and session before loading messages.");
+    return clientValidationError("Select a workspace and conversation before loading messages.");
   }
 
   const result = await requestJson("GET", buildPersonaChatMessagesPath(normalizedWorkspaceId, normalizedSessionId), undefined, options);
@@ -244,7 +244,7 @@ export async function getPersonaChatResponseStatus(
   const normalizedSessionId = sessionId.trim();
   const normalizedUserMessageId = userMessageId.trim();
   if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0 || normalizedUserMessageId.length === 0) {
-    return clientValidationError("Select a workspace, session, and message before reading response status.");
+    return clientValidationError("Select a workspace, conversation, and message before reading response status.");
   }
 
   const result = await requestJson(
@@ -274,7 +274,7 @@ export async function importPersonaChatTranscript(
   const normalizedSessionId = params.sessionId.trim();
   const normalizedOwnerRoleId = params.allowedUpdateOwnerRoleId.trim();
   if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0 || normalizedOwnerRoleId.length === 0) {
-    return clientValidationError("Select a workspace, chat session, and memory owner before importing Persona Chat.");
+    return clientValidationError("Select a workspace, conversation, and memory owner before importing Persona Chat.");
   }
 
   const payload = {

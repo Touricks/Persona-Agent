@@ -2,17 +2,18 @@
 
 Status: Accepted synthesis
 Owner: Frontend maintainers
-Last Updated: 2026-07-01
-Applies To: Next.js App Router, MUI shell, route IA, UI migration
+Last Updated: 2026-07-02
+Applies To: Next.js App Router, MUI shell, route IA, completed UI migration, and follow-up planning
 Depends On: `docs/persona_memory_v10/prompts/07011230-frontend-design/design-prd.md`, implementation task summaries
-Blocks: UI migration
+Blocks: UI route changes that could drift from Product API-backed target state
 Decision State: Accepted
 
 ## 1. Executive Summary
 
 The frontend is a workspace-first operational workbench. It should feel like a
-product tool, not a marketing page. The next UI migration should preserve data
-ownership while improving readability, state explanation, and visual hierarchy.
+product tool, not a marketing page. Phase 1 through Phase 7 replaced the P0
+workspace surfaces with target-state Observatory-style UI while preserving
+Product API, DTO, repository, and Postgres-backed ownership.
 
 ## 2. Current Reality
 
@@ -30,8 +31,13 @@ Implemented routes:
 | `/workspaces/:workspaceId/chat` | Target role chat entry. |
 | `/workspaces/:workspaceId/chat/:sessionId` | Durable Persona Chat session. |
 | `/workspaces/:workspaceId/trace` | Trace overview. |
+| `/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` | Profile Build trace detail. |
 | `/workspaces/:workspaceId/trace/chat/:sessionId` | Chat session trace detail. |
 | `/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` | Message trace detail. |
+
+Root compatibility routes `/import`, `/roles`, `/profile`, `/chat`, and `/trace`
+render workspace-selection blockers only. They do not host old module page
+implementations.
 
 Current UI stack:
 
@@ -41,18 +47,17 @@ Current UI stack:
 - `AppShell` owns workspace navigation.
 - Same-origin Next proxies call Fastify Product API.
 
-## 3. Target State
+## 3. Migration Result
 
-UI migration should prioritize:
+Completed target-state replacement coverage:
 
-1. Workbench Landing.
-2. Workspace Home.
-3. Import.
-4. Roles / Binding.
-5. Profile Build.
-6. Profile Preview.
-7. Chat.
-8. Trace.
+1. Workbench Landing and Workspace Home.
+2. Import.
+3. Roles / Binding.
+4. Profile Build.
+5. Profile Preview and restore-head confirmation.
+6. Persona Chat and explicit chat transcript import confirmation.
+7. Trace overview, Chat Trace detail, Message Trace detail, and Profile Build Trace detail.
 
 The first viewport should always answer:
 
@@ -76,7 +81,7 @@ UI must read from Product API/Next proxy read models. It must not synthesize:
 
 ## 5. Implementation Slices
 
-Recommended UI migration order:
+Delivered UI migration order:
 
 1. Navigation and shell information hierarchy.
 2. Workbench Landing and Workspace Home polish.
@@ -94,15 +99,20 @@ Recommended UI migration order:
 - Dates must be rendered without hydration mismatch.
 - Mobile layouts must keep actions above long content where appropriate.
 
-## 7. Open Decisions
+## 7. Remaining P1 Follow-ups
 
 - Whether `/workspaces` becomes an alias for `/`.
-- Whether Profile Preview gets a commit/version selector in this UI pass.
-- How much raw backend id detail remains visible outside Trace.
+- Dedicated Persona Agent card/read model only if future product scope needs it.
+- Chat role-list filtering hardening before richer role-resolution UX.
+- Raw backend id polish in secondary audit/detail surfaces.
+- Full repeatable Playwright E2E workflow script.
 
 ## 8. Related Docs
 
 - `docs/persona_memory_v10/prompts/07011230-frontend-design/design-prd.md`
+- `docs/audit/ui-migration-evidence-pack.md`
+- `docs/audit/ui-migration-phase-plan.md`
 - `docs/logs/task_summary/037-profile-preview-dashboard.md`
 - `docs/logs/task_summary/041-chat-session-message-api.md`
 - `docs/logs/task_summary/044-chat-transcript-import-runtime-ui.md`
+- `docs/logs/task_summary/045-ui-migration-phase1-workspace-home.md` through `docs/logs/task_summary/051-ui-migration-phase7-qa-evidence.md`

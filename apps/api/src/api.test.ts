@@ -515,6 +515,7 @@ test("workspace route gets updates and deletes a workspace", async () => {
         counts: expect.objectContaining({
           sourceDocumentCount: 0,
           workspaceRoleCount: 0,
+          targetRoleCount: 0,
           profileBuildRunCount: 0,
           chatSessionCount: 0
         })

@@ -36,7 +36,7 @@ Status: UI Migration Phase 4 Profile Preview version and restore API.
 - API errors return typed, redacted JSON envelopes with request ids and optional validation issues.
 - `/openapi.json` exports an OpenAPI 3.1 document for registered routes.
 - `POST /api/workspaces` creates durable workspace rows through `WorkspaceService`.
-- `GET /api/workspaces/:workspaceId/home-summary` returns a repository-backed Workspace Home read model with module counts/statuses, next action, and activity from Postgres product tables.
+- `GET /api/workspaces` returns repository-backed workspace catalog rows with optional active profile commit metadata from `persona_heads`, and `GET /api/workspaces/:workspaceId/home-summary` returns a repository-backed Workspace Home read model with module counts/statuses, next action, and activity from Postgres product tables.
 - `POST /api/workspaces/bulk-delete` deletes selected workspaces all-or-nothing through `WorkspaceService` and the repository cascade root.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
 - `src/server.ts` now injects real `SourceImportService`, `RoleBindingService`, `ProfileBuildService`, `ProfilePreviewService`, `PersonaChatService`, `AgentChatTranscriptImportService`, and `TraceConsoleService` instances for normal dev/runtime API startup instead of leaving workspace, role, profile-build, profile-preview, persona-chat, agent-chat-import, and trace routes dependency-empty.

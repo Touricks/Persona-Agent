@@ -1,0 +1,408 @@
+# PersonaMemory UI Migration Sprint Log
+
+## Sprint R1.5: Observatory Shell and Workspace Home Parity Fix
+
+- Routes in scope:
+  - `/`
+  - `/workspaces/[workspaceId]`
+  - Shared Observatory `AppShell`, workspace sidebar, module nav, status chips, Workbench cards, and Workspace Home module cards.
+- Design sections read:
+  - `docs/reference/UI_design/project/PersonaMemory Observatory.dc.html` line count: 3360.
+  - `docs/reference/UI_design/project/PersonaMemory Landing.dc.html` line count: 489.
+  - Observatory anchors inspected: `Your workspaces`, `New workspace`, `Back to Workbench`, workspace module nav, `Your constellation hub`, module cards, and `Recent activity`.
+  - Landing anchors inspected: brand/starfield/glass action treatment and Observatory entry styling.
+- Imports followed:
+  - `docs/reference/UI_design/project/support.js` line count: 1658.
+  - Google Fonts links for `Space Grotesk` and `Manrope`.
+  - Cross-links between `PersonaMemory Observatory.dc.html` and `PersonaMemory Landing.dc.html`.
+- Pre-implementation gap list:
+  - Shell gaps: sidebar geometry, active nav treatment, and footer copy needed closer Observatory parity; route status chips implied readiness when module state was absent.
+  - Workbench gaps: catalog cards, loading, empty, and top actions needed target constellation/glass treatment; cards contained hardcoded readiness-like presentation.
+  - Workspace Home gaps: a large generic hero panel displaced the target breadcrumb/title/meta, compact orbital identity, module grid, and recent activity IA.
+  - Hardcoded status/data truth gaps: shell route descriptors carried `ready`/`waiting` fallbacks; optional counts needed unknown/empty handling instead of product claims.
+  - Old visual components still active in scoped routes: none after R1.5 for `/` and `/workspaces/[workspaceId]`; deep module routes remain pending R2-R6.
+- Old visual components retired:
+  - `/` no longer renders the previous Workbench Control-style composition; route file imports `WorkbenchLandingPage`.
+  - `/workspaces/[workspaceId]` no longer renders the oversized generic Workspace Home hero composition; route file imports `WorkspaceControlPage` with the R1.5 Observatory composition.
+  - Import, Roles, Profile Build, Profile Preview, Chat, and Trace bodies are intentionally not retired in R1.5 and remain pending later sprints.
+- Data hooks/API clients preserved:
+  - Workbench keeps `loadWorkspaceCatalog`, create, rename, single delete, and bulk delete clients.
+  - Workspace Home keeps `loadWorkspaceHomeSummary`.
+  - Shell keeps module state binding from the Workspace Home read model when available.
+- Product-like status/count sources:
+  - Workbench workspace counts: `WorkspaceSummary.counts` from `GET /api/workspaces`; absent optional counts render `unknown`.
+  - Shell route status chips: `WorkspaceHomeModule.status` from `GET /api/workspaces/:workspaceId/home-summary`; chips are omitted when `moduleStates` is absent and become `unknown` only when loaded module state lacks a scoped module.
+  - Workspace Home module records/attention/status: `WorkspaceHomeModule.primaryCount`, `attentionCount`, and `status` from home-summary.
+  - Recent activity: `WorkspaceHomeSummary.activity`; empty activity renders an explicit empty state.
+- Screenshots:
+  - `/`: `apps/web/output/playwright/r15-final/workbench-full.png`.
+  - `/workspaces/[workspaceId]`: `apps/web/output/playwright/r15-final/workspace-home-full.png`.
+- Checks run:
+  - `pnpm local:provider:check`: pass.
+  - `pnpm typecheck`: pass.
+  - `pnpm lint`: pass.
+  - `pnpm test`: pass, 45 files and 271 tests.
+  - `pnpm web:hydration-check`: pass.
+  - `git diff --check`: pass.
+  - R1.5 implementation scan for `TODO|FIXME|stub|placeholder|mock|fake|dummy`: pass for product UI implementation files.
+  - R1.5 readiness scan: remaining `ready` hits are client/network discriminated-union states, tests, contract-backed module fixtures, or chip styling for real `ready` values; no hardcoded product-like readiness fallback remains in shell/workspace UI.
+- Result: pass.
+- Continue recommendation:
+  - R2 is safe to start for `/workspaces/[workspaceId]/import` and `/workspaces/[workspaceId]/roles`.
+  - Do not claim Import, Roles, Profile Build, Profile Preview, Chat, or Trace bodies are migrated until their sprint gates pass.
+
+## Sprint R2: Import and Roles / Speaker Binding
+
+- Routes in scope:
+  - `/workspaces/[workspaceId]/import`
+  - `/workspaces/[workspaceId]/roles`
+- Design sections read:
+  - `docs/reference/UI_design/project/PersonaMemory Observatory.dc.html` Import section around source format, filename, glowing dropzone, transcript input, result panel, quality warnings, and next actions.
+  - `docs/reference/UI_design/project/PersonaMemory Observatory.dc.html` Roles / Binding section around target/context role panels, source speaker binding, pending source queue, processed source history, and five decision controls.
+  - Surrounding prototype value builders were inspected only to understand visual state variants; no prototype-local product state or mutation logic was copied.
+- Imports followed:
+  - `docs/reference/UI_design/project/support.js`.
+  - No additional local Import/Roles design imports were present.
+- Old visual components retired:
+  - `apps/web/src/import/ImportConversationPage.tsx` keeps the component name for route compatibility but no longer renders the old generic MUI Card/Grid import body.
+  - `apps/web/src/roles/RoleRegistryPage.tsx` keeps the component name for route compatibility but no longer renders the old generic MUI Card/RadioGroup role body.
+  - Active route files still import these names, but the rendered bodies are now Observatory-aligned compositions.
+- Data hooks/API clients preserved:
+  - Import preserves `createInitialImportFormState`, `inferSourceFormatFromFilename`, and `submitConversationImport`.
+  - Roles preserves `loadRoleBindingView`, `confirmSpeakerBinding`, `deletePendingSource`, `updateWorkspaceRole`, and `findConfirmedBinding`.
+  - Active routes preserve the existing Next route params and Product API proxy path behavior.
+- Product-like status/count sources:
+  - Import source id, source status, parse status, speaker count, message count, filename, and quality warnings come from `ConversationSourceImportResponse`.
+  - Import empty/error/loading states are explicit UI states, not fake imported sources.
+  - Roles target/context people come from `RoleBindingViewState.roles`.
+  - Roles pending/processed source counts and source status chips come from `RoleBindingViewState.sources`.
+  - Roles speaker labels, message counts, and binding status come from `RoleBindingViewState.speakersBySource`.
+  - Roles five decisions map to contract values `bind_existing_target`, `create_new_target`, `bind_existing_context`, `create_new_context`, and `other`; no fake speakers, sources, processed rows, or binding completion were added.
+- Screenshots:
+  - Import: `apps/web/output/playwright/r2-final/import-full.png`.
+  - Roles empty: `apps/web/output/playwright/r2-final/roles-full.png`.
+  - Roles with one real locally imported pending source: `apps/web/output/playwright/r2-final/roles-with-source-full.png`.
+- Checks run:
+  - `.env.local` provider presence check: `TEXT_BASE_URL`, `TEXT_ENDPOINT_ID`, and `TEXT_API_KEY` present.
+  - `pnpm local:provider:check`: pass.
+  - `pnpm local:test-user:start`: pass; reused running local API/web/worker stack and prepared `workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4`.
+  - `pnpm test apps/web/src/import/ImportConversationPage.test.tsx apps/web/src/roles/RoleRegistryPage.test.tsx`: pass, 2 files and 21 tests.
+  - `pnpm typecheck`: pass.
+  - `pnpm test`: pass, 45 files and 271 tests.
+  - `pnpm lint`: pass.
+  - `git diff --check`: pass.
+  - `rg -n "mock|fake|dummy|placeholder" apps packages -g '*.ts' -g '*.tsx' -i`: hits tests and external boundary fakes only; no R2 product UI fake state.
+  - `rg -n "bind_existing_target|create_new_target|bind_existing_context|create_new_context|other" apps packages -g '*.ts' -g '*.tsx'`: confirms contract values are present in contracts, repositories, tests, and the R2 role decision UI.
+  - `rg -n "legacy|classic|oldUi|currentUi|uiVariant|fallbackUi" apps/web -g '*.ts' -g '*.tsx' -i || true`: hits existing tests/fixtures only; no active UI mode or fallback route.
+  - `rg -n "localStorage|sessionStorage" apps packages -g '*.ts' -g '*.tsx' || true`: no hits.
+  - `rg -n "sampleText|sample 1|sample 2" apps/web/src/roles/RoleRegistryPage.tsx apps/web/src/import/ImportConversationPage.tsx || true`: no hits.
+  - `rg -n "Card|CardContent|RadioGroup|FormControlLabel|<Card" apps/web/src/import/ImportConversationPage.tsx apps/web/src/roles/RoleRegistryPage.tsx || true`: no hits.
+- Result: pass.
+- Continue recommendation:
+  - R3 is safe to start for Profile Build.
+  - Do not claim Profile Build, Profile Preview, Chat, or Trace bodies are migrated until their sprint gates pass.
+
+## Sprint R3: Profile Build
+
+- Routes in scope:
+  - `/workspaces/[workspaceId]/profile/build`
+- Design sections read:
+  - `docs/reference/UI_design/project/PersonaMemory Observatory.dc.html` Profile Build section around `data-screen-label="Profile Build"`, build readiness, target chips, Mission Control Timeline, Five-Domain Extraction, Build run, and Build Scope.
+  - `support.js` Profile Build value builder was inspected only to identify target visual states and confirm prototype-local simulated runs/mock counts must not be copied.
+- Imports followed:
+  - `docs/reference/UI_design/project/support.js`.
+  - No additional local Profile Build design imports were present.
+- Old visual components retired:
+  - `apps/web/src/profile/ProfileBuildPage.tsx` keeps the component name for route compatibility but no longer renders the old generic MUI Card-based technical body as the active composition.
+  - Seven-step timeline and five-domain progress are now first-class Observatory panels instead of being buried inside a run detail card.
+  - Long technical identifiers remain off the primary page copy; trace detail is linked as the canonical place for run-specific detail.
+- Data hooks/API clients preserved:
+  - `loadProfileBuildView` still reads source summaries and workspace roles from Product API read models.
+  - `buildDefaultProfileBuildRequest` still constructs the backend-owned P0 request from processed sources and target/context roles.
+  - `startProfileBuild` still calls `POST /api/workspaces/:workspaceId/profile-builds`.
+  - `loadProfileBuildRunDetail` still polls persisted Trace Console profile-build detail after start.
+  - `shouldPollProfileBuildRun` still controls polling for queued/running persisted statuses.
+- Product-like status/count sources:
+  - Readiness source count, target count, context count, and buildable source count come from Product API source and role read models.
+  - Start enablement comes from `buildDefaultProfileBuildRequest`; no browser-local build DTO surface is exposed.
+  - Timeline labels/descriptions come from shared contract metadata; before a persisted run exists, status renders `not available yet`.
+  - Timeline step statuses come from `TraceConsoleProfileBuildExplainabilityResponse.stepViews` when a run detail is loaded.
+  - Five-domain labels come from shared contract metadata; before a persisted run exists, counts render `—` and `not available yet`.
+  - Five-domain candidate/accepted/rejected counts come from persisted trace `domainProgress` when available.
+  - Candidate, rejection, provider trace, merge, version, head movement, retention, issue, and warning panels render only from persisted trace detail.
+- Screenshots:
+  - Profile Build: `apps/web/output/playwright/r3-final/profile-build-full.png`.
+  - Browser evidence workspace used a real local Product API source imported in R2 and real speaker binding decisions committed through the same source binding API before capture.
+- Checks run:
+  - `pnpm local:provider:check`: pass, provider HTTP 200 and completed.
+  - `pnpm test apps/web/src/profile/ProfileBuildPage.test.tsx`: pass, 1 file and 7 tests.
+  - `pnpm typecheck`: pass.
+  - `pnpm test`: pass, 45 files and 271 tests.
+  - `pnpm lint`: pass.
+  - `git diff --check`: pass.
+  - `rg -n "completed_no_delta|prepare_build|extract_profile_patch|verify_candidate_signals|merge_profile_patch|save_persona_version|retention_cleanup|write_trace" apps packages -g '*.ts' -g '*.tsx'`: expected contract/backend/web/test hits.
+  - `rg -n "provider_traces|rawProvider|raw payload|PersonaDocument" apps/web/src/profile apps/web/app/workspaces -g '*.ts' -g '*.tsx' || true`: no raw provider payload exposure; PersonaDocument hits are product-boundary copy/tests and Preview references.
+  - `rg -n "mock|fake|dummy|placeholder" apps packages -g '*.ts' -g '*.tsx' -i`: hits tests and external boundary fakes only; no R3 product UI fake state.
+  - `rg -n "ProfileBuildPage" apps/web/app apps/web/src -g '*.ts' -g '*.tsx'`: active route imports the refactored Observatory-aligned `ProfileBuildPage`.
+  - `rg -n "localStorage|sessionStorage" apps packages -g '*.ts' -g '*.tsx' || true`: no hits.
+  - `rg -n "/test|manual DTO|manualDto|fixture builder" apps packages docs/core docs/persona_memory_v10 -i || true`: existing docs/tests/local-dev mentions only; no product route or manual DTO UI added.
+  - `rg -n "legacy|classic|oldUi|currentUi|newUi|useOld|useLegacy|uiVariant|featureFlag|fallbackUi" apps/web -g '*.ts' -g '*.tsx' -i || true`: existing tests/fixtures only; no active UI mode or fallback route.
+- Result: pass.
+- Continue recommendation:
+  - R4 is safe to start for Profile Preview restore/version surfaces.
+  - Do not claim Profile Preview, Chat, or Trace bodies are migrated until their sprint gates pass.
+
+## Sprint R4: Profile Preview Restore
+
+- Routes in scope:
+  - `/workspaces/[workspaceId]/profile/preview`
+  - `/workspaces/[workspaceId]/profile` as the split Profile index/link hub only.
+- Design sections read:
+  - `docs/reference/UI_design/project/PersonaMemory Observatory.dc.html` Profile Preview section around no-target, no PersonaDocument, target selector, active profile/version chip, historical version banner, restore action, five-domain dashboard panels, version timeline, and recent build/drift side panels.
+  - `support.js` `buildProfilePreviewVals` and restore demo state were inspected only to identify target visual states; prototype-local restore mutation and demo data were not copied.
+- Imports followed:
+  - `docs/reference/UI_design/project/support.js`.
+  - No additional Profile Preview design imports were present.
+- Old visual components retired:
+  - `apps/web/src/profile/ProfilePreviewPage.tsx` keeps the component name for route compatibility but no longer renders the old generic MUI Card/List/Select body.
+  - The active route file imports `ProfilePreviewPage` directly at `apps/web/app/workspaces/[workspaceId]/profile/preview/page.tsx`.
+  - `/workspaces/[workspaceId]/profile` remains a split-route link hub via `ProfileRouteIndexPage`; it does not host the old full Profile UI.
+- Data hooks/API clients preserved:
+  - `loadProfilePreview` still reads `GET /api/workspaces/:workspaceId/profile-preview` through the same-origin Next proxy.
+  - `restoreProfilePreviewHead` still calls `POST /api/workspaces/:workspaceId/profile-preview/restore-head`.
+  - Historical preview selection changes only the query-backed commit selection in UI state and does not move the active head.
+  - Restore confirmation calls Product API and refreshes the read model after success.
+- Product-like status/count sources:
+  - Target names, active version flags, active commit numbers, commit metadata, source document counts, changed sections, and version timeline rows come from `ProfilePreviewResponse`.
+  - PersonaDocument domain content comes from the Product API read model; source summaries, pattern examples, provider traces, raw source text, raw commit ids, and profile build run ids are not rendered.
+  - Missing profile data renders explicit no-target/no-document/commit-not-found states with Profile Build and Roles CTAs.
+  - Topic headings avoid hash-like backend keys by rendering generic `Topic memory N` labels when `normalizedTopic` is not user-facing.
+- Restore semantics:
+  - Confirmation copy states: `Restore selects this historical Persona version as the active version. Existing version records are kept. Restore does not recover discarded source files or create a new memory version.`
+  - Restore moves only the active head through the Product API restore route and does not create a new commit in browser code.
+- Screenshots:
+  - Profile Preview full page with real local Product API PersonaDocument data: `apps/web/output/playwright/r4-final/profile-preview-full.png`.
+  - Restore confirmation modal for a real historical version, opened but not confirmed: `apps/web/output/playwright/r4-final/profile-preview-restore-modal.png`.
+- Checks run:
+  - `pnpm local:provider:check`: pass, provider HTTP 200 and completed.
+  - `pnpm test apps/web/src/profile/ProfilePreviewPage.test.tsx`: pass, 1 file and 5 tests.
+  - `pnpm typecheck`: pass.
+  - `pnpm test`: pass, 45 files and 271 tests.
+  - `pnpm lint`: pass.
+  - `git diff --check`: pass.
+  - `rg -n "restore|activeCommitId|persona_heads|persona_head_move_audits|persona_version_commits" apps packages -g '*.ts' -g '*.tsx'`: expected contract, API, DB repository, tests, and Profile Preview client/page hits confirming Product API-backed restore/head movement.
+  - `rg -n "rawText|canonical_conversation_messages|provider_traces|quote" apps/web/src/profile apps/web/app/workspaces -g '*.ts' -g '*.tsx' || true`: active Profile Preview page has only a code comment saying evidence quotes are not rendered; other hits are Profile Build tests.
+  - `rg -n "branch|rebase|rewrite history|unmerge|restore conversation" apps packages docs -i || true`: expected docs/task hits and unrelated chat branch comments; active Profile Preview route/source narrow scan returned no hits.
+  - `rg -n "ProfilePreviewPage|ProfileRouteIndexPage" apps/web/app apps/web/src -g '*.ts' -g '*.tsx'`: active route imports the refactored Observatory-aligned `ProfilePreviewPage`; profile index imports `ProfileRouteIndexPage`.
+  - `rg -n "<Card|CardContent|<List|ListItem|ListItemText|FormControl|MenuItem|<Select" apps/web/src/profile/ProfilePreviewPage.tsx || true`: no hits.
+  - Active browser DOM probe: `data-screen-label="Profile Preview"` count 1, `.MuiCard-root` count 0, enabled restore buttons 2, visible hash-like `topic_` labels 0, no page errors.
+  - `rg -n "fake|mock|stub|dummy|placeholder|localStorage|sessionStorage|manual DTO|/test" apps/web/src/profile/ProfilePreviewPage.tsx apps/web/src/profile/profile-preview-client.ts 'apps/web/app/workspaces/[workspaceId]/profile' -i || true`: no hits.
+- Result: pass.
+- Continue recommendation:
+  - R5 is safe to start for Persona Chat and explicit chat transcript import.
+  - Do not claim Chat or Trace bodies are migrated until their sprint gates pass.
+
+## Sprint R5: Persona Chat and Explicit Chat Transcript Import
+
+- Routes in scope:
+  - `/workspaces/[workspaceId]/chat`
+  - `/workspaces/[workspaceId]/chat/[sessionId]`
+  - Explicit chat transcript import confirmation flow inside the chat session page.
+- Design sections read:
+  - `docs/reference/UI_design/project/PersonaMemory Observatory.dc.html` Chat section around contact cards, session list, active chat thread, memory/status proof panel, reply status chips, composer, and transcript import policy.
+  - `support.js` `buildChatVals` and surrounding Chat handlers were inspected only to identify target visual states; prototype-local send/import mutations and demo chat state were not copied.
+- Imports followed:
+  - `docs/reference/UI_design/project/support.js`.
+  - No additional local Chat design imports were present.
+- Pre-implementation route composition audit:
+  - Chat landing route file: `apps/web/app/workspaces/[workspaceId]/chat/page.tsx`.
+  - Chat session route file: `apps/web/app/workspaces/[workspaceId]/chat/[sessionId]/page.tsx`.
+  - Active visual components: `apps/web/src/chat/PersonaChatPage.tsx` and `apps/web/src/chat/PersonaChatSessionPage.tsx`.
+  - Old Chat visual bodies to retire: generic MUI Card/Grid target discovery, session history, session summary, message thread, memory panel, import panel, and composer composition.
+  - APIs preserved: `loadProfilePreview`, `listPersonaChatSessions`, `startPersonaChatSession`, `getPersonaChatSessionDetail`, `listPersonaChatMessages`, `getPersonaChatResponseStatus`, `sendPersonaChatMessage`, `listWorkspaceRolesForChat`, `importPersonaChatTranscript`, and Trace Console chat detail reads.
+- Old visual components retired:
+  - Chat landing still imports `PersonaChatPage` for route compatibility, but no longer renders the old generic Card-based target/session composition.
+  - Chat session still imports `PersonaChatSessionPage` for route compatibility, but no longer renders the old generic Card/FormControl/Select session, memory, import, and composer body.
+  - The active route files import the refactored Observatory-aligned components directly; no legacy/current/new toggle, query param, feature flag, fallback page, or alternate old route was added.
+- Data hooks/API clients preserved:
+  - Chat landing target availability still comes from the Profile Preview Product API read model.
+  - Session history still comes from `GET /api/workspaces/:workspaceId/persona-chat/sessions`.
+  - Session detail still reads durable session, message, response-status, owner-role, and Trace Console APIs.
+  - User message send still calls the Product API; the browser never creates Persona Agent replies.
+  - Explicit transcript import still calls `POST /api/workspaces/:workspaceId/chat-transcript-imports` only after confirmation.
+- Product-like status/count sources:
+  - Target/contact cards use `ProfilePreviewResponse.targetRoles`, `hasActivePersonaDocument`, active version number, role name, note, and updated timestamp.
+  - Session list uses durable `PersonaChatSession` rows from the session list API.
+  - Thread messages use durable `PersonaChatMessage` rows; empty sessions render explicit empty state.
+  - Reply status chips use backend/tool-produced `message.replyStatus` and Trace Console proof for `assess_persona_reply_status`; the UI does not infer or overwrite reply status.
+  - Response pending/completed/failed state uses `PersonaChatResponseStatus` from Product API.
+  - Memory/status panel uses Trace Console read-model summaries: reply-status audit, ProfileBlock usage count, and profile-read tool-call count. It does not render raw ProfileBlock rows, raw PersonaDocument JSON, or commit ids.
+  - Import owner selection uses data-backed workspace roles excluding the simulated target role; no fake owners or chat transcripts were added.
+- Transcript import semantics:
+  - Ordinary chat copy states that ordinary chat does not update memory automatically or long-term memory.
+  - Confirmation copy states imported user messages may update only selected user-owned profile / RelationshipMemory, Persona Agent messages are context only, and import enters the source/Profile Build workflow.
+  - The R5 browser evidence opened the dialog but did not click `Confirm import`.
+- Screenshots:
+  - Chat landing: `apps/web/output/playwright/r5-final/chat-landing-full.png`.
+  - Chat session: `apps/web/output/playwright/r5-final/chat-session-full.png`.
+  - Import confirmation modal: `apps/web/output/playwright/r5-final/chat-import-modal.png`.
+- Browser evidence:
+  - Workspace used: `workspace_821f9c1b-ea59-4b64-97ac-0559b045518e`, a real local Product API workspace with 12 chat sessions.
+  - Session used: `chat_session_a7ca7c7c-8f46-4011-94e8-8a9aae347307`, a real durable session with persisted user and Persona Agent messages and backend `answered` status.
+  - DOM probe: landing `data-screen-label="Chat"` count 1, session `data-screen-label="Chat Session"` count 1, `.MuiCard-root` count 0 on both pages, session `answered` visible, import button visible, ordinary-chat policy visible, no page or console errors.
+- Checks run:
+  - `pnpm local:provider:check`: pass, provider HTTP 200 and completed.
+  - `pnpm test apps/web/src/chat/PersonaChatPage.test.tsx apps/web/src/chat/PersonaChatSessionPage.test.tsx`: pass, 2 files and 13 tests.
+  - `pnpm typecheck`: pass.
+  - `pnpm test`: pass, 45 files and 271 tests.
+  - `pnpm lint`: pass.
+  - `git diff --check`: pass.
+  - `rg -n "replyStatus|PersonaReplyStatus|assess_persona_reply_status" apps packages -g '*.ts' -g '*.tsx'`: expected contract, provider-surface, backend repository, worker/runtime, Trace Console, Chat UI, and tests hits confirming tool-owned reply status.
+  - `rg -n "PersonaDocument|persona_documents|raw profile|rawProfile|DB row" apps/web/src/chat packages/deepagent-runtime packages/contracts -g '*.ts' -g '*.tsx' || true`: active Chat UI hits are availability/status copy only; raw schema/test hits remain outside product UI rendering.
+  - `rg -n "chat-transcript-import|agent_chat_transcript|persona_agent|ordinary chat|long-term memory" apps packages docs/core docs/persona_memory_v10 -i`: expected Product API/repository/worker/contracts/docs and Chat UI policy hits.
+  - `rg -n "mock|fake|dummy|placeholder" apps packages -g '*.ts' -g '*.tsx' -i`: hits tests and external boundary fakes only; no R5 product UI fake state.
+  - `rg -n "PersonaChatPage|PersonaChatSessionPage" apps/web/app apps/web/src -g '*.ts' -g '*.tsx'`: active chat routes import the refactored Observatory-aligned pages directly.
+  - `rg -n "Card|CardContent|Divider|FormControl|InputLabel|MenuItem|<Select|SelectChangeEvent|ChatBubbleOutline|replyStatusColor" apps/web/src/chat/PersonaChatPage.tsx apps/web/src/chat/PersonaChatSessionPage.tsx || true`: no hits.
+- Result: pass.
+- Continue recommendation:
+  - R6 is safe to start for Trace Console visual replacement.
+  - Do not claim Trace body is migrated until its sprint gate passes.
+
+## Sprint R6: Trace Console
+
+- Routes in scope:
+  - `/workspaces/[workspaceId]/trace`
+  - `/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]`
+  - `/workspaces/[workspaceId]/trace/chat/[sessionId]`
+  - `/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]`
+- Design sections read:
+  - `docs/reference/UI_design/project/PersonaMemory Observatory.dc.html` Trace Console section around the read-only summary strip, filter rail, event timeline, detail drawer, profile-build trace detail, chat trace detail, provider/tool evidence, issues, and redaction policy.
+  - Embedded Observatory trace value builder was inspected only for visual state mapping; prototype trace events, simulated empty toggles, and local mutations were not copied.
+- Imports followed:
+  - `docs/reference/UI_design/project/support.js`.
+  - No additional local Trace design imports were present.
+- Pre-implementation route composition audit:
+  - Trace overview route file: `apps/web/app/workspaces/[workspaceId]/trace/page.tsx`.
+  - Profile-build trace route file: `apps/web/app/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]/page.tsx`.
+  - Chat trace route files: `apps/web/app/workspaces/[workspaceId]/trace/chat/[sessionId]/page.tsx` and `apps/web/app/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/page.tsx`.
+  - Active visual components: `TraceConsoleWorkspaceView`, `TraceConsoleProfileBuildDetailView`, and `TraceConsoleChatDetailView`.
+  - Old Trace visual bodies retired: generic MUI Card/List/Drawer/ToggleButton overview, generic Profile Build trace cards, and generic Chat trace card/list detail bodies.
+  - Read APIs preserved: `getTraceConsoleOverview`, `getTraceConsoleProfileBuildDetail`, `getTraceConsoleChatSessionDetail`, and `getTraceConsoleChatMessageDetail`.
+- Old visual components retired:
+  - Trace overview no longer renders the old Card/List/Drawer/ToggleButton trace body as active UI.
+  - Profile-build trace detail no longer renders the old generic Card/List detail composition.
+  - Chat trace detail pages no longer render the old generic Card/List detail composition.
+  - The shared AppShell still owns its responsive navigation drawer; route content containers have zero MUI Card and zero MUI Drawer roots.
+- Data hooks/API clients preserved:
+  - Trace overview still reads the Product API Trace Console overview read model.
+  - Profile-build detail still reads the persisted run, step, candidate, provider, workflow tool, version, head movement, retention, warning, and issue read model.
+  - Chat trace detail still reads persisted session/message, role resolution, ProfileBlock retrieval, reply-status proof, final response trace, and saved chat state.
+  - No write, repair, replay, rerun, delete, transcript import, or manual DTO action was added to Trace.
+- Product-like status/count sources:
+  - Overview counters come from `TraceConsoleOverviewResponse.summary`, import rows, profile-build rows, chat session rows, queue task rows, and trace issues.
+  - Overview filter counts are derived from the returned read-model events only.
+  - Profile-build status, step status, domain progress, candidate counts, provider parse status, workflow tool status, version/head movement, retention, warnings, and issues come from `TraceConsoleProfileBuildExplainabilityResponse`.
+  - Chat reply status comes from durable Persona Chat message rows and `assess_persona_reply_status` tool-call proof in the Trace Console read model.
+  - Missing Trace rows render explicit empty panels. No fake trace events, tool calls, workflow runs, or issues were introduced.
+  - Long identifiers are shortened in primary chips/rows; full persisted trace ownership remains in the backend/read model and detail route identity.
+- Screenshots:
+  - Trace overview: `apps/web/output/playwright/r6-final/trace-overview-full.png`.
+  - Profile-build trace detail: `apps/web/output/playwright/r6-final/profile-build-trace-full.png`.
+  - Chat session trace detail: `apps/web/output/playwright/r6-final/chat-session-trace-full.png`.
+  - Chat message trace detail: `apps/web/output/playwright/r6-final/chat-message-trace-full.png`.
+- Browser evidence:
+  - Workspace used: `workspace_821f9c1b-ea59-4b64-97ac-0559b045518e`, a real local Product API workspace with imports, profile builds, chat sessions, and trace issues.
+  - Profile Build run used: `profile_build_run_5224d29f-b61f-44a4-816f-e808023d8b3f`.
+  - Chat session used: `chat_session_a7ca7c7c-8f46-4011-94e8-8a9aae347307`.
+  - Chat message used: `chat_message_5e3b1646-c202-4979-9c4a-e2d9903c5a30`.
+  - DOM probe: each scoped route has exactly one matching `data-screen-label`; within the route content container `.MuiCard-root` count is 0 and `.MuiDrawer-root` count is 0; no `Replay`, `Repair`, `Rerun`, `manual DTO`, or `Import this chat to memory` controls were visible.
+- Checks run:
+  - `pnpm local:provider:check`: pass, provider HTTP 200 and completed.
+  - `pnpm test apps/web/src/trace/TraceConsoleWorkspaceView.test.tsx apps/web/src/trace/TraceConsoleChatDetailView.test.tsx apps/web/src/trace/TraceConsoleProfileBuildDetailView.test.tsx`: pass, 3 files and 6 tests.
+  - `pnpm typecheck`: pass.
+  - `pnpm test`: pass, 45 files and 271 tests.
+  - `pnpm lint`: pass.
+  - `git diff --check`: pass.
+  - `rg -n "/test|manual DTO|manualDto|fixture builder|EvidenceRef|ObservationRecord|PersonaDocument" apps packages docs/core docs/persona_memory_v10 -i`: expected docs/tests/backend persistence hits; no active Trace UI route or manual DTO surface was introduced.
+  - `rg -n "method: ['\"]POST|\\.post\\(|\\.delete\\(|\\.patch\\(|write|repair|replay|create" apps/web/src/trace apps/web/app/workspaces -g '*.ts' -g '*.tsx' -i || true`: broad required scan hits `createdAt` test/read fields and negative assertions; no Trace write control or write route was added.
+  - `rg -n "trace-console|persona_chat_tool_calls|assess_persona_reply_status|profile-build" apps packages -g '*.ts' -g '*.tsx'`: expected Product API, DB, worker, contract, trace, chat, and test hits.
+  - `rg -n "TraceConsoleWorkspaceView|TraceConsoleProfileBuildDetailView|TraceConsoleChatDetailView" apps/web/app apps/web/src -g '*.ts' -g '*.tsx'`: active routes import the refactored Observatory-aligned Trace views directly.
+  - `rg -n "Card|CardContent|Drawer|ToggleButton|ListItem|<List|Divider" apps/web/src/trace/TraceConsoleWorkspaceView.tsx apps/web/src/trace/TraceConsoleChatDetailView.tsx apps/web/src/trace/TraceConsoleProfileBuildDetailView.tsx || true`: no hits.
+  - `find apps/web/app -path '*test*' -print | sort`: no hits.
+  - `find apps/web/app/workspaces -maxdepth 8 -type f | sort | rg 'trace|test'`: only canonical Trace route files are present.
+- Result: pass.
+- Continue recommendation:
+  - R7 is safe to start for cross-module QA, visual polish, and the evidence pack.
+  - Do not treat R7 as a new module sprint; only QA polish and trivial fixes are in scope.
+
+## Sprint R7: Cross-module QA, Visual Polish, and Evidence Pack
+
+- Routes in scope:
+  - `/`
+  - `/workspaces/[workspaceId]`
+  - `/workspaces/[workspaceId]/import`
+  - `/workspaces/[workspaceId]/roles`
+  - `/workspaces/[workspaceId]/profile/build`
+  - `/workspaces/[workspaceId]/profile/preview`
+  - `/workspaces/[workspaceId]/chat`
+  - `/workspaces/[workspaceId]/chat/[sessionId]`
+  - `/workspaces/[workspaceId]/trace`
+  - `/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]`
+  - `/workspaces/[workspaceId]/trace/chat/[sessionId]`
+  - `/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]`
+- Design sections read:
+  - Refreshed Workbench, Workspace Home, Import, Roles, Profile Build, Profile Preview, Chat, Trace Console, and Landing sections from the design source.
+  - `docs/reference/UI_design/project/support.js` was followed for imported design runtime context; no prototype-local state or mutations were copied.
+- Source double-check result:
+  - Pass. PersonaMemory v10 repo topology, design files, `docs/core`, product docs, Node, and pnpm were present.
+- Pre-implementation route composition audit:
+  - All migrated P0 route files import the Observatory-aligned route components directly.
+  - Root compatibility routes `/import`, `/roles`, `/profile`, `/chat`, and `/trace` remain workspace-selection blockers, not old full-page module UIs.
+- Visual QA:
+  - Representative screenshots for Workbench, Workspace Home, Profile Build, Profile Preview, Chat Session, and Trace Overview were visually inspected.
+  - No obvious layout overlap, old light page body, or fake filler cards were observed.
+  - No R7 code polish was required beyond the already completed R6 Trace cleanup.
+- Evidence pack:
+  - `docs/audit/ui-migration-evidence-pack.md`
+- Screenshots:
+  - `apps/web/output/playwright/r7-final/workbench.png`
+  - `apps/web/output/playwright/r7-final/workspace-home.png`
+  - `apps/web/output/playwright/r7-final/import.png`
+  - `apps/web/output/playwright/r7-final/roles.png`
+  - `apps/web/output/playwright/r7-final/profile-build.png`
+  - `apps/web/output/playwright/r7-final/profile-preview.png`
+  - `apps/web/output/playwright/r7-final/chat-landing.png`
+  - `apps/web/output/playwright/r7-final/chat-session.png`
+  - `apps/web/output/playwright/r7-final/chat-import-modal.png`
+  - `apps/web/output/playwright/r7-final/trace-overview.png`
+  - `apps/web/output/playwright/r7-final/trace-profile-build.png`
+  - `apps/web/output/playwright/r7-final/trace-chat-session.png`
+  - `apps/web/output/playwright/r7-final/trace-chat-message.png`
+- Browser evidence:
+  - Workspace used: `workspace_821f9c1b-ea59-4b64-97ac-0559b045518e`.
+  - Profile Build run used: `profile_build_run_5224d29f-b61f-44a4-816f-e808023d8b3f`.
+  - Chat session used: `chat_session_a7ca7c7c-8f46-4011-94e8-8a9aae347307`.
+  - Chat message used: `chat_message_5e3b1646-c202-4979-9c4a-e2d9903c5a30`.
+  - Every migrated workspace route had the expected target marker/text.
+  - Route content containers had `.MuiCard-root` count 0 and `.MuiDrawer-root` count 0.
+  - No visible legacy/current/new UI mode, `/test`, manual DTO text, or page/console errors were detected.
+  - Explicit chat transcript import modal opened and was not confirmed.
+- No dual UI gate:
+  - Pass. No active route exposes old UI below, beside, behind, through a toggle, feature flag, query param, or alternate old route.
+- Data truth gate:
+  - Pass. Product-like fields come from Product API/read models/hooks, explicit empty/loading/error/unknown states, or are hidden until data exists.
+  - `localStorage` and `sessionStorage` scan had no hits.
+  - Shell module chips are Product API-backed when `moduleStates` exists; missing loaded module status becomes `unknown`, not `ready`.
+- Product boundary gate:
+  - Pass. Target/context/other semantics, Profile Preview restore, backend/tool-owned chat status, ordinary-chat non-memory behavior, explicit transcript import, and read-only Trace boundaries remain intact.
+- Checks run:
+  - `pnpm local:provider:check`: pass.
+  - `pnpm typecheck`: pass.
+  - `pnpm test`: pass, 45 files and 271 tests.
+  - `pnpm lint`: pass.
+  - `git diff --check`: pass.
+  - R7 required scans for mocks/fakes, dual UI modes, removed DTO names, replyStatus ownership, browser storage, manual DTO/repair/replay, and hardcoded ready status were run and classified in the evidence pack.
+- Result: pass.
+- Continue recommendation:
+  - The UI migration R1.5-R7 P0 route migration is accepted from this QA pass.
+  - No remaining P0 blocker was found for continuing beyond this migration line.

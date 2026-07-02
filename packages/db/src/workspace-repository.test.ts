@@ -79,6 +79,22 @@ test("reads workspace home module status from persisted product tables", async (
   expect(summary.activity.map((item) => item.key)).toEqual(expect.arrayContaining(["import", "profileBuild", "chat", "trace"]));
 });
 
+test("lists workspace catalog active profile commit from persisted head state", async () => {
+  const fixture = await createWorkspaceHomeFixture();
+  const summaries = await workspaceRepository.listWorkspaces();
+  const summary = summaries.find((workspaceSummary) => workspaceSummary.id === fixture.workspaceId);
+
+  expect(summary?.activeProfile).toMatchObject({
+    activeHeadCount: 1,
+    commitNumber: 1
+  });
+  expect(summary?.counts).toMatchObject({
+    targetRoleCount: 1,
+    workspaceRoleCount: 2
+  });
+  expect(summary?.activeProfile?.targetRoleDisplayName).toContain("Target");
+});
+
 // Resolves migration SQL whether tests run from repo root or package root.
 function resolveMigrationPath(): string {
   const packageRootPath = join(process.cwd(), "migrations/0000_persona_memory_v10.sql");
@@ -164,6 +180,7 @@ async function createWorkspaceHomeFixture(): Promise<WorkspaceHomeFixture> {
      VALUES ($1, $2, 'profile_build', $3, 'info', 'home_fixture', 'Home fixture issue')`,
     [`trace_issue_${suffix}`, workspace.id, profileBuildRunId]
   );
+  await pool.query("UPDATE source_documents SET updated_at = clock_timestamp() + interval '10 seconds' WHERE id = $1", [sourceDocumentId]);
 
   return { workspaceId: workspace.id };
 }

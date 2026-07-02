@@ -17,6 +17,7 @@ import {
   workspaceSummarySchema,
   type DeleteWorkspaceResponse,
   type Workspace,
+  type WorkspaceActiveProfileSummary,
   type WorkspaceSummary
 } from "@persona-memory/contracts";
 
@@ -40,8 +41,10 @@ interface WorkspaceRow {
 }
 
 interface WorkspaceSummaryRow extends WorkspaceRow {
+  activeProfile: WorkspaceActiveProfileSummary | null;
   sourceDocumentCount: number;
   workspaceRoleCount: number;
+  targetRoleCount: number;
   profileBuildRunCount: number;
   chatSessionCount: number;
 }
@@ -118,8 +121,34 @@ export class WorkspaceRepository {
          w.last_activity_at AS "lastActivityAt",
          (SELECT count(*)::int FROM source_documents sd WHERE sd.workspace_id = w.id) AS "sourceDocumentCount",
          (SELECT count(*)::int FROM workspace_roles wr WHERE wr.workspace_id = w.id) AS "workspaceRoleCount",
+         (SELECT count(*)::int FROM workspace_roles wr WHERE wr.workspace_id = w.id AND wr.profile_class = 'target') AS "targetRoleCount",
          (SELECT count(*)::int FROM profile_build_runs pbr WHERE pbr.workspace_id = w.id) AS "profileBuildRunCount",
-         (SELECT count(*)::int FROM persona_chat_sessions pcs WHERE pcs.workspace_id = w.id) AS "chatSessionCount"
+         (SELECT count(*)::int FROM persona_chat_sessions pcs WHERE pcs.workspace_id = w.id) AS "chatSessionCount",
+         (
+           SELECT jsonb_build_object(
+             'commitNumber', active_profile.commit_number,
+             'targetRoleDisplayName', active_profile.target_role_display_name,
+             'activeHeadCount', active_profile.active_head_count
+           )
+             FROM (
+               SELECT
+                 pvc.commit_number,
+                 wr.display_name AS target_role_display_name,
+                 (count(*) OVER ())::int AS active_head_count
+               FROM persona_heads ph
+               JOIN persona_version_commits pvc
+                 ON pvc.id = ph.active_commit_id
+                AND pvc.workspace_id = ph.workspace_id
+                AND pvc.target_role_id = ph.target_role_id
+               JOIN workspace_roles wr
+                 ON wr.id = ph.target_role_id
+                AND wr.workspace_id = ph.workspace_id
+              WHERE ph.workspace_id = w.id
+                AND ph.active_commit_id IS NOT NULL
+              ORDER BY ph.updated_at DESC, pvc.created_at DESC, pvc.commit_number DESC, pvc.id ASC
+              LIMIT 1
+             ) active_profile
+         ) AS "activeProfile"
        FROM workspaces w
        ORDER BY w.last_activity_at DESC, w.created_at DESC, w.id ASC`
     );
@@ -350,6 +379,7 @@ function mapWorkspaceRow(row: WorkspaceRow): Workspace {
 // Maps a PostgreSQL workspace row plus cheap counts into a summary DTO.
 function mapWorkspaceSummaryRow(row: WorkspaceSummaryRow): WorkspaceSummary {
   return workspaceSummarySchema.parse({
+    activeProfile: row.activeProfile ?? undefined,
     id: row.id,
     displayName: row.displayName,
     createdAt: row.createdAt.toISOString(),
@@ -358,6 +388,7 @@ function mapWorkspaceSummaryRow(row: WorkspaceSummaryRow): WorkspaceSummary {
     counts: {
       sourceDocumentCount: row.sourceDocumentCount,
       workspaceRoleCount: row.workspaceRoleCount,
+      targetRoleCount: row.targetRoleCount,
       profileBuildRunCount: row.profileBuildRunCount,
       chatSessionCount: row.chatSessionCount
     }

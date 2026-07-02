@@ -125,11 +125,17 @@ function expectCanonicalDtoSchemasToParse(): void {
       counts: {
         sourceDocumentCount: 0,
         workspaceRoleCount: 0,
+        targetRoleCount: 0,
         profileBuildRunCount: 0,
         chatSessionCount: 0
+      },
+      activeProfile: {
+        commitNumber: 2,
+        targetRoleDisplayName: "Alex Rivera",
+        activeHeadCount: 1
       }
     })
-  ).toMatchObject({ counts: { sourceDocumentCount: 0 } });
+  ).toMatchObject({ activeProfile: { commitNumber: 2 }, counts: { sourceDocumentCount: 0 } });
   expect(listWorkspacesResponseSchema.parse({ workspaces: [workspaceRecord] })).toMatchObject({
     workspaces: [{ id: "workspace_1" }]
   });

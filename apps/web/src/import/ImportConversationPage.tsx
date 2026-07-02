@@ -8,8 +8,6 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   Grid,
   Stack,
@@ -96,106 +94,126 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
 
   return (
     <AppShell activeRoute="import" workspaceId={workspaceId}>
-      <Stack spacing={3}>
+      <Box data-screen-label="Import" sx={{ maxWidth: 1180 }}>
         <Stack spacing={0.75}>
-          <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1 }}>
-            <UploadFileIcon color="primary" fontSize="small" />
-            <Typography component="h2" variant="h1">
-              Import Conversation
-            </Typography>
-          </Box>
-          <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Add Feishu transcript text or canonical JSONL as a durable source, then bind speakers from the generated read model.
+          <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
+            Import Conversation
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 680 }}>
+            Add Feishu transcript text or canonical JSONL as a source for this workspace. Raw text appears only here as import input.
           </Typography>
         </Stack>
 
-        <Grid container spacing={2.5}>
+        <Grid container spacing={2.75} sx={{ mt: 3.5 }}>
           <Grid size={{ xs: 12, lg: 7 }}>
-            <Card data-testid="import-source-intake">
-              <CardContent>
-                <Box component="form" onSubmit={handleSubmit}>
-                  <Stack spacing={2.25}>
-                    <Stack spacing={1.5}>
-                      <Typography component="h3" variant="h3">
-                        Source Intake
-                      </Typography>
-                      <Typography sx={{ color: "text.secondary" }}>
-                        Raw transcript text is accepted only here as the source input. Parsed source state is persisted by the Product API.
-                      </Typography>
-                      <Stack spacing={1}>
-                        <Typography component="p" sx={{ fontWeight: 800 }}>
-                          Parser contract
-                        </Typography>
-                        <ToggleButtonGroup
-                          aria-label="Source parser format"
-                          color="primary"
-                          exclusive
-                          fullWidth
-                          onChange={(_event, nextValue: string | null) => handleSourceFormatChange(nextValue)}
-                          size="small"
-                          value={form.sourceFormat}
-                        >
-                          {sourceFormatOptions.map((option) => (
-                            <ToggleButton aria-label={option.label} key={option.value} value={option.value}>
-                              {option.label}
-                            </ToggleButton>
-                          ))}
-                        </ToggleButtonGroup>
-                        <Typography sx={{ color: "text.secondary" }}>{selectedFormat?.helperText}</Typography>
-                      </Stack>
-                      <Grid container spacing={1.5}>
-                        <Grid size={{ xs: 12, sm: 7 }}>
-                          <TextField fullWidth label="Filename" onChange={handleFilenameChange} size="small" value={form.filename} />
-                        </Grid>
-                      </Grid>
-                      <Stack
-                        data-testid="import-action-row"
-                        direction={{ xs: "column", sm: "row" }}
-                        spacing={1.25}
-                        sx={{ alignItems: { xs: "stretch", sm: "center" } }}
-                      >
-                        <Button component="label" startIcon={<UploadFileIcon />} sx={{ width: { xs: "100%", sm: "auto" } }} variant="outlined">
-                          Upload file
-                          <Box
-                            component="input"
-                            hidden
-                            accept={selectedFormat?.accept}
-                            onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                              void handleFileChange(event);
-                            }}
-                            type="file"
-                          />
-                        </Button>
-                        <Button
-                          disabled={requestState === "submitting"}
-                          endIcon={<ArrowForwardIcon />}
-                          sx={{ width: { xs: "100%", sm: "auto" } }}
-                          type="submit"
-                          variant="contained"
-                        >
-                          {requestState === "submitting" ? "Importing" : "Import source"}
-                        </Button>
-                      </Stack>
-                      <TextField
-                        fullWidth
-                        label="Paste transcript text"
-                        minRows={10}
-                        multiline
-                        onChange={handleRawTextChange}
-                        value={form.rawText}
-                      />
-                    </Stack>
-                  </Stack>
+            <Box component="form" data-testid="import-source-intake" onSubmit={handleSubmit} sx={{ ...glassPanelSx, borderColor: "rgba(16, 185, 129, 0.30)" }}>
+              <Stack spacing={2.2}>
+                <Grid container spacing={1.5}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <Typography sx={fieldLabelSx}>Source format</Typography>
+                    <ToggleButtonGroup
+                      aria-label="Source parser format"
+                      exclusive
+                      fullWidth
+                      onChange={(_event, nextValue: string | null) => handleSourceFormatChange(nextValue)}
+                      size="small"
+                      sx={formatToggleSx}
+                      value={form.sourceFormat}
+                    >
+                      {sourceFormatOptions.map((option) => (
+                        <ToggleButton aria-label={option.label} key={option.value} value={option.value}>
+                          {option.label}
+                        </ToggleButton>
+                      ))}
+                    </ToggleButtonGroup>
+                  </Grid>
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <Typography sx={fieldLabelSx}>Filename</Typography>
+                    <TextField fullWidth onChange={handleFilenameChange} size="small" sx={textFieldSx} value={form.filename} />
+                  </Grid>
+                </Grid>
+
+                <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{selectedFormat?.helperText}</Typography>
+
+                <Box
+                  sx={{
+                    alignItems: "center",
+                    background: "rgba(255, 255, 255, 0.025)",
+                    border: "1.5px dashed rgba(16, 185, 129, 0.32)",
+                    borderRadius: 3,
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 1.75,
+                    p: 2.35
+                  }}
+                >
+                  <Box
+                    aria-hidden="true"
+                    sx={{
+                      alignItems: "center",
+                      background: "linear-gradient(135deg, #10b981, #3b82f6)",
+                      borderRadius: "50%",
+                      boxShadow: "0 0 22px rgba(16, 185, 129, 0.42)",
+                      color: "#05070f",
+                      display: "flex",
+                      flexShrink: 0,
+                      height: 42,
+                      justifyContent: "center",
+                      width: 42
+                    }}
+                  >
+                    <UploadFileIcon fontSize="small" />
+                  </Box>
+                  <Box sx={{ flex: 1, minWidth: 210 }}>
+                    <Typography sx={{ fontWeight: 900 }}>Drag a file here, or paste text below</Typography>
+                    <Typography sx={{ color: "text.secondary", fontSize: "0.78rem", mt: 0.25 }}>
+                      Upload a {selectedFormat?.label ?? "source"} export to start a real source import.
+                    </Typography>
+                  </Box>
+                  <Button component="label" startIcon={<UploadFileIcon />} sx={{ flexShrink: 0 }} variant="outlined">
+                    Upload file
+                    <Box
+                      component="input"
+                      hidden
+                      accept={selectedFormat?.accept}
+                      onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                        void handleFileChange(event);
+                      }}
+                      type="file"
+                    />
+                  </Button>
                 </Box>
-              </CardContent>
-            </Card>
+
+                <TextField
+                  fullWidth
+                  label="Paste transcript text"
+                  minRows={11}
+                  multiline
+                  onChange={handleRawTextChange}
+                  sx={transcriptFieldSx}
+                  value={form.rawText}
+                />
+
+                <Stack
+                  data-testid="import-action-row"
+                  direction={{ xs: "column", sm: "row" }}
+                  spacing={1.25}
+                  sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}
+                >
+                  <Chip label="uploaded_conversation" size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.06)", color: "text.secondary", width: "fit-content" }} />
+                  <Button disabled={requestState === "submitting"} endIcon={<ArrowForwardIcon />} type="submit" variant="contained">
+                    {requestState === "submitting" ? "Importing" : "Import source"}
+                  </Button>
+                </Stack>
+              </Stack>
+            </Box>
           </Grid>
 
           <Grid size={{ xs: 12, lg: 5 }}>
             <ImportResultPanel result={result} />
           </Grid>
         </Grid>
-      </Stack>
+      </Box>
     </AppShell>
   );
 }
@@ -208,16 +226,16 @@ interface ImportResultPanelProps {
 export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode {
   if (result === undefined) {
     return (
-      <Card data-testid="import-result-panel">
-        <CardContent>
-          <Stack spacing={1.2}>
-            <Typography component="h3" variant="h3">
-              Result & next steps
-            </Typography>
-            <Typography sx={{ color: "text.secondary" }}>No source imported in this browser session.</Typography>
-          </Stack>
-        </CardContent>
-      </Card>
+      <Box data-testid="import-result-panel" sx={glassPanelSx}>
+        <Stack spacing={1.2}>
+          <Typography component="h2" sx={panelEyebrowSx}>
+            Import result
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
+            No source imported yet. Paste or upload a transcript, then run Import source.
+          </Typography>
+        </Stack>
+      </Box>
     );
   }
 
@@ -234,56 +252,53 @@ export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode
   const qualityWarnings = importQuality.warnings;
 
   return (
-    <Card data-testid="import-result-panel">
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
-            <Typography component="h3" variant="h3">
-              Import complete
+    <Box data-testid="import-result-panel" sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
+          <Typography component="h2" sx={panelEyebrowSx}>
+            Import result
+          </Typography>
+          <Chip label={sourceDocument.parseStatus} size="small" sx={sourceDocument.parseStatus === "warning" ? warningChipSx : successChipSx} />
+        </Box>
+        <Typography component="h3" variant="h3">
+          Import complete
+        </Typography>
+        <ResultRow label="Source" value={sourceDocument.id} />
+        <ResultRow label="Filename" value={sourceDocument.filename ?? "filename unavailable"} />
+        <ResultRow label="Source status" value={sourceDocument.lifecycleStatus} />
+        <ResultRow label="Parse status" value={sourceDocument.parseStatus} />
+        <ResultRow label="Messages" value={`${result.importResponse.canonicalMessageCount} canonical messages`} />
+        <ResultRow label="Speakers" value={speakerLabel} />
+        <ResultRow label="Quality" value={`${importQuality.status}, ${qualityWarnings.length} warnings`} />
+        {qualityWarnings.length === 0 ? null : (
+          <Alert severity="warning">
+            <Typography component="p" sx={{ fontWeight: 800 }}>
+              Quality warnings
             </Typography>
-            <Chip color={sourceDocument.parseStatus === "warning" ? "warning" : "success"} label={sourceDocument.parseStatus} size="small" />
-          </Box>
-          <ResultRow label="Filename" value={sourceDocument.filename ?? "filename unavailable"} />
-          <ResultRow label="Source status" value={sourceDocument.lifecycleStatus} />
-          <ResultRow label="Parse status" value={sourceDocument.parseStatus} />
-          <ResultRow label="Messages" value={`${result.importResponse.canonicalMessageCount} canonical messages`} />
-          <ResultRow label="Speakers" value={speakerLabel} />
-          <ResultRow label="Quality" value={`${importQuality.status}, ${qualityWarnings.length} warnings`} />
-          {qualityWarnings.length === 0 ? null : (
-            <Alert severity="warning">
-              <Typography component="p" sx={{ fontWeight: 800 }}>
-                Quality warnings
-              </Typography>
-              <Box component="ul" sx={{ mb: 0, mt: 0.75, pl: 2.5 }}>
-                {qualityWarnings.map((warning) => (
-                  <Typography component="li" key={warning}>
-                    {warning}
-                  </Typography>
-                ))}
-              </Box>
-            </Alert>
-          )}
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-            <Button
-              LinkComponent={Link}
-              href={`/workspaces/${encodeURIComponent(result.workspaceId)}/roles?sourceDocumentId=${encodeURIComponent(sourceDocument.id)}`}
-              size="small"
-              variant="contained"
-            >
-              Go to Roles
-            </Button>
-            <Button
-              LinkComponent={Link}
-              href={`/workspaces/${encodeURIComponent(result.workspaceId)}/trace`}
-              size="small"
-              variant="outlined"
-            >
-              Open Trace
-            </Button>
-          </Stack>
+            <Box component="ul" sx={{ mb: 0, mt: 0.75, pl: 2.5 }}>
+              {qualityWarnings.map((warning) => (
+                <Typography component="li" key={warning}>
+                  {warning}
+                </Typography>
+              ))}
+            </Box>
+          </Alert>
+        )}
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+          <Button
+            LinkComponent={Link}
+            href={`/workspaces/${encodeURIComponent(result.workspaceId)}/roles?sourceDocumentId=${encodeURIComponent(sourceDocument.id)}`}
+            size="small"
+            variant="contained"
+          >
+            Go to Roles
+          </Button>
+          <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(result.workspaceId)}/trace`} size="small" variant="outlined">
+            Open Trace
+          </Button>
         </Stack>
-      </CardContent>
-    </Card>
+      </Stack>
+    </Box>
   );
 }
 
@@ -296,21 +311,22 @@ function ImportErrorPanel({ result }: ImportErrorPanelProps): ReactNode {
   const title = result.errorCode === "API_DEPENDENCY_MISSING" ? "API dependency missing" : "Import failed";
 
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.4}>
-          <Alert severity={result.errorCode === "CLIENT_VALIDATION_ERROR" ? "warning" : "error"}>
-            <Typography component="p" sx={{ fontWeight: 800 }}>
-              {title}
-            </Typography>
-            <Typography component="p">{result.message}</Typography>
-          </Alert>
-          <ResultRow label="code" value={result.errorCode} />
-          {result.statusCode !== undefined ? <ResultRow label="status" value={String(result.statusCode)} /> : null}
-          {result.issues?.map((issue) => <ResultRow key={`${issue.path}:${issue.message}`} label={issue.path} value={issue.message} />)}
-        </Stack>
-      </CardContent>
-    </Card>
+    <Box data-testid="import-result-panel" sx={glassPanelSx}>
+      <Stack spacing={1.4}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Import result
+        </Typography>
+        <Alert severity={result.errorCode === "CLIENT_VALIDATION_ERROR" ? "warning" : "error"}>
+          <Typography component="p" sx={{ fontWeight: 800 }}>
+            {title}
+          </Typography>
+          <Typography component="p">{result.message}</Typography>
+        </Alert>
+        <ResultRow label="code" value={result.errorCode} />
+        {result.statusCode !== undefined ? <ResultRow label="status" value={String(result.statusCode)} /> : null}
+        {result.issues?.map((issue) => <ResultRow key={`${issue.path}:${issue.message}`} label={issue.path} value={issue.message} />)}
+      </Stack>
+    </Box>
   );
 }
 
@@ -324,14 +340,87 @@ function ResultRow({ label, value }: ResultRowProps): ReactNode {
   return (
     <Box
       sx={{
+        borderTop: "1px solid rgba(255, 255, 255, 0.08)",
         display: "grid",
         gap: 1,
-        gridTemplateColumns: { xs: "1fr", sm: "150px minmax(0, 1fr)" },
+        gridTemplateColumns: { xs: "1fr", sm: "118px minmax(0, 1fr)" },
+        pt: 1,
         wordBreak: "break-word"
       }}
     >
-      <Typography sx={{ color: "text.secondary", fontSize: "0.84rem", fontWeight: 800 }}>{label}</Typography>
-      <Typography>{value}</Typography>
+      <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", fontWeight: 900, textTransform: "uppercase" }}>{label}</Typography>
+      <Typography sx={{ color: "#f5f7fb" }}>{value}</Typography>
     </Box>
   );
 }
+
+const glassPanelSx = {
+  backdropFilter: "blur(18px)",
+  background: "rgba(12, 16, 32, 0.72)",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
+  borderRadius: 3,
+  boxShadow: "0 24px 60px rgba(0, 0, 0, 0.34)",
+  p: { xs: 2.25, md: 2.75 }
+} as const;
+
+const fieldLabelSx = {
+  color: "#8a93a8",
+  fontSize: "0.72rem",
+  fontWeight: 900,
+  mb: 0.7,
+  textTransform: "uppercase"
+} as const;
+
+const panelEyebrowSx = {
+  color: "#8a93a8",
+  fontSize: "0.72rem",
+  fontWeight: 900,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase"
+} as const;
+
+const textFieldSx = {
+  "& .MuiOutlinedInput-root": {
+    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    borderRadius: 2
+  }
+} as const;
+
+const transcriptFieldSx = {
+  "& .MuiInputBase-input": {
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    fontSize: "0.8rem",
+    lineHeight: 1.6
+  },
+  "& .MuiOutlinedInput-root": {
+    backgroundColor: "rgba(255, 255, 255, 0.03)",
+    borderRadius: 3
+  }
+} as const;
+
+const formatToggleSx = {
+  backgroundColor: "rgba(255, 255, 255, 0.04)",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
+  borderRadius: 2,
+  p: 0.5,
+  "& .MuiToggleButton-root": {
+    border: 0,
+    borderRadius: 1.5,
+    color: "#aab2c3",
+    fontWeight: 800
+  },
+  "& .Mui-selected": {
+    background: "linear-gradient(135deg, #10b981, #3b82f6)",
+    color: "#05070f"
+  }
+} as const;
+
+const successChipSx = {
+  bgcolor: "rgba(52, 211, 153, 0.15)",
+  color: "#6ee7b7"
+} as const;
+
+const warningChipSx = {
+  bgcolor: "rgba(251, 191, 36, 0.14)",
+  color: "#fcd34d"
+} as const;

@@ -1,72 +1,152 @@
-// Client-rendered Persona Chat entry page backed by active PersonaDocument availability.
+// Client-rendered Persona Chat entry page backed by active profile version availability.
 
 "use client";
 
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import ChatBubbleOutlineOutlinedIcon from "@mui/icons-material/ChatBubbleOutlineOutlined";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import LibraryAddOutlinedIcon from "@mui/icons-material/LibraryAddOutlined";
+import SearchIcon from "@mui/icons-material/Search";
+import SendOutlinedIcon from "@mui/icons-material/SendOutlined";
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   CircularProgress,
-  Grid,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  InputAdornment,
+  InputLabel,
+  MenuItem,
+  Select,
+  type SelectChangeEvent,
   Stack,
+  TextField,
   Typography
 } from "@mui/material";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type {
+  AgentChatTranscriptImportResult,
+  PersonaChatMessage,
+  PersonaChatResponseStatus,
   PersonaChatSession,
+  PersonaChatSessionDetailResponse,
   ProfilePreviewResponse,
   ProfilePreviewTargetRole,
-  StartPersonaChatSessionResponse
+  WorkspaceRole
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
 import { loadProfilePreview, type ProfilePreviewApiErrorState, type ProfilePreviewViewState } from "../profile/profile-preview-client";
+import { getTraceConsoleChatSessionDetail, type TraceConsoleChatDetailState } from "../trace/trace-console-client";
 import {
+  getPersonaChatResponseStatus,
+  getPersonaChatSessionDetail,
+  importPersonaChatTranscript,
+  listPersonaChatMessages,
   listPersonaChatSessions,
+  listWorkspaceRolesForChat,
+  sendPersonaChatMessage,
   startPersonaChatSession,
   type ListPersonaChatSessionsResult,
   type PersonaChatApiErrorState,
-  type StartPersonaChatSessionResult
+  type SendPersonaChatMessageResult
 } from "./persona-chat-client";
 
 interface PersonaChatPageProps {
+  initialSessionId?: string;
   workspaceId: string;
 }
 
 interface PersonaChatContentProps {
-  onStartSession(targetRole: ProfilePreviewTargetRole): void;
+  contactSearch: string;
+  conversationState: PersonaChatConversationViewState;
+  disablePortalForServerRender?: boolean;
+  importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
+  importState: PersonaChatImportRequestState;
+  messageText: string;
+  onCancelImport(): void;
+  onContactSearchChange(value: string): void;
+  onConfirmImport(): void;
+  onImportOwnerRoleIdChange(roleId: string): void;
+  onMessageTextChange(messageText: string): void;
+  onOpenImport(): void;
+  onSelectTarget(targetRoleId: string): void;
+  onSubmit(event: FormEvent<HTMLFormElement>): void;
+  requestState: PersonaChatConversationRequestState;
+  selectedImportOwnerRoleId: string;
+  selectedTargetRoleId: string;
   sessionListState: PersonaChatSessionListViewState;
-  sessionState: PersonaChatSessionMutationState;
   state: ProfilePreviewViewState;
   workspaceId: string;
 }
 
-type PersonaChatSessionMutationState =
+type PersonaChatConversationRequestState = { status: "idle" } | { status: "submitting" } | PersonaChatApiErrorState;
+type PersonaChatImportRequestState =
   | { status: "idle" }
-  | { status: "starting"; targetRoleId: string }
-  | { status: "started"; result: StartPersonaChatSessionResponse }
+  | { status: "confirming" }
+  | { status: "submitting" }
+  | { status: "succeeded"; result: AgentChatTranscriptImportResult }
   | PersonaChatApiErrorState;
+
+type PersonaChatImportOwnerRolesViewState = { status: "loading" } | { status: "ready"; roles: WorkspaceRole[] } | PersonaChatApiErrorState;
 
 type PersonaChatSessionListViewState =
   | { status: "loading" }
   | { status: "ready"; sessions: PersonaChatSession[] }
   | PersonaChatApiErrorState;
 
+type PersonaChatConversationViewState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | {
+      status: "ready";
+      detail?: PersonaChatSessionDetailResponse;
+      messages: PersonaChatMessage[];
+      responseStatuses: Record<string, PersonaChatResponseStatus>;
+      session?: PersonaChatSession;
+      targetRole: ProfilePreviewTargetRole;
+      traceState: TraceConsoleChatDetailState;
+    }
+  | PersonaChatApiErrorState;
+
+type MemorySectionKey = "role_profile" | "dialogue_style" | "decision_action" | "relationship_memory" | "topic_memory";
+
+const chatImportPolicyVersion = "persona-memory-v10-p0";
+const chatImportPromptVersion = "prompt.agent-chat-import.v1";
+
+const unavailableTraceState = (workspaceId: string): TraceConsoleChatDetailState => ({
+  status: "unavailable",
+  workspaceId,
+  message: "No saved reply trace yet."
+});
+
 // Renders the stateful Persona Chat entry page inside the workspace shell.
-export function PersonaChatPage({ workspaceId }: PersonaChatPageProps): ReactNode {
+export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPageProps): ReactNode {
   const [viewState, setViewState] = useState<ProfilePreviewViewState>({ status: "loading" });
   const [sessionListState, setSessionListState] = useState<PersonaChatSessionListViewState>({ status: "loading" });
-  const [sessionState, setSessionState] = useState<PersonaChatSessionMutationState>({ status: "idle" });
+  const [conversationState, setConversationState] = useState<PersonaChatConversationViewState>({ status: "idle" });
+  const [requestState, setRequestState] = useState<PersonaChatConversationRequestState>({ status: "idle" });
+  const [importOwnerRolesState, setImportOwnerRolesState] = useState<PersonaChatImportOwnerRolesViewState>({ status: "loading" });
+  const [importState, setImportState] = useState<PersonaChatImportRequestState>({ status: "idle" });
+  const [selectedTargetRoleId, setSelectedTargetRoleId] = useState("");
+  const [selectedImportOwnerRoleId, setSelectedImportOwnerRoleId] = useState("");
+  const [contactSearch, setContactSearch] = useState("");
+  const [messageText, setMessageText] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     setViewState({ status: "loading" });
     setSessionListState({ status: "loading" });
+    setImportOwnerRolesState({ status: "loading" });
+    setConversationState({ status: "idle" });
+    setImportState({ status: "idle" });
+    setSelectedImportOwnerRoleId("");
     void loadProfilePreview(workspaceId).then((nextState) => {
       if (!cancelled) {
         setViewState(nextState);
@@ -77,44 +157,180 @@ export function PersonaChatPage({ workspaceId }: PersonaChatPageProps): ReactNod
         setSessionListState(nextState);
       }
     });
+    void loadImportOwnerRoles(workspaceId).then((nextState) => {
+      if (!cancelled) {
+        setImportOwnerRolesState(nextState);
+      }
+    });
 
     return () => {
       cancelled = true;
     };
   }, [workspaceId]);
 
-  // Starts a durable session for the selected active target role.
-  async function handleStartSession(targetRole: ProfilePreviewTargetRole): Promise<void> {
-    if (targetRole.activeCommitId === undefined) {
-      setSessionState({
+  useEffect(() => {
+    if (viewState.status !== "ready") {
+      return;
+    }
+    if (initialSessionId !== undefined && selectedTargetRoleId.length === 0 && sessionListState.status === "loading") {
+      return;
+    }
+    const initialTarget =
+      initialSessionId === undefined || selectedTargetRoleId.length > 0 || sessionListState.status !== "ready"
+        ? undefined
+        : resolveInitialSessionTarget(viewState.preview.targetRoles, sessionListState.sessions, initialSessionId);
+    const nextTarget = resolveSelectedTarget(viewState.preview.targetRoles, selectedTargetRoleId);
+    const targetToSelect = initialTarget ?? nextTarget;
+    if (targetToSelect !== undefined && targetToSelect.id !== selectedTargetRoleId) {
+      setSelectedTargetRoleId(targetToSelect.id);
+    }
+  }, [initialSessionId, selectedTargetRoleId, sessionListState, viewState]);
+
+  useEffect(() => {
+    if (viewState.status !== "ready" || sessionListState.status !== "ready") {
+      return;
+    }
+    const selectedTarget = resolveSelectedTarget(viewState.preview.targetRoles, selectedTargetRoleId);
+    if (selectedTarget === undefined) {
+      setConversationState({ status: "idle" });
+      return;
+    }
+
+    let cancelled = false;
+    setConversationState({ status: "loading" });
+    void loadConversationForTarget(workspaceId, selectedTarget, sessionListState.sessions, initialSessionId).then((nextState) => {
+      if (!cancelled) {
+        setConversationState(nextState);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialSessionId, selectedTargetRoleId, sessionListState, viewState, workspaceId]);
+
+  useEffect(() => {
+    if (importOwnerRolesState.status !== "ready") {
+      return;
+    }
+    const selectedTarget = viewState.status === "ready" ? resolveSelectedTarget(viewState.preview.targetRoles, selectedTargetRoleId) : undefined;
+    const targetRoleId = conversationState.status === "ready" ? conversationState.targetRole.id : selectedTarget?.id;
+    const eligibleOwnerRoles = getEligibleImportOwnerRoles(targetRoleId, importOwnerRolesState.roles);
+    if (eligibleOwnerRoles.length === 0) {
+      setSelectedImportOwnerRoleId("");
+      return;
+    }
+    if (!eligibleOwnerRoles.some((role) => role.id === selectedImportOwnerRoleId)) {
+      setSelectedImportOwnerRoleId(eligibleOwnerRoles[0]?.id ?? "");
+    }
+  }, [conversationState, importOwnerRolesState, selectedImportOwnerRoleId, selectedTargetRoleId, viewState]);
+
+  // Sends a user-authored message, creating the durable conversation only when needed.
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const selectedTarget = viewState.status === "ready" ? resolveSelectedTarget(viewState.preview.targetRoles, selectedTargetRoleId) : undefined;
+    const trimmedMessageText = messageText.trim();
+    if (selectedTarget === undefined || trimmedMessageText.length === 0 || requestState.status === "submitting") {
+      return;
+    }
+    if (!isTargetChatReady(selectedTarget)) {
+      setRequestState({
         status: "error",
         errorCode: "PERSONA_CHAT_TARGET_NOT_READY",
-        message: "Target role has no active PersonaDocument."
+        message: "Build this persona before chatting."
       });
       return;
     }
 
-    setSessionState({ status: "starting", targetRoleId: targetRole.id });
-    const result: StartPersonaChatSessionResult = await startPersonaChatSession(workspaceId, {
-      targetRoleId: targetRole.id,
-      defaultCommitId: targetRole.activeCommitId
-    });
-    if (isPersonaChatApiErrorState(result)) {
-      setSessionState(result);
+    setRequestState({ status: "submitting" });
+    let sessionId = conversationState.status === "ready" ? conversationState.session?.id : undefined;
+    if (sessionId === undefined) {
+      const startResult = await startPersonaChatSession(workspaceId, {
+        targetRoleId: selectedTarget.id,
+        ...(selectedTarget.activeCommitId === undefined ? {} : { defaultCommitId: selectedTarget.activeCommitId })
+      });
+      if (isPersonaChatApiErrorState(startResult)) {
+        setRequestState(startResult);
+        return;
+      }
+      sessionId = startResult.session.id;
+    }
+
+    const sendResult: SendPersonaChatMessageResult = await sendPersonaChatMessage(workspaceId, sessionId, { messageText: trimmedMessageText });
+    if (isPersonaChatApiErrorState(sendResult)) {
+      setRequestState(sendResult);
       return;
     }
 
-    setSessionState({ status: "started", result });
+    setMessageText("");
+    setRequestState({ status: "idle" });
+    const refreshedConversation = await loadConversationBySession(workspaceId, sessionId);
+    setConversationState(refreshedConversation);
+    const refreshedList = await loadPersonaChatSessionList(workspaceId);
+    setSessionListState(refreshedList);
+  }
+
+  // Opens the explicit memory-import confirmation for a non-empty selected conversation.
+  function handleOpenImport(): void {
+    if (conversationState.status !== "ready" || conversationState.session === undefined || conversationState.messages.length === 0 || importState.status === "submitting") {
+      return;
+    }
+
+    setImportState({ status: "confirming" });
+  }
+
+  // Closes the memory-import confirmation without writing product state.
+  function handleCancelImport(): void {
+    if (importState.status === "confirming") {
+      setImportState({ status: "idle" });
+    }
+  }
+
+  // Confirms explicit chat import through the existing source/Profile Build workflow.
+  async function handleConfirmImport(): Promise<void> {
+    if (conversationState.status !== "ready" || conversationState.session === undefined || selectedImportOwnerRoleId.length === 0 || importState.status === "submitting") {
+      return;
+    }
+
+    setImportState({ status: "submitting" });
+    const result = await importPersonaChatTranscript(workspaceId, {
+      sessionId: conversationState.session.id,
+      allowedUpdateOwnerRoleId: selectedImportOwnerRoleId,
+      policyVersion: chatImportPolicyVersion,
+      promptVersion: chatImportPromptVersion
+    });
+    if (isPersonaChatApiErrorState(result)) {
+      setImportState(result);
+      return;
+    }
+
+    setImportState({ status: "succeeded", result });
   }
 
   return (
     <AppShell activeRoute="chat" workspaceId={workspaceId}>
       <PersonaChatContent
-        onStartSession={(targetRole) => {
-          void handleStartSession(targetRole);
+        contactSearch={contactSearch}
+        conversationState={conversationState}
+        importOwnerRolesState={importOwnerRolesState}
+        importState={importState}
+        messageText={messageText}
+        onCancelImport={handleCancelImport}
+        onContactSearchChange={setContactSearch}
+        onConfirmImport={() => {
+          void handleConfirmImport();
         }}
+        onImportOwnerRoleIdChange={setSelectedImportOwnerRoleId}
+        onMessageTextChange={setMessageText}
+        onOpenImport={handleOpenImport}
+        onSelectTarget={setSelectedTargetRoleId}
+        onSubmit={(event) => {
+          void handleSubmit(event);
+        }}
+        requestState={requestState}
+        selectedImportOwnerRoleId={selectedImportOwnerRoleId}
+        selectedTargetRoleId={selectedTargetRoleId}
         sessionListState={sessionListState}
-        sessionState={sessionState}
         state={viewState}
         workspaceId={workspaceId}
       />
@@ -122,7 +338,7 @@ export function PersonaChatPage({ workspaceId }: PersonaChatPageProps): ReactNod
   );
 }
 
-// Loads persisted chat sessions for the landing history panel.
+// Loads persisted chat sessions for the contact conversation resolver.
 async function loadPersonaChatSessionList(workspaceId: string): Promise<PersonaChatSessionListViewState> {
   const result: ListPersonaChatSessionsResult = await listPersonaChatSessions(workspaceId);
   if (isPersonaChatApiErrorState(result)) {
@@ -132,310 +348,1065 @@ async function loadPersonaChatSessionList(workspaceId: string): Promise<PersonaC
   return { status: "ready", sessions: result.sessions };
 }
 
-// Renders Persona Chat target availability and session start states.
+// Loads target roles that can own an explicit chat import.
+async function loadImportOwnerRoles(workspaceId: string): Promise<PersonaChatImportOwnerRolesViewState> {
+  const result = await listWorkspaceRolesForChat(workspaceId);
+  if (isPersonaChatApiErrorState(result)) {
+    return result;
+  }
+
+  return { status: "ready", roles: result.roles.filter((role) => role.profileClass === "target") };
+}
+
+// Loads the latest persisted conversation for one selected target role.
+async function loadConversationForTarget(
+  workspaceId: string,
+  targetRole: ProfilePreviewTargetRole,
+  sessions: readonly PersonaChatSession[],
+  preferredSessionId?: string
+): Promise<PersonaChatConversationViewState> {
+  const candidateSessions = sessions
+    .filter((session) => session.targetRoleId === targetRole.id && session.status !== "deleted")
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+  if (candidateSessions.length === 0) {
+    return {
+      status: "ready",
+      messages: [],
+      responseStatuses: {},
+      targetRole,
+      traceState: unavailableTraceState(workspaceId)
+    };
+  }
+
+  const preferredSession = preferredSessionId === undefined ? undefined : candidateSessions.find((session) => session.id === preferredSessionId);
+  const orderedCandidateSessions =
+    preferredSession === undefined ? candidateSessions : [preferredSession, ...candidateSessions.filter((session) => session.id !== preferredSession.id)];
+  let newestReadyConversation: Extract<PersonaChatConversationViewState, { status: "ready" }> | undefined;
+  let firstError: PersonaChatApiErrorState | undefined;
+  for (const session of orderedCandidateSessions) {
+    const conversation = await loadConversationBySession(workspaceId, session.id);
+    if (conversation.status === "ready") {
+      if (session.id === preferredSession?.id) {
+        return conversation;
+      }
+      newestReadyConversation ??= conversation;
+      if (conversation.messages.length > 0) {
+        return conversation;
+      }
+      continue;
+    }
+    if (isPersonaChatApiErrorState(conversation)) {
+      firstError ??= conversation;
+    }
+  }
+
+  return newestReadyConversation ?? firstError ?? { status: "error", errorCode: "CHAT_CONVERSATION_UNAVAILABLE", message: "Conversation history is unavailable." };
+}
+
+// Loads one persisted conversation thread plus response and trace read models.
+async function loadConversationBySession(workspaceId: string, sessionId: string): Promise<PersonaChatConversationViewState> {
+  const detail = await getPersonaChatSessionDetail(workspaceId, sessionId);
+  if (isPersonaChatApiErrorState(detail)) {
+    return detail;
+  }
+  const messages = await listPersonaChatMessages(workspaceId, sessionId);
+  if (isPersonaChatApiErrorState(messages)) {
+    return messages;
+  }
+  const responseStatuses = await loadResponseStatuses(workspaceId, sessionId, messages.messages);
+  const traceState = await getTraceConsoleChatSessionDetail(workspaceId, sessionId);
+
+  return {
+    status: "ready",
+    detail,
+    messages: messages.messages,
+    responseStatuses,
+    session: detail.session,
+    targetRole: detail.targetRole,
+    traceState
+  };
+}
+
+// Loads backend-owned response status for each persisted user message.
+async function loadResponseStatuses(
+  workspaceId: string,
+  sessionId: string,
+  messages: readonly PersonaChatMessage[]
+): Promise<Record<string, PersonaChatResponseStatus>> {
+  const statuses: Record<string, PersonaChatResponseStatus> = {};
+  for (const message of messages) {
+    if (message.sender !== "user") {
+      continue;
+    }
+    const result = await getPersonaChatResponseStatus(workspaceId, sessionId, message.id);
+    if (!isPersonaChatApiErrorState(result)) {
+      statuses[message.id] = result;
+    }
+  }
+
+  return statuses;
+}
+
+// Renders Persona Chat contact selection, thread, and memory context panels.
 export function PersonaChatContent({
-  onStartSession,
+  contactSearch,
+  conversationState,
+  disablePortalForServerRender = false,
+  importOwnerRolesState,
+  importState,
+  messageText,
+  onCancelImport,
+  onContactSearchChange,
+  onConfirmImport,
+  onImportOwnerRoleIdChange,
+  onMessageTextChange,
+  onOpenImport,
+  onSelectTarget,
+  onSubmit,
+  requestState,
+  selectedImportOwnerRoleId,
+  selectedTargetRoleId,
   sessionListState,
-  sessionState,
   state,
   workspaceId
 }: PersonaChatContentProps): ReactNode {
+  const selectedTarget = state.status === "ready" ? resolveSelectedTarget(state.preview.targetRoles, selectedTargetRoleId) : undefined;
+
   return (
-    <Stack spacing={3}>
+    <Box data-screen-label="Chat" sx={{ maxWidth: 1240 }}>
       <Stack spacing={0.75}>
-        <Typography component="h2" variant="h1">
-          Persona Chat
+        <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
+          Chat
         </Typography>
-        <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-          Start from a target role that already has an active PersonaDocument.
+        <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 760 }}>
+          Talk with a Persona Agent grounded in that character's saved memory.
         </Typography>
       </Stack>
 
-      {renderSessionState(sessionState, workspaceId)}
-      {renderProfileState(state, sessionState, onStartSession, workspaceId)}
-      {renderSessionHistory(sessionListState, state, workspaceId)}
-    </Stack>
+      <Box
+        sx={{
+          display: "grid",
+          gap: 2,
+          gridTemplateColumns: { xs: "1fr", lg: "270px minmax(0, 1fr) 320px" },
+          mt: 3
+        }}
+      >
+        {renderContactsPanel({ contactSearch, onContactSearchChange, onSelectTarget, selectedTargetRoleId, state, workspaceId })}
+        {renderConversationPanel({
+          conversationState,
+          messageText,
+          onMessageTextChange,
+          onSubmit,
+          requestState,
+          selectedTarget,
+          workspaceId
+        })}
+        {renderMemoryContextPanel({
+          conversationState,
+          importOwnerRolesState,
+          importState,
+          onImportOwnerRoleIdChange,
+          onOpenImport,
+          selectedImportOwnerRoleId,
+          selectedTarget,
+          sessionListState,
+          workspaceId
+        })}
+      </Box>
+      {renderImportDialog({
+        conversationState,
+        disablePortalForServerRender,
+        importOwnerRolesState,
+        importState,
+        onCancelImport,
+        onConfirmImport,
+        selectedImportOwnerRoleId,
+        selectedTarget
+      })}
+    </Box>
   );
 }
 
-// Renders the latest session mutation result or error.
-function renderSessionState(sessionState: PersonaChatSessionMutationState, workspaceId: string): ReactNode {
-  if (sessionState.status === "idle" || sessionState.status === "starting") {
-    return null;
-  }
-  if (sessionState.status === "started") {
-    const { result } = sessionState;
-
-    return (
-      <Alert severity="success">
-        <Stack spacing={0.5}>
-          <Typography sx={{ fontWeight: 800 }}>Session ready</Typography>
-          <Typography>{result.targetRole.displayName} is ready for chat.</Typography>
-          <Chip
-            color="success"
-            label={
-              result.targetRole.activeCommitNumber === undefined
-                ? "Active profile selected"
-                : `Active version #${result.targetRole.activeCommitNumber}`
-            }
-            size="small"
-            sx={{ alignSelf: "flex-start" }}
-          />
-          <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-            <Button
-              LinkComponent={Link}
-              endIcon={<ArrowForwardIcon />}
-              href={`/workspaces/${encodeURIComponent(workspaceId)}/chat/${encodeURIComponent(result.session.id)}`}
-              size="small"
-              variant="contained"
-            >
-              Open Chat
-            </Button>
-            <Button
-              LinkComponent={Link}
-              href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
-              size="small"
-              variant="outlined"
-            >
-              Open Trace
-            </Button>
-          </Box>
-        </Stack>
-      </Alert>
-    );
-  }
-
-  return (
-    <Alert severity="error">
-      <Stack spacing={0.5}>
-        <Typography sx={{ fontWeight: 800 }}>{sessionState.errorCode}</Typography>
-        <Typography>{sessionState.message}</Typography>
-      </Stack>
-    </Alert>
-  );
-}
-
-// Renders profile preview loading, error, empty, or target list states.
-function renderProfileState(
-  state: ProfilePreviewViewState,
-  sessionState: PersonaChatSessionMutationState,
-  onStartSession: (targetRole: ProfilePreviewTargetRole) => void,
-  workspaceId: string
-): ReactNode {
+// Renders profile preview loading, error, empty, or searchable target list states.
+function renderContactsPanel({
+  contactSearch,
+  onContactSearchChange,
+  onSelectTarget,
+  selectedTargetRoleId,
+  state,
+  workspaceId
+}: {
+  contactSearch: string;
+  onContactSearchChange(value: string): void;
+  onSelectTarget(targetRoleId: string): void;
+  selectedTargetRoleId: string;
+  state: ProfilePreviewViewState;
+  workspaceId: string;
+}): ReactNode {
   if (state.status === "loading") {
     return (
-      <Card>
-        <CardContent>
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-            <CircularProgress size={20} />
-            <Typography sx={{ color: "text.secondary" }}>Loading Persona targets</Typography>
-          </Stack>
-        </CardContent>
-      </Card>
+      <Box sx={glassPanelSx}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+          <CircularProgress size={20} />
+          <Typography sx={{ color: "text.secondary" }}>Loading contacts</Typography>
+        </Stack>
+      </Box>
     );
   }
   if (state.status === "error") {
-    return renderErrorState(state);
+    return renderProfileErrorState(state);
   }
 
-  return renderReadyState(state.preview, sessionState, onStartSession, workspaceId);
+  return renderReadyContactsPanel({
+    contactSearch,
+    onContactSearchChange,
+    onSelectTarget,
+    preview: state.preview,
+    selectedTargetRoleId,
+    workspaceId
+  });
 }
 
-// Renders durable Persona Chat session history from the Product API.
-function renderSessionHistory(
-  sessionListState: PersonaChatSessionListViewState,
-  profileState: ProfilePreviewViewState,
-  workspaceId: string
-): ReactNode {
-  if (sessionListState.status === "loading") {
+// Renders the ready contact list with search and clickable cards.
+function renderReadyContactsPanel({
+  contactSearch,
+  onContactSearchChange,
+  onSelectTarget,
+  preview,
+  selectedTargetRoleId,
+  workspaceId
+}: {
+  contactSearch: string;
+  onContactSearchChange(value: string): void;
+  onSelectTarget(targetRoleId: string): void;
+  preview: ProfilePreviewResponse;
+  selectedTargetRoleId: string;
+  workspaceId: string;
+}): ReactNode {
+  if (preview.targetRoles.length === 0) {
     return (
-      <Card>
-        <CardContent>
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-            <CircularProgress size={20} />
-            <Typography sx={{ color: "text.secondary" }}>Loading session history</Typography>
-          </Stack>
-        </CardContent>
-      </Card>
-    );
-  }
-  if (sessionListState.status === "error") {
-    return (
-      <Alert severity="warning">
-        <Stack spacing={0.5}>
-          <Typography sx={{ fontWeight: 800 }}>Session history unavailable</Typography>
-          <Typography>{sessionListState.message}</Typography>
+      <Box sx={{ ...glassPanelSx, textAlign: "center" }}>
+        <Stack spacing={2} sx={{ alignItems: "center" }}>
+          <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.15rem", fontWeight: 900 }}>
+            No Persona contacts yet
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.7 }}>Build a target persona before chatting.</Typography>
+          <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "center" }}>
+            <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/roles`} variant="outlined">
+              Open Roles
+            </Button>
+            <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} variant="contained">
+              Open Profile Build
+            </Button>
+          </Box>
         </Stack>
-      </Alert>
+      </Box>
     );
   }
 
-  const roleNames =
-    profileState.status === "ready" ? Object.fromEntries(profileState.preview.targetRoles.map((role) => [role.id, role.displayName])) : {};
+  const normalizedSearch = contactSearch.trim().toLowerCase();
+  const filteredTargets =
+    normalizedSearch.length === 0
+      ? preview.targetRoles
+      : preview.targetRoles.filter((targetRole) => targetRole.displayName.toLowerCase().includes(normalizedSearch));
 
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Stack spacing={0.5}>
-            <Typography component="h3" variant="h2">
-              Session history
-            </Typography>
-            <Typography sx={{ color: "text.secondary" }}>Persisted Persona Chat sessions for this workspace.</Typography>
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", height: "100%" }}>
+      <Stack spacing={1.5}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Persona contacts
+        </Typography>
+        <TextField
+          fullWidth
+          label="Search contacts"
+          onChange={(event) => onContactSearchChange(event.target.value)}
+          placeholder="Search by name"
+          size="small"
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              )
+            }
+          }}
+          value={contactSearch}
+        />
+        {filteredTargets.length === 0 ? (
+          <Box sx={noticePanelSx}>未找到匹配的联系人</Box>
+        ) : (
+          <Stack spacing={1}>
+            {filteredTargets.map((targetRole) => (
+              renderTargetRoleTile(targetRole, selectedTargetRoleId === targetRole.id, onSelectTarget)
+            ))}
           </Stack>
-          {sessionListState.sessions.length === 0 ? (
-            <Alert severity="info">No chat sessions recorded yet.</Alert>
-          ) : (
-            <Stack spacing={1.25}>
-              {sessionListState.sessions.map((session) => renderSessionHistoryRow(session, roleNames, workspaceId))}
-            </Stack>
-          )}
-        </Stack>
-      </CardContent>
-    </Card>
+        )}
+      </Stack>
+    </Box>
   );
 }
 
-// Renders one persisted chat session without exposing commit ids as display text.
-function renderSessionHistoryRow(session: PersonaChatSession, roleNames: Record<string, string>, workspaceId: string): ReactNode {
-  const targetName = roleNames[session.targetRoleId] ?? "Selected target";
+// Renders one clickable target role card without a separate start button.
+function renderTargetRoleTile(
+  targetRole: ProfilePreviewTargetRole,
+  selected: boolean,
+  onSelectTarget: (targetRoleId: string) => void
+): ReactNode {
+  const isAvailable = isTargetChatReady(targetRole);
+  const initials = initialsFromName(targetRole.displayName);
 
   return (
     <Box
-      key={session.id}
-      sx={{
-        alignItems: { xs: "flex-start", md: "center" },
-        borderTop: 1,
-        borderColor: "divider",
-        display: "flex",
-        flexDirection: { xs: "column", md: "row" },
-        gap: 1,
-        justifyContent: "space-between",
-        pt: 1.25
+      aria-pressed={selected}
+      key={targetRole.id}
+      onClick={() => onSelectTarget(targetRole.id)}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") {
+          return;
+        }
+
+        event.preventDefault();
+        onSelectTarget(targetRole.id);
       }}
+      role="button"
+      sx={{
+        ...nestedPanelSx,
+        borderColor: selected ? "rgba(74, 222, 128, 0.42)" : "rgba(255, 255, 255, 0.08)",
+        boxShadow: selected ? "0 0 26px rgba(34, 197, 94, 0.14)" : "none",
+        cursor: "pointer",
+        outline: "none",
+        transition: "border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease",
+        "&:focus-visible": {
+          outline: "2px solid rgba(34, 211, 238, 0.78)",
+          outlineOffset: 3
+        },
+        "&:hover": {
+          borderColor: "rgba(74, 222, 128, 0.32)",
+          transform: "translateY(-1px)"
+        }
+      }}
+      tabIndex={0}
     >
-      <Stack spacing={0.4}>
-        <Typography sx={{ fontWeight: 900 }}>{session.title ?? `Session with ${targetName}`}</Typography>
-        <Typography sx={{ color: "text.secondary" }}>{targetName} · updated {formatIsoDateTime(session.updatedAt)}</Typography>
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
+        <Box sx={targetAvatarSx(isAvailable)}>{initials}</Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            component="h3"
+            sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 900, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          >
+            {targetRole.displayName}
+          </Typography>
+          <Chip label={isAvailable ? "Ready" : "No profile yet"} size="small" sx={isAvailable ? successChipSx : warningChipSx} />
+        </Box>
       </Stack>
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-        <Chip color={session.status === "active" ? "success" : "default"} label={session.status} size="small" />
-        <Button
-          LinkComponent={Link}
-          href={`/workspaces/${encodeURIComponent(workspaceId)}/chat/${encodeURIComponent(session.id)}`}
-          size="small"
-          variant="outlined"
-        >
-          Open session
+    </Box>
+  );
+}
+
+// Renders the selected target's thread and composer.
+function renderConversationPanel({
+  conversationState,
+  messageText,
+  onMessageTextChange,
+  onSubmit,
+  requestState,
+  selectedTarget,
+  workspaceId
+}: {
+  conversationState: PersonaChatConversationViewState;
+  messageText: string;
+  onMessageTextChange(messageText: string): void;
+  onSubmit(event: FormEvent<HTMLFormElement>): void;
+  requestState: PersonaChatConversationRequestState;
+  selectedTarget: ProfilePreviewTargetRole | undefined;
+  workspaceId: string;
+}): ReactNode {
+  if (selectedTarget === undefined) {
+    return (
+      <Box sx={{ ...glassPanelSx, alignItems: "center", display: "flex", justifyContent: "center", minHeight: { lg: 640 } }}>
+        <Typography sx={{ color: "text.secondary" }}>Select a persona to chat.</Typography>
+      </Box>
+    );
+  }
+  if (!isTargetChatReady(selectedTarget)) {
+    return (
+      <Box sx={{ ...glassPanelSx, borderColor: "rgba(245, 158, 11, 0.28)", minHeight: { lg: 640 } }}>
+        <Stack spacing={2} sx={{ alignItems: "center", justifyContent: "center", minHeight: { lg: 520 }, textAlign: "center" }}>
+          <Box sx={targetAvatarSx(false)}>{initialsFromName(selectedTarget.displayName)}</Box>
+          <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.2rem", fontWeight: 900 }}>
+            Build this persona before chatting
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 420 }}>
+            A saved profile version is required before this contact can reply from memory.
+          </Typography>
+          <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} variant="contained">
+            Open Profile Build
+          </Button>
+        </Stack>
+      </Box>
+    );
+  }
+  if (conversationState.status === "loading") {
+    return (
+      <Box sx={{ ...glassPanelSx, minHeight: { lg: 640 } }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+          <CircularProgress size={20} />
+          <Typography sx={{ color: "text.secondary" }}>Loading conversation</Typography>
+        </Stack>
+      </Box>
+    );
+  }
+  if (conversationState.status === "error") {
+    return renderConversationErrorState(conversationState);
+  }
+
+  const readyConversation =
+    conversationState.status === "ready"
+      ? conversationState
+      : {
+          status: "ready" as const,
+          messages: [],
+          responseStatuses: {},
+          targetRole: selectedTarget,
+          traceState: unavailableTraceState(workspaceId)
+        };
+  const canSubmit = messageText.trim().length > 0 && requestState.status !== "submitting";
+
+  return (
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", display: "flex", flexDirection: "column", minHeight: { lg: 640 } }}>
+      {renderMessages(readyConversation.messages, readyConversation.responseStatuses, workspaceId, readyConversation.session?.id, selectedTarget.displayName)}
+      {requestState.status === "error" ? renderRequestError(requestState) : null}
+      {renderComposer({ canSubmit, messageText, onMessageTextChange, onSubmit, requestState, targetName: selectedTarget.displayName })}
+    </Box>
+  );
+}
+
+// Renders the immutable message timeline and pending reply indicators.
+function renderMessages(
+  messages: readonly PersonaChatMessage[],
+  responseStatuses: Record<string, PersonaChatResponseStatus>,
+  workspaceId: string,
+  sessionId: string | undefined,
+  targetName: string
+): ReactNode {
+  return (
+    <Box sx={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
+      <Box sx={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)", flexShrink: 0, pb: 1.5 }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between" }}>
+          <Box>
+            <Typography component="h3" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.12rem", fontWeight: 900 }}>
+              {targetName}
+            </Typography>
+            <Typography sx={{ color: "#8a93a8", fontSize: "0.76rem" }}>Conversation</Typography>
+          </Box>
+          <Chip label="Memory-grounded" size="small" sx={neutralChipSx} />
+        </Stack>
+      </Box>
+      <Box sx={{ display: "flex", flex: 1, flexDirection: "column", gap: 1.35, minHeight: 330, overflowY: "auto", py: 2 }}>
+        {messages.length === 0 ? (
+          <Box sx={{ alignItems: "center", color: "text.secondary", display: "flex", flex: 1, fontSize: "0.95rem", justifyContent: "center", textAlign: "center" }}>
+            开始和 TA 聊天
+          </Box>
+        ) : (
+          messages.map((message) => renderMessage(message, responseStatuses[message.id], workspaceId, sessionId))
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+// Renders one chat message with sender and durable response status.
+function renderMessage(
+  message: PersonaChatMessage,
+  responseStatus: PersonaChatResponseStatus | undefined,
+  workspaceId: string,
+  sessionId: string | undefined
+): ReactNode {
+  const isUserMessage = message.sender === "user";
+
+  return (
+    <Box key={message.id} sx={{ alignItems: isUserMessage ? "flex-end" : "flex-start", display: "flex", flexDirection: "column", gap: 0.65 }}>
+      <Box
+        sx={{
+          background: isUserMessage ? "linear-gradient(135deg, rgba(34, 197, 94, 0.28), rgba(45, 212, 191, 0.20))" : "rgba(255, 255, 255, 0.055)",
+          border: `1px solid ${isUserMessage ? "rgba(74, 222, 128, 0.28)" : "rgba(255, 255, 255, 0.10)"}`,
+          borderRadius: 2,
+          color: "#F5F7FB",
+          maxWidth: "76%",
+          p: 1.35
+        }}
+      >
+        <Typography sx={{ whiteSpace: "pre-wrap" }}>{message.text}</Typography>
+      </Box>
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap", justifyContent: isUserMessage ? "flex-end" : "flex-start", maxWidth: "76%" }}>
+        <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", fontWeight: 800 }}>{isUserMessage ? "You" : "Persona"}</Typography>
+        <Chip label={formatIsoDateTime(message.createdAt)} size="small" sx={neutralChipSx} />
+        {message.replyStatus === undefined ? null : <Chip label={replyStatusLabel(message.replyStatus)} size="small" sx={replyStatusChipSx(message.replyStatus)} />}
+      </Stack>
+      {isUserMessage && responseStatus !== undefined ? renderResponseStatus(responseStatus, workspaceId, sessionId) : null}
+      {!isUserMessage && shouldWarnLongPersonaReply(message.text) ? (
+        <Alert role="status" severity="warning" sx={{ ...inlineAlertSx, maxWidth: "76%" }}>
+          Reply is unusually long for one turn. Review Trace before relying on it.
+        </Alert>
+      ) : null}
+    </Box>
+  );
+}
+
+// Renders the durable reply-generation status for a user message.
+function renderResponseStatus(responseStatus: PersonaChatResponseStatus, workspaceId: string, sessionId: string | undefined): ReactNode {
+  if (responseStatus.status === "completed") {
+    return (
+      <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+        <Chip label="Persona reply completed" size="small" sx={successChipSx} />
+        {responseStatus.traceId === undefined || sessionId === undefined ? null : (
+          <Button
+            LinkComponent={Link}
+            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace/chat/${encodeURIComponent(sessionId)}/${encodeURIComponent(responseStatus.userMessageId)}`}
+            size="small"
+            variant="outlined"
+          >
+            Open Trace
+          </Button>
+        )}
+      </Box>
+    );
+  }
+  if (responseStatus.status === "failed") {
+    return (
+      <Stack spacing={0.5} sx={{ alignItems: "flex-start" }}>
+        <Chip label="Persona reply failed" size="small" sx={errorChipSx} />
+        <Typography sx={{ color: "text.secondary" }}>Reply generation failed. Check Trace before sending another message.</Typography>
+      </Stack>
+    );
+  }
+
+  return <Chip label="Persona reply pending" size="small" sx={{ ...warningChipSx, alignSelf: "flex-start" }} />;
+}
+
+// Renders the user message composer.
+function renderComposer({
+  canSubmit,
+  messageText,
+  onMessageTextChange,
+  onSubmit,
+  requestState,
+  targetName
+}: {
+  canSubmit: boolean;
+  messageText: string;
+  onMessageTextChange(messageText: string): void;
+  onSubmit(event: FormEvent<HTMLFormElement>): void;
+  requestState: PersonaChatConversationRequestState;
+  targetName: string;
+}): ReactNode {
+  return (
+    <Box component="form" onSubmit={onSubmit} sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", flexShrink: 0, pt: 1.5 }}>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ alignItems: "flex-start" }}>
+        <TextField
+          disabled={requestState.status === "submitting"}
+          fullWidth
+          helperText="Ordinary chat does not update long-term memory."
+          id="persona-chat-message"
+          label="Message"
+          minRows={2}
+          multiline
+          onChange={(event) => onMessageTextChange(event.target.value)}
+          placeholder={`Message ${targetName}...`}
+          value={messageText}
+        />
+        <Button disabled={!canSubmit} endIcon={<SendOutlinedIcon />} sx={{ minHeight: 44, whiteSpace: "nowrap" }} type="submit" variant="contained">
+          {requestState.status === "submitting" ? "Sending" : "Send"}
         </Button>
       </Stack>
     </Box>
   );
 }
 
-// Renders a profile read error state.
-function renderErrorState(state: ProfilePreviewApiErrorState): ReactNode {
+// Renders the four collapsible memory context blocks for the selected conversation.
+function renderMemoryContextPanel({
+  conversationState,
+  importOwnerRolesState,
+  importState,
+  onImportOwnerRoleIdChange,
+  onOpenImport,
+  selectedImportOwnerRoleId,
+  selectedTarget,
+  sessionListState,
+  workspaceId
+}: {
+  conversationState: PersonaChatConversationViewState;
+  importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
+  importState: PersonaChatImportRequestState;
+  onImportOwnerRoleIdChange(roleId: string): void;
+  onOpenImport(): void;
+  selectedImportOwnerRoleId: string;
+  selectedTarget: ProfilePreviewTargetRole | undefined;
+  sessionListState: PersonaChatSessionListViewState;
+  workspaceId: string;
+}): ReactNode {
+  const readyConversation = conversationState.status === "ready" ? conversationState : undefined;
+  const currentReply = deriveCurrentReplyContext(readyConversation);
+
   return (
-    <Alert severity="error">
-      <Stack spacing={0.5}>
-        <Typography sx={{ fontWeight: 800 }}>{state.errorCode}</Typography>
-        <Typography>{state.message}</Typography>
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", height: "100%" }}>
+      <Stack spacing={1.2}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Memory context
+        </Typography>
+        {sessionListState.status === "error" ? (
+          <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
+            Conversation history is unavailable.
+          </Alert>
+        ) : null}
+        {renderReplyStatusAccordion(currentReply.replyStatus)}
+        {renderMemoryUsedAccordion(currentReply.memorySections)}
+        {renderActiveVersionAccordion(selectedTarget ?? readyConversation?.targetRole)}
+        {renderImportMemoryAccordion({
+          conversation: readyConversation,
+          importOwnerRolesState,
+          importState,
+          onImportOwnerRoleIdChange,
+          onOpenImport,
+          selectedImportOwnerRoleId,
+          selectedTarget,
+          workspaceId
+        })}
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders the collapsible reply-status block.
+function renderReplyStatusAccordion(replyStatus: PersonaChatMessage["replyStatus"] | undefined): ReactNode {
+  return (
+    <MemoryContextAccordion defaultExpanded id="reply-status" title="Reply status">
+      <Chip
+        label={replyStatus === undefined ? "No reply yet" : replyStatusLabel(replyStatus)}
+        size="small"
+        sx={replyStatus === undefined ? neutralChipSx : replyStatusChipSx(replyStatus)}
+      />
+    </MemoryContextAccordion>
+  );
+}
+
+// Renders the collapsible memory-section block.
+function renderMemoryUsedAccordion(memorySections: readonly MemorySectionKey[]): ReactNode {
+  return (
+    <MemoryContextAccordion defaultExpanded id="memory-used" title="Memory used">
+      {memorySections.length === 0 ? (
+        <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>No memory sections used yet</Typography>
+      ) : (
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.8 }}>
+          {memorySections.map((section) => (
+            <Chip key={section} label={memorySectionLabel(section)} size="small" sx={infoChipSx} />
+          ))}
+        </Box>
+      )}
+    </MemoryContextAccordion>
+  );
+}
+
+// Renders the collapsible active profile version block.
+function renderActiveVersionAccordion(targetRole: ProfilePreviewTargetRole | undefined): ReactNode {
+  return (
+    <MemoryContextAccordion defaultExpanded id="active-version" title="Active version">
+      {targetRole?.activeCommitNumber === undefined ? (
+        <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>No active version yet.</Typography>
+      ) : (
+        <Stack spacing={0.8}>
+          <Chip label={`Version #${targetRole.activeCommitNumber}`} size="small" sx={successChipSx} />
+          <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>
+            Updated {targetRole.activeCommitCreatedAt === undefined ? "unknown" : formatIsoDateTime(targetRole.activeCommitCreatedAt)}
+          </Typography>
+        </Stack>
+      )}
+    </MemoryContextAccordion>
+  );
+}
+
+// Renders the collapsible explicit import entry block.
+function renderImportMemoryAccordion({
+  conversation,
+  importOwnerRolesState,
+  importState,
+  onImportOwnerRoleIdChange,
+  onOpenImport,
+  selectedImportOwnerRoleId,
+  selectedTarget,
+  workspaceId
+}: {
+  conversation: Extract<PersonaChatConversationViewState, { status: "ready" }> | undefined;
+  importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
+  importState: PersonaChatImportRequestState;
+  onImportOwnerRoleIdChange(roleId: string): void;
+  onOpenImport(): void;
+  selectedImportOwnerRoleId: string;
+  selectedTarget: ProfilePreviewTargetRole | undefined;
+  workspaceId: string;
+}): ReactNode {
+  const canImport = conversation?.session !== undefined && conversation.messages.length > 0;
+  const targetRoleId = conversation?.targetRole.id ?? selectedTarget?.id;
+  const eligibleOwnerRoles = importOwnerRolesState.status === "ready" ? getEligibleImportOwnerRoles(targetRoleId, importOwnerRolesState.roles) : [];
+  const selectedOwnerRole = eligibleOwnerRoles.find((role) => role.id === selectedImportOwnerRoleId);
+
+  return (
+    <MemoryContextAccordion defaultExpanded id="import-memory" title="Import chat into memory">
+      <Stack spacing={1}>
+        <Typography sx={{ color: "text.secondary", fontSize: "0.84rem", lineHeight: 1.55 }}>
+          这会把你这边的对话导入为新的记忆来源，对方的回复不会影响其画像。
+        </Typography>
+        {!canImport ? (
+          <Button disabled startIcon={<LibraryAddOutlinedIcon />} size="small" variant="contained">
+            Import chat into memory
+          </Button>
+        ) : renderImportOwnerControl({
+          eligibleOwnerRoles,
+          importOwnerRolesState,
+          importState,
+          onImportOwnerRoleIdChange,
+          onOpenImport,
+          selectedImportOwnerRoleId,
+          selectedOwnerRole
+        })}
+        {!canImport ? <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>Send at least one message before importing.</Typography> : null}
+        {importState.status === "submitting" ? <Alert severity="info" sx={inlineAlertSx}>Importing this chat into memory.</Alert> : null}
+        {importState.status === "error" ? renderRequestError(importState) : null}
+        {importState.status === "succeeded" ? renderImportSuccess(importState.result, workspaceId) : null}
+      </Stack>
+    </MemoryContextAccordion>
+  );
+}
+
+// Renders the owner picker or unavailable state for explicit memory import.
+function renderImportOwnerControl({
+  eligibleOwnerRoles,
+  importOwnerRolesState,
+  importState,
+  onImportOwnerRoleIdChange,
+  onOpenImport,
+  selectedImportOwnerRoleId,
+  selectedOwnerRole
+}: {
+  eligibleOwnerRoles: WorkspaceRole[];
+  importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
+  importState: PersonaChatImportRequestState;
+  onImportOwnerRoleIdChange(roleId: string): void;
+  onOpenImport(): void;
+  selectedImportOwnerRoleId: string;
+  selectedOwnerRole: WorkspaceRole | undefined;
+}): ReactNode {
+  if (importOwnerRolesState.status === "loading") {
+    return (
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <CircularProgress size={16} />
+        <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>Loading memory owners</Typography>
+      </Stack>
+    );
+  }
+  if (importOwnerRolesState.status === "error") {
+    return renderRequestError(importOwnerRolesState);
+  }
+  if (eligibleOwnerRoles.length === 0) {
+    return (
+      <Alert severity="warning" sx={inlineAlertSx}>
+        Select a separate user-owned profile before importing this chat.
+      </Alert>
+    );
+  }
+
+  return (
+    <Stack spacing={1}>
+      {eligibleOwnerRoles.length === 1 ? (
+        <Chip label={`Memory owner: ${selectedOwnerRole?.displayName ?? eligibleOwnerRoles[0]?.displayName ?? "unknown"}`} size="small" sx={neutralChipSx} />
+      ) : (
+        <FormControl size="small" sx={{ minWidth: "100%" }}>
+          <InputLabel id="chat-import-owner-label">Memory owner</InputLabel>
+          <Select
+            label="Memory owner"
+            labelId="chat-import-owner-label"
+            onChange={(event: SelectChangeEvent) => onImportOwnerRoleIdChange(event.target.value)}
+            value={selectedImportOwnerRoleId}
+          >
+            {eligibleOwnerRoles.map((role) => (
+              <MenuItem key={role.id} value={role.id}>
+                {role.displayName}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      )}
+      <Button
+        disabled={selectedImportOwnerRoleId.length === 0 || importState.status === "submitting"}
+        onClick={onOpenImport}
+        startIcon={<LibraryAddOutlinedIcon />}
+        size="small"
+        variant="contained"
+      >
+        Import chat into memory
+      </Button>
+    </Stack>
+  );
+}
+
+// Renders the confirmation dialog for the explicit memory import action.
+function renderImportDialog({
+  conversationState,
+  disablePortalForServerRender,
+  importOwnerRolesState,
+  importState,
+  onCancelImport,
+  onConfirmImport,
+  selectedImportOwnerRoleId,
+  selectedTarget
+}: {
+  conversationState: PersonaChatConversationViewState;
+  disablePortalForServerRender: boolean;
+  importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
+  importState: PersonaChatImportRequestState;
+  onCancelImport(): void;
+  onConfirmImport(): void;
+  selectedImportOwnerRoleId: string;
+  selectedTarget: ProfilePreviewTargetRole | undefined;
+}): ReactNode {
+  const targetRoleId = conversationState.status === "ready" ? conversationState.targetRole.id : selectedTarget?.id;
+  const eligibleOwnerRoles = importOwnerRolesState.status === "ready" ? getEligibleImportOwnerRoles(targetRoleId, importOwnerRolesState.roles) : [];
+  const selectedOwnerRole = eligibleOwnerRoles.find((role) => role.id === selectedImportOwnerRoleId);
+
+  return (
+    <Dialog
+      disablePortal={disablePortalForServerRender}
+      fullWidth
+      maxWidth="sm"
+      onClose={onCancelImport}
+      open={importState.status === "confirming"}
+      slotProps={{
+        backdrop: {
+          sx: {
+            backdropFilter: "blur(3px)",
+            backgroundColor: "rgba(2, 6, 23, 0.62)"
+          }
+        },
+        paper: {
+          sx: {
+            backdropFilter: "blur(18px)",
+            background: "rgba(12, 16, 32, 0.96)",
+            border: "1px solid rgba(34, 211, 238, 0.22)",
+            borderRadius: 3,
+            boxShadow: "0 28px 90px rgba(0, 0, 0, 0.58)",
+            color: "text.primary"
+          }
+        }
+      }}
+    >
+      <DialogTitle>Import chat into memory?</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1.25} sx={{ pt: 1 }}>
+          <Typography>Ordinary chat does not update long-term memory automatically.</Typography>
+          <Typography>Only your side of this conversation becomes a new memory source.</Typography>
+          <Typography>The persona reply is context only and will not change that persona's profile.</Typography>
+          <Typography sx={{ color: "text.secondary" }}>Memory owner: {selectedOwnerRole?.displayName ?? "Select a memory owner"}</Typography>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onCancelImport} variant="outlined">
+          Cancel
+        </Button>
+        <Button disabled={selectedImportOwnerRoleId.length === 0} onClick={onConfirmImport} variant="contained">
+          Confirm import
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// Renders the durable source/profile-build result returned by explicit import.
+function renderImportSuccess(result: AgentChatTranscriptImportResult, workspaceId: string): ReactNode {
+  return (
+    <Alert severity="success" sx={inlineAlertSx}>
+      <Stack spacing={1}>
+        <Typography sx={{ fontWeight: 800 }}>Chat imported into memory</Typography>
+        <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 0.8 }}>
+          <Chip label="New memory source" size="small" sx={successChipSx} />
+          <Chip label="Profile Build queued" size="small" sx={neutralChipSx} />
+          <Chip label={`${result.canonicalMessageCount} messages`} size="small" sx={neutralChipSx} />
+        </Box>
+        <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 0.8 }}>
+          <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} size="small" variant="outlined">
+            Open Profile Build
+          </Button>
+          <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`} size="small" variant="outlined">
+            Open Trace
+          </Button>
+        </Box>
       </Stack>
     </Alert>
   );
 }
 
-// Renders target roles and their active PersonaDocument availability.
-function renderReadyState(
-  preview: ProfilePreviewResponse,
-  sessionState: PersonaChatSessionMutationState,
-  onStartSession: (targetRole: ProfilePreviewTargetRole) => void,
-  workspaceId: string
-): ReactNode {
-  if (preview.targetRoles.length === 0) {
-    return (
-      <Card>
-        <CardContent>
-          <Stack spacing={2}>
-            <Alert severity="info">No target Persona Agents are available for this workspace.</Alert>
-            <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-              <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/roles`} variant="outlined">
-                Open Roles
-              </Button>
-              <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} variant="contained">
-                Open Profile Build
-              </Button>
-            </Box>
-          </Stack>
-        </CardContent>
-      </Card>
-    );
-  }
+interface MemoryContextAccordionProps {
+  children: ReactNode;
+  defaultExpanded?: boolean;
+  id: string;
+  title: string;
+}
 
+// Renders one accessible MUI Accordion block in the memory context panel.
+function MemoryContextAccordion({ children, defaultExpanded = false, id, title }: MemoryContextAccordionProps): ReactNode {
   return (
-    <Grid container spacing={2}>
-      {preview.targetRoles.map((targetRole) => (
-        <Grid key={targetRole.id} size={{ xs: 12, md: 6 }}>
-          {renderTargetRoleCard(targetRole, sessionState, onStartSession, workspaceId)}
-        </Grid>
-      ))}
-    </Grid>
+    <Accordion defaultExpanded={defaultExpanded} disableGutters slotProps={{ heading: { component: "h3" } }} sx={accordionSx}>
+      <AccordionSummary aria-controls={`${id}-content`} expandIcon={<ExpandMoreIcon />} id={`${id}-header`} sx={accordionSummarySx}>
+        <Typography sx={{ fontWeight: 900 }}>{title}</Typography>
+      </AccordionSummary>
+      <AccordionDetails sx={{ px: 1.1, py: 1.25 }}>{children}</AccordionDetails>
+    </Accordion>
   );
 }
 
-// Renders one target role card with session-start affordance when active profile exists.
-function renderTargetRoleCard(
-  targetRole: ProfilePreviewTargetRole,
-  sessionState: PersonaChatSessionMutationState,
-  onStartSession: (targetRole: ProfilePreviewTargetRole) => void,
-  workspaceId: string
-): ReactNode {
-  const isStarting = sessionState.status === "starting" && sessionState.targetRoleId === targetRole.id;
-  const isAvailable = targetRole.hasActivePersonaDocument && targetRole.activeCommitId !== undefined;
+// Derives current reply status and memory-section labels from persisted messages and trace rows.
+function deriveCurrentReplyContext(conversation: Extract<PersonaChatConversationViewState, { status: "ready" }> | undefined): {
+  memorySections: MemorySectionKey[];
+  replyStatus?: PersonaChatMessage["replyStatus"];
+} {
+  if (conversation === undefined) {
+    return { memorySections: [] };
+  }
+  const personaMessages = conversation.messages.filter((message) => message.sender === "persona_agent");
+  const latestPersonaMessage = personaMessages[personaMessages.length - 1];
+  const traceData = conversation.traceState.status === "ready" ? conversation.traceState.data : undefined;
+  const latestTrace = traceData?.traces[traceData.traces.length - 1];
+  const replyStatus = latestPersonaMessage?.replyStatus ?? latestTrace?.replyStatus;
+  const memorySections = traceData === undefined || latestTrace === undefined ? [] : deriveMemorySections(traceData.toolCalls, latestTrace.userMessageId);
 
+  return {
+    memorySections,
+    ...(replyStatus === undefined ? {} : { replyStatus })
+  };
+}
+
+// Maps profile-read tool calls for one reply into five visible memory domains.
+function deriveMemorySections(
+  toolCalls: Extract<TraceConsoleChatDetailState, { status: "ready" }>["data"]["toolCalls"],
+  userMessageId: string
+): MemorySectionKey[] {
+  const sections = new Set<MemorySectionKey>();
+  for (const toolCall of toolCalls) {
+    if (toolCall.toolKind !== "profile_read" || toolCall.userMessageId !== userMessageId) {
+      continue;
+    }
+    const section = parseMemorySection(toolCall.inputSummary.section, toolCall.toolName);
+    if (section !== undefined) {
+      sections.add(section);
+    }
+  }
+
+  const orderedSections: MemorySectionKey[] = ["role_profile", "dialogue_style", "decision_action", "relationship_memory", "topic_memory"];
+
+  return orderedSections.filter((section) => sections.has(section));
+}
+
+// Parses a profile-read tool call into a memory section without exposing internal IDs.
+function parseMemorySection(sectionValue: unknown, toolName: string): MemorySectionKey | undefined {
+  if (
+    sectionValue === "role_profile" ||
+    sectionValue === "dialogue_style" ||
+    sectionValue === "decision_action" ||
+    sectionValue === "relationship_memory" ||
+    sectionValue === "topic_memory"
+  ) {
+    return sectionValue;
+  }
+  if (toolName.includes("relationship")) {
+    return "relationship_memory";
+  }
+  if (toolName.includes("topic")) {
+    return "topic_memory";
+  }
+
+  return undefined;
+}
+
+// Converts memory section keys into product-facing labels.
+function memorySectionLabel(section: MemorySectionKey): string {
+  const labels: Record<MemorySectionKey, string> = {
+    role_profile: "Role & Identity",
+    dialogue_style: "Dialogue Style",
+    decision_action: "Decision-Action",
+    relationship_memory: "Relationships",
+    topic_memory: "Topics"
+  };
+
+  return labels[section];
+}
+
+// Renders a profile read error state.
+function renderProfileErrorState(state: ProfilePreviewApiErrorState): ReactNode {
   return (
-    <Card sx={{ height: "100%" }}>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
-            <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1 }}>
-              <ChatBubbleOutlineOutlinedIcon color={isAvailable ? "primary" : "disabled"} fontSize="small" />
-              <Typography component="h3" variant="h3">
-                {targetRole.displayName}
-              </Typography>
-            </Box>
-            <Chip color={isAvailable ? "success" : "default"} label={isAvailable ? "active profile" : "no profile"} size="small" />
-          </Box>
-          <Typography sx={{ color: "text.secondary" }}>{targetRole.note.length > 0 ? targetRole.note : "No note"}</Typography>
-          {isAvailable ? (
-            <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-              <Chip label={targetRole.activeCommitNumber === undefined ? "Active profile" : `Active version #${targetRole.activeCommitNumber}`} size="small" />
-              {targetRole.activeCommitCreatedAt === undefined ? null : (
-                <Chip label={`Updated ${formatIsoDateTime(targetRole.activeCommitCreatedAt)}`} size="small" />
-              )}
-            </Box>
-          ) : (
-            <Alert severity="info">Build a target PersonaDocument before starting chat.</Alert>
-          )}
-          <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-            <Button
-              disabled={!isAvailable || isStarting}
-              endIcon={<ArrowForwardIcon />}
-              onClick={() => onStartSession(targetRole)}
-              variant="contained"
-            >
-              {isStarting ? "Starting" : "Start session"}
-            </Button>
-            {!isAvailable ? (
-              <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} variant="outlined">
-                Open Profile Build
-              </Button>
-            ) : null}
-          </Box>
-        </Stack>
-      </CardContent>
-    </Card>
+    <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2 }}>
+      <Stack spacing={0.5}>
+        <Typography sx={{ fontWeight: 800 }}>Chat contacts unavailable</Typography>
+        <Typography>{userFacingErrorMessage(state.message)}</Typography>
+      </Stack>
+    </Alert>
   );
+}
+
+// Renders a conversation read error state.
+function renderConversationErrorState(state: PersonaChatApiErrorState): ReactNode {
+  return (
+    <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2 }}>
+      <Stack spacing={0.5}>
+        <Typography sx={{ fontWeight: 800 }}>Conversation unavailable</Typography>
+        <Typography>{userFacingErrorMessage(state.message)}</Typography>
+      </Stack>
+    </Alert>
+  );
+}
+
+// Renders a message-send error without hiding persisted page content.
+function renderRequestError(requestState: PersonaChatApiErrorState): ReactNode {
+  return (
+    <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2, my: 1 }}>
+      <Stack spacing={0.5}>
+        <Typography sx={{ fontWeight: 800 }}>Action failed</Typography>
+        <Typography>{userFacingErrorMessage(requestState.message)}</Typography>
+      </Stack>
+    </Alert>
+  );
+}
+
+// Selects the explicit role, the first ready role, or the first target role.
+function resolveSelectedTarget(targetRoles: readonly ProfilePreviewTargetRole[], selectedTargetRoleId: string): ProfilePreviewTargetRole | undefined {
+  return (
+    targetRoles.find((targetRole) => targetRole.id === selectedTargetRoleId) ??
+    targetRoles.find((targetRole) => targetRole.hasActivePersonaDocument) ??
+    targetRoles[0]
+  );
+}
+
+// Selects the target role associated with a deep linked conversation.
+function resolveInitialSessionTarget(
+  targetRoles: readonly ProfilePreviewTargetRole[],
+  sessions: readonly PersonaChatSession[],
+  initialSessionId: string
+): ProfilePreviewTargetRole | undefined {
+  const initialSession = sessions.find((session) => session.id === initialSessionId && session.status !== "deleted");
+  if (initialSession === undefined) {
+    return undefined;
+  }
+
+  return targetRoles.find((targetRole) => targetRole.id === initialSession.targetRoleId);
+}
+
+// Returns target roles that can own imported user memory for this selected chat.
+function getEligibleImportOwnerRoles(targetRoleId: string | undefined, roles: readonly WorkspaceRole[]): WorkspaceRole[] {
+  return roles.filter((role) => role.profileClass === "target" && role.id !== targetRoleId);
+}
+
+// Returns true when a target has an active profile version usable for chat.
+function isTargetChatReady(targetRole: ProfilePreviewTargetRole): boolean {
+  return targetRole.hasActivePersonaDocument && targetRole.activeCommitId !== undefined;
 }
 
 // Narrows Persona Chat client results to the shared client error branch.
@@ -443,7 +1414,169 @@ function isPersonaChatApiErrorState(result: unknown): result is PersonaChatApiEr
   return typeof result === "object" && result !== null && "status" in result && (result as { status?: unknown }).status === "error";
 }
 
+// Removes backend resource wording from error messages shown in the product UI.
+function userFacingErrorMessage(message: string): string {
+  return message.replace(/Product API/gi, "app").replace(/sessions/gi, "conversations").replace(/session/gi, "conversation");
+}
+
+// Flags persona replies that are too long to scan comfortably in the chat thread.
+function shouldWarnLongPersonaReply(text: string): boolean {
+  return countReplySentences(text) > 6 || countVisibleReplyCharacters(text) > 480;
+}
+
+// Counts sentence-like segments across English and Chinese punctuation.
+function countReplySentences(text: string): number {
+  return text
+    .split(/[.!?。！？]+/u)
+    .map((part) => part.trim())
+    .filter(Boolean).length;
+}
+
+// Counts non-whitespace visible characters for replies without punctuation.
+function countVisibleReplyCharacters(text: string): number {
+  return text.replace(/\s+/g, "").length;
+}
+
+// Converts API reply status values into compact display labels.
+function replyStatusLabel(status: PersonaChatMessage["replyStatus"] | undefined): string {
+  if (status === undefined) {
+    return "not recorded";
+  }
+
+  return status.replace(/_/g, " ");
+}
+
+// Maps reply status values to Observatory chip styles.
+function replyStatusChipSx(status: PersonaChatMessage["replyStatus"]) {
+  if (status === "answered") {
+    return successChipSx;
+  }
+  if (status === "needs_clarification") {
+    return warningChipSx;
+  }
+
+  return infoChipSx;
+}
+
 // Formats an ISO datetime deterministically for dense chat metadata.
 function formatIsoDateTime(value: string): string {
   return `${value.slice(0, 16).replace("T", " ")} UTC`;
 }
+
+// Returns stable initials for Persona contact avatars.
+function initialsFromName(value: string): string {
+  const initials = value
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+
+  return initials === "" ? "PM" : initials;
+}
+
+// Builds the target avatar styling used across chat contact cards.
+function targetAvatarSx(isAvailable: boolean) {
+  return {
+    alignItems: "center",
+    background: isAvailable
+      ? "radial-gradient(circle at 30% 20%, rgba(74, 222, 128, 0.72), rgba(45, 212, 191, 0.44) 54%, rgba(34, 211, 238, 0.22))"
+      : "rgba(255, 255, 255, 0.06)",
+    border: `1px solid ${isAvailable ? "rgba(74, 222, 128, 0.42)" : "rgba(255, 255, 255, 0.12)"}`,
+    borderRadius: "50%",
+    boxShadow: isAvailable ? "0 0 24px rgba(74, 222, 128, 0.20)" : "none",
+    color: "#F5F7FB",
+    display: "inline-flex",
+    flexShrink: 0,
+    fontFamily: "'Space Grotesk', sans-serif",
+    fontSize: "0.72rem",
+    fontWeight: 900,
+    height: 34,
+    justifyContent: "center",
+    width: 34
+  } as const;
+}
+
+const glassPanelSx = {
+  backdropFilter: "blur(18px)",
+  background: "rgba(12, 16, 32, 0.72)",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
+  borderRadius: 3,
+  boxShadow: "0 24px 60px rgba(0, 0, 0, 0.34)",
+  p: { xs: 2.25, md: 2.75 }
+} as const;
+
+const nestedPanelSx = {
+  background: "rgba(255, 255, 255, 0.035)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: 2,
+  p: 1.35
+} as const;
+
+const noticePanelSx = {
+  background: "rgba(255, 255, 255, 0.035)",
+  border: "1px solid rgba(34, 211, 238, 0.18)",
+  borderRadius: 1.5,
+  color: "text.secondary",
+  fontSize: "0.82rem",
+  lineHeight: 1.6,
+  p: 1.25
+} as const;
+
+const inlineAlertSx = {
+  bgcolor: "transparent",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
+  borderRadius: 2
+} as const;
+
+const panelEyebrowSx = {
+  color: "#4ade80",
+  fontSize: "0.72rem",
+  fontWeight: 900,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase"
+} as const;
+
+const accordionSx = {
+  background: "rgba(255, 255, 255, 0.035)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: "12px !important",
+  boxShadow: "none",
+  color: "text.primary",
+  overflow: "hidden",
+  "&::before": { display: "none" }
+} as const;
+
+const accordionSummarySx = {
+  minHeight: 42,
+  px: 1.1,
+  py: 0.5,
+  "& .MuiAccordionSummary-content": {
+    my: 0.6
+  }
+} as const;
+
+const successChipSx = {
+  bgcolor: "rgba(52, 211, 153, 0.15)",
+  color: "#6ee7b7"
+} as const;
+
+const warningChipSx = {
+  bgcolor: "rgba(251, 191, 36, 0.14)",
+  color: "#fcd34d"
+} as const;
+
+const infoChipSx = {
+  bgcolor: "rgba(34, 211, 238, 0.14)",
+  color: "#67e8f9"
+} as const;
+
+const neutralChipSx = {
+  bgcolor: "rgba(148, 163, 184, 0.12)",
+  color: "#c7cede"
+} as const;
+
+const errorChipSx = {
+  bgcolor: "rgba(248, 113, 113, 0.16)",
+  color: "#fca5a5"
+} as const;

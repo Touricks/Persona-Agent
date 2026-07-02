@@ -2,7 +2,7 @@
 
 Status: Accepted synthesis
 Owner: QA and frontend maintainers
-Last Updated: 2026-07-01
+Last Updated: 2026-07-02
 Applies To: UI migration and demo readiness
 Depends On: `docs/core/testing/test_strategy_v1.md`
 Blocks: UI migration done claims
@@ -17,6 +17,7 @@ Open Workbench
 -> bind speakers in Roles
 -> run Profile Build
 -> inspect Profile Preview
+-> restore historical version when fixture/API state exists
 -> start Chat
 -> send message
 -> inspect Trace
@@ -43,9 +44,19 @@ For click/API failures record:
 - Profile Build shows meaningful seven-step and five-domain progress.
 - Profile Preview renders five dashboard areas and commit metadata.
 - Chat renders active target roles, session detail, durable replies, and import confirmation.
-- Trace renders read-only audit detail without write actions.
+- Trace renders read-only overview, Profile Build trace detail, Chat trace detail, and Message trace detail without write actions.
 
 ## 4. Known Non-Blocking Dev Noise
 
 The local Next dev server may report `favicon.ico` 404 until a favicon asset is
 added. Treat it separately from Product API, route, hydration, or UI logic errors.
+
+## 5. Latest Evidence
+
+Phase 7 completed an in-app browser smoke and API verification for the P0 route
+set. See `docs/audit/ui-migration-evidence-pack.md`.
+
+There is no full repeatable Playwright E2E workflow script yet. The current
+repeatable browser script is `npx -y pnpm@9.15.4 web:hydration-check`; the
+evidence pack includes the recommended manual smoke checklist until the E2E
+script exists.

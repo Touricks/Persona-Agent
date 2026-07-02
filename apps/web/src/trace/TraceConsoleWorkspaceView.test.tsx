@@ -24,6 +24,9 @@ test("Trace Console overview renders data-backed Observatory categories and deta
   expect(html).toContain("/workspaces/workspace_trace_test/trace/profile-build/profile_build_run_1");
   expect(html).toContain("Open chat trace");
   expect(html).toContain("/workspaces/workspace_trace_test/trace/chat/chat_session_1");
+  expect(html).toContain("Persona Chat conversation");
+  expect(html).toContain("Conversation");
+  expect(html).not.toContain("Persona Chat session");
   expect(html).not.toContain("manual DTO");
   expect(html).not.toContain("Rerun");
   expect(html).not.toContain("Replay");

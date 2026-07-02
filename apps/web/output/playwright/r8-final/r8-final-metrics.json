@@ -1,0 +1,98 @@
+{
+  "viewport": {
+    "width": 1728,
+    "height": 972
+  },
+  "final": {
+    "landing": {
+      "brand": {
+        "x": 106,
+        "y": 30.6,
+        "width": 131.6,
+        "height": 24.8
+      },
+      "hero": {
+        "x": 248,
+        "y": 110,
+        "width": 560,
+        "height": 98.5
+      },
+      "authCard": {
+        "x": 1579.7,
+        "y": 24,
+        "width": 84.3,
+        "height": 38
+      },
+      "featureCards": {
+        "x": 248,
+        "y": 691.2,
+        "width": 1232,
+        "height": 17.3
+      }
+    },
+    "workbench": {
+      "brand": {
+        "x": 109.2,
+        "y": 56,
+        "width": 125.1,
+        "height": 17.6
+      },
+      "heading": {
+        "x": 64,
+        "y": 128.4,
+        "width": 560,
+        "height": 37.8
+      },
+      "actions": {
+        "x": 1501.1,
+        "y": 176,
+        "width": 162.9,
+        "height": 38
+      },
+      "firstCard": {
+        "x": 64,
+        "y": 241.1,
+        "width": 302,
+        "height": 177.1
+      },
+      "firstMenu": {
+        "x": 321,
+        "y": 267.1,
+        "width": 30,
+        "height": 30
+      }
+    },
+    "workspaceHome": {
+      "sidebar": {
+        "x": 16,
+        "y": 76.8,
+        "width": 163.3,
+        "height": 38
+      },
+      "title": {
+        "x": 304,
+        "y": 36,
+        "width": 560,
+        "height": 18.7
+      },
+      "orb": {
+        "x": 842,
+        "y": 114,
+        "width": 104,
+        "height": 104
+      },
+      "importCard": {
+        "x": 304,
+        "y": 305.6,
+        "width": 280,
+        "height": 202
+      },
+      "activity": {
+        "x": 325,
+        "y": 788.5,
+        "width": 115.7,
+        "height": 18.2
+      }
+    }
+  }
+}

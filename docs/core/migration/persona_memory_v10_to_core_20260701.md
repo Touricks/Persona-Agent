@@ -2,10 +2,10 @@
 
 Status: Accepted synthesis
 Owner: Architecture maintainers
-Last Updated: 2026-07-01
+Last Updated: 2026-07-02
 Applies To: `docs/core/` developer and judge handoff package
 Depends On: `docs/persona_memory_v10/`
-Blocks: UI migration kickoff without readable architecture package
+Blocks: UI migration and demo claims without readable architecture evidence
 Decision State: Accepted
 
 ## 1. Summary
@@ -16,7 +16,7 @@ for the current PersonaMemory v10 implementation.
 The detailed source package remains `docs/persona_memory_v10/`. The new core
 package is a synthesis, not a replacement source of truth. It is designed for:
 
-- developers planning the next UI migration;
+- developers planning UI follow-up work;
 - evaluators who need a concise system map;
 - future agents that need route, contract, runtime, and validation context
   without reading every prompt and task log first.
@@ -88,7 +88,7 @@ package is a synthesis, not a replacement source of truth. It is designed for:
 | `docs/core/testing/test_strategy_v1.md` | Test layers and drift scans. | Created. |
 | `docs/core/testing/e2e_plan_v1.md` | Browser/E2E smoke path. | Created. |
 | `docs/core/implementation/runbook_local_dev.md` | Local dev commands and provider gate. | Created. |
-| `docs/core/implementation/slices/ui_migration_readiness_v1.md` | Next UI migration readiness slice. | Created. |
+| `docs/core/implementation/slices/ui_migration_readiness_v1.md` | UI migration status and follow-up slice. | Created; refreshed after Phase 7. |
 | `docs/core/migration/persona_memory_v10_to_core_20260701.md` | This migration report. | Created. |
 
 ## 5. Part Audit
@@ -156,3 +156,43 @@ Mitigation:
 - update task summaries after implementation;
 - regenerate or refresh `docs/core/` from both source docs and current route
   inventory before UI migration work begins.
+
+## 9. 2026-07-02 UI Migration Evidence Refresh
+
+The core package was refreshed after Phase 7 (`s8.md`) completed QA,
+regression, and evidence packaging.
+
+Additional sources covered:
+
+| Source | Role in refresh | Status |
+|---|---|---|
+| `docs/persona_memory_v10/prompts/07012100-UImigration/summary.md` | Replacement migration rules and Source Double-Check Gate. | Covered. |
+| `docs/persona_memory_v10/prompts/07012100-UImigration/tasks/s8.md` | Phase 7 QA/evidence task scope. | Covered. |
+| `docs/audit/ui-migration-evidence-pack.md` | Final browser/API smoke, safety scans, route list, no-dual-UI result, deferred register, and Current UI decommission. | Covered. |
+| `docs/audit/ui-migration-phase-plan.md` | Phase 0-7 final status and follow-up register. | Covered. |
+| `docs/logs/task_summary/045-051-*.md` | Per-phase implementation and validation summaries. | Covered. |
+| `docs/persona_memory_v10/ui/screen_to_contract_matrix.md` | Active Trace screen-to-contract mapping. | Covered. |
+
+Docs refreshed:
+
+- `README.md`
+- `docs/core/README.md`
+- `docs/core/product/product_scope_v1.md`
+- `docs/core/product/prd_traceability_v1.md`
+- `docs/core/architecture/frontend_v1.md`
+- `docs/core/contracts/contract_mapping_v1.md`
+- `docs/core/contracts/openapi.yaml`
+- `docs/core/testing/e2e_plan_v1.md`
+- `docs/core/implementation/slices/ui_migration_readiness_v1.md`
+- `docs/core/migration/persona_memory_v10_to_core_20260701.md`
+
+Refresh result:
+
+- Phase 7 is recorded as `s8.md`.
+- Phase 1 through Phase 7 are documented as complete for the P0 target-state UI
+  replacement scope.
+- Profile Preview restore-head and Profile Build trace detail are present in the
+  core contract/route docs.
+- Deferred P1 and Do-not-build items remain separated from P0 completion.
+- Root compatibility module routes are documented as workspace-selection
+  blockers only, not legacy UI implementations.

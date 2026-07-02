@@ -145,6 +145,7 @@ function listWorkspacesResponse(): ListWorkspacesResponse {
         counts: {
           sourceDocumentCount: 1,
           workspaceRoleCount: 2,
+          targetRoleCount: 1,
           profileBuildRunCount: 3,
           chatSessionCount: 4
         }

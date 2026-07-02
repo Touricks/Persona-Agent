@@ -1,41 +1,52 @@
-// Shared MUI shell for PersonaMemory App Router pages.
+// Shared Observatory shell for PersonaMemory App Router pages.
 
 "use client";
 
+import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
 import ChatBubbleOutlineOutlinedIcon from "@mui/icons-material/ChatBubbleOutlineOutlined";
 import ContactPageIcon from "@mui/icons-material/ContactPage";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
-import MenuBookIcon from "@mui/icons-material/MenuBook";
+import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import ManageSearchIcon from "@mui/icons-material/ManageSearch";
+import PreviewOutlinedIcon from "@mui/icons-material/PreviewOutlined";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import {
-  AppBar,
+  Avatar,
   Box,
   Button,
   Chip,
-  Divider,
   Drawer,
+  IconButton,
   List,
   ListItem,
   ListItemButton,
   ListItemIcon,
   ListItemText,
-  Toolbar,
   Typography
 } from "@mui/material";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { WorkspaceHomeModule } from "@persona-memory/contracts";
+import { loadWorkspace } from "../workspaces/workspace-client";
 
 import {
   getActiveShellRoute,
   getWorkspaceShellReadModel,
+  type ShellReadModel,
   type ShellRouteKey,
-  type ShellSurfaceStatus
+  type ShellSurfaceStatus,
+  type WorkspaceShellRoute
 } from "./read-model";
 
-const drawerWidth = 264;
+const drawerWidth = 260;
+
+const shellAccount = {
+  displayName: "Alex Rivera",
+  email: "alex.rivera@gmail.com",
+  initials: "AR"
+} as const;
 
 const routeIcons: Record<ShellRouteKey, ReactNode> = {
   workbench: <DashboardOutlinedIcon fontSize="small" />,
@@ -43,17 +54,39 @@ const routeIcons: Record<ShellRouteKey, ReactNode> = {
   import: <UploadFileIcon fontSize="small" />,
   roles: <GroupsOutlinedIcon fontSize="small" />,
   profileBuild: <ContactPageIcon fontSize="small" />,
-  profilePreview: <DashboardOutlinedIcon fontSize="small" />,
+  profilePreview: <PreviewOutlinedIcon fontSize="small" />,
   chat: <ChatBubbleOutlineOutlinedIcon fontSize="small" />,
   trace: <ManageSearchIcon fontSize="small" />
 };
 
-const statusColors: Record<ShellSurfaceStatus, "success" | "warning" | "default"> = {
-  ready: "success",
-  waiting: "warning",
-  blocked: "default",
-  unknown: "default"
+const routeAccents: Record<ShellRouteKey, string> = {
+  workbench: "#22d3ee",
+  workspace: "#22d3ee",
+  import: "#10b981",
+  roles: "#a855f7",
+  profileBuild: "#22d3ee",
+  profilePreview: "#ec4899",
+  chat: "#22c55e",
+  trace: "#f59e0b"
 };
+
+const statusStyles: Record<ShellSurfaceStatus, { backgroundColor: string; color: string }> = {
+  ready: { backgroundColor: "rgba(45, 212, 191, 0.16)", color: "#5eead4" },
+  waiting: { backgroundColor: "rgba(251, 191, 36, 0.14)", color: "#fcd34d" },
+  blocked: { backgroundColor: "rgba(248, 113, 113, 0.15)", color: "#fca5a5" },
+  unknown: { backgroundColor: "rgba(148, 163, 184, 0.14)", color: "#cbd5e1" }
+};
+
+const starPoints = buildStarPoints(110);
+
+interface StarPoint {
+  animationDelay: string;
+  animationDuration: string;
+  left: string;
+  opacity: string;
+  sizePx: string;
+  top: string;
+}
 
 interface AppShellProps {
   activeRoute: ShellRouteKey;
@@ -65,183 +98,397 @@ interface AppShellProps {
 
 // Renders the application frame and active page content.
 export function AppShell({ activeRoute, children, moduleStates, workspaceDisplayName, workspaceId }: AppShellProps): ReactNode {
+  const [loadedWorkspaceDisplayName, setLoadedWorkspaceDisplayName] = useState<string | undefined>(undefined);
+  const [workspaceNameLoadFailed, setWorkspaceNameLoadFailed] = useState(false);
+
+  useEffect(() => {
+    if (workspaceId === undefined || workspaceDisplayName !== undefined) {
+      setLoadedWorkspaceDisplayName(undefined);
+      setWorkspaceNameLoadFailed(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadedWorkspaceDisplayName(undefined);
+    setWorkspaceNameLoadFailed(false);
+    void loadWorkspace(workspaceId).then((nextState) => {
+      if (cancelled) {
+        return;
+      }
+      if (nextState.status === "ready") {
+        setLoadedWorkspaceDisplayName(nextState.workspace.displayName);
+        return;
+      }
+      setWorkspaceNameLoadFailed(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceDisplayName, workspaceId]);
+
+  const resolvedWorkspaceDisplayName = workspaceDisplayName ?? loadedWorkspaceDisplayName ?? (workspaceNameLoadFailed ? "Workspace unavailable" : undefined);
   const readModel = getWorkspaceShellReadModel({
     ...(moduleStates === undefined ? {} : { moduleStates }),
-    ...(workspaceDisplayName === undefined ? {} : { workspaceDisplayName }),
+    ...(resolvedWorkspaceDisplayName === undefined ? {} : { workspaceDisplayName: resolvedWorkspaceDisplayName }),
     ...(workspaceId === undefined ? {} : { workspaceId })
   });
   const activeRouteItem = getActiveShellRoute(activeRoute, readModel);
 
-  return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default", display: "flex" }}>
-        <AppBar
-          elevation={0}
-          position="fixed"
-          sx={{
-            borderBottom: "1px solid",
-            borderColor: "divider",
-            bgcolor: "rgba(9, 12, 25, 0.9)",
-            backdropFilter: "blur(18px)",
-            color: "text.primary",
-            ml: { md: `${drawerWidth}px` },
-            width: { md: `calc(100% - ${drawerWidth}px)` }
-          }}
-        >
-          <Toolbar sx={{ minHeight: 64 }}>
-            <Box
-              sx={{
-                alignItems: { xs: "flex-start", sm: "center" },
-                display: "flex",
-                flexDirection: { xs: "column", sm: "row" },
-                gap: 1,
-                justifyContent: "space-between",
-                width: "100%"
-              }}
-            >
-              <Box>
-                <Typography component="p" sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
-                  {readModel.routeSummary}
-                </Typography>
-                <Typography component="h1" variant="h2">
-                  {activeRouteItem.label}
-                </Typography>
-              </Box>
-              <Chip color={statusColors[activeRouteItem.status]} label={activeRouteItem.status} size="small" />
-            </Box>
-          </Toolbar>
-        </AppBar>
-
-        <Drawer
-          slotProps={{
-            paper: {
-              sx: {
-                borderRight: "1px solid",
-                borderColor: "divider",
-                bgcolor: "background.paper",
-                width: drawerWidth
-              }
-            }
-          }}
-          variant="permanent"
-          sx={{
-            display: { xs: "none", md: "block" },
-            flexShrink: 0,
-            width: drawerWidth
-          }}
-        >
-          <Toolbar sx={{ minHeight: 64 }}>
-            <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1.2 }}>
-              <Box
-                aria-hidden="true"
-                sx={{
-                  alignItems: "center",
-                  bgcolor: "primary.main",
-                  borderRadius: 2,
-                  color: "primary.contrastText",
-                  display: "flex",
-                  height: 36,
-                  justifyContent: "center",
-                  width: 36
-                }}
-              >
-                <MenuBookIcon fontSize="small" />
-              </Box>
-              <Box>
-                <Typography component="p" sx={{ fontWeight: 800, lineHeight: 1.1 }}>
-                  {readModel.workspaceName}
-                </Typography>
-                <Typography component="p" sx={{ color: "text.secondary", fontSize: "0.76rem" }}>
-                  {readModel.scope === "workspace" && readModel.workspaceId !== undefined ? "Workspace scope" : "Observatory"}
-                </Typography>
-              </Box>
-            </Box>
-          </Toolbar>
-          <Divider />
-          <List sx={{ px: 1.2, py: 1.5 }}>
-            {readModel.scope === "workspace" ? (
-              <ListItem disablePadding sx={{ mb: 1 }}>
-                <ListItemButton
-                  LinkComponent={Link}
-                  href="/"
-                  sx={{
-                    borderRadius: 2,
-                    minHeight: 44
-                  }}
-                >
-                  <ListItemIcon sx={{ minWidth: 38 }}>{routeIcons.workbench}</ListItemIcon>
-                  <ListItemText
-                    primary="Back to Workbench"
-                    slotProps={{
-                      primary: { sx: { fontWeight: 800 } }
-                    }}
-                  />
-                </ListItemButton>
-              </ListItem>
-            ) : null}
-            {readModel.routes.map((route) => (
-              <ListItem key={route.href} disablePadding sx={{ mb: 0.5 }}>
-                <ListItemButton
-                  LinkComponent={Link}
-                  href={route.href}
-                  selected={route.key === activeRouteItem.key}
-                  sx={{
-                    borderRadius: 2,
-                    minHeight: 48,
-                    "&.Mui-selected": {
-                      bgcolor: "rgba(86, 139, 255, 0.18)"
-                    }
-                  }}
-                >
-                  <ListItemIcon sx={{ minWidth: 38 }}>{routeIcons[route.key]}</ListItemIcon>
-                  <ListItemText
-                    primary={route.label}
-                    secondary={route.description}
-                    slotProps={{
-                      primary: { sx: { fontWeight: 800 } },
-                      secondary: {
-                        noWrap: true,
-                        sx: { color: "text.secondary", fontSize: "0.76rem" }
-                      }
-                    }}
-                  />
-                </ListItemButton>
-              </ListItem>
-            ))}
-          </List>
-        </Drawer>
-
-        <Box
-          component="main"
-          sx={{
-            flexGrow: 1,
-            minWidth: 0,
-            px: { xs: 2, sm: 3, lg: 4 },
-            py: 3,
-            pt: { xs: 12, sm: 10 },
-            width: { md: `calc(100% - ${drawerWidth}px)` }
-          }}
-        >
-          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "row", flexWrap: "wrap", gap: 1, mb: 2 }}>
-            {readModel.scope === "workspace" ? (
-              <Button LinkComponent={Link} href="/" size="small" startIcon={routeIcons.workbench} variant="outlined">
-                Workbench
-              </Button>
-            ) : null}
-            {readModel.routes.map((route) => (
-              <Button
-                key={route.href}
-                LinkComponent={Link}
-                href={route.href}
-                size="small"
-                startIcon={routeIcons[route.key]}
-                variant={route.key === activeRouteItem.key ? "contained" : "outlined"}
-              >
-                {route.label}
-              </Button>
-            ))}
-          </Box>
+  if (readModel.scope === "catalog") {
+    return (
+      <Box sx={observatoryRootSx}>
+        <ObservatoryBackdrop />
+        <Box component="main" sx={{ position: "relative", zIndex: 1 }}>
           {children}
         </Box>
       </Box>
+    );
+  }
+
+  return (
+    <Box sx={{ ...observatoryRootSx, display: "flex" }}>
+      <ObservatoryBackdrop />
+      <MobileWorkspaceNav activeRoute={activeRouteItem} readModel={readModel} />
+      <DesktopWorkspaceSidebar activeRoute={activeRouteItem} readModel={readModel} />
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          minWidth: 0,
+          position: "relative",
+          px: { xs: 2.5, sm: 3, lg: 5.5 },
+          py: { xs: 11, md: 4.5 },
+          width: { md: `calc(100% - ${drawerWidth}px)` },
+          zIndex: 1
+        }}
+      >
+        {children}
+      </Box>
+    </Box>
   );
 }
+
+// Builds deterministic visual-only star positions for the Observatory backdrop.
+function buildStarPoints(count: number): readonly StarPoint[] {
+  return Array.from({ length: count }, (_, index) => {
+    const a = Math.sin(index * 12.9898) * 43758.5453;
+    const b = Math.sin(index * 78.233) * 12321.233;
+    const c = Math.sin(index * 3.777) * 999;
+    const r1 = a - Math.floor(a);
+    const r2 = b - Math.floor(b);
+    const r3 = c - Math.floor(c);
+
+    return {
+      animationDelay: `${Number((r1 * 4).toFixed(2))}s`,
+      animationDuration: `${Number((2.5 + r3 * 3).toFixed(1))}s`,
+      left: `${(r1 * 100).toFixed(2)}%`,
+      opacity: (0.28 + r2 * 0.32).toFixed(6),
+      sizePx: `${(1 + r3 * 2).toFixed(5)}px`,
+      top: `${(r2 * 100).toFixed(2)}%`
+    };
+  });
+}
+
+// Renders the visual-only starfield and aurora glows behind every Observatory page.
+function ObservatoryBackdrop(): ReactNode {
+  return (
+    <Box aria-hidden="true" sx={{ inset: 0, overflow: "hidden", pointerEvents: "none", position: "fixed", zIndex: 0 }}>
+      {starPoints.map((star, index) => (
+        <span
+          className="pm-star"
+          key={`${star.left}-${star.top}-${index}`}
+          style={{
+            animationDelay: star.animationDelay,
+            animationDuration: star.animationDuration,
+            height: star.sizePx,
+            left: star.left,
+            opacity: star.opacity,
+            top: star.top,
+            width: star.sizePx
+          } satisfies CSSProperties}
+        />
+      ))}
+      <Box
+        sx={{
+          background:
+            "radial-gradient(circle at 70% 70%, rgba(34, 211, 238, 0.14) 0%, rgba(45, 212, 191, 0.07) 35%, rgba(5, 7, 15, 0) 70%)",
+          bottom: "-18%",
+          filter: "blur(10px)",
+          height: "70%",
+          position: "absolute",
+          right: "-12%",
+          width: "70%"
+        }}
+      />
+      <Box
+        sx={{
+          background: "radial-gradient(circle, rgba(168, 85, 247, 0.10) 0%, rgba(5, 7, 15, 0) 70%)",
+          height: "48%",
+          left: "-12%",
+          position: "absolute",
+          top: "-12%",
+          width: "48%"
+        }}
+      />
+    </Box>
+  );
+}
+
+// Renders the desktop workspace navigation rail.
+function DesktopWorkspaceSidebar({ activeRoute, readModel }: { activeRoute: WorkspaceShellRoute; readModel: ShellReadModel }): ReactNode {
+  return (
+    <Drawer
+      slotProps={{
+        paper: {
+          sx: {
+            bgcolor: "rgba(9, 11, 24, 0.82)",
+            backgroundImage: "none",
+            backdropFilter: "blur(22px)",
+            borderRight: "1px solid rgba(255, 255, 255, 0.10)",
+            boxSizing: "border-box",
+            color: "text.primary",
+            px: 2,
+            py: 2.75,
+            width: drawerWidth
+          }
+        }
+      }}
+      sx={{
+        display: { xs: "none", md: "block" },
+        flexShrink: 0,
+        width: drawerWidth
+      }}
+      variant="permanent"
+    >
+      <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100%", pb: 4 }}>
+        <BrandMark compact />
+        <Button
+          LinkComponent={Link}
+          href="/workbench"
+          startIcon={<ArrowBackOutlinedIcon />}
+          sx={{ alignSelf: "flex-start", color: "text.secondary", mb: 1.8, mt: 3.1, px: 0.5 }}
+          variant="text"
+        >
+          Back to Workbench
+        </Button>
+        <WorkspaceIdentityCard readModel={readModel} />
+        <List sx={{ py: 1.7 }}>
+          {readModel.routes.map((route) => (
+            <ListItem key={route.href} disablePadding sx={{ mb: 0.65 }}>
+              <ListItemButton
+                LinkComponent={Link}
+                href={route.href}
+                selected={route.key === activeRoute.key}
+                sx={{
+                  alignItems: "center",
+                  borderLeft: "2px solid transparent",
+                  borderRadius: 2,
+                  minHeight: 42,
+                  px: 1.4,
+                  py: 0.9,
+                  "&.Mui-selected": {
+                    bgcolor: `${routeAccents[route.key]}24`,
+                    borderLeftColor: routeAccents[route.key]
+                  },
+                  "&.Mui-selected:hover": {
+                    bgcolor: `${routeAccents[route.key]}2b`
+                  }
+                }}
+              >
+                <ListItemIcon sx={{ color: route.key === activeRoute.key ? routeAccents[route.key] : "#aab2c3", minWidth: 35 }}>{routeIcons[route.key]}</ListItemIcon>
+                <ListItemText
+                  primary={route.label}
+                  slotProps={{
+                    primary: { sx: { fontSize: "0.86rem", fontWeight: 800, lineHeight: 1.15 } }
+                  }}
+                />
+              </ListItemButton>
+            </ListItem>
+          ))}
+        </List>
+        <Box sx={{ flexGrow: 1 }} />
+        <Typography sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", color: "#6f788b", fontSize: "0.72rem", lineHeight: 1.6, pt: 1.6 }}>
+          Persona Agents are source-grounded representations, not the real person.
+        </Typography>
+        <ShellAccountFooter />
+      </Box>
+    </Drawer>
+  );
+}
+
+// Renders the compact mobile workspace navigation bar.
+function MobileWorkspaceNav({ activeRoute, readModel }: { activeRoute: WorkspaceShellRoute; readModel: ShellReadModel }): ReactNode {
+  return (
+    <Box
+      sx={{
+        bgcolor: "rgba(9, 11, 24, 0.90)",
+        backdropFilter: "blur(18px)",
+        borderBottom: "1px solid rgba(255, 255, 255, 0.10)",
+        display: { xs: "block", md: "none" },
+        left: 0,
+        position: "fixed",
+        right: 0,
+        top: 0,
+        zIndex: 10
+      }}
+    >
+      <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between", px: 2, py: 1.25 }}>
+        <BrandMark compact />
+        <StatusChip status={activeRoute.status} />
+      </Box>
+      <Box sx={{ display: "flex", gap: 0.75, overflowX: "auto", px: 2, pb: 1.25 }}>
+        <Button LinkComponent={Link} href="/workbench" size="small" startIcon={<ArrowBackOutlinedIcon />} variant="outlined">
+          Workbench
+        </Button>
+        {readModel.routes.map((route) => (
+          <Button
+            key={route.href}
+            LinkComponent={Link}
+            href={route.href}
+            size="small"
+            startIcon={routeIcons[route.key]}
+            sx={{ flexShrink: 0 }}
+            variant={route.key === activeRoute.key ? "contained" : "outlined"}
+          >
+            {route.label}
+          </Button>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
+// Renders a route status only when it came from a loaded workspace module read model.
+function StatusChip({ status }: { status: ShellSurfaceStatus | undefined }): ReactNode {
+  if (status === undefined) {
+    return null;
+  }
+
+  return <Chip label={status} size="small" sx={{ ...statusStyles[status], fontSize: "0.66rem", height: 22 }} />;
+}
+
+// Renders the shared PersonaMemory brand lockup.
+export function BrandMark({ compact }: { compact: boolean }): ReactNode {
+  return (
+    <Box sx={{ alignItems: "center", display: "flex", gap: 1.15, minWidth: 0 }}>
+      <Box
+        aria-hidden="true"
+        sx={{
+          alignItems: "center",
+          background: "linear-gradient(135deg, #14b8a6, #22d3ee)",
+          borderRadius: 2.2,
+          boxShadow: "0 0 20px rgba(34, 211, 238, 0.48)",
+          color: "#05070f",
+          display: "flex",
+          flexShrink: 0,
+          height: compact ? 30 : 36,
+          justifyContent: "center",
+          width: compact ? 30 : 36
+        }}
+      >
+        <AccountTreeOutlinedIcon fontSize={compact ? "small" : "medium"} />
+      </Box>
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          sx={{
+            fontFamily: '"Space Grotesk", Manrope, ui-sans-serif, system-ui, sans-serif',
+            fontSize: compact ? "0.94rem" : "1rem",
+            fontWeight: 800,
+            lineHeight: 1.1
+          }}
+        >
+          PersonaMemory
+        </Typography>
+        {!compact ? (
+          <Chip label="Observatory" size="small" sx={{ bgcolor: "transparent", border: "1px solid rgba(255, 255, 255, 0.14)", color: "text.secondary", height: 22, mt: 0.7 }} />
+        ) : null}
+      </Box>
+    </Box>
+  );
+}
+
+// Renders the selected workspace identity without exposing raw identifiers.
+function WorkspaceIdentityCard({ readModel }: { readModel: ShellReadModel }): ReactNode {
+  return (
+    <Box
+      sx={{
+        background: "rgba(255, 255, 255, 0.04)",
+        border: "1px solid rgba(255, 255, 255, 0.12)",
+        borderRadius: 2.5,
+        mb: 1,
+        minHeight: 60,
+        p: 1.35
+      }}
+    >
+      <Typography noWrap sx={{ fontWeight: 900 }}>
+        {readModel.workspaceName}
+      </Typography>
+    </Box>
+  );
+}
+
+// Renders the target account footer in normal sidebar flow.
+function ShellAccountFooter(): ReactNode {
+  return (
+    <Box
+      sx={{
+        alignItems: "center",
+        background: "rgba(255, 255, 255, 0.03)",
+        border: "1px solid rgba(255, 255, 255, 0.08)",
+        borderRadius: 2,
+        display: "flex",
+        gap: 1.1,
+        mt: 1.4,
+        p: 1.15
+      }}
+    >
+      <Avatar
+        sx={{
+          background: "linear-gradient(135deg, #64748b, #334155)",
+          color: "#F5F7FB",
+          fontFamily: '"Space Grotesk", Manrope, ui-sans-serif, system-ui, sans-serif',
+          fontSize: "0.72rem",
+          fontWeight: 800,
+          height: 32,
+          width: 32
+        }}
+      >
+        {shellAccount.initials}
+      </Avatar>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography noWrap sx={{ fontSize: "0.75rem", fontWeight: 800, lineHeight: 1.2 }}>
+          {shellAccount.displayName}
+        </Typography>
+        <Typography noWrap sx={{ color: "#8a93a8", fontSize: "0.66rem", lineHeight: 1.35 }}>
+          {shellAccount.email}
+        </Typography>
+      </Box>
+      <IconButton
+        aria-label="Log out"
+        component={Link}
+        href="/landing"
+        size="small"
+        sx={{
+          border: "1px solid rgba(255, 255, 255, 0.10)",
+          borderRadius: 1.2,
+          color: "#AAB2C3",
+          flexShrink: 0,
+          height: 28,
+          width: 28
+        }}
+        title="Log out"
+      >
+        <LogoutOutlinedIcon sx={{ fontSize: 15 }} />
+      </IconButton>
+    </Box>
+  );
+}
+
+const observatoryRootSx = {
+  background: "linear-gradient(135deg, #05070f 0%, #090b18 55%, #0e1024 100%)",
+  color: "text.primary",
+  minHeight: "100vh",
+  overflowX: "hidden",
+  position: "relative"
+} as const;

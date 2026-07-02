@@ -37,8 +37,15 @@ export const speakerBindingDecisionSchema = z.enum([
 export const workspaceCountsSchema = strictContractObject({
   sourceDocumentCount: z.number().int().nonnegative(),
   workspaceRoleCount: z.number().int().nonnegative(),
+  targetRoleCount: z.number().int().nonnegative(),
   profileBuildRunCount: z.number().int().nonnegative(),
   chatSessionCount: z.number().int().nonnegative()
+});
+
+export const workspaceActiveProfileSummarySchema = strictContractObject({
+  commitNumber: z.number().int().positive(),
+  targetRoleDisplayName: nonEmptyStringSchema,
+  activeHeadCount: z.number().int().positive()
 });
 
 export const workspaceSchema = strictContractObject({
@@ -50,6 +57,7 @@ export const workspaceSchema = strictContractObject({
 });
 
 export const workspaceSummarySchema = workspaceSchema.extend({
+  activeProfile: workspaceActiveProfileSummarySchema.optional(),
   counts: workspaceCountsSchema.optional()
 });
 
@@ -343,6 +351,7 @@ export type ImportQualityPayload = z.infer<typeof importQualityPayloadSchema>;
 export type WorkspaceCounts = z.infer<typeof workspaceCountsSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>;
+export type WorkspaceActiveProfileSummary = z.infer<typeof workspaceActiveProfileSummarySchema>;
 export type CreateWorkspaceRequest = z.infer<typeof createWorkspaceRequestSchema>;
 export type WorkspaceRecord = z.infer<typeof workspaceRecordSchema>;
 export type CreateWorkspaceResponse = z.infer<typeof createWorkspaceResponseSchema>;

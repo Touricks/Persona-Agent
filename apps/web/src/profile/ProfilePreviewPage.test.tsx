@@ -45,13 +45,17 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).toContain("Version timeline");
   expect(html).toContain("Historical version");
   expect(html).toContain("Restore version");
-  expect(html).toContain("Role &amp; Identity");
+  expect(html).toContain("Role Profile");
   expect(html).toContain("Dialogue Style");
-  expect(html).toContain("Decision Logic");
-  expect(html).toContain("Relationships");
-  expect(html).toContain("Topics");
+  expect(html).toContain("Decision / Action");
+  expect(html).toContain("Relationship Memory");
+  expect(html).toContain("Topic Memory");
   expect(html).toContain("Alice Target -&gt; Bob Context");
   expect(html).toContain("Practical and concise.");
+  expect(countOccurrences(html, "Alice owns the target profile.")).toBe(1);
+  expect(html).toContain("Prefers concise planning notes.");
+  expect(html).not.toContain("Tracks weekly implementation risk.");
+  expect(html).toContain("View all 12");
   expect(html).toContain("Direct dialogue.");
   expect(html).toContain("Evidence-oriented decisions.");
   expect(html).toContain("Cares about concrete plans.");
@@ -76,7 +80,7 @@ test("profile preview restore dialog explains safe head movement semantics", () 
 
   expect(html).toContain("Restore version #1?");
   expect(html).toContain(
-    "Restore selects a historical Persona version as active. Existing versions remain. Restore does not recover discarded source files or create a new memory version."
+    "Restore selects this historical Persona version as the active version. Existing version records are kept. Restore does not recover discarded source files or create a new memory version."
   );
 });
 
@@ -158,7 +162,21 @@ function activePreviewResponse(): ProfilePreviewResponse {
       personaCommitId: "commit_active_2",
       roleProfile: {
         summary: "Practical and concise.",
-        identityFacts: [{ factId: "fact_identity", statement: "Alice owns the target profile.", sourceSummary: "RAW_SOURCE_QUOTE" }],
+        identityFacts: [
+          { factId: "fact_identity", statement: "Alice owns the target profile.", sourceSummary: "RAW_SOURCE_QUOTE" },
+          { factId: "fact_identity_duplicate", statement: "Alice owns the target profile!" },
+          { factId: "fact_identity_1", statement: "Prefers concise planning notes." },
+          { factId: "fact_identity_2", statement: "Uses checklists for release work." },
+          { factId: "fact_identity_3", statement: "Separates design review from coding." },
+          { factId: "fact_identity_4", statement: "Documents blockers before handoff." },
+          { factId: "fact_identity_5", statement: "Values product evidence in demos." },
+          { factId: "fact_identity_6", statement: "Avoids unsupported technical claims." },
+          { factId: "fact_identity_7", statement: "Keeps preview pages read only." },
+          { factId: "fact_identity_8", statement: "Checks role ownership explicitly." },
+          { factId: "fact_identity_9", statement: "Reviews trace evidence after builds." },
+          { factId: "fact_identity_10", statement: "Tracks weekly implementation risk." },
+          { factId: "fact_identity_11", statement: "Maintains restore semantics carefully." }
+        ],
         valuesAndMotivations: [{ patternId: "pattern_value", summary: "Optimizes for clarity.", examples: ["RAW_SOURCE_QUOTE"] }],
         preferencesAndBoundaries: [{ patternId: "pattern_boundary", summary: "Avoids unsupported claims.", limits: ["Use evidence."] }]
       },
@@ -218,4 +236,9 @@ function targetRole({ hasActivePersonaDocument }: { hasActivePersonaDocument: bo
     createdAt: "2026-06-30T08:00:00.000Z",
     updatedAt: "2026-06-30T09:00:00.000Z"
   };
+}
+
+// Counts non-overlapping occurrences in rendered markup.
+function countOccurrences(value: string, needle: string): number {
+  return value.split(needle).length - 1;
 }

@@ -2,6 +2,34 @@
 
 This repository is a TypeScript monorepo for the PersonaMemory v10 web, API, worker, contracts, persistence, provider-surface, and local runtime tooling.
 
+## Current UI State
+
+PersonaMemory v10 UI Migration Phase 1 through Phase 7 is complete for the P0 target-state replacement scope. Phase 7 is `docs/persona_memory_v10/prompts/07012100-UImigration/tasks/s8.md`; it is the QA, regression, and evidence phase rather than an additional product-route phase.
+
+Current evidence and handoff docs:
+
+- `docs/audit/ui-migration-evidence-pack.md`: Phase 7 browser/API smoke, route list, safety scans, deferred P1 items, and Current UI decommission.
+- `docs/audit/ui-migration-phase-plan.md`: final phase status and follow-up register.
+- `docs/logs/task_summary/045-ui-migration-phase1-workspace-home.md` through `docs/logs/task_summary/051-ui-migration-phase7-qa-evidence.md`: per-phase implementation and validation summaries.
+- `docs/core/`: readable developer/evaluator architecture package refreshed from PersonaMemory v10 source docs and task evidence.
+
+## Manual Route Book
+
+| Surface | Route |
+|---|---|
+| Workbench Landing | `/` |
+| Workspace Home | `/workspaces/:workspaceId` |
+| Import | `/workspaces/:workspaceId/import` |
+| Roles / Speaker Binding | `/workspaces/:workspaceId/roles` |
+| Profile Build | `/workspaces/:workspaceId/profile/build` |
+| Profile Preview / Restore | `/workspaces/:workspaceId/profile/preview` |
+| Persona Chat | `/workspaces/:workspaceId/chat`, `/workspaces/:workspaceId/chat/:sessionId` |
+| Trace Overview | `/workspaces/:workspaceId/trace` |
+| Profile Build Trace | `/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` |
+| Chat Trace | `/workspaces/:workspaceId/trace/chat/:sessionId`, `/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` |
+
+Root compatibility routes `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are workspace-selection blockers only. They do not host old full-page UI.
+
 ## Local Commands
 
 - `pnpm local:dev:start`: starts Docker dependencies, initializes MinIO, runs DB migrations, and starts API, Web, and Worker processes without creating test data.
@@ -21,3 +49,10 @@ Runtime logs are written under `runtime/dev-logs/`. Process state is written und
 - Redis: `localhost:6380`
 - MinIO API: `localhost:9000`
 - MinIO Console: `localhost:9001`
+
+## Known P1 Follow-ups
+
+- Full repeatable Playwright E2E workflow script. The existing browser script is `pnpm web:hydration-check`.
+- Newman/Postman runner for versioned Postman collections.
+- Dedicated Persona Agent card/read model only if future product scope needs first-class agent settings/status.
+- Chat role-list filtering hardening before richer role-resolution UX.

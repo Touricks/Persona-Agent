@@ -20,3 +20,5 @@ coverage/
 runtime/dev-logs/
 runtime/dev-state/
 .playwright-cli/
+
+docs/data/

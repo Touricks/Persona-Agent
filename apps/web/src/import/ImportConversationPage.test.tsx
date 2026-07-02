@@ -2,13 +2,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import ImportPage from "../../app/import/page";
-import HomePage from "../../app/page";
+import RootPage from "../../app/page";
 import TracePage from "../../app/trace/page";
+import WorkbenchPage from "../../app/workbench/page";
 import type { Workspace, WorkspaceHomeSummary, WorkspaceSummary } from "@persona-memory/contracts";
 import { ImportConversationPage, ImportResultPanel } from "./ImportConversationPage";
 import type { ImportSubmissionResult } from "./import-client";
 import {
   BulkDeleteConfirmationContent,
+  DeleteWorkspaceConfirmationContent,
   getSelectedWorkspaces,
   selectAllWorkspaceIds,
   toggleWorkspaceSelection,
@@ -16,40 +18,66 @@ import {
 } from "../workspaces/WorkbenchLandingPage";
 import { WorkspaceControlPage } from "../workspaces/WorkspaceControlPage";
 
-test("root renders Workbench Landing instead of Workspace Control", () => {
-  const html = renderToStaticMarkup(<HomePage />);
+test("root renders unresolved routing state instead of Workbench Landing", () => {
+  const html = renderToStaticMarkup(<RootPage />);
 
-  expect(html).toContain("PersonaMemory Workbench");
-  expect(html).toContain("Loading workspaces");
+  expect(html).toContain("Routing state unresolved");
+  expect(html).toContain("/workbench");
+  expect(html).toContain("/landing");
+  expect(html).not.toContain("Your workspaces");
+});
+
+test("workbench route renders Workbench Landing instead of Workspace Control", () => {
+  const html = renderToStaticMarkup(<WorkbenchPage />);
+
+  expect(html).toContain("Your workspaces");
+  expect(html).toContain("New workspace");
+  expect(html).not.toContain("Refresh workspaces");
   expect(html).not.toContain("Workspace Control");
 });
 
 test("empty workbench state shows Create Workspace CTA", () => {
   const html = renderToStaticMarkup(<WorkbenchLandingPage initialState={{ status: "ready", workspaces: [] }} />);
 
-  expect(html).toContain("Create Workspace");
-  expect(html).toContain("No workspaces yet");
+  expect(html).toContain("New workspace");
+  expect(html).toContain("Create your first workspace");
 });
 
 test("workspace catalog displays workspace identity and timestamps", () => {
   const html = renderToStaticMarkup(<WorkbenchLandingPage initialState={{ status: "ready", workspaces: [workspaceSummary()] }} />);
 
   expect(html).toContain("Web Test Workspace");
-  expect(html).toContain("Workspace catalog record");
-  expect(html).toContain("2026-06-30T08:00:00.000Z");
-  expect(html).toContain("2026-06-30T08:15:00.000Z");
-  expect(html).toContain("2026-06-30T08:30:00.000Z");
+  expect(html).toContain("Profile commit #2");
+  expect(html).toContain("1 persona");
+  expect(html).not.toContain("2 roles");
+  expect(html).not.toContain(">Workspace constellation<");
+  expect(html).toContain("Created Jun 30, 2026");
+  expect(html).toContain("Edited Jun 30, 2026");
   expect(html).toContain("/workspaces/workspace_web_test");
+  expect(html).not.toContain(">ready<");
 });
 
-test("workspace catalog renders bulk selection controls and row checkboxes", () => {
+test("workspace catalog renders explicit empty profile state without active head data", () => {
+  const html = renderToStaticMarkup(
+    <WorkbenchLandingPage initialState={{ status: "ready", workspaces: [{ ...workspaceSummary(), activeProfile: undefined }] }} />
+  );
+
+  expect(html).toContain("No active profile");
+  expect(html).not.toContain("Profile commit #");
+});
+
+test("workspace catalog renders selection entry point and workspace actions", () => {
   const html = renderToStaticMarkup(<WorkbenchLandingPage initialState={{ status: "ready", workspaces: [workspaceSummary()] }} />);
 
-  expect(html).toContain("0 selected");
-  expect(html).toContain("Select all");
-  expect(html).toContain("Clear selection");
-  expect(html).toContain("Delete selected");
-  expect(html).toContain("Select workspace Web Test Workspace");
+  expect(html).toContain("Select");
+  expect(html).toContain('data-testid="workspace-card-action-workspace_web_test"');
+  expect(html).toContain('href="/workspaces/workspace_web_test"');
+  expect(html).toContain('data-testid="workspace-actions-workspace_web_test"');
+  expect(html).not.toContain('data-testid="workspace-enter-workspace_web_test"');
+  expect(html).not.toContain('data-testid="workspace-rename-workspace_web_test"');
+  expect(html).not.toContain('data-testid="workspace-delete-workspace_web_test"');
+  expect(html).not.toContain("Enter workspace Web Test Workspace");
+  expect(html).not.toContain("Select workspace Web Test Workspace");
 });
 
 test("workspace selection helpers toggle select all and clear selection state", () => {
@@ -78,6 +106,15 @@ test("bulk delete confirmation dialog shows selected count names and warning", (
   expect(html).toContain("Web Test Workspace");
   expect(html).toContain("Second Workspace");
   expect(html).toContain("workspace-scoped product data");
+});
+
+test("single delete confirmation dialog names the workspace without raw id copy", () => {
+  const html = renderToStaticMarkup(<DeleteWorkspaceConfirmationContent workspace={workspaceSummary()} />);
+
+  expect(html).toContain("Delete workspace");
+  expect(html).toContain("Web Test Workspace");
+  expect(html).toContain("workspace-scoped product data");
+  expect(html).not.toContain("workspace_web_test");
 });
 
 test("import page renders Observatory source intake and result panels", () => {
@@ -109,7 +146,7 @@ test("workspace detail renders Workspace Home read model and scoped module links
   );
 
   expect(html).toContain("Workspace Home");
-  expect(html).toContain("Durable workspace state");
+  expect(html).toContain("Your constellation hub - pick a module to continue");
   expect(html).toContain("Bind source speakers");
   expect(html).toContain("Latest source import");
   expect(html).toContain("/workspaces/workspace_web_test/import");
@@ -118,6 +155,9 @@ test("workspace detail renders Workspace Home read model and scoped module links
   expect(html).toContain("/workspaces/workspace_web_test/profile/preview");
   expect(html).toContain("/workspaces/workspace_web_test/chat");
   expect(html).toContain("/workspaces/workspace_web_test/trace");
+  expect(html).not.toContain("Records 1");
+  expect(html).not.toContain("Attention 1");
+  expect(html).not.toContain("No persisted activity yet");
 });
 
 test("import result panel renders successful import metadata and next actions", () => {
@@ -228,8 +268,14 @@ function workspaceSummary(id = "workspace_web_test", displayName = "Web Test Wor
     counts: {
       sourceDocumentCount: 1,
       workspaceRoleCount: 2,
+      targetRoleCount: 1,
       profileBuildRunCount: 3,
       chatSessionCount: 4
+    },
+    activeProfile: {
+      commitNumber: 2,
+      targetRoleDisplayName: "Alex Rivera",
+      activeHeadCount: 1
     }
   };
 }

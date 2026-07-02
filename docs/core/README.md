@@ -2,10 +2,10 @@
 
 Status: Accepted synthesis
 Owner: PersonaMemory maintainers
-Last Updated: 2026-07-01
-Applies To: PersonaMemory v10 developer handoff, judge review, and UI migration planning
+Last Updated: 2026-07-02
+Applies To: PersonaMemory v10 developer handoff, judge review, post-migration UI QA, and follow-up planning
 Depends On: `docs/persona_memory_v10/`
-Blocks: UI migration work that needs a readable system overview
+Blocks: release or demo claims that need a readable current system overview
 Decision State: Accepted
 
 ## 1. Purpose
@@ -18,6 +18,10 @@ It is generated from the current PersonaMemory v10 source documents under
 The source package remains the detailed domain archive. This package is the
 handoff view: concise enough for judging and UI migration, but concrete enough
 to guide engineering work.
+
+This package now includes the Phase 1 through Phase 7 UI migration outcome from
+`docs/audit/ui-migration-evidence-pack.md` and task summaries `045` through
+`051`.
 
 ## 2. Reading Order
 
@@ -44,9 +48,9 @@ docs/core/
   decisions/        Accepted ADR index and decision template.
   contracts/        API, DTO, Postman, and route mapping.
   architecture/     Domain, runtime, backend, frontend, agent, and security boundaries.
-  implementation/   Local runbook and UI migration slice.
+  implementation/   Local runbook and UI migration status slice.
   testing/          Quality gates and browser/API smoke plan.
-  migration/        Source coverage and readiness reports.
+  migration/        Source coverage, refresh history, and readiness reports.
 ```
 
 ## 4. Current System Summary
@@ -70,7 +74,20 @@ Current implemented surfaces include:
   chat Trace detail, and explicit chat transcript import.
 - Read-only Trace Console.
 
-## 5. Non-Negotiable Boundaries
+The Phase 1 through Phase 7 UI replacement migration is complete for these P0
+surfaces. Active workspace routes render the target-state Observatory-style UI
+without old/new feature flags, query modes, or parallel legacy route variants.
+Root compatibility routes `/import`, `/roles`, `/profile`, `/chat`, and `/trace`
+are workspace-selection blockers only.
+
+## 5. Current Evidence
+
+- Final evidence pack: `docs/audit/ui-migration-evidence-pack.md`
+- Phase plan and follow-ups: `docs/audit/ui-migration-phase-plan.md`
+- Screen-to-contract matrix: `docs/persona_memory_v10/ui/screen_to_contract_matrix.md`
+- Per-phase summaries: `docs/logs/task_summary/045-ui-migration-phase1-workspace-home.md` through `docs/logs/task_summary/051-ui-migration-phase7-qa-evidence.md`
+
+## 6. Non-Negotiable Boundaries
 
 - Postgres is durable product truth.
 - Redis/BullMQ is runtime transport only.

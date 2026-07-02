@@ -1,18 +1,19 @@
-// Client-rendered workspace detail shell with workspace-scoped module links.
+// Client-rendered workspace home shell with workspace-scoped module links.
 
 "use client";
 
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import ChatBubbleOutlineOutlinedIcon from "@mui/icons-material/ChatBubbleOutlineOutlined";
+import ContactPageIcon from "@mui/icons-material/ContactPage";
+import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
+import ManageSearchIcon from "@mui/icons-material/ManageSearch";
+import PreviewOutlinedIcon from "@mui/icons-material/PreviewOutlined";
+import UploadFileIcon from "@mui/icons-material/UploadFile";
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
-  Chip,
   CircularProgress,
-  Divider,
-  Grid,
   Stack,
   Typography
 } from "@mui/material";
@@ -29,6 +30,39 @@ interface WorkspaceControlPageProps {
   initialState?: WorkspaceHomeState;
   workspaceId: string;
 }
+
+const moduleVisuals: Record<WorkspaceHomeModule["key"], { accent: string; gradient: string; icon: ReactNode }> = {
+  import: {
+    accent: "#2dd4bf",
+    gradient: "linear-gradient(135deg, #10b981, #3b82f6)",
+    icon: <UploadFileIcon fontSize="small" />
+  },
+  roles: {
+    accent: "#d8b4fe",
+    gradient: "linear-gradient(135deg, #8b5cf6, #f59e0b)",
+    icon: <GroupsOutlinedIcon fontSize="small" />
+  },
+  profileBuild: {
+    accent: "#67e8f9",
+    gradient: "linear-gradient(135deg, #22d3ee, #a855f7)",
+    icon: <ContactPageIcon fontSize="small" />
+  },
+  profilePreview: {
+    accent: "#f9a8d4",
+    gradient: "linear-gradient(135deg, #3b82f6, #ec4899)",
+    icon: <PreviewOutlinedIcon fontSize="small" />
+  },
+  chat: {
+    accent: "#86efac",
+    gradient: "linear-gradient(135deg, #22c55e, #2dd4bf)",
+    icon: <ChatBubbleOutlineOutlinedIcon fontSize="small" />
+  },
+  trace: {
+    accent: "#fcd34d",
+    gradient: "linear-gradient(135deg, #f59e0b, #ef4444)",
+    icon: <ManageSearchIcon fontSize="small" />
+  }
+};
 
 // Renders the workspace detail route after loading the workspace by route param.
 export function WorkspaceControlPage({ initialState, workspaceId }: WorkspaceControlPageProps): ReactNode {
@@ -70,18 +104,7 @@ export function WorkspaceControlPage({ initialState, workspaceId }: WorkspaceCon
       workspaceId={workspaceId}
       {...(workspaceDisplayName === undefined ? {} : { workspaceDisplayName })}
     >
-      <Stack spacing={3}>
-        <Stack spacing={0.75}>
-          <Typography component="h2" variant="h1">
-            Workspace Home
-          </Typography>
-          <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Durable workspace state enters through source import, role binding, profile versioning, Persona Chat, and trace read models.
-          </Typography>
-        </Stack>
-
-        {renderWorkspaceState(workspaceState, workspaceId, readModel.routes)}
-      </Stack>
+      {renderWorkspaceState(workspaceState, workspaceId, readModel.routes)}
     </AppShell>
   );
 }
@@ -94,14 +117,12 @@ function renderWorkspaceState(
 ): ReactNode {
   if (workspaceState.status === "loading") {
     return (
-      <Card>
-        <CardContent>
-          <Stack direction="row" spacing={1.2} sx={{ alignItems: "center" }}>
-            <CircularProgress size={20} />
-            <Typography>Loading workspace {workspaceId}</Typography>
-          </Stack>
-        </CardContent>
-      </Card>
+      <Box sx={{ ...glassPanelSx, maxWidth: 520 }}>
+        <Stack direction="row" spacing={1.2} sx={{ alignItems: "center" }}>
+          <CircularProgress size={20} />
+          <Typography>Loading workspace</Typography>
+        </Stack>
+      </Box>
     );
   }
 
@@ -111,7 +132,7 @@ function renderWorkspaceState(
         <Stack spacing={1}>
           <Typography sx={{ fontWeight: 800 }}>Workspace not found</Typography>
           <Typography>{workspaceState.message}</Typography>
-          <Button LinkComponent={Link} href="/" sx={{ alignSelf: "flex-start" }} variant="outlined">
+          <Button LinkComponent={Link} href="/workbench" sx={{ alignSelf: "flex-start" }} variant="outlined">
             Back to Workbench
           </Button>
         </Stack>
@@ -131,9 +152,7 @@ function renderWorkspaceState(
     );
   }
 
-  return (
-    <WorkspaceHomeReadyState state={workspaceState} routes={routes} />
-  );
+  return <WorkspaceHomeReadyState routes={routes} state={workspaceState} />;
 }
 
 interface WorkspaceHomeReadyStateProps {
@@ -143,89 +162,79 @@ interface WorkspaceHomeReadyStateProps {
 
 // Renders the API-backed Workspace Home dashboard state.
 function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps): ReactNode {
-  const moduleByKey = new Map(state.summary.modules.map((moduleState) => [moduleState.key, moduleState]));
   const action = state.summary.nextActions[0];
+  const sourceCount = state.summary.counts.sourceDocumentCount;
+  const targetCount = state.summary.counts.targetRoleCount;
 
   return (
-    <Stack spacing={3}>
+    <Box data-screen-label="Workspace Home" sx={{ maxWidth: 1180 }}>
       <Box
         sx={{
-          border: "1px solid",
-          borderColor: "divider",
-          borderRadius: 2,
-          p: { xs: 2, md: 3 },
-          bgcolor: "rgba(92, 140, 255, 0.08)"
+          display: { xs: "flex", md: "block" },
+          flexDirection: "column",
+          minHeight: { xs: "auto", md: 252 },
+          mb: { xs: 3, md: 2.2 },
+          position: "relative"
         }}
       >
-        <Stack direction={{ xs: "column", lg: "row" }} spacing={2} sx={{ alignItems: { lg: "center" }, justifyContent: "space-between" }}>
-          <Stack spacing={1}>
-            <Typography component="h3" variant="h2">
-              {state.summary.workspace.displayName}
-            </Typography>
-            <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 0.8 }}>
-              <Chip label={`Created ${state.summary.workspace.createdAt}`} size="small" variant="outlined" />
-              <Chip label={`Updated ${state.summary.workspace.updatedAt}`} size="small" variant="outlined" />
-              <Chip label={`Last activity ${state.summary.workspace.lastActivityAt}`} size="small" variant="outlined" />
-            </Box>
-          </Stack>
-          {action === undefined ? null : <NextActionCallout action={action} routes={routes} />}
+        <Stack
+          spacing={0.85}
+          sx={{
+            maxWidth: { md: 560 },
+            position: { md: "absolute" },
+            top: { md: 0 },
+            width: { xs: "100%", md: "auto" }
+          }}
+        >
+          <Typography sx={{ color: "#8a93a8", fontSize: "0.78rem", fontWeight: 800 }}>
+            Workbench / {state.summary.workspace.displayName}
+          </Typography>
+          <Typography component="h1" sx={{ fontSize: { xs: "2rem", md: "28px" }, letterSpacing: 0, lineHeight: 1.15 }} variant="h1">
+            {state.summary.workspace.displayName}
+          </Typography>
+          <Box sx={{ color: "text.secondary", display: "flex", flexWrap: "wrap", fontSize: "0.84rem", gap: "6px 10px" }}>
+            <span>Created {formatDisplayDate(state.summary.workspace.createdAt)}</span>
+            <span>- Last edited {formatDisplayDate(state.summary.workspace.updatedAt)}</span>
+            <span>- {sourceCount} {sourceCount === 1 ? "source" : "sources"}</span>
+            <span>- {targetCount} {targetCount === 1 ? "persona" : "personas"}</span>
+          </Box>
         </Stack>
+
+        <Box
+          sx={{
+            alignItems: "center",
+            display: "flex",
+            flexDirection: "column",
+            mx: "auto",
+            pt: { xs: 3, md: 6.5 },
+            textAlign: "center",
+            width: { xs: "100%", md: "min(520px, 48vw)" }
+          }}
+        >
+          <OrbitalWorkspaceMark name={state.summary.workspace.displayName} />
+          <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", mt: 0.9 }}>Your constellation hub - pick a module to continue</Typography>
+        </Box>
       </Box>
 
-      <Grid container spacing={2}>
+      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", mb: 3.5 }}>
         {state.summary.modules.map((moduleState) => {
           const route = routes.find((item) => item.key === moduleState.key);
           if (route === undefined) {
             return null;
           }
 
-          return (
-            <Grid key={moduleState.key} size={{ xs: 12, sm: 6, lg: 4 }}>
-              <WorkspaceHomeModuleCard moduleState={moduleState} route={route} />
-            </Grid>
-          );
+          return <WorkspaceHomeModuleCard key={moduleState.key} moduleState={moduleState} route={route} />;
         })}
-      </Grid>
+      </Box>
 
-      <Grid container spacing={2}>
-        <Grid size={{ xs: 12, lg: 5 }}>
-          <WorkspaceHomeCountsPanel modules={state.summary.modules} />
-        </Grid>
-        <Grid size={{ xs: 12, lg: 7 }}>
-          <WorkspaceHomeActivityPanel activity={state.summary.activity} moduleByKey={moduleByKey} />
-        </Grid>
-      </Grid>
-    </Stack>
-  );
-}
-
-interface NextActionCalloutProps {
-  action: WorkspaceHomeNextAction;
-  routes: ReturnType<typeof getWorkspaceShellReadModel>["routes"];
-}
-
-// Renders the Product API-selected next action.
-function NextActionCallout({ action, routes }: NextActionCalloutProps): ReactNode {
-  const route = routes.find((item) => item.key === action.key);
-
-  return (
-    <Box sx={{ maxWidth: 420 }}>
-      <Stack spacing={1.2}>
-        <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", fontWeight: 800, textTransform: "uppercase" }}>
-          Next action
-        </Typography>
-        <Typography component="p" variant="h3">
-          {action.label}
-        </Typography>
-        <Typography sx={{ color: "text.secondary" }}>{action.reason}</Typography>
-        {route === undefined ? null : (
-          <Button LinkComponent={Link} endIcon={<ArrowForwardIcon />} href={route.href} sx={{ alignSelf: "flex-start" }} variant="contained">
-            Open {route.label}
-          </Button>
-        )}
-      </Stack>
+      <WorkspaceHomeActivityPanel activity={state.summary.activity} nextAction={action} routes={routes} workspaceId={state.summary.workspace.id} />
     </Box>
   );
+}
+
+interface NextActionActivityRowProps {
+  action: WorkspaceHomeNextAction;
+  routes: ReturnType<typeof getWorkspaceShellReadModel>["routes"];
 }
 
 interface WorkspaceHomeModuleCardProps {
@@ -235,131 +244,247 @@ interface WorkspaceHomeModuleCardProps {
 
 // Renders one module card with API-owned status and counts.
 function WorkspaceHomeModuleCard({ moduleState, route }: WorkspaceHomeModuleCardProps): ReactNode {
-  return (
-    <Card sx={{ height: "100%" }}>
-      <CardContent>
-        <Stack spacing={1.4} sx={{ height: "100%" }}>
-          <Box sx={{ alignItems: "flex-start", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
-            <Box>
-              <Typography component="h3" variant="h3">
-                {route.label}
-              </Typography>
-              <Typography sx={{ color: "text.secondary" }}>{route.description}</Typography>
-            </Box>
-            <Chip label={moduleState.status} size="small" />
-          </Box>
-          <Divider />
-          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "1fr 1fr" }}>
-            <MetricValue label="Records" value={String(moduleState.primaryCount)} />
-            <MetricValue label="Attention" value={String(moduleState.attentionCount)} />
-          </Box>
-          {moduleState.updatedAt === undefined ? (
-            <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>No persisted activity yet</Typography>
-          ) : (
-            <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>Updated {moduleState.updatedAt}</Typography>
-          )}
-          <Button
-            LinkComponent={Link}
-            data-testid={`workspace-module-${route.key}`}
-            endIcon={<ArrowForwardIcon />}
-            href={route.href}
-            sx={{ alignSelf: "flex-start", mt: "auto" }}
-            variant="outlined"
-          >
-            Open
-          </Button>
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
+  const visual = moduleVisuals[moduleState.key];
 
-interface WorkspaceHomeCountsPanelProps {
-  modules: readonly WorkspaceHomeModule[];
-}
-
-// Renders compact module totals without recomputing statuses.
-function WorkspaceHomeCountsPanel({ modules }: WorkspaceHomeCountsPanelProps): ReactNode {
   return (
-    <Card sx={{ height: "100%" }}>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography component="h3" variant="h3">
-            Module State
+    <Box
+      component={Link}
+      data-testid={`workspace-module-${route.key}`}
+      href={route.href}
+      sx={{
+        ...glassPanelSx,
+        borderColor: `${visual.accent}42`,
+        color: "inherit",
+        minHeight: 202,
+        p: { xs: 2, md: 2.5 },
+        textDecoration: "none",
+        transition: "transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease",
+        "&:hover": {
+          borderColor: `${visual.accent}66`,
+          boxShadow: `0 0 26px ${visual.accent}24, 0 18px 46px rgba(0, 0, 0, 0.36)`,
+          transform: "translateY(-3px)"
+        }
+      }}
+    >
+      <Stack spacing={1.2} sx={{ height: "100%" }}>
+        <Box
+          aria-hidden="true"
+          sx={{
+            alignItems: "center",
+            background: visual.gradient,
+            borderRadius: 2.2,
+            color: "#05070f",
+            display: "flex",
+            flexShrink: 0,
+            height: 38,
+            justifyContent: "center",
+            mb: 0.6,
+            width: 38
+          }}
+        >
+          {visual.icon}
+        </Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography component="h3" sx={{ fontSize: "1rem" }} variant="h3">
+            {route.label}
           </Typography>
-          {modules.map((moduleState) => (
-            <Box key={moduleState.key} sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
-              <Typography sx={{ color: "text.secondary" }}>{formatModuleKey(moduleState.key)}</Typography>
-              <Chip label={`${moduleState.primaryCount} / ${moduleState.attentionCount}`} size="small" variant="outlined" />
-            </Box>
-          ))}
-        </Stack>
-      </CardContent>
-    </Card>
+          <Typography
+            sx={{
+              color: "text.secondary",
+              display: "-webkit-box",
+              lineHeight: 1.45,
+              overflow: "hidden",
+              WebkitBoxOrient: "vertical",
+              WebkitLineClamp: 2
+            }}
+          >
+            {route.description}
+          </Typography>
+        </Box>
+        <Box sx={{ flexGrow: 1 }} />
+        <ModuleStatusPill accent={visual.accent} status={moduleState.status} />
+      </Stack>
+    </Box>
   );
 }
 
 interface WorkspaceHomeActivityPanelProps {
   activity: readonly WorkspaceHomeActivity[];
-  moduleByKey: ReadonlyMap<string, WorkspaceHomeModule>;
+  nextAction: WorkspaceHomeNextAction | undefined;
+  routes: ReturnType<typeof getWorkspaceShellReadModel>["routes"];
+  workspaceId: string;
 }
 
 // Renders API-owned recent activity rows.
-function WorkspaceHomeActivityPanel({ activity, moduleByKey }: WorkspaceHomeActivityPanelProps): ReactNode {
+function WorkspaceHomeActivityPanel({ activity, nextAction, routes, workspaceId }: WorkspaceHomeActivityPanelProps): ReactNode {
   return (
-    <Card sx={{ height: "100%" }}>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography component="h3" variant="h3">
-            Activity
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(255, 255, 255, 0.10)", p: { xs: 2, md: 2.5 } }}>
+      <Stack spacing={1.35}>
+        <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between" }}>
+          <Typography component="h2" sx={{ color: "#8a93a8", fontSize: "0.76rem", fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase" }}>
+            Recent activity
           </Typography>
-          {activity.map((item) => (
-            <Box key={`${item.key}-${item.occurredAt}`} sx={{ borderTop: "1px solid", borderColor: "divider", pt: 1.2 }}>
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ justifyContent: "space-between" }}>
-                <Box>
-                  <Typography sx={{ fontWeight: 800 }}>{item.label}</Typography>
+          <Button
+            LinkComponent={Link}
+            endIcon={<ArrowForwardIcon />}
+            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
+            size="small"
+            sx={{ color: "#fbbf24", px: 0.25 }}
+            variant="text"
+          >
+            View full trace
+          </Button>
+        </Box>
+        {nextAction === undefined ? null : <NextActionActivityRow action={nextAction} routes={routes} />}
+        {activity.length === 0 ? (
+          <Typography sx={{ color: "text.secondary", py: 0.5 }}>No activity recorded yet.</Typography>
+        ) : (
+          <Stack spacing={0}>
+            {activity.map((item) => (
+              <Box key={`${item.key}-${item.occurredAt}`} sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.9 }}>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
+                  <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>{formatDisplayDate(item.occurredAt)}</Typography>
+                  <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{item.label}</Typography>
                   {item.detail === undefined ? null : <Typography sx={{ color: "text.secondary" }}>{item.detail}</Typography>}
-                </Box>
-                <Stack direction="row" spacing={0.8} sx={{ alignItems: "center" }}>
-                  {item.key === "workspace" ? null : <Chip label={moduleByKey.get(item.key)?.status ?? "unknown"} size="small" variant="outlined" />}
-                  <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{item.occurredAt}</Typography>
                 </Stack>
-              </Stack>
-            </Box>
-          ))}
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
-
-interface MetricValueProps {
-  label: string;
-  value: string;
-}
-
-// Renders a stable numeric metric cell.
-function MetricValue({ label, value }: MetricValueProps): ReactNode {
-  return (
-    <Box>
-      <Typography sx={{ color: "text.secondary", fontSize: "0.78rem", fontWeight: 800, textTransform: "uppercase" }}>{label}</Typography>
-      <Typography component="p" variant="h2">
-        {value}
-      </Typography>
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </Stack>
     </Box>
   );
 }
 
-// Formats module keys for compact secondary panels.
-function formatModuleKey(key: WorkspaceHomeModule["key"]): string {
-  const labels: Record<WorkspaceHomeModule["key"], string> = {
-    import: "Import",
-    roles: "Roles",
-    profileBuild: "Profile Build",
-    profilePreview: "Profile Preview",
-    chat: "Chat",
-    trace: "Trace"
-  };
+// Renders the API-selected next action inside the activity panel instead of the orbital hub.
+function NextActionActivityRow({ action, routes }: NextActionActivityRowProps): ReactNode {
+  const route = routes.find((item) => item.key === action.key);
 
-  return labels[key];
+  return (
+    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.9 }}>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
+        <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>Next</Typography>
+        <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{action.label}</Typography>
+        <Typography sx={{ color: "text.secondary", flex: 1 }}>{action.reason}</Typography>
+        {route === undefined ? null : (
+          <Button LinkComponent={Link} href={route.href} size="small" sx={{ color: "#67e8f9", flexShrink: 0, px: 0.25 }} variant="text">
+            Open {route.label}
+          </Button>
+        )}
+      </Stack>
+    </Box>
+  );
 }
+
+// Renders a compact status pill from API-owned module status text.
+function ModuleStatusPill({ accent, status }: { accent: string; status: WorkspaceHomeModule["status"] }): ReactNode {
+  return (
+    <Box
+      component="span"
+      sx={{
+        alignItems: "center",
+        alignSelf: "flex-start",
+        bgcolor: `${accent}22`,
+        borderRadius: 999,
+        color: accent,
+        display: "inline-flex",
+        fontSize: "0.72rem",
+        fontWeight: 900,
+        gap: 0.75,
+        px: 1.2,
+        py: 0.45
+      }}
+    >
+      <Box component="span" sx={{ bgcolor: accent, borderRadius: "50%", height: 6, width: 6 }} />
+      {status}
+    </Box>
+  );
+}
+
+// Renders the orbital workspace emblem from durable display name only.
+function OrbitalWorkspaceMark({ name }: { name: string }): ReactNode {
+  return (
+    <Box aria-hidden="true" sx={{ height: 156, mx: "auto", position: "relative", width: 156 }}>
+      <Box sx={{ border: "1px solid rgba(45, 212, 191, 0.18)", borderRadius: "50%", inset: 26, position: "absolute" }} />
+      <Box sx={{ border: "1px solid rgba(45, 212, 191, 0.10)", borderRadius: "50%", inset: 0, position: "absolute" }} />
+      <OrbitDot color="#67e8f9" left="50%" top="17%" />
+      <OrbitDot color="#d8b4fe" left="85%" top="42%" />
+      <OrbitDot color="#86efac" left="20%" top="63%" />
+      <Box
+        sx={{
+          alignItems: "center",
+          background: "radial-gradient(circle at 35% 35%, #2dd4bf, #0a4a45)",
+          borderRadius: "50%",
+          boxShadow: "0 0 42px rgba(45, 212, 191, 0.44)",
+          color: "#05070f",
+          display: "flex",
+          fontSize: "1.45rem",
+          fontWeight: 900,
+          height: 104,
+          justifyContent: "center",
+          left: "50%",
+          position: "absolute",
+          top: "50%",
+          transform: "translate(-50%, -50%)",
+          width: 104
+        }}
+      >
+        {workspaceInitials(name)}
+      </Box>
+    </Box>
+  );
+}
+
+// Renders one static orbital dot.
+function OrbitDot({ color, left, top }: { color: string; left: string; top: string }): ReactNode {
+  return (
+    <Box
+      sx={{
+        bgcolor: color,
+        borderRadius: "50%",
+        boxShadow: `0 0 12px ${color}`,
+        height: 10,
+        left,
+        position: "absolute",
+        top,
+        transform: "translate(-50%, -50%)",
+        width: 10
+      }}
+    />
+  );
+}
+
+// Returns stable initials for visual workspace identity only.
+function workspaceInitials(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const initials = words.length >= 2 ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}` : name.slice(0, 2);
+
+  return initials.toUpperCase() || "PM";
+}
+
+// Formats ISO timestamps as stable UTC display dates.
+function formatDisplayDate(value: string): string {
+  const timestamp = Date.parse(value);
+  if (Number.isNaN(timestamp)) {
+    return "Unknown";
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+    year: "numeric"
+  }).format(new Date(timestamp));
+}
+
+const glassPanelSx = {
+  backdropFilter: "blur(18px)",
+  background: "rgba(12, 16, 32, 0.72)",
+  border: "1px solid rgba(34, 211, 238, 0.20)",
+  borderRadius: 3,
+  boxShadow: "0 24px 60px rgba(0, 0, 0, 0.34)",
+  p: { xs: 2.25, md: 3 }
+} as const;

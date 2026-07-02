@@ -1,0 +1,87 @@
+{
+  "workspaceId": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+  "generatedAt": "2026-07-02T10:04:29.859Z",
+  "threshold": {
+    "maxContinuousSourceOverlapChars": 30,
+    "longReplySentences": 6,
+    "longReplyVisibleChars": 480
+  },
+  "sourceMessageCount": 614,
+  "sampledPersonaReplyCount": 5,
+  "samples": [
+    {
+      "personaMessageId": "chat_message_d8cd930b-578b-4f03-9f53-ccf68782bad6",
+      "sessionId": "chat_session_30bc4b86-3a24-4ee0-a107-42ca24b77085",
+      "targetRoleId": "role_30a77fb1-7fb4-4946-a58b-fc53beceadb9",
+      "createdAt": "2026-07-02T08:31:55.758945+00:00",
+      "replyStatus": "answered",
+      "replyVisibleChars": 47,
+      "replySentenceCount": 4,
+      "maxContinuousSourceOverlapChars": 0,
+      "nearestSourceMessageId": null,
+      "nearestSourceDocumentId": null,
+      "suspiciousSourceReplay": false,
+      "unusuallyLong": false
+    },
+    {
+      "personaMessageId": "chat_message_2eda6b2d-f7ab-49c9-8268-47aec4c2fcdf",
+      "sessionId": "chat_session_a7ca7c7c-8f46-4011-94e8-8a9aae347307",
+      "targetRoleId": "role_deda6ec9-0dd8-427c-aae8-c2fae8617a60",
+      "createdAt": "2026-07-01T15:39:41.414848+00:00",
+      "replyStatus": "answered",
+      "replyVisibleChars": 557,
+      "replySentenceCount": 9,
+      "maxContinuousSourceOverlapChars": 2,
+      "nearestSourceMessageId": "canonical_message_893f7acc-0429-4c59-b533-898e455d7907",
+      "nearestSourceDocumentId": "source_1f599b1e-7816-468e-a4f6-6146dc883944",
+      "suspiciousSourceReplay": false,
+      "unusuallyLong": true
+    },
+    {
+      "personaMessageId": "chat_message_0bb874c4-691d-4685-bf3c-d7817f2d8281",
+      "sessionId": "chat_session_6a5e828d-fa57-4b1c-9be3-86e93414f0c2",
+      "targetRoleId": "role_deda6ec9-0dd8-427c-aae8-c2fae8617a60",
+      "createdAt": "2026-07-01T15:07:05.11468+00:00",
+      "replyStatus": "answered",
+      "replyVisibleChars": 472,
+      "replySentenceCount": 10,
+      "maxContinuousSourceOverlapChars": 2,
+      "nearestSourceMessageId": "canonical_message_893f7acc-0429-4c59-b533-898e455d7907",
+      "nearestSourceDocumentId": "source_1f599b1e-7816-468e-a4f6-6146dc883944",
+      "suspiciousSourceReplay": false,
+      "unusuallyLong": true
+    },
+    {
+      "personaMessageId": "chat_message_f366c304-3c66-4471-a599-8750a95c605e",
+      "sessionId": "chat_session_6857d8b5-dc02-4e54-9135-e66547cc3680",
+      "targetRoleId": "role_deda6ec9-0dd8-427c-aae8-c2fae8617a60",
+      "createdAt": "2026-07-01T12:05:01.906043+00:00",
+      "replyStatus": "answered",
+      "replyVisibleChars": 258,
+      "replySentenceCount": 7,
+      "maxContinuousSourceOverlapChars": 2,
+      "nearestSourceMessageId": "canonical_message_893f7acc-0429-4c59-b533-898e455d7907",
+      "nearestSourceDocumentId": "source_1f599b1e-7816-468e-a4f6-6146dc883944",
+      "suspiciousSourceReplay": false,
+      "unusuallyLong": true
+    },
+    {
+      "personaMessageId": "chat_message_e612ec1f-ac19-424d-8d4f-5e3bbd7a1b73",
+      "sessionId": "chat_session_9f79ffc6-3b36-4751-b069-17ac513a9fa0",
+      "targetRoleId": "role_deda6ec9-0dd8-427c-aae8-c2fae8617a60",
+      "createdAt": "2026-07-01T11:14:29.515028+00:00",
+      "replyStatus": "insufficient_profile",
+      "replyVisibleChars": 88,
+      "replySentenceCount": 1,
+      "maxContinuousSourceOverlapChars": 2,
+      "nearestSourceMessageId": "canonical_message_893f7acc-0429-4c59-b533-898e455d7907",
+      "nearestSourceDocumentId": "source_1f599b1e-7816-468e-a4f6-6146dc883944",
+      "suspiciousSourceReplay": false,
+      "unusuallyLong": false
+    }
+  ],
+  "summary": {
+    "suspiciousReplayCount": 0,
+    "unusuallyLongCount": 3
+  }
+}

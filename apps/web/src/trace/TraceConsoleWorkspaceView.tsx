@@ -7,19 +7,8 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
-  Divider,
-  Drawer,
-  Grid,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemText,
   Stack,
-  ToggleButton,
-  ToggleButtonGroup,
   Typography
 } from "@mui/material";
 import Link from "next/link";
@@ -34,7 +23,7 @@ interface TraceConsoleWorkspaceViewProps {
   state: TraceConsoleOverviewState;
 }
 
-interface MetricCardProps {
+interface MetricStatProps {
   label: string;
   value: number;
   detail: string;
@@ -87,18 +76,19 @@ const traceCategoryOptions: TraceCategoryOption[] = [
 export function TraceConsoleWorkspaceView({ workspaceId, state }: TraceConsoleWorkspaceViewProps): ReactNode {
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
-      <Stack spacing={3}>
-        <Stack spacing={0.75}>
-          <Typography component="h2" variant="h1">
+      <Box data-screen-label="Trace Console" sx={{ maxWidth: 1180 }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", mb: 0.75 }}>
+          <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
             Trace Console
           </Typography>
-          <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Read-only audit timeline for the selected workspace.
-          </Typography>
+          <Chip label="Read-only" size="small" sx={neutralChipSx} />
         </Stack>
+        <Typography sx={{ color: "text.secondary", lineHeight: 1.65, mb: 2.25, maxWidth: 680 }}>
+          A calm record of what happened to imports, bindings, builds, and chats. This surface reads trace rows and does not edit product data.
+        </Typography>
 
         {state.status === "ready" ? <ReadyTraceConsole data={state.data} workspaceId={workspaceId} /> : renderUnavailableTraceConsole(state)}
-      </Stack>
+      </Box>
     </AppShell>
   );
 }
@@ -107,56 +97,46 @@ export function TraceConsoleWorkspaceView({ workspaceId, state }: TraceConsoleWo
 function ReadyTraceConsole({ data, workspaceId }: { data: TraceConsoleOverviewResponse; workspaceId: string }): ReactNode {
   const events = useMemo(() => buildTraceEvents(data, workspaceId), [data, workspaceId]);
   const [categoryFilter, setCategoryFilter] = useState<TraceCategoryFilter>("all");
-  const [selectedEvent, setSelectedEvent] = useState<TraceEvent | undefined>();
+  const [selectedEvent, setSelectedEvent] = useState<TraceEvent | undefined>(events[0]);
   const visibleEvents = events.filter((event) => categoryFilter === "all" || event.category === categoryFilter);
+  const latestEvent = events[0];
   const metrics = [
-    { label: "Events", value: events.length, detail: "persisted trace facts" },
-    { label: "Profile Builds", value: data.profileBuilds.length, detail: "run records" },
-    { label: "Tool/Provider", value: sumToolProviderEvents(data), detail: "redacted calls" },
-    { label: "Issues", value: data.issues.length, detail: "investigation only" }
+    { label: "imports", value: data.imports.length, detail: "source events" },
+    { label: "profile builds", value: data.profileBuilds.length, detail: "run records" },
+    { label: "persona versions", value: events.filter((event) => event.category === "merge_version_head").length, detail: "saved or no-delta" },
+    { label: "chat traces", value: data.chatSessions.length, detail: "conversations" },
+    { label: "warnings", value: data.issues.length, detail: "investigation only" }
   ];
 
   return (
-    <>
-      <Grid container spacing={2}>
+    <Stack spacing={2.25}>
+      <Box sx={summaryStripSx}>
         {metrics.map((metric) => (
-          <Grid key={metric.label} size={{ xs: 12, sm: 6, lg: 3 }}>
-            <MetricCard label={metric.label} value={metric.value} detail={metric.detail} />
-          </Grid>
+          <MetricStat key={metric.label} label={metric.label} value={metric.value} detail={metric.detail} />
         ))}
-      </Grid>
+        <Box sx={{ flex: 1 }} />
+        <Typography sx={{ alignSelf: "center", color: "#5a6478", fontSize: "0.74rem", whiteSpace: "nowrap" }}>
+          Last updated {latestEvent === undefined ? "-" : formatDate(latestEvent.occurredAt)}
+        </Typography>
+      </Box>
 
-      <Card>
-        <CardContent>
-          <Stack spacing={2}>
-            <Box sx={{ alignItems: "flex-start", display: "flex", flexDirection: { xs: "column", lg: "row" }, gap: 1.5, justifyContent: "space-between" }}>
-              <Stack spacing={0.5}>
-                <Typography component="h3" variant="h3">
-                  Observatory event timeline
-                </Typography>
-                <Typography sx={{ color: "text.secondary" }}>
-                  Read-only detail drawer opens from timeline rows; links stay on workspace-scoped trace routes.
-                </Typography>
-              </Stack>
-              <Chip color="info" label="read-only" size="small" />
-            </Box>
-
-            <TraceCategoryFilters categoryFilter={categoryFilter} events={events} onChange={setCategoryFilter} />
-            <Divider />
-            <TraceEventTimeline events={visibleEvents} onSelect={setSelectedEvent} />
-          </Stack>
-        </CardContent>
-      </Card>
-
-      <TraceEventDetailDrawer event={selectedEvent} onClose={() => setSelectedEvent(undefined)} />
-    </>
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "196px minmax(0, 1fr) 340px" } }}>
+        <TraceCategoryFilters categoryFilter={categoryFilter} events={events} onChange={setCategoryFilter} />
+        <TraceEventTimeline events={visibleEvents} onSelect={setSelectedEvent} selectedEventId={selectedEvent?.id} />
+        <TraceEventDetailPanel event={selectedEvent} />
+      </Box>
+    </Stack>
   );
 }
 
 // Renders an unavailable-state panel when the API cannot supply trace data.
 function renderUnavailableTraceConsole(state: TraceConsoleUnavailableState): ReactNode {
   return (
-    <Alert severity="warning" icon={<WarningAmberIcon fontSize="inherit" />}>
+    <Alert
+      icon={<WarningAmberIcon fontSize="inherit" />}
+      severity="warning"
+      sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}
+    >
       <Stack spacing={0.5}>
         <Typography sx={{ fontWeight: 800 }}>Trace data unavailable</Typography>
         <Typography>{state.message}</Typography>
@@ -167,19 +147,19 @@ function renderUnavailableTraceConsole(state: TraceConsoleUnavailableState): Rea
 }
 
 // Renders one compact metric card.
-function MetricCard({ label, value, detail }: MetricCardProps): ReactNode {
+function MetricStat({ label, value, detail }: MetricStatProps): ReactNode {
   return (
-    <Card sx={{ height: "100%" }}>
-      <CardContent>
-        <Stack spacing={0.8}>
-          <Typography component="h3" variant="h3">
-            {label}
-          </Typography>
-          <Typography sx={{ fontSize: "2rem", fontWeight: 900, lineHeight: 1 }}>{value}</Typography>
-          <Typography sx={{ color: "text.secondary" }}>{detail}</Typography>
-        </Stack>
-      </CardContent>
-    </Card>
+    <Box sx={metricCellSx}>
+      <Typography component="span" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1rem", fontWeight: 900 }}>
+        {value}
+      </Typography>
+      <Typography component="span" sx={{ color: "#8a93a8", fontSize: "0.7rem", whiteSpace: "nowrap" }}>
+        {label}
+      </Typography>
+      <Typography component="span" sx={{ color: "#5a6478", fontSize: "0.68rem", whiteSpace: "nowrap" }}>
+        {detail}
+      </Typography>
+    </Box>
   );
 }
 
@@ -196,92 +176,110 @@ function TraceCategoryFilters({
   const counts = countEventsByCategory(events);
 
   return (
-    <Box sx={{ overflowX: "auto", pb: 0.5 }}>
-      <ToggleButtonGroup
-        aria-label="Trace event category filters"
-        exclusive
-        onChange={(_event, nextFilter: TraceCategoryFilter | null) => {
-          if (nextFilter !== null) {
-            onChange(nextFilter);
-          }
-        }}
-        size="small"
-        value={categoryFilter}
-      >
-        <ToggleButton aria-label="All trace events" value="all">
-          All {events.length}
-        </ToggleButton>
-        {traceCategoryOptions.map((option) => (
-          <ToggleButton key={option.key} aria-label={`${option.label} trace events`} value={option.key}>
-            {option.label} {counts.get(option.key) ?? 0}
-          </ToggleButton>
-        ))}
-      </ToggleButtonGroup>
+    <Box aria-label="Trace event category filters" sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}>
+      <TraceFilterButton active={categoryFilter === "all"} count={events.length} label="All" onClick={() => onChange("all")} />
+      {traceCategoryOptions.map((option) => (
+        <TraceFilterButton
+          active={categoryFilter === option.key}
+          count={counts.get(option.key) ?? 0}
+          key={option.key}
+          label={option.label}
+          onClick={() => onChange(option.key)}
+        />
+      ))}
+    </Box>
+  );
+}
+
+// Renders one Observatory filter row.
+function TraceFilterButton({ active, count, label, onClick }: { active: boolean; count: number; label: string; onClick(): void }): ReactNode {
+  return (
+    <Box
+      aria-pressed={active}
+      component="button"
+      onClick={onClick}
+      sx={{
+        alignItems: "center",
+        background: active ? "rgba(255, 255, 255, 0.06)" : "transparent",
+        border: 0,
+        borderRadius: "9px",
+        color: active ? "#F5F7FB" : "#AAB2C3",
+        cursor: "pointer",
+        display: "flex",
+        gap: 1,
+        p: "8px 10px",
+        textAlign: "left",
+        width: "100%"
+      }}
+      type="button"
+    >
+      <Typography component="span" sx={{ flex: 1, fontSize: "0.78rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {label}
+      </Typography>
+      <Box component="span" sx={filterCountSx}>
+        {count}
+      </Box>
     </Box>
   );
 }
 
 // Renders the accessible Observatory timeline using MUI list controls.
-function TraceEventTimeline({ events, onSelect }: { events: TraceEvent[]; onSelect(event: TraceEvent): void }): ReactNode {
+function TraceEventTimeline({
+  events,
+  onSelect,
+  selectedEventId
+}: {
+  events: TraceEvent[];
+  onSelect(event: TraceEvent): void;
+  selectedEventId: string | undefined;
+}): ReactNode {
   if (events.length === 0) {
-    return <Alert severity="info">No trace events recorded for this category.</Alert>;
+    return (
+      <Box sx={{ ...glassPanelSx, minHeight: 260 }}>
+        <Typography sx={{ color: "text.secondary", textAlign: "center" }}>No trace events recorded for this category.</Typography>
+      </Box>
+    );
   }
 
   return (
-    <List disablePadding sx={{ display: "grid", gap: 1.25 }}>
+    <Box sx={{ maxHeight: 640, overflowY: "auto", pr: 0.5 }}>
+      <Typography component="h2" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.05rem", fontWeight: 900, mb: 1 }}>
+        Observatory event timeline
+      </Typography>
+      <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", mb: 1.5 }}>
+        Read-only detail drawer opens from timeline rows; links stay on workspace-scoped trace routes.
+      </Typography>
       {events.map((event) => (
-        <TraceEventTimelineItem key={event.id} event={event} onSelect={onSelect} />
+        <TraceEventTimelineItem key={event.id} event={event} onSelect={onSelect} selected={event.id === selectedEventId} />
       ))}
-    </List>
+    </Box>
   );
 }
 
 // Renders one read-only timeline item with optional detail-route navigation.
-function TraceEventTimelineItem({ event, onSelect }: { event: TraceEvent; onSelect(event: TraceEvent): void }): ReactNode {
+function TraceEventTimelineItem({ event, onSelect, selected }: { event: TraceEvent; onSelect(event: TraceEvent): void; selected: boolean }): ReactNode {
   return (
-    <ListItem
-      disablePadding
-      sx={{
-        border: 1,
-        borderColor: "divider",
-        borderRadius: 1,
-        overflow: "hidden"
-      }}
-    >
-      <ListItemButton alignItems="flex-start" onClick={() => onSelect(event)} sx={{ gap: 1.25 }}>
-        <Box
-          aria-hidden="true"
-          sx={{
-            bgcolor: chipColor(event.tone),
-            borderRadius: "999px",
-            flex: "0 0 auto",
-            height: 12,
-            mt: 1,
-            width: 12
-          }}
-        />
-        <ListItemText
-          primary={
-            <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1 }}>
-              <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{event.title}</Typography>
-              <Chip color={event.tone} label={categoryLabel(event.category)} size="small" />
-            </Box>
-          }
-          secondary={
-            <Stack spacing={0.75} sx={{ pt: 0.75 }}>
-              <Typography component="span" sx={{ color: "text.secondary" }}>
-                {event.subtitle}
-              </Typography>
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                <Chip label={formatDate(event.occurredAt)} size="small" />
-                {event.chips.map((chip) => (
-                  <Chip key={`${event.id}:${chip.label}`} color={chip.tone ?? "default"} label={chip.label} size="small" />
-                ))}
-              </Box>
-            </Stack>
-          }
-          slotProps={{ secondary: { component: "div" } }}
-        />
+    <Box sx={{ borderLeft: "2px solid rgba(255, 255, 255, 0.09)", pb: 1.5, pl: 2.25, position: "relative" }}>
+      <Box aria-hidden="true" sx={{ bgcolor: chipColor(event.tone), borderRadius: "999px", height: 10, left: -0.75, position: "absolute", top: 14, width: 10 }} />
+      <Box component="button" onClick={() => onSelect(event)} sx={{ ...timelineItemSx, borderColor: selected ? "rgba(103, 232, 249, 0.42)" : eventBorderColor(event.tone) }} type="button">
+        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, mb: 0.75 }}>
+          <Typography component="span" sx={{ color: "#9aa3b5", fontSize: "0.68rem", fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+            {categoryLabel(event.category)}
+          </Typography>
+          <Typography component="span" sx={{ color: "#5a6478", fontSize: "0.68rem" }}>
+            {formatDate(event.occurredAt)}
+          </Typography>
+          <Box sx={{ flex: 1 }} />
+          <Chip label={event.chips[0]?.label ?? event.tone} size="small" sx={chipSx(event.tone)} />
+        </Box>
+        <Typography sx={{ color: "#F5F7FB", fontWeight: 900, mb: 0.3, overflowWrap: "anywhere", textAlign: "left" }}>{event.title}</Typography>
+        <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", mb: 0.75, overflow: "hidden", textAlign: "left", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {event.subtitle}
+        </Typography>
+        <Typography sx={{ color: "#c7cede", fontSize: "0.76rem", lineHeight: 1.55, mb: 1, textAlign: "left" }}>{event.detailRows[0]?.value ?? event.subtitle}</Typography>
+        <Typography component="span" sx={{ color: "#67e8f9", fontSize: "0.72rem", fontWeight: 800 }}>
+          Expand details →
+        </Typography>
         {event.href === undefined ? null : (
           <Button
             LinkComponent={Link}
@@ -290,61 +288,68 @@ function TraceEventTimelineItem({ event, onSelect }: { event: TraceEvent; onSele
               clickEvent.stopPropagation();
             }}
             size="small"
-            sx={{ alignSelf: "center", flex: "0 0 auto" }}
+            sx={{ ml: 1 }}
             variant="outlined"
           >
             {event.linkLabel}
           </Button>
         )}
-      </ListItemButton>
-    </ListItem>
+      </Box>
+    </Box>
   );
 }
 
 // Renders the read-only side sheet for one selected timeline event.
-function TraceEventDetailDrawer({ event, onClose }: { event: TraceEvent | undefined; onClose(): void }): ReactNode {
+function TraceEventDetailPanel({ event }: { event: TraceEvent | undefined }): ReactNode {
   return (
-    <Drawer anchor="right" aria-label="Read-only detail drawer" onClose={onClose} open={event !== undefined}>
-      <Box sx={{ maxWidth: "100vw", p: 2.5, width: { xs: 360, sm: 440 } }}>
-        {event === undefined ? null : (
-          <Stack spacing={2}>
-            <Stack spacing={0.5}>
-              <Typography component="h3" variant="h3">
-                Read-only detail drawer
-              </Typography>
-              <Typography sx={{ color: "text.secondary" }}>{categoryLabel(event.category)}</Typography>
-            </Stack>
-            <Divider />
+    <Box aria-label="Read-only detail drawer" sx={{ ...glassPanelSx, alignSelf: "start", position: { lg: "sticky" }, top: 24 }}>
+      <Stack spacing={1.5}>
+        <Stack spacing={0.5}>
+          <Typography component="h2" sx={panelEyebrowSx}>
+            Read-only detail drawer
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
+            {event === undefined ? "Select a timeline event to inspect structured trace facts." : categoryLabel(event.category)}
+          </Typography>
+        </Stack>
+        {event === undefined ? (
+          <Box sx={emptyPanelSx}>No trace event selected.</Box>
+        ) : (
+          <>
             <Stack spacing={0.8}>
-              <Typography sx={{ fontWeight: 900 }}>{event.title}</Typography>
-              <Typography sx={{ color: "text.secondary" }}>{event.subtitle}</Typography>
+              <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 900 }}>{event.title}</Typography>
+              <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>{event.subtitle}</Typography>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                <Chip color={event.tone} label={categoryLabel(event.category)} size="small" />
+                <Chip label={categoryLabel(event.category)} size="small" sx={chipSx(event.tone)} />
                 {event.chips.map((chip) => (
-                  <Chip key={chip.label} color={chip.tone ?? "default"} label={chip.label} size="small" />
+                  <Chip key={chip.label} label={chip.label} size="small" sx={chipSx(chip.tone ?? "default")} />
                 ))}
               </Box>
             </Stack>
-            <List dense disablePadding>
+            <Stack spacing={1}>
               {event.detailRows.map((row) => (
-                <ListItem key={row.label} disableGutters>
-                  <ListItemText
-                    primary={row.label}
-                    secondary={row.value}
-                    slotProps={{ secondary: { sx: { overflowWrap: "anywhere" } } }}
-                  />
-                </ListItem>
+                <TraceDetailRow key={row.label} label={row.label} value={row.value} />
               ))}
-            </List>
+            </Stack>
             {event.href === undefined ? null : (
               <Button LinkComponent={Link} href={event.href} variant="outlined">
                 {event.linkLabel}
               </Button>
             )}
-          </Stack>
+          </>
         )}
-      </Box>
-    </Drawer>
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders one compact detail row in the read-only panel.
+function TraceDetailRow({ label, value }: { label: string; value: string }): ReactNode {
+  return (
+    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.07)", pt: 1 }}>
+      <Typography sx={{ color: "#8a93a8", fontSize: "0.68rem", fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase" }}>{label}</Typography>
+      <Typography sx={{ color: "#c7cede", fontSize: "0.8rem", overflowWrap: "anywhere" }}>{value}</Typography>
+    </Box>
   );
 }
 
@@ -381,7 +386,7 @@ function buildTraceEvents(data: TraceConsoleOverviewResponse, workspaceId: strin
     events.push(issueEvent(item, workspaceId));
   });
 
-  return events.sort((left, right) => new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime());
+  return events.sort((left, right) => new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime());
 }
 
 // Builds an import timeline event from a persisted source summary.
@@ -507,7 +512,7 @@ function chatEvent(item: TraceConsoleOverviewResponse["chatSessions"][number], w
   return {
     id: `chat:${item.sessionId}`,
     category: "chat",
-    title: "Persona Chat session",
+    title: "Persona Chat conversation",
     subtitle: `${item.messageCount} messages, ${item.toolCallCount} tool calls, and ${item.traceCount} trace rows recorded.`,
     occurredAt: item.updatedAt,
     tone: item.traceCount > 0 ? "success" : "info",
@@ -515,7 +520,7 @@ function chatEvent(item: TraceConsoleOverviewResponse["chatSessions"][number], w
     linkLabel: "Open chat trace",
     chips: [{ label: item.status }, { label: `${item.traceCount} traces` }],
     detailRows: [
-      { label: "Session", value: shortId(item.sessionId) },
+      { label: "Conversation", value: shortId(item.sessionId) },
       { label: "Target role", value: shortId(item.targetRoleId) },
       { label: "Updated", value: formatDate(item.updatedAt) }
     ]
@@ -596,11 +601,6 @@ function countEventsByCategory(events: TraceEvent[]): Map<TraceCategory, number>
   return counts;
 }
 
-// Sums tool/provider counters from Profile Build overview summaries.
-function sumToolProviderEvents(data: TraceConsoleOverviewResponse): number {
-  return data.profileBuilds.reduce((total, item) => total + item.workflowToolCallCount + item.providerTraceCount, 0);
-}
-
 // Maps internal category keys to filter labels.
 function categoryLabel(category: TraceCategory): string {
   return traceCategoryOptions.find((option) => option.key === category)?.label ?? category;
@@ -624,11 +624,24 @@ function profileBuildTone(status: TraceConsoleOverviewResponse["profileBuilds"][
 // Maps a MUI chip tone to a compact event rail color.
 function chipColor(tone: TraceEvent["tone"]): string {
   const colors: Record<TraceEvent["tone"], string> = {
-    default: "text.disabled",
-    error: "error.main",
-    info: "info.main",
-    success: "success.main",
-    warning: "warning.main"
+    default: "#94a3b8",
+    error: "#f87171",
+    info: "#67e8f9",
+    success: "#5eead4",
+    warning: "#fbbf24"
+  };
+
+  return colors[tone];
+}
+
+// Maps event tone to a subtle timeline border.
+function eventBorderColor(tone: TraceEvent["tone"]): string {
+  const colors: Record<TraceEvent["tone"], string> = {
+    default: "rgba(255, 255, 255, 0.09)",
+    error: "rgba(248, 113, 113, 0.30)",
+    info: "rgba(103, 232, 249, 0.24)",
+    success: "rgba(94, 234, 212, 0.24)",
+    warning: "rgba(251, 191, 36, 0.28)"
   };
 
   return colors[tone];
@@ -650,4 +663,94 @@ function formatDate(value: string): string {
 // Shortens stable ids without hiding their identity entirely.
 function shortId(value: string): string {
   return value.length > 14 ? `${value.slice(0, 10)}...` : value;
+}
+
+const glassPanelSx = {
+  backdropFilter: "blur(18px)",
+  background: "rgba(12, 16, 32, 0.72)",
+  border: "1px solid rgba(245, 158, 11, 0.22)",
+  borderRadius: "16px",
+  boxShadow: "0 24px 60px rgba(0, 0, 0, 0.34)",
+  p: { xs: 2.25, md: 2.75 }
+};
+
+const summaryStripSx = {
+  alignItems: "center",
+  background: "rgba(255, 255, 255, 0.025)",
+  border: "1px solid rgba(255, 255, 255, 0.07)",
+  borderRadius: "14px",
+  display: "flex",
+  flexWrap: "wrap",
+  gap: 1.25,
+  px: 2,
+  py: 1.5
+};
+
+const metricCellSx = {
+  alignItems: "baseline",
+  borderRight: { xs: 0, md: "1px solid rgba(255, 255, 255, 0.08)" },
+  display: "flex",
+  gap: 0.75,
+  pr: { xs: 0, md: 1.5 }
+};
+
+const filterCountSx = {
+  background: "rgba(255, 255, 255, 0.07)",
+  borderRadius: "999px",
+  color: "#9aa3b5",
+  fontSize: "0.64rem",
+  fontWeight: 900,
+  minWidth: 24,
+  px: 0.75,
+  py: 0.25,
+  textAlign: "center"
+};
+
+const timelineItemSx = {
+  background: "rgba(255, 255, 255, 0.025)",
+  border: "1px solid",
+  borderRadius: "12px",
+  color: "inherit",
+  cursor: "pointer",
+  display: "block",
+  mb: 0.5,
+  p: "13px 15px",
+  textAlign: "left",
+  width: "100%"
+};
+
+const panelEyebrowSx = {
+  color: "#fbbf24",
+  fontSize: "0.72rem",
+  fontWeight: 900,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase"
+};
+
+const emptyPanelSx = {
+  background: "rgba(255, 255, 255, 0.035)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: "10px",
+  color: "text.secondary",
+  fontSize: "0.84rem",
+  p: 1.5
+};
+
+const neutralChipSx = {
+  backgroundColor: "rgba(148, 163, 184, 0.12)",
+  color: "#cbd5e1",
+  height: 24
+};
+
+// Maps a trace tone to target-style chip colors.
+function chipSx(tone: TraceEvent["tone"]) {
+  const styles: Record<TraceEvent["tone"], object> = {
+    default: neutralChipSx,
+    error: { backgroundColor: "rgba(248, 113, 113, 0.15)", color: "#fca5a5", height: 24 },
+    info: { backgroundColor: "rgba(34, 211, 238, 0.14)", color: "#67e8f9", height: 24 },
+    success: { backgroundColor: "rgba(52, 211, 153, 0.15)", color: "#6ee7b7", height: 24 },
+    warning: { backgroundColor: "rgba(251, 191, 36, 0.14)", color: "#fcd34d", height: 24 }
+  };
+
+  return styles[tone];
 }

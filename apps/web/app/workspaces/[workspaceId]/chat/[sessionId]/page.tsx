@@ -1,7 +1,7 @@
-// Workspace-scoped Persona Chat session detail App Router page.
+// Workspace-scoped Persona Chat deep-linked conversation App Router page.
 import type { ReactNode } from "react";
 
-import { PersonaChatSessionPage } from "../../../../../src/chat/PersonaChatSessionPage";
+import { PersonaChatPage } from "../../../../../src/chat/PersonaChatPage";
 
 interface WorkspaceChatSessionPageProps {
   params: Promise<{
@@ -10,9 +10,9 @@ interface WorkspaceChatSessionPageProps {
   }>;
 }
 
-// Renders the durable Persona Chat session page inside the selected workspace.
+// Renders the shared Persona Chat page preselected to one conversation.
 export default async function ChatSessionPage({ params }: WorkspaceChatSessionPageProps): Promise<ReactNode> {
   const { sessionId, workspaceId } = await params;
 
-  return <PersonaChatSessionPage sessionId={sessionId} workspaceId={workspaceId} />;
+  return <PersonaChatPage initialSessionId={sessionId} workspaceId={workspaceId} />;
 }

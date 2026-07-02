@@ -41,6 +41,7 @@ test("role registry splits pending sources from processed source history", () =>
   expect(html).toContain("Delete pending source");
   expect(html).toContain("Processed source history");
   expect(html).toContain("processed_feishu.txt");
+  expect(countOccurrences(html, "Processed source history")).toBe(1);
   expect(html).not.toContain(">source_pending<");
   expect(html).not.toContain(">source_processed<");
   expect(split.pendingSources.map((source) => source.sourceDocumentId)).toEqual(["source_pending"]);
@@ -56,7 +57,8 @@ test("processed source panel shows source history metadata without raw text", ()
   };
   const html = renderRoleRegistry({ draftDecisions: {}, state: processedState });
 
-  expect(html).toContain("Processed source history");
+  expect(html).toContain("Source binding locked");
+  expect(countOccurrences(html, "Processed source history")).toBe(1);
   expect(html).toContain("processed_feishu.txt");
   expect(html).toContain("Processed source metadata remains in history");
   expect(html).toContain("Binding locked");
@@ -183,6 +185,11 @@ function renderRoleRegistry({
       state={state}
     />
   );
+}
+
+// Counts literal substring occurrences in server-rendered HTML.
+function countOccurrences(value: string, needle: string): number {
+  return value.split(needle).length - 1;
 }
 
 // Builds a ready role binding state fixture for static render tests.

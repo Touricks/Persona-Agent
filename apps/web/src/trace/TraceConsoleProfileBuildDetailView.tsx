@@ -7,14 +7,8 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
-  Divider,
   Grid,
-  List,
-  ListItem,
-  ListItemText,
   Stack,
   Typography
 } from "@mui/material";
@@ -43,13 +37,13 @@ export function TraceConsoleProfileBuildDetailView({
 }: TraceConsoleProfileBuildDetailViewProps): ReactNode {
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
-      <Stack spacing={3}>
+      <Box data-screen-label="Profile Build Trace" sx={{ maxWidth: 1180 }}>
         <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.75}>
-            <Typography component="h2" variant="h1">
+            <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
               Profile Build Trace
             </Typography>
-            <Typography sx={{ color: "text.secondary", maxWidth: 820 }}>
+            <Typography sx={{ color: "text.secondary", lineHeight: 1.65, maxWidth: 820 }}>
               Read-only workflow audit for extraction, verification, merge, version save, retention, and head movement.
             </Typography>
           </Stack>
@@ -67,7 +61,7 @@ export function TraceConsoleProfileBuildDetailView({
         {state.status === "ready"
           ? renderReadyProfileBuildTrace(state.data)
           : renderUnavailableProfileBuildTrace(state, profileBuildRunId)}
-      </Stack>
+      </Box>
     </AppShell>
   );
 }
@@ -75,7 +69,7 @@ export function TraceConsoleProfileBuildDetailView({
 // Renders a typed unavailable state for Profile Build trace detail.
 function renderUnavailableProfileBuildTrace(state: TraceConsoleUnavailableState, profileBuildRunId: string): ReactNode {
   return (
-    <Alert severity="warning">
+    <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2, mt: 3 }}>
       <Stack spacing={0.5}>
         <Typography sx={{ fontWeight: 800 }}>Profile Build trace unavailable</Typography>
         <Typography>{state.message}</Typography>
@@ -89,154 +83,157 @@ function renderUnavailableProfileBuildTrace(state: TraceConsoleUnavailableState,
 // Renders the loaded Profile Build trace detail response.
 function renderReadyProfileBuildTrace(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   return (
-    <Stack spacing={2}>
-      {renderRunSummary(detail)}
-      {renderStepTimeline(detail.stepViews)}
-      {renderDomainProgress(detail.domainProgress)}
-      {renderCandidateSummary(detail)}
-      {renderProviderToolSummary(detail)}
-      {renderMergeVersionHead(detail)}
-      {renderIssuesAndWarnings(detail)}
-    </Stack>
+    <Box
+      sx={{
+        display: "grid",
+        gap: 2,
+        gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 340px" },
+        mt: 3
+      }}
+    >
+      <Stack spacing={2}>
+        {renderStepTimeline(detail.stepViews)}
+        {renderDomainProgress(detail.domainProgress)}
+        {renderCandidateSummary(detail)}
+      </Stack>
+      <Stack spacing={2} sx={{ alignSelf: "start", position: { lg: "sticky" }, top: 24 }}>
+        {renderRunSummary(detail)}
+        {renderProviderToolSummary(detail)}
+        {renderMergeVersionHead(detail)}
+        {renderIssuesAndWarnings(detail)}
+      </Stack>
+    </Box>
   );
 }
 
 // Renders run-level status and scope counts.
 function renderRunSummary(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-            <Typography component="h3" variant="h3">
-              Run summary
-            </Typography>
-            <Chip color={profileBuildTone(detail.run.status)} label={detail.run.status} size="small" />
-          </Box>
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-            <Chip label={`run ${shortId(detail.run.id)}`} size="small" />
-            <Chip label={`${detail.run.sourceDocumentIds.length} sources`} size="small" />
-            <Chip label={`${detail.run.targetRoleIds.length} targets`} size="small" />
-            <Chip label={`${detail.run.contextRoleIds.length} context roles`} size="small" />
-            <Chip label={`updated ${formatDate(detail.run.updatedAt)}`} size="small" />
-          </Box>
-          <Typography sx={{ color: "text.secondary" }}>
-            Product truth comes from persisted Profile Build run, step, tool, provider, version, head movement, and retention rows.
+    <Box sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+          <Typography component="h2" sx={panelEyebrowSx}>
+            Run summary
           </Typography>
-        </Stack>
-      </CardContent>
-    </Card>
+          <Chip label={detail.run.status} size="small" sx={statusChipSx(detail.run.status)} />
+        </Box>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          <Chip label={`run ${shortId(detail.run.id)}`} size="small" sx={neutralChipSx} />
+          <Chip label={`${detail.run.sourceDocumentIds.length} sources`} size="small" sx={infoChipSx} />
+          <Chip label={`${detail.run.targetRoleIds.length} targets`} size="small" sx={infoChipSx} />
+          <Chip label={`${detail.run.contextRoleIds.length} context roles`} size="small" sx={infoChipSx} />
+          <Chip label={`updated ${formatDate(detail.run.updatedAt)}`} size="small" sx={neutralChipSx} />
+        </Box>
+        <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
+          Product truth comes from persisted Profile Build run, step, tool, provider, version, head movement, and retention rows.
+        </Typography>
+      </Stack>
+    </Box>
   );
 }
 
 // Renders logical build steps derived from persisted step rows.
 function renderStepTimeline(steps: TraceConsoleProfileBuildStepView[]): ReactNode {
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography component="h3" variant="h3">
-            Run steps
-          </Typography>
-          <Stack divider={<Divider flexItem />} spacing={1.25}>
-            {steps.map((step) => (
-              <Stack key={step.stepName} spacing={0.75}>
-                <Box sx={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-                  <Stack spacing={0.25}>
-                    <Typography sx={{ fontWeight: 900 }}>{step.label}</Typography>
-                    <Typography sx={{ color: "text.secondary" }}>{step.description}</Typography>
-                  </Stack>
-                  <Chip color={stepTone(step.status)} label={step.status} size="small" />
-                </Box>
-                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                  <Chip label={step.hasPersistedRow ? "persisted row" : "not persisted"} size="small" />
-                  {step.startedAt === undefined ? null : <Chip label={`started ${formatDate(step.startedAt)}`} size="small" />}
-                  {step.finishedAt === undefined ? null : <Chip label={`finished ${formatDate(step.finishedAt)}`} size="small" />}
-                  <Chip label={`${Object.keys(step.outputSummary).length} output fields`} size="small" />
-                </Box>
-                {step.errorSummary === undefined ? null : <Alert severity="warning">Redacted error: {summaryFieldCount(step.errorSummary)} fields recorded.</Alert>}
-              </Stack>
-            ))}
-          </Stack>
+    <Box sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Run steps
+        </Typography>
+        <Stack spacing={1.25}>
+          {steps.map((step, index) => (
+            <Stack key={step.stepName} spacing={0.75} sx={{ borderTop: index === 0 ? 0 : "1px solid rgba(255, 255, 255, 0.08)", pt: index === 0 ? 0 : 1.25 }}>
+              <Box sx={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+                <Stack spacing={0.25}>
+                  <Typography sx={{ fontWeight: 900 }}>{step.label}</Typography>
+                  <Typography sx={{ color: "text.secondary", lineHeight: 1.55 }}>{step.description}</Typography>
+                </Stack>
+                <Chip label={step.status} size="small" sx={stepChipSx(step.status)} />
+              </Box>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                <Chip label={step.hasPersistedRow ? "persisted row" : "not persisted"} size="small" sx={neutralChipSx} />
+                {step.startedAt === undefined ? null : <Chip label={`started ${formatDate(step.startedAt)}`} size="small" sx={neutralChipSx} />}
+                {step.finishedAt === undefined ? null : <Chip label={`finished ${formatDate(step.finishedAt)}`} size="small" sx={neutralChipSx} />}
+                <Chip label={`${Object.keys(step.outputSummary).length} output fields`} size="small" sx={infoChipSx} />
+              </Box>
+              {step.errorSummary === undefined ? null : <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>Redacted error: {summaryFieldCount(step.errorSummary)} fields recorded.</Alert>}
+            </Stack>
+          ))}
         </Stack>
-      </CardContent>
-    </Card>
+      </Stack>
+    </Box>
   );
 }
 
 // Renders five-domain candidate progress without raw source text.
 function renderDomainProgress(domainProgress: TraceConsoleProfileBuildDomainProgress[]): ReactNode {
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography component="h3" variant="h3">
-            Five-domain progress
-          </Typography>
-          <Grid container spacing={1.25}>
-            {domainProgress.map((domain) => (
-              <Grid key={domain.section} size={{ xs: 12, sm: 6, lg: 4 }}>
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, height: "100%", p: 1.25 }}>
-                  <Stack spacing={0.9}>
-                    <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
-                      <Typography sx={{ fontWeight: 900 }}>{domain.label}</Typography>
-                      <Chip label={domain.status} size="small" />
-                    </Box>
-                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                      <Chip label={`${domain.candidateCount} candidates`} size="small" />
-                      <Chip color="success" label={`${domain.verifiedCount} verified`} size="small" />
-                      <Chip color={domain.rejectedCount > 0 ? "warning" : "default"} label={`${domain.rejectedCount} rejected`} size="small" />
-                    </Box>
-                  </Stack>
-                </Box>
-              </Grid>
-            ))}
-          </Grid>
-        </Stack>
-      </CardContent>
-    </Card>
+    <Box sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Five-domain progress
+        </Typography>
+        <Grid container spacing={1.25}>
+          {domainProgress.map((domain) => (
+            <Grid key={domain.section} size={{ xs: 12, sm: 6, lg: 4 }}>
+              <Box sx={nestedPanelSx}>
+                <Stack spacing={0.9}>
+                  <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
+                    <Typography sx={{ fontWeight: 900 }}>{domain.label}</Typography>
+                    <Chip label={domain.status} size="small" sx={infoChipSx} />
+                  </Box>
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                    <Chip label={`${domain.candidateCount} candidates`} size="small" sx={neutralChipSx} />
+                    <Chip label={`${domain.verifiedCount} verified`} size="small" sx={successChipSx} />
+                    <Chip label={`${domain.rejectedCount} rejected`} size="small" sx={domain.rejectedCount > 0 ? warningChipSx : neutralChipSx} />
+                  </Box>
+                </Stack>
+              </Box>
+            </Grid>
+          ))}
+        </Grid>
+      </Stack>
+    </Box>
   );
 }
 
 // Renders aggregate candidate verification and rejection summaries.
 function renderCandidateSummary(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   if (detail.candidateDetail.summaries.length === 0) {
-    return <Alert severity="info">No candidate verification summaries have been recorded.</Alert>;
+    return <Box sx={emptyPanelSx}>No candidate verification summaries have been recorded.</Box>;
   }
 
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography component="h3" variant="h3">
-            Candidate and rejection summary
-          </Typography>
-          <Grid container spacing={1.25}>
-            {detail.candidateDetail.summaries.map((summary) => (
-              <Grid key={`${summary.targetRoleId ?? "unassigned"}:${summary.section}`} size={{ xs: 12, md: 6 }}>
-                <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, height: "100%", p: 1.25 }}>
-                  <Stack spacing={0.9}>
-                    <Typography sx={{ fontWeight: 900 }}>{profileDomainDisplayLabel(summary.section)}</Typography>
+    <Box sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Candidate and rejection summary
+        </Typography>
+        <Grid container spacing={1.25}>
+          {detail.candidateDetail.summaries.map((summary) => (
+            <Grid key={`${summary.targetRoleId ?? "unassigned"}:${summary.section}`} size={{ xs: 12, md: 6 }}>
+              <Box sx={nestedPanelSx}>
+                <Stack spacing={0.9}>
+                  <Typography sx={{ fontWeight: 900 }}>{profileDomainDisplayLabel(summary.section)}</Typography>
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                    <Chip label={`${summary.totalCount} candidates`} size="small" sx={neutralChipSx} />
+                    <Chip label={`${summary.acceptedCount} accepted`} size="small" sx={successChipSx} />
+                    <Chip label={`${summary.rejectedCount} rejected`} size="small" sx={summary.rejectedCount > 0 ? warningChipSx : neutralChipSx} />
+                  </Box>
+                  {summary.rejectionReasons.length === 0 ? null : (
                     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                      <Chip label={`${summary.totalCount} candidates`} size="small" />
-                      <Chip color="success" label={`${summary.acceptedCount} accepted`} size="small" />
-                      <Chip color={summary.rejectedCount > 0 ? "warning" : "default"} label={`${summary.rejectedCount} rejected`} size="small" />
+                      {summary.rejectionReasons.map((reason) => (
+                        <Chip key={reason.reason} label={`${reason.reason}: ${reason.count}`} size="small" sx={warningChipSx} />
+                      ))}
                     </Box>
-                    {summary.rejectionReasons.length === 0 ? null : (
-                      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                        {summary.rejectionReasons.map((reason) => (
-                          <Chip key={reason.reason} label={`${reason.reason}: ${reason.count}`} size="small" />
-                        ))}
-                      </Box>
-                    )}
-                  </Stack>
-                </Box>
-              </Grid>
-            ))}
-          </Grid>
-        </Stack>
-      </CardContent>
-    </Card>
+                  )}
+                </Stack>
+              </Box>
+            </Grid>
+          ))}
+        </Grid>
+      </Stack>
+    </Box>
   );
 }
 
@@ -249,88 +246,75 @@ function renderProviderToolSummary(detail: TraceConsoleProfileBuildExplainabilit
   };
 
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography component="h3" variant="h3">
-            Provider/tool calls
-          </Typography>
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-            <Chip label={`${detail.workflowToolCalls.length} workflow tools`} size="small" />
-            <Chip label={`${detail.providerTraces.length} provider traces`} size="small" />
-            <Chip color="success" label={`${providerCounts.parsed} parsed`} size="small" />
-            <Chip color={providerCounts.rejected > 0 ? "warning" : "default"} label={`${providerCounts.rejected} rejected`} size="small" />
-            <Chip color={providerCounts.failed > 0 ? "error" : "default"} label={`${providerCounts.failed} failed`} size="small" />
-          </Box>
-          {detail.workflowToolCalls.length === 0 ? (
-            <Alert severity="info">No workflow tool calls have been recorded.</Alert>
-          ) : (
-            <List dense disablePadding>
-              {detail.workflowToolCalls.map((toolCall) => (
-                <ListItem key={toolCall.id} disableGutters>
-                  <ListItemText
-                    primary={toolCall.toolName}
-                    secondary={`${toolCall.toolKind} / ${toolCall.status} / idempotency ${toolCall.idempotencyKey}`}
-                    slotProps={{ secondary: { sx: { overflowWrap: "anywhere" } } }}
-                  />
-                </ListItem>
-              ))}
-            </List>
-          )}
-        </Stack>
-      </CardContent>
-    </Card>
+    <Box sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Provider/tool calls
+        </Typography>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          <Chip label={`${detail.workflowToolCalls.length} workflow tools`} size="small" sx={neutralChipSx} />
+          <Chip label={`${detail.providerTraces.length} provider traces`} size="small" sx={neutralChipSx} />
+          <Chip label={`${providerCounts.parsed} parsed`} size="small" sx={successChipSx} />
+          <Chip label={`${providerCounts.rejected} rejected`} size="small" sx={providerCounts.rejected > 0 ? warningChipSx : neutralChipSx} />
+          <Chip label={`${providerCounts.failed} failed`} size="small" sx={providerCounts.failed > 0 ? errorChipSx : neutralChipSx} />
+        </Box>
+        {detail.workflowToolCalls.length === 0 ? (
+          <Box sx={emptyPanelSx}>No workflow tool calls have been recorded.</Box>
+        ) : (
+          <Stack spacing={1}>
+            {detail.workflowToolCalls.map((toolCall) => (
+              <TraceRow key={toolCall.id} label={toolCall.toolName} value={`${toolCall.toolKind} / ${toolCall.status} / idempotency ${shortId(toolCall.idempotencyKey)}`} />
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </Box>
   );
 }
 
 // Renders merge, version save, head movement, and retention outcomes.
 function renderMergeVersionHead(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography component="h3" variant="h3">
-            Merge/version/head
-          </Typography>
+    <Box sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Merge/version/head
+        </Typography>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          <Chip label={`${summaryFieldCount(detail.mergeSummary)} merge fields`} size="small" sx={neutralChipSx} />
+          <Chip label={`${detail.versionCommits.length} version commits`} size="small" sx={neutralChipSx} />
+          <Chip label={`${detail.headMovements.length} head movements`} size="small" sx={neutralChipSx} />
+        </Box>
+        {detail.versionCommits.length === 0 ? (
+          <Box sx={emptyPanelSx}>No Persona version commit was saved for this run.</Box>
+        ) : (
+          <Stack spacing={1}>
+            {detail.versionCommits.map((commit) => (
+              <TraceRow key={commit.id} label={`version #${commit.commitNumber}`} value={`${commit.trigger} / ${formatDate(commit.createdAt)}`} />
+            ))}
+          </Stack>
+        )}
+        {detail.headMovements.length === 0 ? null : (
+          <Stack spacing={1}>
+            {detail.headMovements.map((movement) => (
+              <TraceRow key={movement.id} label={movement.reason} value={`${movement.requestedBy} / ${formatDate(movement.createdAt)}`} />
+            ))}
+          </Stack>
+        )}
+        {detail.retentionResult === undefined ? (
+          <Box sx={emptyPanelSx}>No retention cleanup result has been recorded.</Box>
+        ) : (
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-            <Chip label={`${summaryFieldCount(detail.mergeSummary)} merge fields`} size="small" />
-            <Chip label={`${detail.versionCommits.length} version commits`} size="small" />
-            <Chip label={`${detail.headMovements.length} head movements`} size="small" />
+            <Chip
+              label={`${detail.retentionResult.discardedSourceDocumentIds.length} source${detail.retentionResult.discardedSourceDocumentIds.length === 1 ? "" : "s"} discarded`}
+              size="small"
+              sx={warningChipSx}
+            />
+            <Chip label={`${detail.retentionResult.redactedCanonicalMessageCount} canonical messages redacted`} size="small" sx={neutralChipSx} />
           </Box>
-          {detail.versionCommits.length === 0 ? (
-            <Alert severity="info">No Persona version commit was saved for this run.</Alert>
-          ) : (
-            <List dense disablePadding>
-              {detail.versionCommits.map((commit) => (
-                <ListItem key={commit.id} disableGutters>
-                  <ListItemText primary={`version #${commit.commitNumber}`} secondary={`${commit.trigger} / ${formatDate(commit.createdAt)}`} />
-                </ListItem>
-              ))}
-            </List>
-          )}
-          {detail.headMovements.length === 0 ? null : (
-            <List dense disablePadding>
-              {detail.headMovements.map((movement) => (
-                <ListItem key={movement.id} disableGutters>
-                  <ListItemText primary={movement.reason} secondary={`${movement.requestedBy} / ${formatDate(movement.createdAt)}`} />
-                </ListItem>
-              ))}
-            </List>
-          )}
-          {detail.retentionResult === undefined ? (
-            <Alert severity="info">No retention cleanup result has been recorded.</Alert>
-          ) : (
-            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-              <Chip
-                label={`${detail.retentionResult.discardedSourceDocumentIds.length} source${detail.retentionResult.discardedSourceDocumentIds.length === 1 ? "" : "s"} discarded`}
-                size="small"
-              />
-              <Chip label={`${detail.retentionResult.redactedCanonicalMessageCount} canonical messages redacted`} size="small" />
-            </Box>
-          )}
-        </Stack>
-      </CardContent>
-    </Card>
+        )}
+      </Stack>
+    </Box>
   );
 }
 
@@ -343,7 +327,7 @@ function renderIssuesAndWarnings(detail: TraceConsoleProfileBuildExplainabilityR
   return (
     <Stack spacing={1.25}>
       {detail.issues.length === 0 ? null : (
-        <Alert severity="warning">
+        <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
           <Typography component="p" sx={{ fontWeight: 800 }}>
             Trace issues
           </Typography>
@@ -355,7 +339,7 @@ function renderIssuesAndWarnings(detail: TraceConsoleProfileBuildExplainabilityR
         </Alert>
       )}
       {detail.run.warnings.length === 0 ? null : (
-        <Alert severity="warning">
+        <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
           <Typography component="p" sx={{ fontWeight: 800 }}>
             Redacted warnings
           </Typography>
@@ -368,36 +352,6 @@ function renderIssuesAndWarnings(detail: TraceConsoleProfileBuildExplainabilityR
       )}
     </Stack>
   );
-}
-
-// Maps Profile Build run status to a MUI chip color.
-function profileBuildTone(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]): "default" | "error" | "info" | "success" | "warning" {
-  if (status === "completed") {
-    return "success";
-  }
-  if (status === "failed" || status === "cancelled") {
-    return "error";
-  }
-  if (status === "running") {
-    return "warning";
-  }
-
-  return "info";
-}
-
-// Maps Profile Build step status to a MUI chip color.
-function stepTone(status: TraceConsoleProfileBuildStepView["status"]): "default" | "error" | "success" | "warning" {
-  if (status === "succeeded") {
-    return "success";
-  }
-  if (status === "failed" || status === "rejected") {
-    return "error";
-  }
-  if (status === "running" || status === "queued") {
-    return "warning";
-  }
-
-  return "default";
 }
 
 // Returns a compact field count for redacted summary objects.
@@ -429,4 +383,108 @@ function formatDate(value: string): string {
 // Shortens stable ids for secondary metadata chips.
 function shortId(value: string): string {
   return value.length > 14 ? `${value.slice(0, 10)}...` : value;
+}
+
+// Renders one secondary evidence row without promoting ids to primary UI.
+function TraceRow({ label, value }: { label: string; value: string }): ReactNode {
+  return (
+    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.07)", pt: 1 }}>
+      <Typography sx={{ color: "#F5F7FB", fontWeight: 900, overflowWrap: "anywhere" }}>{label}</Typography>
+      <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }}>{value}</Typography>
+    </Box>
+  );
+}
+
+const glassPanelSx = {
+  backdropFilter: "blur(18px)",
+  background: "rgba(12, 16, 32, 0.72)",
+  border: "1px solid rgba(245, 158, 11, 0.22)",
+  borderRadius: "16px",
+  boxShadow: "0 24px 60px rgba(0, 0, 0, 0.34)",
+  p: { xs: 2.25, md: 2.75 }
+};
+
+const nestedPanelSx = {
+  background: "rgba(255, 255, 255, 0.025)",
+  border: "1px solid rgba(255, 255, 255, 0.07)",
+  borderRadius: "10px",
+  height: "100%",
+  p: 1.25
+};
+
+const panelEyebrowSx = {
+  color: "#fbbf24",
+  fontSize: "0.72rem",
+  fontWeight: 900,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase"
+};
+
+const emptyPanelSx = {
+  background: "rgba(255, 255, 255, 0.035)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: "10px",
+  color: "text.secondary",
+  fontSize: "0.84rem",
+  p: 1.5
+};
+
+const successChipSx = {
+  backgroundColor: "rgba(52, 211, 153, 0.15)",
+  color: "#6ee7b7",
+  height: 24
+};
+
+const warningChipSx = {
+  backgroundColor: "rgba(251, 191, 36, 0.14)",
+  color: "#fcd34d",
+  height: 24
+};
+
+const infoChipSx = {
+  backgroundColor: "rgba(34, 211, 238, 0.14)",
+  color: "#67e8f9",
+  height: 24
+};
+
+const errorChipSx = {
+  backgroundColor: "rgba(248, 113, 113, 0.15)",
+  color: "#fca5a5",
+  height: 24
+};
+
+const neutralChipSx = {
+  backgroundColor: "rgba(148, 163, 184, 0.12)",
+  color: "#cbd5e1",
+  height: 24
+};
+
+// Maps Profile Build run status to target-style chip colors.
+function statusChipSx(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]) {
+  if (status === "completed") {
+    return successChipSx;
+  }
+  if (status === "failed" || status === "cancelled") {
+    return errorChipSx;
+  }
+  if (status === "running") {
+    return warningChipSx;
+  }
+
+  return infoChipSx;
+}
+
+// Maps Profile Build step status to target-style chip colors.
+function stepChipSx(status: TraceConsoleProfileBuildStepView["status"]) {
+  if (status === "succeeded") {
+    return successChipSx;
+  }
+  if (status === "failed" || status === "rejected") {
+    return errorChipSx;
+  }
+  if (status === "running" || status === "queued") {
+    return warningChipSx;
+  }
+
+  return neutralChipSx;
 }

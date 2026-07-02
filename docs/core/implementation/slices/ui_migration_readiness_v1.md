@@ -1,41 +1,44 @@
-# UI Migration Readiness Slice
+# UI Migration Status Slice
 
-Status: Accepted synthesis
+Status: Accepted post-migration synthesis
 Owner: Frontend and product maintainers
-Last Updated: 2026-07-01
-Applies To: Next UI migration phase
+Last Updated: 2026-07-02
+Applies To: Phase 1-7 UI migration evidence and follow-up scoping
 Depends On: `docs/core/architecture/frontend_v1.md`
-Blocks: UI migration kickoff
+Blocks: target-state UI completion claims without evidence
 Decision State: Accepted
 
 ## 1. Goal
 
-Prepare the existing data-backed workbench for a visual and interaction redesign
-without changing product truth ownership.
+Record the completed target-state replacement migration for P0 UI routes and
+keep remaining follow-ups separated from the already-delivered P0 scope.
 
-## 2. Current UI Assets
+## 2. Phase Map
 
-Theme baseline:
+| Phase | Task file | Status | Evidence |
+|---|---|---|---|
+| Phase 0 | `s1.md` | Done | `docs/audit/ui-migration-phase-plan.md` |
+| Phase 1 | `s2.md` | Done | `docs/logs/task_summary/045-ui-migration-phase1-workspace-home.md` |
+| Phase 2 | `s3.md` | Done | `docs/logs/task_summary/046-ui-migration-phase2-import-roles.md` |
+| Phase 3 | `s4.md` | Done | `docs/logs/task_summary/047-ui-migration-phase3-profile-build.md` |
+| Phase 4 | `s5.md` | Done | `docs/logs/task_summary/048-ui-migration-phase4-profile-preview-restore.md` |
+| Phase 5 | `s6.md` | Done | `docs/logs/task_summary/049-ui-migration-phase5-chat-import.md` |
+| Phase 6 | `s7.md` | Done | `docs/logs/task_summary/050-ui-migration-phase6-trace-console.md` |
+| Phase 7 | `s8.md` | Done | `docs/audit/ui-migration-evidence-pack.md` and `docs/logs/task_summary/051-ui-migration-phase7-qa-evidence.md` |
 
-- background default `#f7f8f5`;
-- primary `#1f6f68`;
-- secondary `#8b4a62`;
-- border radius `8px`;
-- Inter/system typography;
-- MUI icons and cards.
+## 3. Current Target UI State
 
-Product routes are present for Workbench, Import, Roles, Profile Build, Profile
-Preview, Chat, and Trace.
+Active target-state routes cover:
 
-## 3. Recommended Migration Order
+- Workbench Landing and Workspace Home.
+- Import and Roles / Speaker Binding.
+- Profile Build explainability.
+- Profile Preview, version timeline, and restore-head confirmation.
+- Persona Chat and explicit chat transcript import confirmation.
+- Trace overview, Chat Trace detail, Message Trace detail, and Profile Build Trace detail.
 
-1. AppShell navigation and workspace identity.
-2. Workbench Landing and Workspace Home.
-3. Import and Roles workflow.
-4. Profile Build explainability.
-5. Profile Preview dashboard.
-6. Persona Chat and explicit chat import.
-7. Trace Console readability.
+Root compatibility routes `/import`, `/roles`, `/profile`, `/chat`, and `/trace`
+render workspace-selection blockers only. They do not render old module pages.
 
 ## 4. Hard Boundaries
 
@@ -46,12 +49,18 @@ Preview, Chat, and Trace.
 - Keep data-backed selectors for workspace, roles, sources, commits, and sessions.
 - Keep raw source text out of long-term preview surfaces.
 
-## 5. Acceptance Evidence
+## 5. Evidence And Follow-ups
 
-Each migrated screen needs:
+The Phase 7 evidence pack records provider readiness, API health, browser smoke,
+`typecheck`, `test`, `lint`, `web:check`, `web:hydration-check`, `git diff
+--check`, safety scan classification, no-dual-UI verification, and Current UI
+decommission.
 
-- static render tests where practical;
-- client/proxy tests for API-backed state;
-- browser smoke after restart;
-- no new production mock/fake/stub drift;
-- module README update if source files change.
+Remaining P1 work is explicitly outside the completed P0 migration:
+
+- full repeatable Playwright E2E workflow script;
+- Newman/Postman runner;
+- dedicated Persona Agent card/read model if future product scope needs it;
+- chat role-list filtering hardening;
+- raw-id polish in secondary audit/detail surfaces;
+- queue runtime/docs alignment.

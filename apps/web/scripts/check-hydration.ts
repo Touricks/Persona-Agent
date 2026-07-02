@@ -14,7 +14,7 @@ interface HydrationCheckResult {
 
 // Runs the no-extension browser check against the configured web base URL.
 async function main(): Promise<void> {
-  const url = new URL("/", process.env.PERSONA_WEB_BASE_URL ?? "http://127.0.0.1:3000").toString();
+  const url = new URL("/workbench", process.env.PERSONA_WEB_BASE_URL ?? "http://127.0.0.1:3000").toString();
   const shouldSimulateHtmlExtensionAttribute = process.env.PERSONA_SIMULATE_HTML_EXTENSION_ATTR === "1";
   const browser = await chromium.launch({ args: ["--disable-extensions"], headless: true });
   const page = await browser.newPage();
@@ -34,7 +34,7 @@ async function main(): Promise<void> {
 
   try {
     await page.goto(url, { waitUntil: "networkidle" });
-    await page.getByRole("heading", { name: "PersonaMemory Workbench" }).waitFor();
+    await page.getByRole("heading", { name: "Your workspaces" }).waitFor();
     const result = await collectHydrationResult(page, url, consoleMessages, pageErrors, shouldSimulateHtmlExtensionAttribute);
     assertHydrationResult(result);
     console.log(JSON.stringify(result, null, 2));
@@ -47,7 +47,7 @@ async function main(): Promise<void> {
 async function installHtmlExtensionAttributeSimulation(page: Page): Promise<void> {
   await page.route("**/*", async (route) => {
     const request = route.request();
-    if (request.resourceType() !== "document" || new URL(request.url()).pathname !== "/") {
+    if (request.resourceType() !== "document" || new URL(request.url()).pathname !== "/workbench") {
       await route.continue();
       return;
     }

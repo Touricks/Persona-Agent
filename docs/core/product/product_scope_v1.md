@@ -2,25 +2,25 @@
 
 Status: Accepted synthesis
 Owner: Product and engineering
-Last Updated: 2026-07-01
-Applies To: PersonaMemory v10 UI migration and implementation handoff
+Last Updated: 2026-07-02
+Applies To: PersonaMemory v10 UI migration outcome and implementation handoff
 Depends On: `docs/persona_memory_v10/product/PRD_v10.md`
 Blocks: UI scope decisions
 Decision State: Accepted
 
 ## 1. In Scope
 
-| Module | Current product behavior | UI migration focus |
+| Module | Current product behavior | Target-state UI result |
 |---|---|---|
-| Workbench | Create, select, rename, delete, and bulk delete workspaces. | Make the workspace catalog feel like the first screen. |
-| Workspace Home | Module launcher for Import, Roles, Profile Build, Profile Preview, Chat, Trace. | Keep workspace context visible. |
-| Import | Upload/paste Feishu text or canonical JSONL; show parsed result. | Keep upload and submit controls above long text areas. |
-| Roles | Edit target/context role registry; bind source speakers with five decisions; separate pending and processed sources. | Make pending work and processed history obvious. |
-| Profile Build | Start build from processed sources and target roles; show run/step/domain explainability. | Explain seven workflow steps and five-domain progress. |
-| Profile Preview | Show active five-domain PersonaDocument for a selected target role. | Make it the primary memory dashboard, not Trace. |
-| Persona Chat | Start sessions for target roles with active PersonaDocuments; send messages; show durable replies. | Chat should feel secondary to memory readiness, not fake-ready. |
-| Chat Import | Explicitly import a completed chat transcript to the source/profile-build workflow. | Require clear confirmation and ownership policy. |
-| Trace Console | Read-only audit of imports, profile builds, tools, workers, and chat traces. | Dense developer/evaluator inspection surface. |
+| Workbench | Create, select, rename, delete, and bulk delete workspaces. | Workspace catalog is the first screen. |
+| Workspace Home | Module launcher for Import, Roles, Profile Build, Profile Preview, Chat, Trace. | Workspace context, module readiness, and recent activity stay visible. |
+| Import | Upload/paste Feishu text or canonical JSONL; show parsed result. | Upload and submit controls stay above long text areas. |
+| Roles | Edit target/context role registry; bind source speakers with five decisions; separate pending and processed sources. | Pending work, processed history, and target/context/other semantics are visible. |
+| Profile Build | Start build from processed sources and target roles; show run/step/domain explainability. | Seven workflow steps and five-domain progress are explained. |
+| Profile Preview | Show active five-domain PersonaDocument for a selected target role. | Active/historical version timeline, restore confirmation, and five-domain dashboard are primary memory surfaces. |
+| Persona Chat | Start sessions for target roles with active PersonaDocuments; send messages; show durable replies. | Chat remains secondary to memory readiness and never implies ordinary chat writes long-term memory. |
+| Chat Import | Explicitly import a completed chat transcript to the source/profile-build workflow. | Import requires explicit confirmation and ownership policy copy. |
+| Trace Console | Read-only audit of imports, profile builds, tools, workers, and chat traces. | Dense developer/evaluator inspection surface with read-only overview and detail routes. |
 
 ## 2. Out Of Scope
 
@@ -50,7 +50,7 @@ Workspace
 
 ## 4. UI Migration Principle
 
-The migrated UI should foreground user tasks, not internal table names. Backend
+The migrated UI foregrounds user tasks, not internal table names. Backend
 identifiers remain available in Trace or compact metadata, but primary screens
-should explain what users can do next and why a module is ready, waiting, or
+explain what users can do next and why a module is ready, waiting, or
 blocked.

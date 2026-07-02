@@ -3,32 +3,25 @@
 "use client";
 
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import RestoreIcon from "@mui/icons-material/Restore";
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   CircularProgress,
-  Divider,
   Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
-  FormControl,
   Grid,
-  InputLabel,
-  List,
-  ListItem,
-  ListItemText,
-  MenuItem,
-  Select,
   Stack,
-  Typography,
-  type SelectChangeEvent
+  Typography
 } from "@mui/material";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -72,6 +65,8 @@ type ProfilePreviewRestoreState =
   | { status: "restoring" }
   | { status: "success"; commitNumber: number }
   | { status: "error"; error: ProfilePreviewApiErrorState };
+
+const previewListDisplayLimit = 10;
 
 // Renders the stateful Profile Preview page inside the workspace shell.
 export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCommitId }: ProfilePreviewPageProps): ReactNode {
@@ -139,13 +134,13 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
 
   return (
     <AppShell activeRoute="profilePreview" workspaceId={workspaceId}>
-      <Stack spacing={3}>
+      <Box data-screen-label="Profile Preview" sx={{ maxWidth: 1180 }}>
         <Stack spacing={0.75}>
-          <Typography component="h2" variant="h1">
+          <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
             Profile Preview
           </Typography>
-          <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Inspect the active five-domain PersonaDocument for a target role.
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 760 }}>
+            Browse active and historical five-domain PersonaDocument read models for target people.
           </Typography>
         </Stack>
 
@@ -157,7 +152,7 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
           state={viewState}
           workspaceId={workspaceId}
         />
-      </Stack>
+      </Box>
     </AppShell>
   );
 }
@@ -178,14 +173,12 @@ export function ProfilePreviewContent({
 }: ProfilePreviewContentProps): ReactNode {
   if (state.status === "loading") {
     return (
-      <Card>
-        <CardContent>
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-            <CircularProgress size={20} />
-            <Typography>Loading profile preview</Typography>
-          </Stack>
-        </CardContent>
-      </Card>
+      <Box sx={{ ...glassPanelSx, mt: 3 }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+          <CircularProgress size={20} />
+          <Typography>Loading profile preview</Typography>
+        </Stack>
+      </Box>
     );
   }
 
@@ -208,12 +201,14 @@ export function ProfilePreviewContent({
 // Renders a typed API error envelope for Profile Preview failures.
 function ProfilePreviewErrorState({ error }: { error: ProfilePreviewApiErrorState }): ReactNode {
   return (
-    <Alert severity="error">
-      <Typography component="p" sx={{ fontWeight: 800 }}>
-        {error.errorCode}
-      </Typography>
-      <Typography component="p">{error.message}</Typography>
-    </Alert>
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(248, 113, 113, 0.34)", mt: 3 }}>
+      <Alert severity="error" sx={{ bgcolor: "transparent" }}>
+        <Typography component="p" sx={{ fontWeight: 800 }}>
+          {error.errorCode}
+        </Typography>
+        <Typography component="p">{error.message}</Typography>
+      </Alert>
+    </Box>
   );
 }
 
@@ -237,6 +232,10 @@ function ProfilePreviewReadyContent({
     () => preview.targetRoles.find((role) => role.id === preview.selectedTargetRoleId),
     [preview.selectedTargetRoleId, preview.targetRoles]
   );
+  const isHistorical =
+    preview.activeCommit !== undefined &&
+    selectedTargetRole?.activeCommitId !== undefined &&
+    preview.activeCommit.personaCommitId !== selectedTargetRole.activeCommitId;
 
   if (preview.targetRoles.length === 0) {
     return (
@@ -249,7 +248,7 @@ function ProfilePreviewReadyContent({
   }
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2.25} sx={{ mt: 3 }}>
       <ProfilePreviewTargetSelector
         onTargetRoleChange={onTargetRoleChange}
         selectedTargetRoleId={preview.selectedTargetRoleId}
@@ -257,7 +256,7 @@ function ProfilePreviewReadyContent({
       />
 
       {restoreState.status === "error" ? (
-        <Alert severity="error">
+        <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2 }}>
           <Typography component="p" sx={{ fontWeight: 800 }}>
             {restoreState.error.errorCode}
           </Typography>
@@ -266,7 +265,9 @@ function ProfilePreviewReadyContent({
       ) : null}
 
       {restoreState.status === "success" ? (
-        <Alert severity="success">Version #{restoreState.commitNumber} is now the active Persona version.</Alert>
+        <Box sx={{ ...noticePanelSx, borderColor: "rgba(45, 212, 191, 0.34)", color: "#5eead4" }}>
+          Version #{restoreState.commitNumber} is now the active Persona version.
+        </Box>
       ) : null}
 
       {preview.personaDocument === undefined || preview.activeCommit === undefined ? (
@@ -277,25 +278,265 @@ function ProfilePreviewReadyContent({
         />
       ) : (
         <>
-          <ProfilePreviewCommitCard
-            preview={preview}
-            selectedTargetRole={selectedTargetRole}
-            workspaceId={workspaceId}
-          />
-          <ProfilePreviewVersionTimelineCard
-            isRestoring={restoreState.status === "restoring"}
-            onCommitSelect={onCommitSelect}
-            onRestoreCommit={onRestoreCommit}
-            selectedTargetRole={selectedTargetRole}
-            versionTimeline={preview.versionTimeline ?? []}
-          />
-          <ProfilePreviewDomainGrid
-            personaDocument={preview.personaDocument}
-            roleDisplayNames={preview.roleDisplayNames}
-          />
+          {isHistorical ? (
+            <HistoricalVersionBanner
+              activeCommitNumber={selectedTargetRole?.activeCommitNumber}
+              selectedCommitNumber={preview.activeCommit.commitNumber}
+            />
+          ) : null}
+          <Grid container spacing={2.25} sx={{ alignItems: "flex-start" }}>
+            <Grid size={{ xs: 12, lg: 8 }}>
+              <Stack spacing={2.25}>
+                <ProfilePreviewCommitCard
+                  isHistorical={isHistorical}
+                  preview={preview}
+                  selectedTargetRole={selectedTargetRole}
+                  workspaceId={workspaceId}
+                />
+                <ProfilePreviewDomainAccordionList
+                  personaDocument={preview.personaDocument}
+                  roleDisplayNames={preview.roleDisplayNames}
+                />
+              </Stack>
+            </Grid>
+            <Grid size={{ xs: 12, lg: 4 }}>
+              <Stack spacing={2.25} sx={{ position: { lg: "sticky" }, top: 24 }}>
+                <ProfilePreviewVersionTimelineCard
+                  isRestoring={restoreState.status === "restoring"}
+                  onCommitSelect={onCommitSelect}
+                  onRestoreCommit={onRestoreCommit}
+                  selectedTargetRole={selectedTargetRole}
+                  versionTimeline={preview.versionTimeline ?? []}
+                />
+                <PreviewReadModelPanel activeCommit={preview.activeCommit} workspaceId={workspaceId} />
+              </Stack>
+            </Grid>
+          </Grid>
         </>
       )}
     </Stack>
+  );
+}
+
+// Renders active commit metadata without exposing source text.
+function ProfilePreviewCommitCard({
+  preview,
+  selectedTargetRole,
+  isHistorical,
+  workspaceId
+}: {
+  isHistorical: boolean;
+  preview: ProfilePreviewResponse;
+  selectedTargetRole: ProfilePreviewTargetRole | undefined;
+  workspaceId: string;
+}): ReactNode {
+  const activeCommit = preview.activeCommit;
+  if (activeCommit === undefined) {
+    return null;
+  }
+  const isActiveCommit = !isHistorical;
+  const displayName = selectedTargetRole?.displayName ?? "Selected target";
+
+  return (
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(129, 140, 248, 0.32)", p: { xs: 2, md: 2.35 } }}>
+      <Stack direction={{ xs: "column", md: "row" }} spacing={1.6} sx={{ alignItems: { xs: "flex-start", md: "center" } }}>
+        <Box sx={{ ...targetAvatarSx(true), height: 58, width: 58 }}>{initialsFromName(displayName)}</Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography component="h2" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.35rem", fontWeight: 900 }}>
+            {displayName}
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.55, mt: 0.35 }}>
+            Active Persona memory · version #{activeCommit.commitNumber} · updated {formatIsoDateTime(activeCommit.createdAt)}
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+          <Chip label={isActiveCommit ? "Active profile" : "Historical preview"} size="small" sx={isActiveCommit ? successChipSx : warningChipSx} />
+          <Button
+            LinkComponent={Link}
+            endIcon={<ArrowForwardIcon />}
+            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
+            size="small"
+            variant="outlined"
+          >
+            Open Trace
+          </Button>
+        </Stack>
+      </Stack>
+      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", mt: 1.6 }}>
+        <Chip label={`Version #${activeCommit.commitNumber}`} size="small" sx={infoChipSx} />
+        <Chip label={isActiveCommit ? "Head points here" : "Head points elsewhere"} size="small" sx={isActiveCommit ? successChipSx : warningChipSx} />
+        {activeCommit.sourceDocumentCount === undefined ? null : (
+          <Chip label={`${activeCommit.sourceDocumentCount} source document(s)`} size="small" sx={neutralChipSx} />
+        )}
+        {activeCommit.changedSections === undefined || activeCommit.changedSections.length === 0 ? null : (
+          <Chip label={`${activeCommit.changedSections.length} changed section(s)`} size="small" sx={neutralChipSx} />
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders the five PersonaDocument dashboard domain areas as Observatory accordions.
+function ProfilePreviewDomainAccordionList({
+  personaDocument,
+  roleDisplayNames
+}: {
+  personaDocument: PersonaDocument;
+  roleDisplayNames: Record<string, string>;
+}): ReactNode {
+  const ownerName = roleDisplayNames[personaDocument.targetRoleId] ?? personaDocument.targetRoleId;
+  const domains: { children: ReactNode; key: string; summary: string; title: string }[] = [
+    {
+      key: "role",
+      title: "Role Profile",
+      summary: personaDocument.roleProfile.summary,
+      children: (
+        <>
+          <FactList emptyText="No identity facts recorded." facts={personaDocument.roleProfile.identityFacts} title="Identity facts" />
+          <PatternList
+            emptyText="No values or motivations recorded."
+            patterns={personaDocument.roleProfile.valuesAndMotivations}
+            title="Values and motivations"
+          />
+          <PatternList
+            emptyText="No preferences or boundaries recorded."
+            patterns={personaDocument.roleProfile.preferencesAndBoundaries}
+            title="Preferences and boundaries"
+          />
+        </>
+      )
+    },
+    {
+      key: "dialogue",
+      title: "Dialogue Style",
+      summary: personaDocument.dialogueStyleProfile.summary,
+      children: (
+        <>
+          <PatternList emptyText="No tone patterns recorded." patterns={personaDocument.dialogueStyleProfile.tonePatterns} title="Tone" />
+          <PatternList
+            emptyText="No expression patterns recorded."
+            patterns={personaDocument.dialogueStyleProfile.expressionPatterns}
+            title="Expression"
+          />
+          <PatternList
+            emptyText="No repair or boundary patterns recorded."
+            patterns={personaDocument.dialogueStyleProfile.repairAndBoundaryPatterns}
+            title="Repair and boundaries"
+          />
+        </>
+      )
+    },
+    {
+      key: "decision",
+      title: "Decision / Action",
+      summary: personaDocument.decisionActionProfile.summary,
+      children: (
+        <>
+          <PatternList emptyText="No goal patterns recorded." patterns={personaDocument.decisionActionProfile.goalPatterns} title="Goals" />
+          <PatternList
+            emptyText="No tradeoff patterns recorded."
+            patterns={personaDocument.decisionActionProfile.tradeoffPatterns}
+            title="Tradeoffs"
+          />
+          <PatternList
+            emptyText="No risk or evidence patterns recorded."
+            patterns={personaDocument.decisionActionProfile.riskAndEvidencePatterns}
+            title="Risk and evidence"
+          />
+        </>
+      )
+    },
+    {
+      key: "relationships",
+      title: "Relationship Memory",
+      summary:
+        personaDocument.relationshipMemories.length === 0
+          ? "No relationship memory recorded."
+          : `${personaDocument.relationshipMemories.length} relationship memory set(s) recorded.`,
+      children: (
+        <RelationshipList
+          emptyText="No relationship memory recorded."
+          ownerName={ownerName}
+          relationshipMemories={personaDocument.relationshipMemories}
+          roleDisplayNames={roleDisplayNames}
+        />
+      )
+    },
+    {
+      key: "topics",
+      title: "Topic Memory",
+      summary:
+        personaDocument.topicMemories.length === 0
+          ? "No topic memory recorded."
+          : `${personaDocument.topicMemories.length} topic memory set(s) recorded.`,
+      children: <TopicList emptyText="No topic memory recorded." topicMemories={personaDocument.topicMemories} />
+    }
+  ];
+
+  return (
+    <Stack spacing={1.2}>
+      {domains.map((domain, index) => (
+        <MemoryDomainAccordion
+          defaultExpanded={index === 0}
+          key={domain.key}
+          summary={domain.summary}
+          title={domain.title}
+        >
+          {domain.children}
+        </MemoryDomainAccordion>
+      ))}
+    </Stack>
+  );
+}
+
+// Renders one accordion section for a PersonaDocument domain.
+function MemoryDomainAccordion({
+  children,
+  defaultExpanded,
+  summary,
+  title
+}: {
+  children: ReactNode;
+  defaultExpanded: boolean;
+  summary: string;
+  title: string;
+}): ReactNode {
+  return (
+    <Accordion defaultExpanded={defaultExpanded} disableGutters slotProps={{ heading: { component: "h3" } }} sx={domainAccordionSx}>
+      <AccordionSummary
+        aria-controls={`${title.replace(/\W+/g, "-").toLowerCase()}-content`}
+        expandIcon={<ExpandMoreIcon sx={{ color: "#67e8f9" }} />}
+        id={`${title.replace(/\W+/g, "-").toLowerCase()}-header`}
+        sx={{ minHeight: 72, px: { xs: 2, md: 2.35 } }}
+      >
+        <Stack spacing={0.45} sx={{ minWidth: 0, pr: 1 }}>
+          <Typography sx={{ color: "#F5F7FB", fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.02rem", fontWeight: 900 }}>
+            {title}
+          </Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: "0.83rem", lineHeight: 1.5 }}>
+            {summary}
+          </Typography>
+        </Stack>
+      </AccordionSummary>
+      <AccordionDetails sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", px: { xs: 2, md: 2.35 }, py: 1.8 }}>
+        <Stack spacing={1.35}>{children}</Stack>
+      </AccordionDetails>
+    </Accordion>
+  );
+}
+
+// Renders the warning state for historical PersonaDocument previews.
+function HistoricalVersionBanner({
+  activeCommitNumber,
+  selectedCommitNumber
+}: {
+  activeCommitNumber: number | undefined;
+  selectedCommitNumber: number;
+}): ReactNode {
+  return (
+    <Box sx={{ ...noticePanelSx, borderColor: "rgba(251, 191, 36, 0.34)", color: "#fcd34d" }}>
+      Viewing historical version {selectedCommitNumber}. Active memory is version {activeCommitNumber ?? "unknown"}.
+    </Box>
   );
 }
 
@@ -311,141 +552,86 @@ function ProfilePreviewTargetSelector({
 }): ReactNode {
   const selectValue = selectedTargetRoleId ?? targetRoles[0]?.id ?? "";
 
-  // Handles target role changes without introducing free-form profile selection state.
-  function handleChange(event: SelectChangeEvent<string>): void {
-    onTargetRoleChange(event.target.value);
-  }
-
   return (
-    <Card>
-      <CardContent>
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ alignItems: { xs: "stretch", md: "center" } }}>
-          <FormControl fullWidth size="small" sx={{ maxWidth: { md: 420 } }}>
-            <InputLabel id="profile-preview-target-label">Target role</InputLabel>
-            <Select
-              label="Target role"
-              labelId="profile-preview-target-label"
-              onChange={handleChange}
-              value={selectValue}
-            >
-              {targetRoles.map((role) => (
-                <MenuItem key={role.id} value={role.id}>
-                  {role.displayName}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-            {targetRoles.map((role) => (
-              <Chip
-                color={role.hasActivePersonaDocument ? "success" : "default"}
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(244, 114, 182, 0.28)", p: { xs: 1.6, md: 1.8 } }}>
+      <Stack spacing={1.4}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          Target role
+        </Typography>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+          {targetRoles.map((role) => {
+            const isSelected = role.id === selectValue;
+            const label = `${role.displayName}: ${role.hasActivePersonaDocument ? "active version" : "no active version"}`;
+
+            return (
+              <Button
+                aria-pressed={isSelected}
                 key={role.id}
-                label={`${role.displayName}: ${role.hasActivePersonaDocument ? "active version" : "no active version"}`}
-                size="small"
-              />
-            ))}
-          </Stack>
+                onClick={() => onTargetRoleChange(role.id)}
+                sx={{
+                  background: isSelected ? "rgba(244, 114, 182, 0.14)" : "rgba(255, 255, 255, 0.04)",
+                  border: `1px solid ${isSelected ? "rgba(244, 114, 182, 0.45)" : "rgba(255, 255, 255, 0.10)"}`,
+                  borderRadius: 999,
+                  color: isSelected ? "#F5F7FB" : "#c7cede",
+                  gap: 1,
+                  justifyContent: "flex-start",
+                  px: 1.2,
+                  py: 0.75,
+                  textTransform: "none"
+                }}
+                variant="text"
+              >
+                <Box sx={targetAvatarSx(role.hasActivePersonaDocument)}>{initialsFromName(role.displayName)}</Box>
+                <Stack spacing={0} sx={{ alignItems: "flex-start" }}>
+                  <Typography sx={{ fontSize: "0.8rem", fontWeight: 900, lineHeight: 1.2 }}>{role.displayName}</Typography>
+                  <Typography sx={{ color: "#8a93a8", fontSize: "0.68rem", lineHeight: 1.2 }}>
+                    {role.hasActivePersonaDocument ? `v${role.activeCommitNumber ?? "?"} active` : "No profile yet"}
+                  </Typography>
+                </Stack>
+                <Box component="span" sx={visuallyHiddenSx}>
+                  {label}
+                </Box>
+              </Button>
+            );
+          })}
         </Stack>
-      </CardContent>
-    </Card>
+      </Stack>
+    </Box>
   );
 }
 
 // Renders an empty-state card with a build CTA.
 function ProfilePreviewEmptyState({ title, body, workspaceId }: { body: string; title: string; workspaceId: string }): ReactNode {
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Alert severity="info">
-            <Typography component="p" sx={{ fontWeight: 800 }}>
-              {title}
-            </Typography>
-            <Typography component="p">{body}</Typography>
-          </Alert>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25}>
-            <Button
-              LinkComponent={Link}
-              endIcon={<ArrowForwardIcon />}
-              href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`}
-              variant="contained"
-            >
-              Open Profile Build
-            </Button>
-            <Button
-              LinkComponent={Link}
-              endIcon={<ArrowForwardIcon />}
-              href={`/workspaces/${encodeURIComponent(workspaceId)}/roles`}
-              variant="outlined"
-            >
-              Open Roles
-            </Button>
-          </Stack>
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
-
-// Renders active commit metadata without exposing source text.
-function ProfilePreviewCommitCard({
-  preview,
-  selectedTargetRole,
-  workspaceId
-}: {
-  preview: ProfilePreviewResponse;
-  selectedTargetRole: ProfilePreviewTargetRole | undefined;
-  workspaceId: string;
-}): ReactNode {
-  const activeCommit = preview.activeCommit;
-  if (activeCommit === undefined) {
-    return null;
-  }
-  const isActiveCommit = activeCommit.personaCommitId === selectedTargetRole?.activeCommitId;
-
-  return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Stack
-            direction={{ xs: "column", md: "row" }}
-            spacing={1.25}
-            sx={{ alignItems: { xs: "flex-start", md: "center" }, justifyContent: "space-between" }}
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(244, 114, 182, 0.26)", mx: "auto", my: 6, maxWidth: 460, textAlign: "center" }}>
+      <Stack spacing={1.8} sx={{ alignItems: "center" }}>
+        <Box sx={{ ...targetAvatarSx(false), height: 60, width: 60 }}>PM</Box>
+        <Box>
+          <Typography component="h2" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.15rem", fontWeight: 900 }}>
+            {title}
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.7, mt: 1 }}>{body}</Typography>
+        </Box>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25}>
+          <Button
+            LinkComponent={Link}
+            endIcon={<ArrowForwardIcon />}
+            href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`}
+            variant="contained"
           >
-            <Box>
-              <Typography component="h3" variant="h2">
-                {selectedTargetRole?.displayName ?? "Selected target"}
-              </Typography>
-              <Typography sx={{ color: "text.secondary" }}>
-                {isActiveCommit ? "Active PersonaDocument version for this target role." : "Historical PersonaDocument version for this target role."}
-              </Typography>
-            </Box>
-            <Button
-              LinkComponent={Link}
-              endIcon={<ArrowForwardIcon />}
-              href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
-              variant="outlined"
-            >
-              Open Trace
-            </Button>
-          </Stack>
-          <Divider />
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-            <Chip color="primary" label={`Version #${activeCommit.commitNumber}`} size="small" />
-            <Chip color={isActiveCommit ? "success" : "default"} label={isActiveCommit ? "Active version" : "Historical version"} size="small" />
-            <Chip label={`Created ${formatIsoDateTime(activeCommit.createdAt)}`} size="small" />
-            {activeCommit.sourceDocumentCount === undefined ? null : (
-              <Chip label={`${activeCommit.sourceDocumentCount} source document(s)`} size="small" />
-            )}
-          </Stack>
-          {activeCommit.changedSections === undefined || activeCommit.changedSections.length === 0 ? null : (
-            <Typography sx={{ color: "text.secondary" }}>
-              Changed sections: {activeCommit.changedSections.join(", ")}
-            </Typography>
-          )}
+            Open Profile Build
+          </Button>
+          <Button
+            LinkComponent={Link}
+            endIcon={<ArrowForwardIcon />}
+            href={`/workspaces/${encodeURIComponent(workspaceId)}/roles`}
+            variant="outlined"
+          >
+            Open Roles
+          </Button>
         </Stack>
-      </CardContent>
-    </Card>
+      </Stack>
+    </Box>
   );
 }
 
@@ -481,47 +667,38 @@ function ProfilePreviewVersionTimelineCard({
   }
 
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Stack spacing={0.5}>
-            <Typography component="h3" variant="h2">
-              Version timeline
-            </Typography>
-            <Typography sx={{ color: "text.secondary" }}>
-              Active and historical Persona versions for this target. Restore moves only the active pointer.
-            </Typography>
-          </Stack>
-          <List disablePadding>
-            {versionTimeline.map((version) => (
-              <ListItem
-                disableGutters
-                key={version.personaCommitId}
-                sx={{
-                  alignItems: "flex-start",
-                  borderTop: 1,
-                  borderColor: "divider",
-                  gap: 1,
-                  py: 1.25
-                }}
-              >
-                <ListItemText
-                  primary={`Version #${version.commitNumber}`}
-                  secondary={versionTimelineSecondaryText(version)}
-                  slotProps={{
-                    primary: { sx: { fontWeight: 900 } },
-                    secondary: { sx: { overflowWrap: "anywhere" } }
-                  }}
-                />
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "stretch", sm: "center" }, flexShrink: 0 }}>
-                  <Chip color={version.isActive ? "success" : "default"} label={version.isActive ? "Active version" : "Historical version"} size="small" />
-                  {version.isSelected ? <Chip color="primary" label="Previewing" size="small" /> : null}
-                  <Button
-                    disabled={version.isSelected}
-                    onClick={() => onCommitSelect(version.personaCommitId)}
-                    size="small"
-                    variant="outlined"
-                  >
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(251, 191, 36, 0.26)" }}>
+      <Stack spacing={1.5}>
+        <Stack spacing={0.5}>
+          <Typography component="h3" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.1rem", fontWeight: 900 }}>
+            Version timeline
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
+            Active and historical Persona versions for this target. Restore moves only the active pointer.
+          </Typography>
+        </Stack>
+        <Stack spacing={1.1}>
+          {versionTimeline.map((version) => (
+            <Box
+              key={version.personaCommitId}
+              sx={{
+                ...nestedPanelSx,
+                borderColor: version.isSelected ? "rgba(34, 211, 238, 0.32)" : "rgba(255, 255, 255, 0.08)"
+              }}
+            >
+              <Stack spacing={1}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between" }}>
+                  <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 900 }}>Version #{version.commitNumber}</Typography>
+                  <Stack direction="row" spacing={0.75} sx={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <Chip label={version.isActive ? "Active version" : "Historical version"} size="small" sx={version.isActive ? successChipSx : warningChipSx} />
+                    {version.isSelected ? <Chip label="Previewing" size="small" sx={infoChipSx} /> : null}
+                  </Stack>
+                </Stack>
+                <Typography sx={{ color: "text.secondary", fontSize: "0.8rem", lineHeight: 1.6 }}>
+                  {versionTimelineSecondaryText(version)}
+                </Typography>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+                  <Button disabled={version.isSelected} onClick={() => onCommitSelect(version.personaCommitId)} size="small" variant="outlined">
                     Preview version
                   </Button>
                   <Button
@@ -535,11 +712,11 @@ function ProfilePreviewVersionTimelineCard({
                     Restore version
                   </Button>
                 </Stack>
-              </ListItem>
-            ))}
-          </List>
+              </Stack>
+            </Box>
+          ))}
         </Stack>
-      </CardContent>
+      </Stack>
       <RestorePersonaVersionDialog
         commitNumber={pendingRestoreVersion?.commitNumber}
         isRestoring={isRestoring}
@@ -553,7 +730,7 @@ function ProfilePreviewVersionTimelineCard({
         }}
         open={pendingRestoreVersion !== undefined}
       />
-    </Card>
+    </Box>
   );
 }
 
@@ -581,15 +758,35 @@ export function RestorePersonaVersionDialog({
       onClose={isRestoring ? undefined : onClose}
       open={open}
       role="alertdialog"
+      slotProps={{
+        backdrop: {
+          sx: {
+            backdropFilter: "blur(5px)",
+            backgroundColor: "rgba(2, 6, 23, 0.72)"
+          }
+        },
+        paper: {
+          sx: {
+            background: "rgba(12, 16, 32, 0.96)",
+            border: "1px solid rgba(251, 191, 36, 0.28)",
+            borderRadius: 3,
+            boxShadow: "0 30px 90px rgba(0, 0, 0, 0.62)",
+            maxWidth: 560,
+            width: "calc(100% - 32px)"
+          }
+        }
+      }}
     >
-      <DialogTitle id="restore-persona-version-title">Restore version #{commitNumber ?? "selected"}?</DialogTitle>
-      <DialogContent>
-        <DialogContentText id="restore-persona-version-description">
-          Restore selects a historical Persona version as active. Existing versions remain. Restore does not recover discarded source files or create a new
-          memory version.
+      <DialogTitle id="restore-persona-version-title" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 900, pb: 1 }}>
+        Restore version #{commitNumber ?? "selected"}?
+      </DialogTitle>
+      <DialogContent sx={{ pb: 2.5 }}>
+        <DialogContentText id="restore-persona-version-description" sx={{ color: "text.secondary", lineHeight: 1.7 }}>
+          Restore selects this historical Persona version as the active version. Existing version records are kept. Restore does not recover discarded source
+          files or create a new memory version.
         </DialogContentText>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", gap: 1, px: 3, pb: 2.5, pt: 1.5 }}>
         <Button disabled={isRestoring} onClick={onClose}>
           Cancel
         </Button>
@@ -601,121 +798,83 @@ export function RestorePersonaVersionDialog({
   );
 }
 
-// Renders the five PersonaDocument dashboard domain areas.
-function ProfilePreviewDomainGrid({
-  personaDocument,
-  roleDisplayNames
+// Renders read-model provenance without exposing raw commit ids or provider traces.
+function PreviewReadModelPanel({
+  activeCommit,
+  workspaceId
 }: {
-  personaDocument: PersonaDocument;
-  roleDisplayNames: Record<string, string>;
+  activeCommit: ProfilePreviewVersionTimelineItem | NonNullable<ProfilePreviewResponse["activeCommit"]>;
+  workspaceId: string;
 }): ReactNode {
-  const ownerName = roleDisplayNames[personaDocument.targetRoleId] ?? personaDocument.targetRoleId;
-
   return (
-    <Grid container spacing={2}>
-      <Grid size={{ xs: 12, lg: 6 }}>
-        <ProfilePreviewDomainCard title="Role & Identity">
-          <DomainSummary summary={personaDocument.roleProfile.summary} />
-          <FactList emptyText="No identity facts recorded." facts={personaDocument.roleProfile.identityFacts} title="Identity facts" />
-          <PatternList
-            emptyText="No values or motivations recorded."
-            patterns={personaDocument.roleProfile.valuesAndMotivations}
-            title="Values and motivations"
-          />
-          <PatternList
-            emptyText="No preferences or boundaries recorded."
-            patterns={personaDocument.roleProfile.preferencesAndBoundaries}
-            title="Preferences and boundaries"
-          />
-        </ProfilePreviewDomainCard>
-      </Grid>
-      <Grid size={{ xs: 12, lg: 6 }}>
-        <ProfilePreviewDomainCard title="Dialogue Style">
-          <DomainSummary summary={personaDocument.dialogueStyleProfile.summary} />
-          <PatternList emptyText="No tone patterns recorded." patterns={personaDocument.dialogueStyleProfile.tonePatterns} title="Tone" />
-          <PatternList
-            emptyText="No expression patterns recorded."
-            patterns={personaDocument.dialogueStyleProfile.expressionPatterns}
-            title="Expression"
-          />
-          <PatternList
-            emptyText="No repair or boundary patterns recorded."
-            patterns={personaDocument.dialogueStyleProfile.repairAndBoundaryPatterns}
-            title="Repair and boundaries"
-          />
-        </ProfilePreviewDomainCard>
-      </Grid>
-      <Grid size={{ xs: 12, lg: 6 }}>
-        <ProfilePreviewDomainCard title="Decision Logic">
-          <DomainSummary summary={personaDocument.decisionActionProfile.summary} />
-          <PatternList emptyText="No goal patterns recorded." patterns={personaDocument.decisionActionProfile.goalPatterns} title="Goals" />
-          <PatternList
-            emptyText="No tradeoff patterns recorded."
-            patterns={personaDocument.decisionActionProfile.tradeoffPatterns}
-            title="Tradeoffs"
-          />
-          <PatternList
-            emptyText="No risk or evidence patterns recorded."
-            patterns={personaDocument.decisionActionProfile.riskAndEvidencePatterns}
-            title="Risk and evidence"
-          />
-        </ProfilePreviewDomainCard>
-      </Grid>
-      <Grid size={{ xs: 12, lg: 6 }}>
-        <ProfilePreviewDomainCard title="Relationships">
-          <RelationshipList
-            emptyText="No relationship memory recorded."
-            ownerName={ownerName}
-            relationshipMemories={personaDocument.relationshipMemories}
-            roleDisplayNames={roleDisplayNames}
-          />
-        </ProfilePreviewDomainCard>
-      </Grid>
-      <Grid size={{ xs: 12 }}>
-        <ProfilePreviewDomainCard title="Topics">
-          <TopicList emptyText="No topic memory recorded." topicMemories={personaDocument.topicMemories} />
-        </ProfilePreviewDomainCard>
-      </Grid>
-    </Grid>
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)" }}>
+      <Stack spacing={1.35}>
+        <Typography component="h3" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.05rem", fontWeight: 900 }}>
+          Read model state
+        </Typography>
+        <MetricRow label="Version" value={`#${activeCommit.commitNumber}`} />
+        <MetricRow label="Created" value={formatIsoDateTime(activeCommit.createdAt)} />
+        <MetricRow label="Source documents" value={activeCommit.sourceDocumentCount === undefined ? "—" : String(activeCommit.sourceDocumentCount)} />
+        <MetricRow label="Profile hash" value={"profileDocumentHash" in activeCommit && activeCommit.profileDocumentHash !== undefined ? "recorded" : "unknown"} />
+        <Typography sx={{ color: "text.secondary", fontSize: "0.78rem", lineHeight: 1.6 }}>
+          Preview is read-only. Use Trace for explainability records and Profile Build to create a new Persona version.
+        </Typography>
+        <Button
+          LinkComponent={Link}
+          endIcon={<ArrowForwardIcon />}
+          href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
+          size="small"
+          variant="outlined"
+        >
+          Open Trace
+        </Button>
+      </Stack>
+    </Box>
   );
 }
 
-// Renders one dashboard card for a PersonaDocument domain.
-function ProfilePreviewDomainCard({ title, children }: { children: ReactNode; title: string }): ReactNode {
+// Renders one compact data-backed metric row.
+function MetricRow({ label, value }: { label: string; value: string }): ReactNode {
   return (
-    <Card sx={{ height: "100%" }}>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <Typography component="h3" variant="h2">
-            {title}
-          </Typography>
-          {children}
-        </Stack>
-      </CardContent>
-    </Card>
+    <Box sx={nestedPanelSx}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between" }}>
+        <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", fontWeight: 800 }}>{label}</Typography>
+        <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 900 }}>{value}</Typography>
+      </Stack>
+    </Box>
   );
-}
-
-// Renders the domain summary line.
-function DomainSummary({ summary }: { summary: string }): ReactNode {
-  return <Typography sx={{ color: "text.secondary" }}>{summary}</Typography>;
 }
 
 // Renders fact statements without source summaries or evidence quotes.
 function FactList({ title, facts, emptyText }: { emptyText: string; facts: readonly ProfileFact[]; title: string }): ReactNode {
+  const [showAll, setShowAll] = useState(false);
+  const dedupedFacts = dedupeProfileFacts(facts);
+  const visibleFacts = showAll ? dedupedFacts : dedupedFacts.slice(0, previewListDisplayLimit);
+  const hiddenFactCount = dedupedFacts.length - visibleFacts.length;
+
   return (
     <Stack spacing={0.75}>
       <Typography sx={{ fontWeight: 800 }}>{title}</Typography>
-      {facts.length === 0 ? (
+      {dedupedFacts.length === 0 ? (
         <Typography sx={{ color: "text.secondary" }}>{emptyText}</Typography>
       ) : (
-        <List dense disablePadding>
-          {facts.map((fact) => (
-            <ListItem disableGutters key={fact.factId}>
-              <ListItemText primary={fact.statement} />
-            </ListItem>
+        <Stack spacing={0.75}>
+          {visibleFacts.map((fact) => (
+            <Box key={fact.factId} sx={memoryRowSx}>
+              {fact.statement}
+            </Box>
           ))}
-        </List>
+          {hiddenFactCount > 0 ? (
+            <Button onClick={() => setShowAll(true)} size="small" sx={{ alignSelf: "flex-start" }} variant="outlined">
+              View all {dedupedFacts.length}
+            </Button>
+          ) : null}
+          {showAll && dedupedFacts.length > previewListDisplayLimit ? (
+            <Button onClick={() => setShowAll(false)} size="small" sx={{ alignSelf: "flex-start" }} variant="text">
+              Show fewer
+            </Button>
+          ) : null}
+        </Stack>
       )}
     </Stack>
   );
@@ -723,22 +882,39 @@ function FactList({ title, facts, emptyText }: { emptyText: string; facts: reado
 
 // Renders pattern summaries and limits without examples or raw source text.
 function PatternList({ title, patterns, emptyText }: { emptyText: string; patterns: readonly ProfilePattern[]; title: string }): ReactNode {
+  const [showAll, setShowAll] = useState(false);
+  const dedupedPatterns = dedupeProfilePatterns(patterns);
+  const visiblePatterns = showAll ? dedupedPatterns : dedupedPatterns.slice(0, previewListDisplayLimit);
+  const hiddenPatternCount = dedupedPatterns.length - visiblePatterns.length;
+
   return (
     <Stack spacing={0.75}>
       <Typography sx={{ fontWeight: 800 }}>{title}</Typography>
-      {patterns.length === 0 ? (
+      {dedupedPatterns.length === 0 ? (
         <Typography sx={{ color: "text.secondary" }}>{emptyText}</Typography>
       ) : (
-        <List dense disablePadding>
-          {patterns.map((pattern) => (
-            <ListItem disableGutters key={pattern.patternId}>
-              <ListItemText
-                primary={pattern.summary}
-                secondary={pattern.limits === undefined || pattern.limits.length === 0 ? undefined : `Limits: ${pattern.limits.join("; ")}`}
-              />
-            </ListItem>
+        <Stack spacing={0.75}>
+          {visiblePatterns.map((pattern) => (
+            <Box key={pattern.patternId} sx={memoryRowSx}>
+              <Typography sx={{ fontSize: "0.86rem", fontWeight: 750 }}>{pattern.summary}</Typography>
+              {pattern.limits === undefined || pattern.limits.length === 0 ? null : (
+                <Typography sx={{ color: "text.secondary", fontSize: "0.76rem", lineHeight: 1.5, mt: 0.4 }}>
+                  Limits: {pattern.limits.join("; ")}
+                </Typography>
+              )}
+            </Box>
           ))}
-        </List>
+          {hiddenPatternCount > 0 ? (
+            <Button onClick={() => setShowAll(true)} size="small" sx={{ alignSelf: "flex-start" }} variant="outlined">
+              View all {dedupedPatterns.length}
+            </Button>
+          ) : null}
+          {showAll && dedupedPatterns.length > previewListDisplayLimit ? (
+            <Button onClick={() => setShowAll(false)} size="small" sx={{ alignSelf: "flex-start" }} variant="text">
+              Show fewer
+            </Button>
+          ) : null}
+        </Stack>
       )}
     </Stack>
   );
@@ -789,9 +965,9 @@ function TopicList({ topicMemories, emptyText }: { emptyText: string; topicMemor
 
   return (
     <Stack spacing={1.25}>
-      {topicMemories.map((memory) => (
+      {topicMemories.map((memory, index) => (
         <Box key={memory.topicKey}>
-          <Typography sx={{ fontWeight: 800 }}>{memory.normalizedTopic}</Typography>
+          <Typography sx={{ fontWeight: 800 }}>{topicDisplayName(memory, index)}</Typography>
           <Typography sx={{ color: "text.secondary" }}>{memory.summary}</Typography>
           <PatternList emptyText="No stance or preference recorded." patterns={memory.stanceOrPreference} title="Stance or preference" />
           <PatternList emptyText="No ongoing threads recorded." patterns={memory.ongoingThreads} title="Ongoing threads" />
@@ -799,6 +975,102 @@ function TopicList({ topicMemories, emptyText }: { emptyText: string; topicMemor
       ))}
     </Stack>
   );
+}
+
+// Removes duplicate or near-duplicate facts before rendering preview rows.
+function dedupeProfileFacts(facts: readonly ProfileFact[]): ProfileFact[] {
+  const dedupedFacts: ProfileFact[] = [];
+  for (const fact of facts) {
+    if (dedupedFacts.some((existingFact) => areSimilarMemoryStatements(existingFact.statement, fact.statement))) {
+      continue;
+    }
+
+    dedupedFacts.push(fact);
+  }
+
+  return dedupedFacts;
+}
+
+// Removes duplicate or near-duplicate patterns before rendering preview rows.
+function dedupeProfilePatterns(patterns: readonly ProfilePattern[]): ProfilePattern[] {
+  const dedupedPatterns: ProfilePattern[] = [];
+  for (const pattern of patterns) {
+    if (dedupedPatterns.some((existingPattern) => areSimilarMemoryStatements(existingPattern.summary, pattern.summary))) {
+      continue;
+    }
+
+    dedupedPatterns.push(pattern);
+  }
+
+  return dedupedPatterns;
+}
+
+// Compares profile statements after punctuation and whitespace normalization.
+function areSimilarMemoryStatements(left: string, right: string): boolean {
+  const normalizedLeft = normalizeMemoryStatement(left);
+  const normalizedRight = normalizeMemoryStatement(right);
+  if (normalizedLeft.length === 0 || normalizedRight.length === 0) {
+    return false;
+  }
+  if (normalizedLeft === normalizedRight) {
+    return true;
+  }
+  const shorterLength = Math.min(normalizedLeft.length, normalizedRight.length);
+  const longerLength = Math.max(normalizedLeft.length, normalizedRight.length);
+  if (shorterLength >= 12 && longerLength > 0 && shorterLength / longerLength >= 0.82) {
+    return normalizedLeft.includes(normalizedRight) || normalizedRight.includes(normalizedLeft) || characterBigramSimilarity(normalizedLeft, normalizedRight) >= 0.88;
+  }
+
+  return false;
+}
+
+// Normalizes multilingual profile rows for UI-only duplicate detection.
+function normalizeMemoryStatement(value: string): string {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+// Calculates a small Jaccard score over character bigrams.
+function characterBigramSimilarity(left: string, right: string): number {
+  const leftBigrams = buildCharacterBigrams(left);
+  const rightBigrams = buildCharacterBigrams(right);
+  const union = new Set([...leftBigrams, ...rightBigrams]);
+  if (union.size === 0) {
+    return 0;
+  }
+
+  let intersectionCount = 0;
+  for (const bigram of leftBigrams) {
+    if (rightBigrams.has(bigram)) {
+      intersectionCount += 1;
+    }
+  }
+
+  return intersectionCount / union.size;
+}
+
+// Builds character bigrams for short profile-row similarity checks.
+function buildCharacterBigrams(value: string): Set<string> {
+  if (value.length < 2) {
+    return new Set([value]);
+  }
+  const bigrams = new Set<string>();
+  for (let index = 0; index < value.length - 1; index += 1) {
+    bigrams.add(value.slice(index, index + 2));
+  }
+
+  return bigrams;
+}
+
+// Returns a user-facing topic label without exposing hash-like topic keys.
+function topicDisplayName(memory: TopicMemory, index: number): string {
+  if (memory.normalizedTopic.trim() === "" || memory.normalizedTopic.startsWith("topic_")) {
+    return `Topic memory ${index + 1}`;
+  }
+
+  return memory.normalizedTopic;
 }
 
 // Returns an empty-state title for a preview reason.
@@ -842,3 +1114,135 @@ function versionTimelineSecondaryText(version: ProfilePreviewVersionTimelineItem
 function formatIsoDateTime(value: string): string {
   return `${value.slice(0, 16).replace("T", " ")} UTC`;
 }
+
+// Returns stable initials for a target role avatar.
+function initialsFromName(value: string): string {
+  const initials = value
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+
+  return initials === "" ? "PM" : initials;
+}
+
+// Builds the target avatar styling used across preview panels.
+function targetAvatarSx(isActive: boolean) {
+  return {
+    alignItems: "center",
+    background: isActive
+      ? "radial-gradient(circle at 30% 20%, rgba(244, 114, 182, 0.72), rgba(129, 140, 248, 0.42) 52%, rgba(34, 211, 238, 0.22))"
+      : "rgba(255, 255, 255, 0.06)",
+    border: `1px solid ${isActive ? "rgba(244, 114, 182, 0.48)" : "rgba(255, 255, 255, 0.12)"}`,
+    borderRadius: "50%",
+    boxShadow: isActive ? "0 0 26px rgba(244, 114, 182, 0.24)" : "none",
+    color: "#F5F7FB",
+    display: "inline-flex",
+    flexShrink: 0,
+    fontFamily: "'Space Grotesk', sans-serif",
+    fontSize: "0.78rem",
+    fontWeight: 900,
+    height: 38,
+    justifyContent: "center",
+    width: 38
+  } as const;
+}
+
+const glassPanelSx = {
+  backdropFilter: "blur(18px)",
+  background: "rgba(12, 16, 32, 0.72)",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
+  borderRadius: 3,
+  boxShadow: "0 24px 60px rgba(0, 0, 0, 0.34)",
+  p: { xs: 2.25, md: 2.75 }
+} as const;
+
+const nestedPanelSx = {
+  background: "rgba(2, 6, 23, 0.24)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: 1.5,
+  p: 1.25
+} as const;
+
+const domainAccordionSx = {
+  backdropFilter: "blur(18px)",
+  background: "rgba(12, 16, 32, 0.72)",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
+  borderRadius: 3,
+  boxShadow: "0 24px 60px rgba(0, 0, 0, 0.30)",
+  color: "#F5F7FB",
+  overflow: "hidden",
+  "&.Mui-expanded": {
+    margin: 0
+  },
+  "&::before": {
+    display: "none"
+  },
+  "& .MuiAccordionSummary-content": {
+    margin: "12px 0"
+  },
+  "& .MuiAccordionSummary-content.Mui-expanded": {
+    margin: "12px 0"
+  }
+} as const;
+
+const noticePanelSx = {
+  background: "rgba(255, 255, 255, 0.035)",
+  border: "1px solid rgba(34, 211, 238, 0.18)",
+  borderRadius: 1.5,
+  color: "text.secondary",
+  fontSize: "0.8rem",
+  lineHeight: 1.6,
+  p: 1.25
+} as const;
+
+const panelEyebrowSx = {
+  color: "#8a93a8",
+  fontSize: "0.72rem",
+  fontWeight: 900,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase"
+} as const;
+
+const memoryRowSx = {
+  background: "rgba(255, 255, 255, 0.035)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: 1.5,
+  color: "#dbe3f5",
+  fontSize: "0.86rem",
+  lineHeight: 1.55,
+  p: 1
+} as const;
+
+const visuallyHiddenSx = {
+  border: 0,
+  clip: "rect(0 0 0 0)",
+  height: 1,
+  margin: -1,
+  overflow: "hidden",
+  p: 0,
+  position: "absolute",
+  whiteSpace: "nowrap",
+  width: 1
+} as const;
+
+const successChipSx = {
+  bgcolor: "rgba(52, 211, 153, 0.15)",
+  color: "#6ee7b7"
+} as const;
+
+const warningChipSx = {
+  bgcolor: "rgba(251, 191, 36, 0.14)",
+  color: "#fcd34d"
+} as const;
+
+const infoChipSx = {
+  bgcolor: "rgba(34, 211, 238, 0.14)",
+  color: "#67e8f9"
+} as const;
+
+const neutralChipSx = {
+  bgcolor: "rgba(148, 163, 184, 0.12)",
+  color: "#cbd5e1"
+} as const;

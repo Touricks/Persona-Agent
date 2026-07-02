@@ -1,282 +1,192 @@
-# PersonaMemory v10 UI Migration Evidence Pack
+# PersonaMemory UI Migration R7 Evidence Pack
 
-Date: 2026-07-01
+Date: 2026-07-02
 
-## Source Double-Check Result
+## Source Gate
 
-Pass.
+Result: pass.
 
 - `pwd`: `/Users/carrick/ResearchWorkspace/Project_PersonaAgent/person-agent`
 - Branch: `0630_v10_s2`
-- `docs/reference/UI_design/` exists and contains PersonaMemory Landing/Observatory design assets.
-- `docs/core/` exists and contains PersonaMemory technical/current-state docs.
-- `docs/persona_memory_v10/product/` exists and contains PersonaMemory product docs.
-- App stack matches PersonaMemory v10 expectations: `apps/web`, `apps/api`, `apps/worker`, `packages/contracts`, `packages/db`, `packages/persona-core`, `packages/deepagent-runtime`, plus local/runtime support packages.
+- `docs/reference/UI_design/project/PersonaMemory Observatory.dc.html`: present, 3360 lines.
+- `docs/reference/UI_design/project/PersonaMemory Landing.dc.html`: present, 489 lines.
+- `docs/reference/UI_design/project/support.js`: present, 1658 lines.
+- `docs/core/`: present.
+- `docs/persona_memory_v10/product/`: present.
+- Topology present: `apps/web`, `apps/api`, `apps/worker`, `packages/contracts`, `packages/db`, `packages/persona-core`, `packages/deepagent-runtime`, and local provider/runtime packages.
 
-Gate command outputs were checked with:
+Source gate commands run:
 
 ```bash
 pwd
 git status --short --branch
-find docs/reference/UI_design -maxdepth 4 -type f | sort | sed -n '1,120p'
+find docs/reference/UI_design -maxdepth 5 -type f | sort
 find docs/core -maxdepth 4 -type f | sort | sed -n '1,160p'
 find docs/persona_memory_v10/product -maxdepth 4 -type f | sort | sed -n '1,160p'
 find apps packages -maxdepth 3 -name package.json -print | sort
+node -v
+npx -y pnpm@9.15.4 -v
 ```
 
-The working tree already contained unrelated local changes before this Phase 7 evidence work: `.gitignore`, `AGENTS.md`, `docs/logs/logs.md`, deleted `docs/reference/comment_example.py`, untracked `apps/web/output/`, the UI migration prompt/design/audit source folders.
+## Design Read Log
 
-## Runtime Evidence
+- Read R7 task file: `docs/persona_memory_v10/prompts/07020800-UIMigration3/tasks/07_r7_qa_evidence.md`.
+- Re-read universal contract: `docs/persona_memory_v10/prompts/07020800-UIMigration3/tasks/00_universal_design_parity_contract.md`.
+- Refreshed target sections from `PersonaMemory Observatory.dc.html`: Workbench, Workspace Home, Import, Roles, Profile Build, Chat, Trace Console, and Profile Preview.
+- Refreshed Landing source and imports from `PersonaMemory Landing.dc.html`.
+- Followed import `./support.js`.
+- Inspected embedded Observatory handlers only for visual-state mapping. Prototype data, demo mutations, and simulate toggles were not copied.
 
-- `npx -y pnpm@9.15.4 local:provider:check`: pass. Provider returned HTTP 200, status `completed`, response id present.
-- `curl -s -o /tmp/persona-phase7-health.json -w '%{http_code}' 'http://127.0.0.1:8787/api/system/health?verbose=false'`: returned `200`.
-- Unquoted health curl was blocked by zsh globbing on `?`; rerun with a quoted URL succeeded.
+## Route Verdicts
 
-## Browser Smoke
+| Route | Active component | Data/API source | Verdict |
+|---|---|---|---|
+| `/` | `WorkbenchLandingPage` | `loadWorkspaceCatalog` and workspace create/rename/delete clients | Pass |
+| `/workspaces/[workspaceId]` | `WorkspaceControlPage` | `loadWorkspaceHomeSummary`, `WorkspaceHomeSummary.modules/activity/nextActions` | Pass |
+| `/workspaces/[workspaceId]/import` | `ImportConversationPage` | `submitConversationImport` Product API proxy | Pass |
+| `/workspaces/[workspaceId]/roles` | `RoleRegistryPage` | `loadRoleBindingView`, binding/delete/role update clients | Pass |
+| `/workspaces/[workspaceId]/profile/build` | `ProfileBuildPage` | source/role read models, `startProfileBuild`, Trace profile-build detail | Pass |
+| `/workspaces/[workspaceId]/profile/preview` | `ProfilePreviewPage` | `loadProfilePreview`, `restoreProfilePreviewHead` | Pass |
+| `/workspaces/[workspaceId]/chat` | `PersonaChatPage` | Profile Preview targets and `listPersonaChatSessions` | Pass |
+| `/workspaces/[workspaceId]/chat/[sessionId]` | `PersonaChatSessionPage` | session/messages/response status/roles/chat transcript import/Trace chat detail | Pass |
+| `/workspaces/[workspaceId]/trace` | `TraceConsoleWorkspaceView` | `getTraceConsoleOverview` | Pass |
+| `/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]` | `TraceConsoleProfileBuildDetailView` | `getTraceConsoleProfileBuildDetail` | Pass |
+| `/workspaces/[workspaceId]/trace/chat/[sessionId]` | `TraceConsoleChatDetailView` | `getTraceConsoleChatSessionDetail` | Pass |
+| `/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]` | `TraceConsoleChatDetailView` | `getTraceConsoleChatMessageDetail` | Pass |
 
-Browser: Codex in-app browser against `http://127.0.0.1:3000`.
+Root compatibility pages `/import`, `/roles`, `/profile`, `/chat`, and `/trace` remain workspace-selection blockers through `WorkspaceRequiredPage`; they do not host old module UIs.
 
-Workspace used: `workspace_821f9c1b-ea59-4b64-97ac-0559b045518e` (`Test`).
+## Screenshots
 
-Workflow evidence:
+Fresh R7 screenshots:
 
-- Workbench Landing loaded `/` and displayed `Your workspaces` plus the existing `Test` workspace.
-- Workspace Home loaded `/workspaces/:workspaceId` and displayed data-backed `Module readiness` and `Recent activity`.
-- Import loaded `/workspaces/:workspaceId/import`.
-- Imported one canonical JSONL QA source through the UI:
-  - filename: `phase7-qa-1782920211679.jsonl`
-  - API persisted source: `source_3309d183-f555-4646-a44f-83276594f188`
-  - result: `3 speakers detected`, `3 canonical messages`
-- Role Registry loaded from the import result link and displayed target/context/other semantics:
-  - `Target = owns Persona Profile / Persona Agent.`
-  - `Context = can appear in target RelationshipMemory, but has no full profile.`
-  - `Other = discarded after import; creates no role.`
-- Bound three speakers through the UI:
-  - Speaker A -> new target role
-  - Speaker B -> new context role
-  - Speaker C -> other
-- Product API verification after binding:
-  - QA source status: `processed`
-  - confirmed bindings: `3/3`
-  - lifecycle status after Profile Build retention: `discarded`
-  - created roles: `Phase7 Target 1782920277736`, `Phase7 Context 1782920277736`
-- Profile Build loaded `/workspaces/:workspaceId/profile/build`.
-- Start Profile Build was enabled and clicked through the UI.
-- Product API/Trace verification after build:
-  - run: `profile_build_run_5224d29f-b61f-44a4-816f-e808023d8b3f`
-  - status: `completed`
-  - source: `source_3309d183-f555-4646-a44f-83276594f188`
-  - target role count: 3
-  - step count: 8
-  - workflow tool calls: 9
-  - provider traces: 1
-- Profile Preview loaded `/workspaces/:workspaceId/profile/preview`.
-- Browser verified `Active PersonaDocument version`, `Version timeline`, restore confirmation copy, and executed one historical restore. The success banner displayed `is now the active Persona version`.
-- Persona Chat loaded `/workspaces/:workspaceId/chat`.
-- Browser clicked `Start session`, opened session `chat_session_a7ca7c7c-8f46-4011-94e8-8a9aae347307`, sent one user message, and observed pending state followed by `answered`.
-- Chat Trace API verification for the browser-smoked session:
-  - message count: 2
-  - tool-call count: 6
-  - trace count: 1
-  - reply status: `answered`
-  - status tool call count: 1
-  - persona message count: 1
-  - status tool call seen before persona message: `true`
-- Explicit chat transcript import confirmation opened and displayed policy copy. The dialog was canceled; no transcript import was confirmed in Phase 7.
-- Chat Trace loaded `/workspaces/:workspaceId/trace/chat/:sessionId` and displayed `Persona Chat Session Trace` plus `ProfileBlocks and trace facts`.
-- Trace overview loaded `/workspaces/:workspaceId/trace` and displayed `Observatory event timeline` plus `read-only`.
-- Profile-build Trace detail loaded `/workspaces/:workspaceId/trace/profile-build/profile_build_run_5224d29f-b61f-44a4-816f-e808023d8b3f` and displayed `Profile Build Trace` plus `Provider/tool calls`.
-- In-app browser console for the final Preview/Chat/Trace smoke had no warnings or errors.
+- `apps/web/output/playwright/r7-final/workbench.png`
+- `apps/web/output/playwright/r7-final/workspace-home.png`
+- `apps/web/output/playwright/r7-final/import.png`
+- `apps/web/output/playwright/r7-final/roles.png`
+- `apps/web/output/playwright/r7-final/profile-build.png`
+- `apps/web/output/playwright/r7-final/profile-preview.png`
+- `apps/web/output/playwright/r7-final/chat-landing.png`
+- `apps/web/output/playwright/r7-final/chat-session.png`
+- `apps/web/output/playwright/r7-final/chat-import-modal.png`
+- `apps/web/output/playwright/r7-final/trace-overview.png`
+- `apps/web/output/playwright/r7-final/trace-profile-build.png`
+- `apps/web/output/playwright/r7-final/trace-chat-session.png`
+- `apps/web/output/playwright/r7-final/trace-chat-message.png`
 
-No screenshots were generated for Phase 7. Evidence is recorded as command output and browser/API observations above.
+Browser evidence used real local Product API data:
 
-## Existing Browser Script
+- Workspace: `workspace_821f9c1b-ea59-4b64-97ac-0559b045518e`
+- Profile Build run: `profile_build_run_5224d29f-b61f-44a4-816f-e808023d8b3f`
+- Chat session: `chat_session_a7ca7c7c-8f46-4011-94e8-8a9aae347307`
+- User message: `chat_message_5e3b1646-c202-4979-9c4a-e2d9903c5a30`
 
-There is no full Playwright E2E workflow script in `package.json` or `apps/web/package.json`.
+Browser probe result:
 
-Existing browser script run:
+- Every migrated workspace route had the expected target marker/text.
+- Route content containers had `.MuiCard-root` count `0`.
+- Route content containers had `.MuiDrawer-root` count `0`; the shared AppShell may still render responsive navigation.
+- No visible `legacy`, `classic`, `old UI`, `new UI`, feature flag, manual DTO, or `/test` text appeared in route content.
+- Browser console/page error arrays were empty.
+- Explicit chat transcript import modal opened and displayed `Confirm import`, but was not confirmed.
+
+## Data Truth
+
+| Field class | Source |
+|---|---|
+| Workbench workspace names/counts/dates | `GET /api/workspaces` read model |
+| Workspace Home module status/counts/activity | `GET /api/workspaces/:workspaceId/home-summary` |
+| Shell module chips | `WorkspaceHomeModule.status`; absent when module states are absent; `unknown` only when a loaded module is missing |
+| Import result | `ConversationSourceImportResponse` |
+| Roles and bindings | role/source/speaker binding Product API read models |
+| Profile Build readiness and run detail | source/role read models plus Trace Console profile-build detail |
+| Profile Preview domains/version/restore | `ProfilePreviewResponse` and restore-head Product API |
+| Chat targets/sessions/messages | Profile Preview and Persona Chat Product API read models |
+| Chat reply status | persisted message `replyStatus` plus `assess_persona_reply_status` Trace proof |
+| Trace events/details | Trace Console read APIs only |
+
+No browser-local product truth, fake product state, prototype data, or hardcoded product readiness was added in R7.
+
+## No-Dual-UI Gate
+
+Result: pass.
+
+- Active migrated routes import Observatory-aligned components directly.
+- No old/current/new toggle, feature flag, query param mode, hidden old panel, or alternate old route was found.
+- No source imports `docs/reference/UI_design`, `.dc.html`, or `support.js`.
+- `localStorage` and `sessionStorage` scan: no hits.
+- Active route bodies no longer render the old generic MUI Card/List/Drawer module compositions.
+
+## Product Boundary Gate
+
+Result: pass.
+
+- Target/context/other semantics remain in Roles and Profile Build scope.
+- Profile Preview restore uses Product API and does not create a browser-local commit.
+- Ordinary Chat does not write long-term memory automatically.
+- Explicit chat transcript import is gated behind confirmation and uses Product API only.
+- Persona Agent reply status is backend/tool-owned.
+- Trace Console remains read-only and uses GET/read APIs only.
+- No Agentopia simulation, reward, numeric personality, proactive message, real IM, manual DTO builder, or `/test` route was added.
+
+## Commands Run
 
 ```bash
-npx -y pnpm@9.15.4 web:hydration-check
-```
-
-Result: pass. No hydration messages, no page errors, body Emotion style count `0`, head Emotion style count `81`.
-
-Recommended repeatable smoke checklist until a full E2E script exists:
-
-1. Load `/` and open an existing workspace.
-2. Load Workspace Home and verify module readiness/activity.
-3. Import canonical JSONL source, then follow the result to Roles.
-4. Bind speakers as target/context/other and verify processed source state.
-5. Start Profile Build and open its Trace detail.
-6. Open Profile Preview, inspect version timeline, and restore one historical version when present.
-7. Start Persona Chat, send one message, wait for response status, and open Chat Trace.
-8. Open explicit transcript import confirmation and cancel unless the test explicitly covers import.
-9. Open Trace overview and profile-build detail.
-10. Check console/page errors and mobile overflow for affected pages.
-
-## Required Checks
-
-```bash
+npx -y pnpm@9.15.4 local:provider:check
+npx -y pnpm@9.15.4 test apps/web/src/trace/TraceConsoleWorkspaceView.test.tsx apps/web/src/trace/TraceConsoleChatDetailView.test.tsx apps/web/src/trace/TraceConsoleProfileBuildDetailView.test.tsx
 npx -y pnpm@9.15.4 typecheck
 npx -y pnpm@9.15.4 test
 npx -y pnpm@9.15.4 lint
-npx -y pnpm@9.15.4 web:check
-npx -y pnpm@9.15.4 web:hydration-check
 git diff --check
+npx -y pnpm@9.15.4 --filter @persona-memory/web exec node --input-type=module
 ```
 
-Results:
-
-- `typecheck`: pass.
-- `test`: pass, 45 files and 270 tests.
-- `lint`: pass.
-- `web:check`: pass. Next route list included all P0 workspace routes plus API proxy routes.
-- `web:hydration-check`: pass.
-- `git diff --check`: pass before writing this evidence pack; repeated before commit.
-
-`newman` is not installed locally (`command -v newman` returned no path), so Postman collections were not run with Newman in Phase 7. Phase 1-6 collections remain JSON-validated in their task summaries.
-
-## Route List
-
-Next production build route output:
-
-```text
-/
-/_not-found
-/api/workspaces
-/api/workspaces/[workspaceId]
-/api/workspaces/[workspaceId]/chat-transcript-imports
-/api/workspaces/[workspaceId]/home-summary
-/api/workspaces/[workspaceId]/persona-chat/sessions
-/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]
-/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/messages
-/api/workspaces/[workspaceId]/persona-chat/sessions/[sessionId]/messages/[userMessageId]/response-status
-/api/workspaces/[workspaceId]/profile-builds
-/api/workspaces/[workspaceId]/profile-preview
-/api/workspaces/[workspaceId]/profile-preview/restore-head
-/api/workspaces/[workspaceId]/roles
-/api/workspaces/[workspaceId]/roles/[roleId]
-/api/workspaces/[workspaceId]/sources
-/api/workspaces/[workspaceId]/sources/[sourceDocumentId]
-/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/speaker-bindings
-/api/workspaces/[workspaceId]/sources/[sourceDocumentId]/speakers
-/api/workspaces/[workspaceId]/trace
-/api/workspaces/[workspaceId]/trace/chat/[sessionId]
-/api/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]
-/api/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]
-/api/workspaces/bulk-delete
-/chat
-/import
-/profile
-/roles
-/trace
-/workspaces/[workspaceId]
-/workspaces/[workspaceId]/chat
-/workspaces/[workspaceId]/chat/[sessionId]
-/workspaces/[workspaceId]/import
-/workspaces/[workspaceId]/profile
-/workspaces/[workspaceId]/profile/build
-/workspaces/[workspaceId]/profile/preview
-/workspaces/[workspaceId]/roles
-/workspaces/[workspaceId]/trace
-/workspaces/[workspaceId]/trace/chat/[sessionId]
-/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]
-/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]
-```
-
-Root compatibility routes `/import`, `/roles`, `/profile`, `/chat`, and `/trace` render `WorkspaceRequiredPage` blockers rather than old full-page UI.
-
-## Safety Scan Results
-
-Required scan outputs were captured under `/tmp/persona-phase7-scans/` for bounded inspection.
+R7 required scans:
 
 ```bash
 rg -n "TODO|FIXME|stub|placeholder|mock|fake|dummy" apps packages -g '*.ts' -g '*.tsx' -i
-```
-
-Result: 151 hits. Classification: expected test-only fetch/provider/time/repository mocks and fakes, plus comments describing external-provider boundary fakes. No P0 implementation path depends on mock/fake/dummy product state.
-
-```bash
+rg -n "legacy|classic|oldUi|currentUi|newUi|useOld|useLegacy|uiVariant|featureFlag|fallbackUi" apps/web -g '*.ts' -g '*.tsx' -i || true
 rg -n "PersonaSnapshot|EvidenceGap\\[\\]|direct \\| applied \\| bounded \\| no_answer|/test" apps packages docs/core docs/persona_memory_v10 -g '*.ts' -g '*.tsx' -g '*.md' || true
-```
-
-Result: 110 hits. Classification: docs-only guardrails, deprecated-name documentation, prompt text, and API tests asserting `/test` is absent. No active route file creates `/test`.
-
-```bash
 rg -n "replyStatus|PersonaReplyStatus|assess_persona_reply_status" apps packages -g '*.ts' -g '*.tsx'
-```
-
-Result: 206 hits. Classification: expected contracts, provider-surface schema guard, DeepAgent runtime enforcement, DB persistence, Trace Console proof, and tests. Final provider reply schema guard still asserts no final-output-owned `replyStatus`.
-
-```bash
 rg -n "localStorage|sessionStorage" apps packages -g '*.ts' -g '*.tsx'
-```
-
-Result: 0 hits.
-
-```bash
 rg -n "manual DTO|manualDto|fixture builder|repair|replay" apps packages docs/core docs/persona_memory_v10 -i || true
+rg -n "hardcoded.*ready|status: ['\"]ready['\"]|label: ['\"]ready['\"]" apps/web -g '*.ts' -g '*.tsx' -i || true
 ```
 
-Result: 107 hits. Classification: docs/prompt guardrails, queue outbox replay terminology, PersonaDocument domain field `repairAndBoundaryPatterns`, restore audit enum `admin_repair`, and negative Trace UI tests. No active Trace write/repair/replay controls were found.
+Scan classification:
 
-## No Dual UI Gate
+- Mock/fake/dummy hits are tests and external-boundary fakes.
+- `/test`, `manual DTO`, `PersonaSnapshot`, and `EvidenceGap[]` hits are docs, guardrails, or negative tests.
+- `replyStatus` hits are expected contracts, runtime enforcement, repository persistence, Trace proof, Chat UI display, and tests.
+- `repair` hits are mostly `repairAndBoundaryPatterns` domain fields, docs, restore audit enum `admin_repair`, or negative Trace tests.
+- `replay` hits are queue outbox terminology and docs; no Trace replay UI exists.
+- `ready` hits are API client discriminated-union states, contract-backed module states, tests, or chip styling. Shell no longer defaults missing module readiness to `ready`.
 
-Pass.
+Final check results after R6/R7 docs:
 
-- Active P0 routes have one user-facing implementation per route.
-- No `apps/web`, `apps/api`, or `packages` source imports `docs/reference/UI_design`, `.dc.html`, `support.js`, or prototype-local design assets.
-- No `localStorage` or `sessionStorage` product truth is used.
-- Root compatibility routes block workspace-scoped modules until workspace selection; they do not render old full-page module UIs.
-- Search for `legacy|classic|old UI|new UI|feature flag|featureFlag|query param|hidden legacy` in `apps/web` found only tests, comments for proxy query preservation, and a compatibility test fixture shape.
-- No route tabs, query modes, env flags, feature flags, or alternate old/new route pairs were found for the migrated P0 surfaces.
+- `local:provider:check`: pass.
+- `typecheck`: pass.
+- `test`: pass, 45 files and 271 tests.
+- `lint`: pass.
+- `git diff --check`: pass.
 
 ## Final Gap Register
 
-| Gap | Final status |
-|---|---|
-| GAP-001 Workspace Home readiness | Done in Phase 1 with Product API-backed home summary/module readiness. |
-| GAP-002 Workspace Home target parity | Done in Phase 1 as Observatory-style workspace home. |
-| GAP-003 Workbench visual system | Done in Phase 1 across shell/workbench/home. |
-| GAP-004 Profile Build trace route | Done in Phase 6 with `/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId`. |
-| GAP-005 Version restore UX/API | Done in Phase 4; Phase 7 browser smoke executed one historical restore and confirmed audit-safe behavior. |
-| GAP-006 Persona Agent card | Deferred P1. Current Chat target cards are truthful active-profile entries; no dedicated Agentopia/personality/reward card was added. |
-| GAP-007 Chat role listing hardening | Deferred P1 safety. Existing current data has target/context roles only through the UI, but `PersonaChatReadRepository.listWorkspaceRoleRows()` still does not filter `profile_class`; handle before richer role-resolution UX. |
-| GAP-008 Queue contract vs worker runtime shape | Deferred P1/ops documentation. Local worker still runs consolidated `profile-build`, `chat-transcript-import`, and `chat-response` queues. |
-| GAP-009 Raw ids in user-facing UI | Mostly addressed for P0 primary UX; remaining ids are secondary trace/audit metadata. Keep as P1 polish. |
-| GAP-010 Proactive/autonomous features | Do-not-build for P0. Not added. |
-| GAP-011 Legacy unknown/ignore binding compatibility | Accepted compatibility boundary. UI exposes only target/context/other decisions. |
-| GAP-012 Import raw text input | Accepted product input. Raw source text remains confined to Import and explicit transcript-import workflows. |
-| GAP-013 `suppressHydrationWarning` broad use | P1 hardening. Current `web:hydration-check` passes with no hydration messages/page errors. |
-| GAP-014 pnpm shell mismatch | P1 ops. Validation used `npx -y pnpm@9.15.4 ...` consistently. |
-
-## Deferred And Do-Not-Build
+No remaining P0 blocker for the migrated UI routes.
 
 Deferred P1:
 
-- Dedicated Persona Agent card/read model if future product scope needs settings/status beyond active profile.
-- Chat role-list filtering hardening in `PersonaChatReadRepository.listWorkspaceRoleRows()`.
-- Queue runtime/docs alignment for dedicated versus consolidated Profile Build queues.
-- Raw-id polish in secondary audit/detail surfaces.
-- Hydration suppression hardening beyond the current passing check.
-- Local shell pnpm alignment with root `packageManager`.
-- Full repeatable Playwright E2E workflow script.
-- Newman installation or CI runner for Postman collections.
-
-Do-not-build:
-
-- Agentopia simulation.
-- Rewards, MBTI, Big Five, numeric personality traits, or proactive sending.
-- Trace Console write, repair, replay, or manual DTO construction.
-- `/test` route.
-- Ordinary Persona Chat automatic long-term memory writes.
-- Final-response-owned `replyStatus`.
+- Further reduce secondary raw identifiers in deep audit views where copyable metadata is not essential.
+- Add a repeatable end-to-end Playwright script for the full import/bind/build/preview/chat/trace workflow.
+- Consider Product API hardening for richer future chat role filtering before adding more role-resolution UI.
+- Revisit broad `suppressHydrationWarning` posture separately; current browser smoke showed no console/page errors.
 
 ## Current UI Decommission
 
-- Old visual implementations from Phases 1-6 remain retired from active routes.
-- Compatibility module routes remain workspace-selection blockers only; they do not host old full-page UI.
-- Useful data logic remains reused through Product API clients, DTO parsing, read models, and repository-backed routes.
-- No unavoidable temporary coexistence was found.
-- No out-of-scope features were added during Phase 7.
+- `/` and `/workspaces/[workspaceId]` do not render the old visual page composition.
+- Import, Roles, Profile Build, Profile Preview, Chat, and Trace active routes no longer render their old generic module bodies.
+- Deep trace routes render read-only Observatory-style detail pages.
+- No migrated route exposes old UI below, beside, behind, or through a switch.
+- No old/new toggle, feature flag, query param mode, fallback old page, `/test`, or manual DTO builder was added.
+
+R2+ module migration is safe from a shell/current-UI-decommission standpoint. R7 final QA found no P0 blocker.

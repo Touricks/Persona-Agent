@@ -39,7 +39,7 @@ test("message-level chat trace renders ordered tool calls and status proof", () 
   expect(html).not.toContain("manual DTO");
 });
 
-test("session-level chat trace renders session audit summary", () => {
+test("conversation-level chat trace renders audit summary", () => {
   const html = renderToStaticMarkup(
     <TraceConsoleChatDetailView
       detailLevel="session"
@@ -49,13 +49,14 @@ test("session-level chat trace renders session audit summary", () => {
     />
   );
 
-  expect(html).toContain("Persona Chat Session Trace");
-  expect(html).toContain("Session metadata");
+  expect(html).toContain("Persona Chat Conversation Trace");
+  expect(html).toContain("Conversation metadata");
   expect(html).toContain("2 messages");
   expect(html).toContain("4 tool calls");
   expect(html).toContain("1 traces");
   expect(html).toContain("1 status tool calls");
-  expect(html).toContain("Session identifiers");
+  expect(html).toContain("Conversation identifiers");
+  expect(html).not.toContain("Product API");
 });
 
 test("chat trace detail renders typed unavailable state", () => {

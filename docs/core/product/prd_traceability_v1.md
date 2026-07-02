@@ -2,7 +2,7 @@
 
 Status: Accepted synthesis
 Owner: Product, engineering, QA
-Last Updated: 2026-07-01
+Last Updated: 2026-07-02
 Applies To: PersonaMemory v10 validation and demo readiness
 Depends On: `docs/persona_memory_v10/product/PRD_v10.md`, `docs/logs/task_summary/`
 Blocks: Release and judging readiness claims
@@ -22,13 +22,16 @@ Decision State: Accepted
 | Chat Trace | Trace Console chat session/message detail routes. | Task 043 browser and API smoke. |
 | Explicit chat import | Runtime DI, chat transcript import API, UI confirmation, idempotency. | Task 044 browser/API smoke. |
 | Trace Console read-only | Trace routes and UI have no write actions. | Trace read-only tests and drift scans. |
+| Target-state UI replacement | Workbench, Import, Roles, Profile Build, Preview, Chat, and Trace routes render one Product API-backed Observatory-style implementation. | UI migration task summaries 045-051 and `docs/audit/ui-migration-evidence-pack.md`. |
 
 ## 2. Remaining Demo Risks
 
-- The UI can still look too internal if raw IDs dominate primary cards.
-- Date formatting must avoid hydration mismatch.
-- Profile Build and Trace contain dense state; next UI migration should convert
-  status details into readable progress and drill-down views.
+- Raw backend ids can still be polished in secondary audit/detail surfaces.
+- Date formatting must continue to avoid hydration mismatch.
+- A full repeatable Playwright E2E workflow script is still P1; current browser
+  evidence is recorded in the Phase 7 evidence pack.
+- Newman is not installed locally, so Postman collections were JSON-validated
+  but not Newman-run in Phase 7.
 - Persona Chat should not imply ordinary chat mutates long-term memory.
 
 ## 3. Required Evidence Before Claiming Ready
@@ -49,3 +52,6 @@ For UI migration, also run browser validation covering:
 - Profile Build -> Profile Preview;
 - Chat session -> Trace detail;
 - explicit chat import confirmation.
+
+The latest completed browser evidence is in
+`docs/audit/ui-migration-evidence-pack.md`.

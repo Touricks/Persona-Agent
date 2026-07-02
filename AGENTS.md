@@ -51,15 +51,16 @@ Postman checks complement, but do not replace, automated tests, browser validati
 
 ## Core Documentation Policy
 
-`docs/core/` is the developer- and judge-facing architecture package. Regenerate or update it from the current source package under `docs/persona_memory_v10/`; do not treat `docs/core/` as an independent product source or let it drift from PersonaMemory v10.
+`docs/core/` is the developer- and judge-facing architecture package. Regenerate or update it from the current source package under current codebase; do not treat `docs/core/` as an independent product source.
 
 When preparing UI migration, demos, judging material, or implementation handoff docs:
 
 1. Read the relevant `docs/persona_memory_v10/product`, `docs/persona_memory_v10/architecture`, ADR, prompt, and task summary sources first.
 2. Update `docs/core/` as a readable synthesis for developers and evaluators, using clear module boundaries, route maps, contracts, runtime flows, UI state, and validation evidence.
-3. Keep detailed historical prompts and raw task logs in their original locations; summarize only durable, current facts into `docs/core/`.
-4. Add or update a migration/readiness report under `docs/core/migration/` that records source coverage and any remaining follow-up.
-5. Do not hand-edit `docs/core/` as the product source of truth; refresh it from `docs/persona_memory_v10/` when core handoff docs, UI migration docs, or judging materials are requested.
+
+## UI Migration Risk Policy
+
+UI迁移防漂移：UI状态绑定API/DTO并维护Screen-to-Contract Matrix进文档docs/persona_memory_v10/ui/；Chat功能中普通聊天不写长期记忆；Trace只读；Preview不含原始文档；日期/ID保持SSR稳定；
 
 ## MUI MCP
 - Use `npx -y @mui/mcp@latest` to initial mui mcp service.

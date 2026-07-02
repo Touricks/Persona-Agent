@@ -1,0 +1,468 @@
+{
+  "generatedAt": "2026-07-02T10:07:59.481Z",
+  "workspaces": [
+    {
+      "id": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "displayName": "Test",
+      "counts": {
+        "sourceDocumentCount": 6,
+        "workspaceRoleCount": 4,
+        "targetRoleCount": 3,
+        "profileBuildRunCount": 13,
+        "chatSessionCount": 16
+      }
+    },
+    {
+      "id": "workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "displayName": "Local Test Workspace 2026-07-01T17:38:49.697Z",
+      "counts": {
+        "sourceDocumentCount": 1,
+        "workspaceRoleCount": 2,
+        "targetRoleCount": 1,
+        "profileBuildRunCount": 0,
+        "chatSessionCount": 0
+      }
+    }
+  ],
+  "shellChecks": [
+    {
+      "workspaceId": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "workspaceName": "Test",
+      "route": "workspace",
+      "path": "/workspaces/workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "workspaceName": "Test",
+      "route": "import",
+      "path": "/workspaces/workspace_821f9c1b-ea59-4b64-97ac-0559b045518e/import",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "workspaceName": "Test",
+      "route": "roles",
+      "path": "/workspaces/workspace_821f9c1b-ea59-4b64-97ac-0559b045518e/roles",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "workspaceName": "Test",
+      "route": "profileBuild",
+      "path": "/workspaces/workspace_821f9c1b-ea59-4b64-97ac-0559b045518e/profile/build",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "workspaceName": "Test",
+      "route": "profilePreview",
+      "path": "/workspaces/workspace_821f9c1b-ea59-4b64-97ac-0559b045518e/profile/preview",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "workspaceName": "Test",
+      "route": "chat",
+      "path": "/workspaces/workspace_821f9c1b-ea59-4b64-97ac-0559b045518e/chat",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_821f9c1b-ea59-4b64-97ac-0559b045518e",
+      "workspaceName": "Test",
+      "route": "trace",
+      "path": "/workspaces/workspace_821f9c1b-ea59-4b64-97ac-0559b045518e/trace",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "workspaceName": "Local Test Workspace 2026-07-01T17:38:49.697Z",
+      "route": "workspace",
+      "path": "/workspaces/workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "workspaceName": "Local Test Workspace 2026-07-01T17:38:49.697Z",
+      "route": "import",
+      "path": "/workspaces/workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4/import",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "workspaceName": "Local Test Workspace 2026-07-01T17:38:49.697Z",
+      "route": "roles",
+      "path": "/workspaces/workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4/roles",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "workspaceName": "Local Test Workspace 2026-07-01T17:38:49.697Z",
+      "route": "profileBuild",
+      "path": "/workspaces/workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4/profile/build",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "workspaceName": "Local Test Workspace 2026-07-01T17:38:49.697Z",
+      "route": "profilePreview",
+      "path": "/workspaces/workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4/profile/preview",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "workspaceName": "Local Test Workspace 2026-07-01T17:38:49.697Z",
+      "route": "chat",
+      "path": "/workspaces/workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4/chat",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    },
+    {
+      "workspaceId": "workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4",
+      "workspaceName": "Local Test Workspace 2026-07-01T17:38:49.697Z",
+      "route": "trace",
+      "path": "/workspaces/workspace_d89f8fca-fadf-43e4-bdb2-32970763e7f4/trace",
+      "workspaceNameVisible": true,
+      "noWorkspaceObservatory": true,
+      "accountVisible": true,
+      "logoutVisible": true
+    }
+  ],
+  "shellSummary": {
+    "checkedRouteCount": 14,
+    "failed": []
+  },
+  "footerCheck": {
+    "viewport": {
+      "width": 900,
+      "height": 900
+    },
+    "screenshot": "/Users/carrick/ResearchWorkspace/Project_PersonaAgent/person-agent/apps/web/output/playwright/p0-p1-final-audit/sidebar-footer-900.png",
+    "disclaimerVisible": true,
+    "accountVisible": true,
+    "gapPx": 23.046875,
+    "overlaps": false
+  },
+  "logoutCheck": {
+    "redirectedTo": "http://127.0.0.1:3000/landing",
+    "returnedToLanding": true
+  },
+  "chatDeepLinkCheck": {
+    "sessionId": "chat_session_30bc4b86-3a24-4ee0-a107-42ca24b77085",
+    "screenshot": "/Users/carrick/ResearchWorkspace/Project_PersonaAgent/person-agent/apps/web/output/playwright/p0-p1-final-audit/chat-deep-link.png",
+    "hasPluralContacts": true,
+    "searchVisible": true,
+    "noSingularLockedContactHeading": true,
+    "noActiveVersionStackOnContact": true,
+    "noProfileUpdatedRow": true,
+    "noConversationUpdatedRow": true,
+    "openTraceCount": 1,
+    "openProfilePreviewCount": 0,
+    "noSessionHistory": true,
+    "hasComposer": true
+  },
+  "rolesCheck": {
+    "screenshot": "/Users/carrick/ResearchWorkspace/Project_PersonaAgent/person-agent/apps/web/output/playwright/p0-p1-final-audit/roles.png",
+    "processedSourceHistoryCount": 1,
+    "passesSingleHistoryArea": true
+  },
+  "workbenchCountCheck": {
+    "expectedPersonaCount": 3,
+    "workbenchHasPersonasLabel": true,
+    "workbenchNoRolesLabelForTestCard": true,
+    "profileBuildHasMatchingTargetCount": true
+  },
+  "profilePreviewChecks": [
+    {
+      "targetRoleId": "role_deda6ec9-0dd8-427c-aae8-c2fae8617a60",
+      "displayName": "孟凡石",
+      "hasActivePersonaDocument": true,
+      "identityLineCount": 10,
+      "duplicateNormalizedCount": 0,
+      "hasViewAllWhenOverLimit": true,
+      "noDuplicateVisibleIdentityFacts": true
+    },
+    {
+      "targetRoleId": "role_30a77fb1-7fb4-4946-a58b-fc53beceadb9",
+      "displayName": "雷石面试官",
+      "hasActivePersonaDocument": true,
+      "identityLineCount": 10,
+      "duplicateNormalizedCount": 0,
+      "hasViewAllWhenOverLimit": true,
+      "noDuplicateVisibleIdentityFacts": true
+    },
+    {
+      "targetRoleId": "role_9225b47a-c0b9-46f9-a5e8-7ce9b4b281d3",
+      "displayName": "Phase7 Target 1782920277736",
+      "hasActivePersonaDocument": true,
+      "identityLineCount": 1,
+      "duplicateNormalizedCount": 0,
+      "hasViewAllWhenOverLimit": true,
+      "noDuplicateVisibleIdentityFacts": true
+    }
+  ],
+  "consoleMessages": [
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] rebuilding"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] done in 108ms"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] rebuilding"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] done in 257ms"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] rebuilding"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] done in 152ms"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] rebuilding"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] done in 139ms"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] rebuilding"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] done in 103ms"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] rebuilding"
+    },
+    {
+      "type": "log",
+      "text": "[Fast Refresh] done in 140ms"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    },
+    {
+      "type": "info",
+      "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+    },
+    {
+      "type": "log",
+      "text": "[HMR] connected"
+    }
+  ]
+}

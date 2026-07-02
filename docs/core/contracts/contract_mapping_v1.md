@@ -2,7 +2,7 @@
 
 Status: Accepted synthesis
 Owner: API and contracts maintainers
-Last Updated: 2026-07-01
+Last Updated: 2026-07-02
 Applies To: Product API, Next proxies, Postman, UI migration
 Depends On: `packages/contracts`, `apps/api/src/routes`, `apps/web/app/api`
 Blocks: UI/API integration changes
@@ -18,10 +18,10 @@ Decision State: Accepted
 | Roles | `GET/POST /api/workspaces/:workspaceId/roles`, `PATCH /api/workspaces/:workspaceId/roles/:roleId` |
 | Speaker binding | `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` |
 | Profile Build | `POST /api/workspaces/:workspaceId/profile-builds` |
-| Profile Preview | `GET /api/workspaces/:workspaceId/profile-preview` |
+| Profile Preview | `GET /api/workspaces/:workspaceId/profile-preview`, `POST /api/workspaces/:workspaceId/profile-preview/restore-head` |
 | Persona Chat | `GET/POST /api/workspaces/:workspaceId/persona-chat/sessions`, session detail/messages/response-status subroutes |
 | Chat Import | `POST /api/workspaces/:workspaceId/chat-transcript-imports` |
-| Trace | `GET /api/workspaces/:workspaceId/trace`, `GET /trace/profile-build/:profileBuildRunId`, chat trace detail routes |
+| Trace | `GET /api/workspaces/:workspaceId/trace`, `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId`, chat trace detail routes |
 
 ## 2. Next Proxy Rule
 
@@ -42,6 +42,11 @@ Next route handlers are same-origin proxies for web UI. They should:
 | Profile Preview | `profile-preview.ts` | Profile Preview, Chat entry |
 | Persona Chat | `chat.ts` | Chat entry, Chat session, Trace |
 | Queue | `queue.ts` | Worker tests, Trace, readiness |
+
+Profile Preview restore uses `ProfilePreviewRestoreHeadRequest` and
+`ProfilePreviewRestoreHeadResponse` through the same-origin Next proxy. It moves
+the active head to an existing Persona version and writes audit state; it does
+not create a new PersonaDocument commit.
 
 ## 4. Error Envelope Expectations
 

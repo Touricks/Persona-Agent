@@ -1,12 +1,14 @@
 # apps/web
 
-Status: UI Migration Phase 6 Trace Console overview and detail.
+Status: UI Migration R8 pixel-parity polish for Landing/Auth, Workbench, Workspace Home, and shared shell.
 
 ## Code Files
 
 - `app/layout.tsx`: root App Router document layout, MUI App Router cache provider, shell theme provider, baseline styles, and narrow extension-safe html hydration suppression.
 - `app/providers.tsx`: client-side provider boundary for `AppRouterCacheProvider`, shell `ThemeProvider`, and `CssBaseline` so the server layout does not pass non-serializable MUI theme functions to client components.
-- `app/page.tsx`: Workbench Landing route with workspace catalog entry point.
+- `app/page.tsx`: neutral unresolved root route reserved for future login-aware routing.
+- `app/landing/page.tsx`: UI-only public Landing/Auth facade route for the Observatory visual parity sprint.
+- `app/workbench/page.tsx`: Workbench Landing route with workspace catalog entry point.
 - `app/import/page.tsx`: root-level Import blocker that requires a selected workspace.
 - `app/api/workspaces/route.ts`: same-origin Next proxy for Product API workspace catalog reads and creation.
 - `app/api/workspaces/bulk-delete/route.ts`: same-origin Next proxy for Product API workspace bulk deletion.
@@ -41,28 +43,27 @@ Status: UI Migration Phase 6 Trace Console overview and detail.
 - `app/workspaces/[workspaceId]/profile/build/page.tsx`: workspace-scoped Profile Build workflow and explainability route.
 - `app/workspaces/[workspaceId]/profile/preview/page.tsx`: workspace-scoped Profile Preview dashboard route for active or requested PersonaDocument display.
 - `app/workspaces/[workspaceId]/chat/page.tsx`: workspace-scoped Persona Chat target discovery and session start route.
-- `app/workspaces/[workspaceId]/chat/[sessionId]/page.tsx`: workspace-scoped durable Persona Chat session detail route with persisted message list and composer.
+- `app/workspaces/[workspaceId]/chat/[sessionId]/page.tsx`: workspace-scoped Persona Chat deep-link route that reuses the main Chat page and preselects the referenced conversation.
 - `app/workspaces/[workspaceId]/trace/page.tsx`: workspace-scoped Trace Console page backed by Product API read models.
 - `app/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]/page.tsx`: workspace-scoped read-only Profile Build trace detail route.
 - `app/workspaces/[workspaceId]/trace/chat/[sessionId]/page.tsx`: workspace-scoped read-only Persona Chat session trace detail route.
 - `app/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/page.tsx`: workspace-scoped read-only Persona Chat message trace detail route.
-- `app/globals.css`: global document and base link styles.
+- `app/globals.css`: global document styles, Observatory font import, dark baseline, link styles, and visual-only starfield animation keyframes.
 - `src/index.ts`: public exports for shell code.
-- `src/chat/PersonaChatPage.tsx`: client-rendered Persona Chat entry page that lists target roles with active PersonaDocuments, loads durable session history, starts durable chat sessions, and links primary next action to the chat session detail page.
-- `src/chat/PersonaChatPage.test.tsx`: server-rendered React tests for target discovery, active/no-profile states, durable session history, started session display, and API errors.
-- `src/chat/PersonaChatSessionPage.tsx`: client-rendered durable Persona Chat session detail page that loads session detail, messages, response statuses, Trace Console status proof, and import owner roles; sends user messages; polls pending replies from Product API; renders a split thread/memory context layout; displays backend-produced reply status chips; and offers explicit chat transcript import into source/Profile Build workflow for non-empty sessions.
-- `src/chat/PersonaChatSessionPage.test.tsx`: server-rendered React tests for empty sessions, pending user-message state, backend-produced reply status chips, persisted persona replies, Trace Console status proof, explicit import action states, and API errors.
+- `src/chat/PersonaChatPage.tsx`: client-rendered Persona Chat page that lists searchable Persona contacts, opens the selected contact's message thread directly, supports deep-link preselection by persisted conversation, starts persisted conversations only when the first user message is sent, renders the composer, and shows four collapsible Memory Context blocks backed by messages, active PersonaDocument metadata, Trace Console profile-read evidence, and explicit user-confirmed chat import.
+- `src/chat/PersonaChatPage.test.tsx`: server-rendered React tests for contact search, active/no-profile states, direct thread rendering, empty conversation copy, memory-context accordions, import entry/confirmation/result behavior, and API errors.
+- `src/chat/PersonaChatRoute.test.tsx`: Vitest coverage that the deep-link chat route reuses `PersonaChatPage` instead of rendering a second chat UI component.
 - `src/chat/persona-chat-client.ts`: contract-backed Persona Chat API client for session list/detail/start, workspace role owner selection, message list/send, response status, and explicit transcript import.
 - `src/chat/persona-chat-client.test.ts`: Vitest coverage for Persona Chat route path construction, session/detail/message/status/import request parsing, payloads, and error envelopes.
 - `src/chat/persona-chat-import-proxy.test.ts`: Vitest coverage for the same-origin transcript import proxy route.
-- `src/import/ImportConversationPage.tsx`: client-rendered MUI Import workflow for a route-param workspace with Observatory source intake, segmented parser selection, upload/paste input, loading, success, validation, dependency, quality warning, and failure states.
+- `src/import/ImportConversationPage.tsx`: client-rendered Observatory Import workflow for a route-param workspace with glass source intake, segmented parser selection, glowing upload surface, monospace transcript input, Product API-backed loading/success/validation/dependency/quality warning/failure states, and next actions to Roles and Trace.
 - `src/import/ImportConversationPage.test.tsx`: server-rendered React tests for Workbench Landing, workspace detail, scoped Import, root blocker pages, target-state source intake/result panels, result links, quality warnings, dependency errors, and Trace non-import surface.
 - `src/import/import-api-proxy.ts`: server-side Next route proxy helper for forwarding same-origin JSON API requests to the Fastify Product API.
 - `src/import/import-client.ts`: contract-backed scoped import payload, API submission, response parsing, and error-state helpers.
 - `src/import/import-client.test.ts`: Vitest coverage for scoped import payload submission, API dependency error mapping, and client validation.
 - `src/profile/ProfileBuildPage.tsx`: client-rendered MUI Profile Build page for data-backed build readiness, buildable processed source scope, target/context/other participation copy, build start, persisted run polling, seven-step timeline, five-domain progress, candidate/rejection summaries, merge/version/retention summaries, redacted provider/error state, retention-discarded source guidance, and links to the read-only Profile Build trace detail route.
 - `src/profile/ProfileBuildPage.test.tsx`: server-rendered React tests for Profile Build readiness, empty, discarded-source, persisted explainability, completed/no-delta/failed states, route index, and API error states.
-- `src/profile/ProfilePreviewPage.tsx`: client-rendered MUI Profile Preview dashboard for target selection, active/historical version metadata, version timeline preview, restore confirmation, empty states, and five-domain PersonaDocument display.
+- `src/profile/ProfilePreviewPage.tsx`: client-rendered Observatory Profile Preview dashboard for target selection, active/historical version metadata, version timeline preview, restore confirmation, read-model provenance, empty states, and five-domain PersonaDocument glass panels.
 - `src/profile/ProfilePreviewPage.test.tsx`: server-rendered React tests for Profile Preview target selector, empty states, active five-domain dashboard, version timeline restore dialog, directed relationship rendering, and raw-source/raw-id suppression.
 - `src/profile/ProfileRouteIndexPage.tsx`: compatibility page for old workspace `/profile` links with navigation to split Build and Preview routes.
 - `src/profile/profile-build-client.ts`: contract-backed Profile Build API client for source/role read models, buildable default build request construction, build start submission, and persisted trace detail loading.
@@ -72,44 +73,49 @@ Status: UI Migration Phase 6 Trace Console overview and detail.
 - `src/profile/profile-build-trace-proxy.test.ts`: Vitest coverage for the Next trace detail proxy, Fastify route reuse, response preservation, and missing-run error pass-through.
 - `src/profile/profile-preview-client.ts`: contract-backed Profile Preview API client, target/commit query path builder, and restore-head command helper.
 - `src/profile/profile-preview-client.test.ts`: Vitest coverage for Profile Preview API path construction, restore payloads, response parsing, and error envelope mapping.
-- `src/roles/RoleRegistryPage.tsx`: client-rendered MUI Role Registry for target/context people, role display-field editing, pending source queue, processed source history, pending source deletion, and full-source speaker binding decisions using shared role-class, source-card, processed-source, and decision-control primitives.
+- `src/roles/RoleRegistryPage.tsx`: client-rendered Observatory Role Registry for target/context people, role display-field editing, pending source queue, processed source history, pending source deletion, and full-source speaker binding decisions using glass role-class panels, source panels, processed-source history, and five-decision card controls.
 - `src/roles/RoleRegistryPage.test.tsx`: server-rendered React and helper tests for target/context registry rendering, shared primitive markers, source history split, processed-source lock state, five-decision speaker binding, and legacy action removal.
 - `src/roles/role-binding-client.ts`: contract-backed Role Registry API client for source summaries, roles, role updates, source speakers, binding confirmation, and pending source deletion.
 - `src/roles/role-binding-client.test.ts`: Vitest coverage for Role Registry API requests, pending source selection fallback, role updates, pending source deletion, binding submission, and API dependency errors.
-- `scripts/check-hydration.ts`: Playwright browser check that loads `/`, fails on React hydration mismatch console/page errors, and verifies Emotion style tags are not inserted into `body`.
-- `src/shell/AppShell.tsx`: shared MUI app frame, catalog/workspace navigation, Product API module status chips, Back to Workbench control, and mobile route controls.
-- `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route selectors with optional Workspace Home module status binding.
-- `src/shell/theme.ts`: fixed dark MUI theme tokens for the target-state operational shell.
-- `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered MUI Observatory timeline for contract-validated Trace Console overview data, category filters, read-only event detail drawer, and detail route links.
+- `scripts/check-hydration.ts`: Playwright browser check that loads `/workbench`, fails on React hydration mismatch console/page errors, and verifies Emotion style tags are not inserted into `body`.
+- `src/shell/AppShell.tsx`: shared Observatory app frame with deterministic visual-only starfield backdrop, catalog full-screen shell, compact workspace desktop sidebar, mobile route controls, optional Product API module status chips outside the compact desktop rail, and Back to Workbench control.
+- `src/shell/read-model.ts`: read-only catalog and workspace-scoped shell route selectors with Workspace Home module status binding and no hardcoded readiness fallback.
+- `src/shell/theme.ts`: Observatory dark MUI theme tokens for typography, glass cards, dialogs, buttons, chips, and App Router baseline styling.
+- `src/trace/TraceConsoleWorkspaceView.tsx`: client-rendered Observatory Trace Console timeline for contract-validated overview data, summary strip, category filter rail, read-only event detail panel, and detail route links.
 - `src/trace/TraceConsoleWorkspaceView.test.tsx`: server-rendered React tests for Trace Console overview categories, profile-build/chat detail links, and read-only guardrails.
-- `src/trace/TraceConsoleProfileBuildDetailView.tsx`: client-rendered read-only Profile Build trace detail view for run steps, candidate/rejection summaries, provider/tool counts, merge/version/head state, retention, and investigation-only issues.
+- `src/trace/TraceConsoleProfileBuildDetailView.tsx`: client-rendered read-only Observatory Profile Build trace detail view for run steps, candidate/rejection summaries, provider/tool counts, merge/version/head state, retention, and investigation-only issues.
 - `src/trace/TraceConsoleProfileBuildDetailView.test.tsx`: server-rendered React tests for Profile Build trace detail, unavailable states, and write-action guardrails.
-- `src/trace/TraceConsoleChatDetailView.tsx`: client-rendered read-only Persona Chat trace detail view for session-level and message-level audit evidence with raw conversation text redacted.
-- `src/trace/TraceConsoleChatDetailView.test.tsx`: server-rendered React tests for ordered tool calls, ProfileBlock usage counts, reply-status proof, unavailable states, redaction, and read-only guardrails.
+- `src/trace/TraceConsoleChatDetailView.tsx`: client-rendered read-only Observatory Persona Chat trace detail view for conversation-level and message-level audit evidence with raw conversation text redacted.
+- `src/trace/TraceConsoleChatDetailView.test.tsx`: server-rendered React tests for ordered tool calls, ProfileBlock usage counts, reply-status proof, unavailable states, redaction, conversation metadata copy, and read-only guardrails.
 - `src/trace/trace-console-client.ts`: fetch client for same-origin Trace Console overview, Profile Build trace detail, chat session trace detail, and chat message trace detail.
 - `src/trace/trace-console-client.test.ts`: Vitest coverage for Trace Console route path construction, response parsing, profile-build detail parsing, and error envelopes.
 - `src/trace/trace-console-proxy.test.ts`: Vitest coverage for Trace Console same-origin proxy forwarding and upstream typed error preservation.
 - `src/trace/trace-page-base-url.ts`: server-side helper that resolves the current Next request origin so server components call same-origin Trace Console proxy routes.
-- `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered workspace catalog with loading, empty, API error, create, rename, enter, single delete, and multi-select bulk delete states.
-- `src/workspaces/WorkspaceControlPage.tsx`: client-rendered Workspace Home page that loads Product API summary state by route param and renders module cards, next action, counts, and activity.
+- `src/workspaces/LandingAuthFacadePage.tsx`: standalone client-rendered Landing/Auth facade with design-source starfield, hero, auth card, and product cards; it keeps only transient email and notice UI state and does not create auth sessions, cookies, local storage, accounts, or workspace product records.
+- `src/workspaces/WorkbenchLandingPage.tsx`: client-rendered Observatory workspace catalog with target-style loading, empty, API error, constellation cards, API-backed active profile commit subtitles, full-card workspace entry, title-aligned overflow rename and single delete actions, select mode, multi-select bulk delete states, and unknown labels for absent optional counts.
+- `src/workspaces/WorkspaceControlPage.tsx`: client-rendered Observatory Workspace Home page that loads Product API summary state by route param and renders breadcrumb/title metadata, compact orbital workspace identity, target-proportion module cards with API-backed status pills, activity-integrated next action, and recent activity without a generic hero panel.
 - `src/workspaces/workspace-home-proxy.test.ts`: Vitest coverage for same-origin Workspace Home summary proxy forwarding.
 - `src/workspaces/WorkspaceModulePages.tsx`: compatibility export for the data-backed Persona Chat module page.
 - `src/workspaces/WorkspaceRequiredPage.tsx`: root-level blocker page for module routes without workspace context.
 - `src/workspaces/workspace-client.ts`: browser-side Workspace API client for list, create, get, home summary, rename, delete, and catalog state helpers.
 - `src/workspaces/workspace-client.test.ts`: Vitest coverage for workspace API client requests, home summary reads, and catalog deletion state.
-- `next.config.mjs`: Next.js config with typed routes.
+- `next.config.mjs`: Next.js config with typed routes, workspace package transpilation, and the local dev indicator disabled so it does not overlap Observatory visual QA.
 - `next-env.d.ts`: Next.js generated type references.
 
 ## Implemented Business Logic
 
-- Defines the Workbench Landing page at `/` as the workspace catalog entry point.
-- Owns MUI/Emotion App Router SSR setup from the root layout through `AppRouterCacheProvider`, one shell `ThemeProvider`, and `CssBaseline`.
-- Lists durable workspaces through `GET /api/workspaces` and displays id, displayName, createdAt, updatedAt, lastActivityAt, and counts when available.
-- Creates workspaces through explicit user action with `POST /api/workspaces` and a `displayName` payload.
-- Supports in-memory multi-select on Workbench Landing and deletes selected workspaces through `POST /api/workspaces/bulk-delete` after confirmation.
+- Leaves `/` as an unresolved routing state until login-aware routing is connected.
+- Defines the Workbench Landing page at `/workbench` as the Observatory workspace catalog entry point.
+- Adds `/landing` as a standalone visual-only public Landing/Auth facade that matches the design source while keeping auth unavailable and non-persistent until a real auth backend exists.
+- Owns MUI/Emotion App Router SSR setup from the root layout through `AppRouterCacheProvider`, one shell `ThemeProvider`, `CssBaseline`, and Observatory dark visual tokens.
+- Lists durable workspaces through `GET /api/workspaces` and displays displayName, API-backed active profile commit metadata, stable formatted timestamps, and counts when available without exposing raw workspace ids as primary catalog copy or treating absent optional counts as zero.
+- Creates workspaces through explicit user action with `POST /api/workspaces` and a `displayName` payload from the New workspace dialog.
+- Enters workspace detail through the workspace card surface rather than a separate inline action button.
+- Keeps per-workspace rename and single-workspace delete behind each catalog card overflow menu, with delete still requiring an in-app Observatory confirmation dialog.
+- Supports visual-only select mode on Workbench Landing and deletes selected workspaces through `POST /api/workspaces/bulk-delete` after confirmation.
 - Enters workspace detail at `/workspaces/[workspaceId]`, loads the workspace by route param, and shows a not-found state with a Workbench link when missing.
-- Renders Workspace Home from `GET /api/workspaces/:workspaceId/home-summary`, using API-owned module counts/statuses, next actions, and activity instead of deriving product truth from browser-local state.
-- Uses the Workspace Home module summary to show AppShell navigation status chips for Import, Roles, Profile Build, Profile Preview, Chat, and Trace.
+- Renders Observatory Workspace Home from `GET /api/workspaces/:workspaceId/home-summary`, using API-owned module statuses, next actions, and activity instead of deriving product truth from browser-local state.
+- Uses the Workspace Home module summary to show API-backed module status pills on Workspace Home and optional AppShell status chips where the compact desktop rail does not show them; deep routes without module state omit chips instead of defaulting to `ready`.
 - Provides workspace-scoped App Router pages for Import, Roles, Profile Build, Profile Preview, Chat, and Trace Console.
 - Root-level `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are blockers that send users back to the Workbench instead of acting as workspace product surfaces.
 - Keeps Import workspace-scoped under `/workspaces/[workspaceId]/import`; it never creates a workspace during import.
@@ -139,7 +145,7 @@ Status: UI Migration Phase 6 Trace Console overview and detail.
 - Preserves trace `candidateDetail`, `mergeSummary`, run-scoped version/head movement rows, and retention result through the same-origin Profile Build trace proxy so later UI slices can render extracted, accepted, rejected, merged, and saved state without reading provider output as product truth.
 - Returns a structured `UPSTREAM_RESPONSE_PARSE_ERROR` from the Profile Build trace proxy when a successful upstream response no longer matches the current web contract instead of surfacing an untyped Next 500.
 - Loads Profile Preview data from `GET /api/workspaces/:workspaceId/profile-preview` through a same-origin proxy route and restores active heads through `POST /api/workspaces/:workspaceId/profile-preview/restore-head`.
-- Renders Profile Preview at `/workspaces/:workspaceId/profile/preview` with a target-role selector, version timeline, no-target/no-document/commit-not-found empty states, and CTAs back to Profile Build and Roles.
+- Renders Profile Preview at `/workspaces/:workspaceId/profile/preview` with an Observatory target-role selector, version timeline, read-model provenance panel, no-target/no-document/commit-not-found empty states, and CTAs back to Profile Build and Roles.
 - Displays safe active or historical commit metadata including version number, createdAt, source document count, changed sections, and active/historical state without rendering raw commit ids or profile build run ids.
 - Lets users preview historical versions without moving the active head, and restores a historical version only after a confirmation dialog that calls the Product API restore route.
 - After restore success, refreshes the Profile Preview read model from the Product API instead of treating browser-local state as product truth.
@@ -148,29 +154,29 @@ Status: UI Migration Phase 6 Trace Console overview and detail.
 - Does not render `sourceSummary`, pattern `examples`, provider traces, or raw source text on Profile Preview.
 - Does not allow direct PersonaDocument editing from Profile Preview, and restore only moves the active head to an existing version instead of creating or mutating a PersonaDocument.
 - Does not call provider extraction, verifier, merge, version save, retention cleanup, or PersonaDocument generation from the Profile Build or Profile Preview UI.
-- Loads Persona Chat target availability from the Profile Preview read model so users can find target roles with active PersonaDocuments before starting a session.
-- Loads Persona Chat landing session history through `GET /api/workspaces/:workspaceId/persona-chat/sessions`, displays target names and active version labels, and avoids rendering raw commit ids as user-facing metadata.
-- Starts durable Persona Chat sessions through `POST /api/workspaces/:workspaceId/persona-chat/sessions` only when the selected target role has an active PersonaDocument.
-- Shows `Open Chat` as the primary post-start action and opens `/workspaces/:workspaceId/chat/:sessionId`.
-- Renders `/workspaces/:workspaceId/chat/:sessionId` as a split thread and memory/status surface from durable session detail, message list, response-status, role, and Trace Console APIs.
+- Loads Persona Chat contact availability from the Profile Preview read model so users can find target roles with active PersonaDocuments before chatting.
+- Loads persisted Persona Chat conversations through `GET /api/workspaces/:workspaceId/persona-chat/sessions`, resolves the selected contact's latest non-deleted conversation, and avoids rendering raw commit ids as user-facing metadata.
+- Lets users select a contact card directly, filters contacts by name, shows an explicit no-match state, and opens the center message thread plus composer without a separate start button.
+- Starts persisted Persona Chat conversations through `POST /api/workspaces/:workspaceId/persona-chat/sessions` only when the first user message is sent and the selected target role has an active PersonaDocument.
+- Renders `/workspaces/:workspaceId/chat` and `/workspaces/:workspaceId/chat/:sessionId` through the same split thread and Memory Context component from conversation detail, message list, response-status, role, active PersonaDocument metadata, and Trace Console profile-read evidence.
 - Sends ordinary user-authored chat messages through `POST /api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages`; the browser authors only `messageText`.
 - Polls Product API-backed response status while user messages are pending, and never creates browser-local Persona Agent replies.
 - Displays persisted user messages and a durable pending Persona Agent reply state after send or refresh, without generating or synthesizing Persona Agent replies in the browser.
 - Displays worker-persisted Persona Agent replies after refresh or status reload when durable `persona_chat_messages` and `persona_chat_traces` rows exist.
-- Displays backend/tool-produced Persona Agent reply status chips for `answered`, `needs_clarification`, and `insufficient_profile`; the web UI does not infer or overwrite `replyStatus`.
-- Shows compact Trace Console proof for reply-status order, saved status matching tool output, ProfileBlock usage counts, and profile-read tool-call counts without rendering raw ProfileBlock or commit ids.
+- Shows a non-blocking warning when a Persona Agent reply is unusually long for one turn so reviewers can inspect Trace before relying on it.
+- Displays persisted Persona Agent reply status chips for `answered`, `needs_clarification`, and `insufficient_profile`; the web UI does not infer or overwrite `replyStatus`.
+- Shows four collapsible Memory Context blocks: Reply status, Memory used, Active version, and Import chat into memory; memory-section chips are derived from Trace Console profile-read evidence and absent data renders explicit empty states.
 - Adds a secondary message-level `Open Trace` link for completed Persona Chat replies when durable trace evidence exists.
-- Shows `Import this chat to memory` only for non-empty chat sessions, requires a data-backed non-agent memory owner role, explains that ordinary chat does not update memory automatically, and calls `POST /api/workspaces/:workspaceId/chat-transcript-imports` only after confirmation.
-- On chat transcript import success, shows the `agent_chat_transcript` kind, queued Profile Build state, transcript message count, import policy, and links to Profile Build and Trace without rendering raw source document ids or profile build run ids as user-facing metadata.
+- Shows `Import chat into memory` as an explicit Memory Context entry with product-facing user-message-only policy copy, owner selection, confirmation, and success state while keeping execution on the existing API/client wiring rather than a second chat page composition.
 - Does not generate Persona Chat replies, proactive messages, or provider-backed chat content from the web UI; generation is owned by the `chat-response` worker.
 - Adds `/workspaces/[workspaceId]/trace` as a data-backed read-only Observatory event timeline for imports, binding, role classification, profile builds, provider/tool calls, merge/version/head state, Persona Chat sessions, queues, workers, and trace issues.
 - Keeps Trace Console overview filtering and detail drawer state browser-local only for navigation/readability; it does not create product truth or mutate trace rows.
 - Links Trace Console Profile Build events to `/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]` and Persona Chat events to session-level chat trace detail.
 - Adds `/workspaces/[workspaceId]/trace/profile-build/[profileBuildRunId]` as a read-only Profile Build trace detail route that renders run steps, candidate/rejection summaries, provider/tool counts, merge/version/head state, retention cleanup, redacted warnings, and investigation-only issues from persisted trace rows.
-- Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]` as a read-only Persona Chat session trace detail route for session metadata, secondary identifiers, message counts, tool-call counts, trace counts, ProfileBlock usage counts, and reply-status audit summary.
+- Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]` as a read-only Persona Chat trace detail route for conversation metadata, secondary identifiers, message counts, tool-call counts, trace counts, ProfileBlock usage counts, and reply-status audit summary.
 - Adds `/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]` as a read-only Persona Chat message trace detail route that shows selected message row metadata, saved Persona Agent reply metadata, ProfileBlock usage counts, tool calls in order, reply-status tool output, final response provider summary, saved replyStatus, and status-order proof without raw conversation text.
 - Validates Trace Console API responses with `@persona-memory/contracts` before rendering persisted read models.
-- Avoids `/test` routes, rerun buttons, transcript import actions, manual DTO builders, and keeps Trace Console read-only; the transcript import write action exists only on the chat session page.
+- Avoids `/test` routes, rerun buttons, transcript import actions, manual DTO builders, and keeps Trace Console read-only; the transcript import write action exists only in the Chat page Memory Context panel.
 
 ## Dependencies
 

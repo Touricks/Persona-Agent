@@ -1,0 +1,36 @@
+{
+  "checks": {
+    "hasChatHeading": true,
+    "hasSearch": true,
+    "hasComposer": true,
+    "hasMemoryContext": true,
+    "hasReplyStatus": true,
+    "hasMemoryUsed": true,
+    "hasActiveVersion": true,
+    "hasImportBlock": true,
+    "noForbiddenTerms": true,
+    "dialogHasProductCopy": true,
+    "dialogNoDtoTerms": true,
+    "dialogVisible": true
+  },
+  "overlap": {
+    "checked": true,
+    "overlaps": false,
+    "gapPx": 23.05,
+    "disclaimer": {
+      "top": 831.8,
+      "bottom": 882.44
+    },
+    "account": {
+      "top": 905.48,
+      "bottom": 919.88
+    }
+  },
+  "dialogText": "Import chat into memory?\n\nOrdinary chat does not update long-term memory automatically.\n\nOnly your side of this conversation becomes a new memory source.\n\nThe persona reply is context only and will not change that persona's profile.\n\nMemory owner: 雷石面试官\n\nCancel\nConfirm import",
+  "dialogBox": {
+    "x": 420,
+    "y": 363,
+    "width": 600,
+    "height": 274
+  }
+}
