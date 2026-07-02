@@ -38,7 +38,8 @@ This package now includes the Phase 1 through Phase 7 UI migration outcome from
 11. `testing/e2e_plan_v1.md`
 12. `implementation/runbook_local_dev.md`
 13. `implementation/slices/ui_migration_readiness_v1.md`
-14. `migration/persona_memory_v10_to_core_20260701.md`
+14. `implementation/slices/chat_deepagent_calibration_v1.md`
+15. `migration/persona_memory_v10_to_core_20260701.md`
 
 ## 3. Directory Map
 
