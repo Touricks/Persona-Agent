@@ -30,6 +30,13 @@ test("message-level chat trace renders ordered tool calls and status proof", () 
   expect(html).toContain("ProfileBlocks");
   expect(html).toContain("1 block retrieved");
   expect(html).toContain("4 ordered tool traces");
+  expect(html).toContain("Agent strategy");
+  expect(html).toContain("langchain");
+  expect(html).toContain("Agent rounds");
+  expect(html).toContain("Stop reason");
+  expect(html).toContain("completed");
+  expect(html).toContain("Fallback reason");
+  expect(html).toContain("none");
   expect(html).not.toContain("How should planning work?");
   expect(html).not.toContain("Planning should use the stored profile context.");
   expect(html).not.toContain("profile_block_role");
@@ -55,6 +62,7 @@ test("conversation-level chat trace renders audit summary", () => {
   expect(html).toContain("4 tool calls");
   expect(html).toContain("1 traces");
   expect(html).toContain("1 status tool calls");
+  expect(html).toContain("0% fallback rate");
   expect(html).toContain("Conversation identifiers");
   expect(html).not.toContain("Product API");
 });
@@ -171,6 +179,10 @@ function chatTraceDetail(): TraceConsoleChatDetailResponse {
         usedProfileBlockIds: ["profile_block_role"],
         toolCallTraceIds: ["tool_roles", "tool_profile", "tool_status", "tool_final"],
         replyStatus: "answered",
+        strategy: "langchain",
+        fallbackReason: null,
+        rounds: 2,
+        stopReason: "completed",
         createdAt: now
       }
     ],

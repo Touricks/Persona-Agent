@@ -22,6 +22,16 @@ interface ProfileReadFixture {
   previousCommitId: string;
 }
 
+interface ChatHistoryFixture {
+  workspaceId: string;
+  sessionId: string;
+  cursorMessageId: string;
+  paginationCursorMessageId: string;
+  crossWorkspaceId: string;
+  crossSessionId: string;
+  crossSessionMessageId: string;
+}
+
 // Opens an isolated schema for Persona Chat read repository integration tests.
 beforeAll(async () => {
   await bootstrapClient.connect();
@@ -101,6 +111,68 @@ async function expectRelationshipAndTopicReadToolsUseProfileBlocks(): Promise<vo
   ).rejects.toMatchObject({ code: "PROFILE_BLOCK_NOT_FOUND" } satisfies Partial<PersonaChatReadRepositoryError>);
 }
 
+// Verifies history reads page older messages before the direct-window boundary without mutating chat state.
+async function expectChatHistoryReadToolPagesOlderMessagesReadOnly(): Promise<void> {
+  const fixture = await createChatHistoryFixture();
+  const beforeCounts = await countChatHistoryStateRows();
+  const firstPage = await repository.getChatHistoryBlock({
+    workspaceId: fixture.workspaceId,
+    sessionId: fixture.sessionId,
+    beforeMessageId: fixture.cursorMessageId,
+    limit: 3
+  });
+  const secondPage = await repository.getChatHistoryBlock({
+    workspaceId: fixture.workspaceId,
+    sessionId: fixture.sessionId,
+    beforeMessageId: fixture.paginationCursorMessageId,
+    limit: 2
+  });
+  const afterCounts = await countChatHistoryStateRows();
+
+  expect(firstPage.profileBlock).toContain("[HistoryBlock]");
+  expect(firstPage.profileBlock).toContain("order: newest_first");
+  expect(firstPage.profileBlock).toContain(`beforeMessageId: ${fixture.cursorMessageId}`);
+  expect(firstPage.profileBlock).toContain("History message 05");
+  expect(firstPage.profileBlock).toContain("History message 04");
+  expect(firstPage.profileBlock).toContain("History message 03");
+  expect(firstPage.profileBlock).not.toContain("History message 06");
+  expect(firstPage.profileBlock).not.toContain("History message 25");
+  expect(firstPage.profileBlock.indexOf("History message 05")).toBeLessThan(firstPage.profileBlock.indexOf("History message 04"));
+  expect(firstPage.profileBlock.indexOf("History message 04")).toBeLessThan(firstPage.profileBlock.indexOf("History message 03"));
+  expect(secondPage.profileBlock).toContain("History message 02");
+  expect(secondPage.profileBlock).toContain("History message 01");
+  expect(secondPage.profileBlock).not.toContain("History message 03");
+  expect(afterCounts).toEqual(beforeCounts);
+}
+
+// Verifies history reads reject cross-workspace sessions and cross-session cursors with typed errors.
+async function expectChatHistoryReadToolRejectsScopeViolations(): Promise<void> {
+  const fixture = await createChatHistoryFixture();
+
+  await expect(
+    repository.getChatHistoryBlock({
+      workspaceId: fixture.workspaceId,
+      sessionId: fixture.crossSessionId,
+      limit: 1
+    })
+  ).rejects.toMatchObject({ code: "CHAT_HISTORY_SCOPE_VIOLATION" } satisfies Partial<PersonaChatReadRepositoryError>);
+  await expect(
+    repository.getChatHistoryBlock({
+      workspaceId: fixture.crossWorkspaceId,
+      sessionId: fixture.sessionId,
+      limit: 1
+    })
+  ).rejects.toMatchObject({ code: "CHAT_HISTORY_SCOPE_VIOLATION" } satisfies Partial<PersonaChatReadRepositoryError>);
+  await expect(
+    repository.getChatHistoryBlock({
+      workspaceId: fixture.workspaceId,
+      sessionId: fixture.sessionId,
+      beforeMessageId: fixture.crossSessionMessageId,
+      limit: 1
+    })
+  ).rejects.toMatchObject({ code: "CHAT_HISTORY_SCOPE_VIOLATION" } satisfies Partial<PersonaChatReadRepositoryError>);
+}
+
 // Creates workspace, roles, commits, active head, and derived profile blocks for read tests.
 async function createProfileReadFixture(): Promise<ProfileReadFixture> {
   const suffix = randomUUID().slice(0, 8);
@@ -137,6 +209,81 @@ async function createProfileReadFixture(): Promise<ProfileReadFixture> {
   await insertProfileBlock(workspaceId, targetRoleId, activeCommitId, "topic_memory", "Topic planning summary.", undefined, "planning");
 
   return { workspaceId, targetRoleId, contextRoleId, otherRoleId, activeCommitId, previousCommitId };
+}
+
+// Creates a 25-message chat history fixture plus a separate workspace/session for scope checks.
+async function createChatHistoryFixture(): Promise<ChatHistoryFixture> {
+  const suffix = randomUUID().slice(0, 8);
+  const workspaceId = `workspace_history_${suffix}`;
+  const targetRoleId = `role_history_${suffix}`;
+  const agentId = `agent_history_${suffix}`;
+  const sessionId = `session_history_${suffix}`;
+  const crossWorkspaceId = `workspace_history_cross_${suffix}`;
+  const crossTargetRoleId = `role_history_cross_${suffix}`;
+  const crossAgentId = `agent_history_cross_${suffix}`;
+  const crossSessionId = `session_history_cross_${suffix}`;
+  const crossSessionMessageId = `history_msg_cross_${suffix}`;
+
+  await createChatSessionFixtureRows(workspaceId, targetRoleId, agentId, sessionId);
+  await createChatSessionFixtureRows(crossWorkspaceId, crossTargetRoleId, crossAgentId, crossSessionId);
+  for (let index = 1; index <= 25; index += 1) {
+    await insertChatHistoryMessage(workspaceId, sessionId, `history_msg_${suffix}_${formatHistoryIndex(index)}`, index);
+  }
+  await insertChatHistoryMessage(crossWorkspaceId, crossSessionId, crossSessionMessageId, 1);
+
+  return {
+    workspaceId,
+    sessionId,
+    cursorMessageId: `history_msg_${suffix}_06`,
+    paginationCursorMessageId: `history_msg_${suffix}_03`,
+    crossWorkspaceId,
+    crossSessionId,
+    crossSessionMessageId
+  };
+}
+
+// Inserts the workspace, role, agent, and session rows needed by chat history tests.
+async function createChatSessionFixtureRows(workspaceId: string, roleId: string, agentId: string, sessionId: string): Promise<void> {
+  await pool.query("INSERT INTO workspaces (id, display_name) VALUES ($1, $2)", [workspaceId, "Chat History Workspace"]);
+  await insertWorkspaceRole(workspaceId, roleId, "Target", ["Speaker H"], "target");
+  await pool.query("INSERT INTO persona_agents (id, workspace_id, target_role_id, display_name, status) VALUES ($1, $2, $3, $4, 'active')", [
+    agentId,
+    workspaceId,
+    roleId,
+    "History Agent"
+  ]);
+  await pool.query(
+    "INSERT INTO persona_chat_sessions (id, workspace_id, persona_agent_id, target_role_id, status, title) VALUES ($1, $2, $3, $4, 'active', $5)",
+    [sessionId, workspaceId, agentId, roleId, "History Session"]
+  );
+}
+
+// Inserts one deterministic chat message row for history pagination tests.
+async function insertChatHistoryMessage(workspaceId: string, sessionId: string, messageId: string, index: number): Promise<void> {
+  const createdAt = new Date(Date.UTC(2026, 0, 1, 0, index, 0)).toISOString();
+  const sender = index % 2 === 0 ? "persona_agent" : "user";
+  await pool.query(
+    "INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, text, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
+    [messageId, workspaceId, sessionId, sender, `History message ${formatHistoryIndex(index)}`, createdAt]
+  );
+}
+
+// Formats chat history indexes so lexicographic ids and visible text stay aligned.
+function formatHistoryIndex(index: number): string {
+  return index.toString().padStart(2, "0");
+}
+
+// Counts rows that must remain unchanged by read-only history tools.
+async function countChatHistoryStateRows(): Promise<Record<string, number>> {
+  const result = await pool.query<Record<string, number>>(
+    `SELECT
+       (SELECT count(*)::int FROM persona_chat_sessions) AS "chatSessions",
+       (SELECT count(*)::int FROM persona_chat_messages) AS "chatMessages",
+       (SELECT count(*)::int FROM persona_chat_tool_calls) AS "chatToolCalls",
+       (SELECT count(*)::int FROM persona_chat_traces) AS "chatTraces"`
+  );
+
+  return result.rows[0] ?? { chatSessions: 0, chatMessages: 0, chatToolCalls: 0, chatTraces: 0 };
 }
 
 // Inserts one workspace role fixture row.
@@ -222,3 +369,5 @@ function formatProfileBlock(
 
 test("profile read tools return role and section string blocks", expectRoleAndSectionReadToolsReturnStringBlocks);
 test("profile read tools return relationship and topic string blocks", expectRelationshipAndTopicReadToolsUseProfileBlocks);
+test("chat history read tool pages older messages without writing", expectChatHistoryReadToolPagesOlderMessagesReadOnly);
+test("chat history read tool rejects cross-scope reads", expectChatHistoryReadToolRejectsScopeViolations);

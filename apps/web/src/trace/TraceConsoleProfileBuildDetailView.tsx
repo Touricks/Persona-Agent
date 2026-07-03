@@ -21,6 +21,7 @@ import type {
 } from "@persona-memory/contracts";
 
 import { AppShell } from "../shell/AppShell";
+import { ExpandableListSection } from "../shell/ExpandableListSection";
 import type { TraceConsoleProfileBuildDetailState, TraceConsoleUnavailableState } from "./trace-console-client";
 
 interface TraceConsoleProfileBuildDetailViewProps {
@@ -37,8 +38,18 @@ export function TraceConsoleProfileBuildDetailView({
 }: TraceConsoleProfileBuildDetailViewProps): ReactNode {
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
-      <Box data-screen-label="Profile Build Trace" sx={{ maxWidth: 1180 }}>
-        <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+      <Box
+        data-screen-label="Profile Build Trace"
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          height: { xs: "auto", lg: "100%" },
+          maxWidth: 1180,
+          minHeight: 0,
+          overflow: { xs: "visible", lg: "hidden" }
+        }}
+      >
+        <Box sx={{ display: "flex", flexDirection: "row", flexShrink: 0, flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.75}>
             <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
               Profile Build Trace
@@ -58,9 +69,11 @@ export function TraceConsoleProfileBuildDetailView({
           </Button>
         </Box>
 
-        {state.status === "ready"
-          ? renderReadyProfileBuildTrace(state.data)
-          : renderUnavailableProfileBuildTrace(state, profileBuildRunId)}
+        <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
+          {state.status === "ready"
+            ? renderReadyProfileBuildTrace(state.data)
+            : renderUnavailableProfileBuildTrace(state, profileBuildRunId)}
+        </Box>
       </Box>
     </AppShell>
   );
@@ -88,15 +101,18 @@ function renderReadyProfileBuildTrace(detail: TraceConsoleProfileBuildExplainabi
         display: "grid",
         gap: 2,
         gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 340px" },
-        mt: 3
+        gridTemplateRows: { lg: "minmax(0, 100%)" },
+        height: { xs: "auto", lg: "100%" },
+        minHeight: 0,
+        overflow: { xs: "visible", lg: "hidden" }
       }}
     >
-      <Stack spacing={2}>
+      <Stack spacing={2} sx={{ maxHeight: { lg: "100%" }, minHeight: 0, overflowY: { lg: "auto" }, pr: 0.5 }}>
         {renderStepTimeline(detail.stepViews)}
         {renderDomainProgress(detail.domainProgress)}
         {renderCandidateSummary(detail)}
       </Stack>
-      <Stack spacing={2} sx={{ alignSelf: "start", position: { lg: "sticky" }, top: 24 }}>
+      <Stack spacing={2} sx={{ alignSelf: "start", maxHeight: "100%", minHeight: 0, overflowY: "auto", position: { lg: "sticky" }, pr: 0.5, top: 0 }}>
         {renderRunSummary(detail)}
         {renderProviderToolSummary(detail)}
         {renderMergeVersionHead(detail)}
@@ -209,29 +225,48 @@ function renderCandidateSummary(detail: TraceConsoleProfileBuildExplainabilityRe
         <Typography component="h2" sx={panelEyebrowSx}>
           Candidate and rejection summary
         </Typography>
-        <Grid container spacing={1.25}>
-          {detail.candidateDetail.summaries.map((summary) => (
-            <Grid key={`${summary.targetRoleId ?? "unassigned"}:${summary.section}`} size={{ xs: 12, md: 6 }}>
-              <Box sx={nestedPanelSx}>
-                <Stack spacing={0.9}>
-                  <Typography sx={{ fontWeight: 900 }}>{profileDomainDisplayLabel(summary.section)}</Typography>
-                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                    <Chip label={`${summary.totalCount} candidates`} size="small" sx={neutralChipSx} />
-                    <Chip label={`${summary.acceptedCount} accepted`} size="small" sx={successChipSx} />
-                    <Chip label={`${summary.rejectedCount} rejected`} size="small" sx={summary.rejectedCount > 0 ? warningChipSx : neutralChipSx} />
-                  </Box>
-                  {summary.rejectionReasons.length === 0 ? null : (
-                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                      {summary.rejectionReasons.map((reason) => (
-                        <Chip key={reason.reason} label={`${reason.reason}: ${reason.count}`} size="small" sx={warningChipSx} />
-                      ))}
-                    </Box>
-                  )}
-                </Stack>
-              </Box>
-            </Grid>
-          ))}
-        </Grid>
+        <ExpandableListSection
+          count={detail.candidateDetail.summaries.length}
+          dialogTitle="Candidate and rejection summary"
+          latest={renderCandidateSummaryCard(detail.candidateDetail.summaries[detail.candidateDetail.summaries.length - 1])}
+        >
+          <Grid container spacing={1.25}>
+            {detail.candidateDetail.summaries.map((summary) => (
+              <Grid key={`${summary.targetRoleId ?? "unassigned"}:${summary.section}`} size={{ xs: 12, md: 6 }}>
+                {renderCandidateSummaryCard(summary)}
+              </Grid>
+            ))}
+          </Grid>
+        </ExpandableListSection>
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders one Profile Build candidate summary card from durable trace rows.
+function renderCandidateSummaryCard(
+  summary: TraceConsoleProfileBuildExplainabilityResponse["candidateDetail"]["summaries"][number] | undefined
+): ReactNode {
+  if (summary === undefined) {
+    return null;
+  }
+
+  return (
+    <Box sx={nestedPanelSx}>
+      <Stack spacing={0.9}>
+        <Typography sx={{ fontWeight: 900 }}>{profileDomainDisplayLabel(summary.section)}</Typography>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          <Chip label={`${summary.totalCount} candidates`} size="small" sx={neutralChipSx} />
+          <Chip label={`${summary.acceptedCount} accepted`} size="small" sx={successChipSx} />
+          <Chip label={`${summary.rejectedCount} rejected`} size="small" sx={summary.rejectedCount > 0 ? warningChipSx : neutralChipSx} />
+        </Box>
+        {summary.rejectionReasons.length === 0 ? null : (
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+            {summary.rejectionReasons.map((reason) => (
+              <Chip key={reason.reason} label={`${reason.reason}: ${reason.count}`} size="small" sx={warningChipSx} />
+            ))}
+          </Box>
+        )}
       </Stack>
     </Box>
   );
@@ -261,15 +296,26 @@ function renderProviderToolSummary(detail: TraceConsoleProfileBuildExplainabilit
         {detail.workflowToolCalls.length === 0 ? (
           <Box sx={emptyPanelSx}>No workflow tool calls have been recorded.</Box>
         ) : (
-          <Stack spacing={1}>
-            {detail.workflowToolCalls.map((toolCall) => (
-              <TraceRow key={toolCall.id} label={toolCall.toolName} value={`${toolCall.toolKind} / ${toolCall.status} / idempotency ${shortId(toolCall.idempotencyKey)}`} />
-            ))}
-          </Stack>
+          <ExpandableListSection
+            count={detail.workflowToolCalls.length}
+            dialogTitle="Workflow tool calls"
+            latest={renderWorkflowToolCallRow(detail.workflowToolCalls[detail.workflowToolCalls.length - 1])}
+          >
+            <Stack spacing={1}>{detail.workflowToolCalls.map((toolCall) => renderWorkflowToolCallRow(toolCall))}</Stack>
+          </ExpandableListSection>
         )}
       </Stack>
     </Box>
   );
+}
+
+// Renders one workflow tool call row without adding write actions.
+function renderWorkflowToolCallRow(toolCall: TraceConsoleProfileBuildExplainabilityResponse["workflowToolCalls"][number] | undefined): ReactNode {
+  if (toolCall === undefined) {
+    return null;
+  }
+
+  return <TraceRow key={toolCall.id} label={toolCall.toolName} value={`${toolCall.toolKind} / ${toolCall.status} / idempotency ${shortId(toolCall.idempotencyKey)}`} />;
 }
 
 // Renders merge, version save, head movement, and retention outcomes.
@@ -288,11 +334,13 @@ function renderMergeVersionHead(detail: TraceConsoleProfileBuildExplainabilityRe
         {detail.versionCommits.length === 0 ? (
           <Box sx={emptyPanelSx}>No Persona version commit was saved for this run.</Box>
         ) : (
-          <Stack spacing={1}>
-            {detail.versionCommits.map((commit) => (
-              <TraceRow key={commit.id} label={`version #${commit.commitNumber}`} value={`${commit.trigger} / ${formatDate(commit.createdAt)}`} />
-            ))}
-          </Stack>
+          <ExpandableListSection
+            count={detail.versionCommits.length}
+            dialogTitle="Persona version commits"
+            latest={renderVersionCommitRow(detail.versionCommits[detail.versionCommits.length - 1])}
+          >
+            <Stack spacing={1}>{detail.versionCommits.map((commit) => renderVersionCommitRow(commit))}</Stack>
+          </ExpandableListSection>
         )}
         {detail.headMovements.length === 0 ? null : (
           <Stack spacing={1}>
@@ -316,6 +364,15 @@ function renderMergeVersionHead(detail: TraceConsoleProfileBuildExplainabilityRe
       </Stack>
     </Box>
   );
+}
+
+// Renders one version commit row as immutable trace evidence.
+function renderVersionCommitRow(commit: TraceConsoleProfileBuildExplainabilityResponse["versionCommits"][number] | undefined): ReactNode {
+  if (commit === undefined) {
+    return null;
+  }
+
+  return <TraceRow key={commit.id} label={`version #${commit.commitNumber}`} value={`${commit.trigger} / ${formatDate(commit.createdAt)}`} />;
 }
 
 // Renders investigation-only issues and redacted warnings.

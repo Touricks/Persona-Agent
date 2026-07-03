@@ -1,5 +1,10 @@
 // Profile extraction workflow service using registered provider surfaces and trace-only DB writes.
-import { profileExtractionSignalSetSchema, type ProfileExtractionSignalSet } from "@persona-memory/contracts";
+import {
+  buildExtractionSourceIndexMap,
+  profileExtractionSignalSetSchema,
+  qualifiedExtractionMessageId,
+  type ProfileExtractionSignalSet
+} from "@persona-memory/contracts";
 import { ProfileBuildRepository, ProfileBuildRepositoryError, type RecordProfileExtractionTraceResult } from "@persona-memory/db";
 import {
   POLICY_VERSION,
@@ -154,7 +159,10 @@ function resolveExtractionRegistry(): {
 }
 
 // Builds provider input with canonical messages and binding context.
+// messageId is source-qualified (src{N}:{sourceMessageId}) so references stay unique across
+// the multiple source documents of one build; verification resolves the same qualified form.
 function buildProviderExtractionInput(prepared: Awaited<ReturnType<ProfileBuildRepository["prepareProfileExtractionInput"]>>): Record<string, unknown> {
+  const sourceIndexMap = buildExtractionSourceIndexMap(prepared.run.sourceDocumentIds);
   return {
     profileBuildRunId: prepared.run.id,
     policyVersion: prepared.run.policyVersion,
@@ -162,13 +170,23 @@ function buildProviderExtractionInput(prepared: Awaited<ReturnType<ProfileBuildR
     targetRoles: prepared.targetRoles,
     speakerBindings: prepared.speakerBindings,
     messages: prepared.messages.map((message) => ({
-      messageId: message.sourceMessageId,
+      messageId: qualifiedExtractionMessageId(requireSourceIndex(sourceIndexMap, message.sourceDocumentId), message.sourceMessageId),
       speaker: message.sourceSpeakerLabel,
       text: message.text
     })),
     outputContract:
       "Return { signals: ProfilePatchSignal[], warnings?: string[] }. Do not include backend ids, role ids, source document ids, evidence ref ids, status, or product memory."
   };
+}
+
+// Requires the source index for a message that must belong to the run's selected sources.
+function requireSourceIndex(sourceIndexMap: Map<string, number>, sourceDocumentId: string): number {
+  const sourceIndex = sourceIndexMap.get(sourceDocumentId);
+  if (sourceIndex === undefined) {
+    throw new WorkerFinalInvariantError(`Extraction message references source '${sourceDocumentId}' outside the build run scope.`);
+  }
+
+  return sourceIndex;
 }
 
 // Builds a trace-safe request summary without raw conversation text.

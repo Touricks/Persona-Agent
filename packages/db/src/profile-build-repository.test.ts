@@ -924,6 +924,105 @@ async function readSingleObservation(profileBuildRunId: string): Promise<{ valid
   return row;
 }
 
+interface RunningTwoSourceBuildScope {
+  workspaceId: string;
+  sourceDocumentId1: string;
+  sourceDocumentId2: string;
+  targetRoleId: string;
+  profileBuildRunId: string;
+}
+
+// Creates two sources with colliding source-local message ids and a running two-source build.
+async function createRunningTwoSourceBuildScope(): Promise<RunningTwoSourceBuildScope> {
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Two Source WS" });
+  const source1 = await createImportedSource(workspace.id);
+  const source2 = await createSecondImportedSource(workspace.id);
+  const targetRole = await roleRepository.createWorkspaceRole({
+    workspaceId: workspace.id,
+    displayName: "Target",
+    profileClass: "target"
+  });
+  const contextRole = await roleRepository.createWorkspaceRole({
+    workspaceId: workspace.id,
+    displayName: "Context",
+    profileClass: "context"
+  });
+  for (const sourceDocumentId of [source1.sourceDocument.id, source2.sourceDocument.id]) {
+    const speakers = await roleRepository.listSourceSpeakers(workspace.id, sourceDocumentId);
+    await roleRepository.commitSourceSpeakerBindings({
+      workspaceId: workspace.id,
+      sourceDocumentId,
+      decisions: [
+        { sourceSpeakerId: findSpeakerId(speakers, "Speaker A"), decision: "bind_existing_target", roleId: targetRole.id },
+        { sourceSpeakerId: findSpeakerId(speakers, "Speaker B"), decision: "bind_existing_context", roleId: contextRole.id },
+        { sourceSpeakerId: findSpeakerId(speakers, "Speaker C"), decision: "other" }
+      ]
+    });
+  }
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: workspace.id,
+    sourceDocumentIds: [source1.sourceDocument.id, source2.sourceDocument.id],
+    targetRoleIds: [targetRole.id],
+    contextRoleIds: [contextRole.id],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: workspace.id,
+    profileBuildRunId: started.run.id
+  });
+
+  return {
+    workspaceId: workspace.id,
+    sourceDocumentId1: source1.sourceDocument.id,
+    sourceDocumentId2: source2.sourceDocument.id,
+    targetRoleId: targetRole.id,
+    profileBuildRunId: started.run.id
+  };
+}
+
+// Verifies qualified src{N}:id references resolve across colliding multi-source message ids.
+async function expectVerifierAcceptsQualifiedMessageIdAcrossSources(): Promise<void> {
+  const scope = await createRunningTwoSourceBuildScope();
+  const sortedSourceIds = [scope.sourceDocumentId1, scope.sourceDocumentId2].sort();
+  const source2Index = sortedSourceIds.indexOf(scope.sourceDocumentId2) + 1;
+  const result = await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "role_profile",
+      claim: "Target states a second-source fact.",
+      messageId: `src${source2Index}:m1`,
+      quote: "A second sample"
+    })
+  });
+
+  expect(result.candidateDetail.summaries).toContainEqual(
+    expect.objectContaining({ targetRoleId: scope.targetRoleId, section: "role_profile", totalCount: 1, acceptedCount: 1, rejectedCount: 0 })
+  );
+}
+
+// Verifies bare colliding message ids stay conservatively rejected in multi-source builds.
+async function expectVerifierRejectsAmbiguousBareMessageIdAcrossSources(): Promise<void> {
+  const scope = await createRunningTwoSourceBuildScope();
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "role_profile",
+      claim: "Ambiguous bare id must not resolve.",
+      messageId: "m1",
+      quote: "A sample"
+    })
+  });
+  const row = await readSingleObservation(scope.profileBuildRunId);
+
+  expect(row).toMatchObject({ validation_status: "rejected", rejection_reason: "message_outside_build_scope" });
+}
+
 // Creates a source, roles, and confirmed bindings ready for profile build.
 async function createReadyBuildScope(): Promise<ReadyBuildScope> {
   const workspace = await workspaceRepository.createWorkspace({ displayName: "Ready Build Workspace" });
@@ -1000,6 +1099,65 @@ async function createImportedSource(workspaceId: string): ReturnType<SourceImpor
         orderIndex: 2,
         sourceSpeakerLabel: "Speaker C",
         text: "C sample",
+        replyTo: [],
+        sourceSpan: { lineNumber: 3 },
+        parserQuality: "normalized",
+        messageType: "human_message"
+      }
+    ],
+    importQualityReport: {
+      format: "canonical_jsonl",
+      status: "parsed",
+      messageCount: 3,
+      speakerCount: 3,
+      warnings: []
+    }
+  });
+}
+
+// Creates a second imported source whose source-local ids collide with createImportedSource.
+async function createSecondImportedSource(workspaceId: string): ReturnType<SourceImportRepository["persistImportedSource"]> {
+  return sourceRepository.persistImportedSource({
+    workspaceId,
+    sourceKind: "uploaded_conversation",
+    filename: "profile-build-second.jsonl",
+    rawTextHash: "sha256:profile-build-second",
+    storageUri: `artifact://local/workspaces/${workspaceId}/sources/profile-build-second.jsonl`,
+    retentionPolicy: "discard_after_successful_merge",
+    parseStatus: "parsed",
+    lifecycleStatus: "staged",
+    sourceManifest: { format: "canonical_jsonl" },
+    speakers: [
+      { sourceSpeakerLabel: "Speaker A", sampleText: "A second sample", messageCount: 1 },
+      { sourceSpeakerLabel: "Speaker B", sampleText: "B second sample", messageCount: 1 },
+      { sourceSpeakerLabel: "Speaker C", sampleText: "C second sample", messageCount: 1 }
+    ],
+    messages: [
+      {
+        sourceMessageId: "m1",
+        orderIndex: 0,
+        sourceSpeakerLabel: "Speaker A",
+        text: "A second sample",
+        replyTo: [],
+        sourceSpan: { lineNumber: 1 },
+        parserQuality: "normalized",
+        messageType: "human_message"
+      },
+      {
+        sourceMessageId: "m2",
+        orderIndex: 1,
+        sourceSpeakerLabel: "Speaker B",
+        text: "B second sample",
+        replyTo: [],
+        sourceSpan: { lineNumber: 2 },
+        parserQuality: "normalized",
+        messageType: "human_message"
+      },
+      {
+        sourceMessageId: "m3",
+        orderIndex: 2,
+        sourceSpeakerLabel: "Speaker C",
+        text: "C second sample",
         replyTo: [],
         sourceSpan: { lineNumber: 3 },
         parserQuality: "normalized",
@@ -1157,6 +1315,8 @@ test("records rejected extraction provider trace without product memory writes",
 test("verifier accepts exact quote and writes candidate rows", expectVerifierAcceptsExactQuote);
 test("verifier rejects quote mismatch", expectVerifierRejectsQuoteMismatch);
 test("verifier rejects message outside build scope", expectVerifierRejectsMessageOutsideBuildScope);
+test("verifier accepts qualified message ids across colliding multi-source ids", expectVerifierAcceptsQualifiedMessageIdAcrossSources);
+test("verifier rejects ambiguous bare message ids in multi-source builds", expectVerifierRejectsAmbiguousBareMessageIdAcrossSources);
 test("verifier rejects other role evidence", expectVerifierRejectsOtherRoleEvidence);
 test("verifier rejects unbound speaker", expectVerifierRejectsUnboundSpeaker);
 test("verifier accepts context only as relationship counterpart", expectVerifierAcceptsContextCounterpartOnlyForRelationshipMemory);

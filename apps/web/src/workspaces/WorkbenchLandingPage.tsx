@@ -278,8 +278,8 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
 
   return (
     <AppShell activeRoute="workbench">
-      <Box sx={{ minHeight: "100vh", px: { xs: 2.5, sm: 4, lg: 8 }, py: { xs: 3, md: 7 } }}>
-        <Stack spacing={3.4}>
+      <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden", px: { xs: 2.5, sm: 4, lg: 8 }, py: { xs: 3, md: 7 } }}>
+        <Stack spacing={3.4} sx={{ flex: 1, minHeight: 0 }}>
           <BrandMark compact={false} />
 
           <Box
@@ -327,20 +327,22 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
 
           {mutationError === undefined ? null : <WorkspaceErrorAlert error={mutationError} />}
           {successMessage === undefined ? null : <Alert severity="success">{successMessage}</Alert>}
-          {renderCatalogState({
-            catalogState,
-            isMutating,
-            renameDisplayName,
-            renameWorkspaceId,
-            onCancelRename: handleCancelRename,
-            onDeleteWorkspace: handleOpenDeleteWorkspaceDialog,
-            onRenameDisplayNameChange: setRenameDisplayName,
-            onRenameWorkspace: handleRenameWorkspace,
-            onStartRename: handleStartRename,
-            onToggleWorkspaceSelection: handleToggleWorkspaceSelection,
-            selectMode,
-            selectedWorkspaceIds
-          })}
+          <Box data-testid="workbench-catalog-scroll" sx={{ flex: 1, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
+            {renderCatalogState({
+              catalogState,
+              isMutating,
+              renameDisplayName,
+              renameWorkspaceId,
+              onCancelRename: handleCancelRename,
+              onDeleteWorkspace: handleOpenDeleteWorkspaceDialog,
+              onRenameDisplayNameChange: setRenameDisplayName,
+              onRenameWorkspace: handleRenameWorkspace,
+              onStartRename: handleStartRename,
+              onToggleWorkspaceSelection: handleToggleWorkspaceSelection,
+              selectMode,
+              selectedWorkspaceIds
+            })}
+          </Box>
         </Stack>
         {selectMode ? (
           <BulkSelectionBar

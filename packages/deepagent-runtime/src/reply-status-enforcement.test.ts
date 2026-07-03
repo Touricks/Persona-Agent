@@ -1,4 +1,5 @@
 // DeepAgent runtime tests for reply-status toolcall enforcement.
+import { replyStatusReasonCodeSchema } from "@persona-memory/contracts";
 import { describe, expect, it } from "vitest";
 import {
   assessPersonaReplyStatus,
@@ -62,6 +63,83 @@ describe("Persona Chat reply-status enforcement", () => {
     });
   });
 
+  it("maps reply signals to every policy reason code deterministically", () => {
+    const cases = [
+      {
+        expectedReasonCode: "ok_profile_context",
+        retrievedProfileBlockIds: ["block_role"],
+        ambiguitySignals: [],
+        missingProfileSignals: []
+      },
+      {
+        expectedReasonCode: "ambiguous_target_role",
+        retrievedProfileBlockIds: ["block_role"],
+        ambiguitySignals: ["target role is ambiguous"],
+        missingProfileSignals: []
+      },
+      {
+        expectedReasonCode: "ambiguous_counterpart",
+        retrievedProfileBlockIds: ["block_role"],
+        ambiguitySignals: ["counterpart role is ambiguous"],
+        missingProfileSignals: []
+      },
+      {
+        expectedReasonCode: "ambiguous_topic",
+        retrievedProfileBlockIds: ["block_role"],
+        ambiguitySignals: ["topic is ambiguous"],
+        missingProfileSignals: []
+      },
+      {
+        expectedReasonCode: "missing_role_profile",
+        retrievedProfileBlockIds: [],
+        ambiguitySignals: [],
+        missingProfileSignals: ["role profile is missing"]
+      },
+      {
+        expectedReasonCode: "missing_relationship_memory",
+        retrievedProfileBlockIds: ["block_role"],
+        ambiguitySignals: [],
+        missingProfileSignals: ["relationship memory is missing"]
+      },
+      {
+        expectedReasonCode: "missing_topic_memory",
+        retrievedProfileBlockIds: ["block_role"],
+        ambiguitySignals: [],
+        missingProfileSignals: ["topic memory is missing"]
+      },
+      {
+        expectedReasonCode: "policy_blocked_from_profile_use",
+        retrievedProfileBlockIds: ["block_role"],
+        ambiguitySignals: [],
+        missingProfileSignals: ["policy blocked from profile use"]
+      }
+    ] as const;
+
+    const reasonCodes = cases.map((testCase) => {
+      const statusToolCall = assessPersonaReplyStatus(
+        {
+          workspaceId: "workspace_1",
+          sessionId: "session_1",
+          userMessageId: `message_${testCase.expectedReasonCode}`,
+          resolvedRoleIds: ["role_1"],
+          retrievedProfileBlockIds: [...testCase.retrievedProfileBlockIds],
+          questionOrMessage: "Fixture message",
+          ambiguitySignals: [...testCase.ambiguitySignals],
+          missingProfileSignals: [...testCase.missingProfileSignals]
+        },
+        "model"
+      );
+
+      expect(statusToolCall.decision).toMatchObject({
+        reasonCode: testCase.expectedReasonCode,
+        signalSource: "model"
+      });
+      return statusToolCall.decision.reasonCode;
+    });
+
+    expect([...new Set(reasonCodes)].sort()).toEqual([...replyStatusReasonCodeSchema.options].sort());
+  });
+
   it("requires status tool output before final reply provider input", () => {
     const statusToolCall = assessPersonaReplyStatus({
       workspaceId: "workspace_1",
@@ -82,6 +160,7 @@ describe("Persona Chat reply-status enforcement", () => {
     expect(finalInput).toEqual({
       lockedReplyStatus: "answered",
       profileBlocks: ["[ProfileBlock]\ncontent\n[/ProfileBlock]"],
+      historyBlocks: [],
       userMessage: "How would they answer?"
     });
     expect(() =>

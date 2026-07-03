@@ -145,7 +145,11 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
     return (
       <Box sx={observatoryRootSx}>
         <ObservatoryBackdrop />
-        <Box component="main" sx={{ position: "relative", zIndex: 1 }}>
+        <Box
+          component="main"
+          data-testid="app-shell-scroll-root"
+          sx={{ height: "100%", minHeight: 0, overflowX: "hidden", overflowY: "auto", position: "relative", zIndex: 1 }}
+        >
           {children}
         </Box>
       </Box>
@@ -159,9 +163,14 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
       <DesktopWorkspaceSidebar activeRoute={activeRouteItem} readModel={readModel} />
       <Box
         component="main"
+        data-testid="app-shell-scroll-root"
         sx={{
           flexGrow: 1,
+          height: "100%",
+          minHeight: 0,
           minWidth: 0,
+          overflowX: "hidden",
+          overflowY: "auto",
           position: "relative",
           px: { xs: 2.5, sm: 3, lg: 5.5 },
           py: { xs: 11, md: 4.5 },
@@ -254,6 +263,8 @@ function DesktopWorkspaceSidebar({ activeRoute, readModel }: { activeRoute: Work
             borderRight: "1px solid rgba(255, 255, 255, 0.10)",
             boxSizing: "border-box",
             color: "text.primary",
+            height: "100%",
+            overflowY: "auto",
             px: 2,
             py: 2.75,
             width: drawerWidth
@@ -267,7 +278,7 @@ function DesktopWorkspaceSidebar({ activeRoute, readModel }: { activeRoute: Work
       }}
       variant="permanent"
     >
-      <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100%", pb: 4 }}>
+      <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, pb: 4 }}>
         <BrandMark compact />
         <Button
           LinkComponent={Link}
@@ -499,7 +510,10 @@ function ShellAccountFooter(): ReactNode {
 const observatoryRootSx = {
   background: "linear-gradient(135deg, #05070f 0%, #090b18 55%, #0e1024 100%)",
   color: "text.primary",
-  minHeight: "100vh",
-  overflowX: "hidden",
-  position: "relative"
+  height: "100vh",
+  overflow: "hidden",
+  position: "relative",
+  "@supports (height: 100dvh)": {
+    height: "100dvh"
+  }
 } as const;

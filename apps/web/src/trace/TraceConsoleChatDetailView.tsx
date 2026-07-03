@@ -54,8 +54,18 @@ export function TraceConsoleChatDetailView({
 }: TraceConsoleChatDetailViewProps): ReactNode {
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
-      <Box data-screen-label={detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"} sx={{ maxWidth: 1180 }}>
-        <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+      <Box
+        data-screen-label={detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"}
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          height: { xs: "auto", lg: "100%" },
+          maxWidth: 1180,
+          minHeight: 0,
+          overflow: { xs: "visible", lg: "hidden" }
+        }}
+      >
+        <Box sx={{ display: "flex", flexDirection: "row", flexShrink: 0, flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.75}>
             <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
               {detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"}
@@ -75,14 +85,16 @@ export function TraceConsoleChatDetailView({
           </Button>
         </Box>
 
-        {state.status === "ready"
-          ? renderReadyDetail(state.data, {
-              detailLevel,
-              sessionId,
-              workspaceId,
-              ...(userMessageId === undefined ? {} : { userMessageId })
-            })
-          : renderUnavailableDetail(state)}
+        <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
+          {state.status === "ready"
+            ? renderReadyDetail(state.data, {
+                detailLevel,
+                sessionId,
+                workspaceId,
+                ...(userMessageId === undefined ? {} : { userMessageId })
+              })
+            : renderUnavailableDetail(state)}
+        </Box>
       </Box>
     </AppShell>
   );
@@ -104,10 +116,13 @@ function renderReadyDetail(
         display: "grid",
         gap: 2,
         gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 340px" },
-        mt: 3
+        gridTemplateRows: { lg: "minmax(0, 100%)" },
+        height: { xs: "auto", lg: "100%" },
+        minHeight: 0,
+        overflow: { xs: "visible", lg: "hidden" }
       }}
     >
-      <Stack spacing={2}>
+      <Stack spacing={2} sx={{ maxHeight: { lg: "100%" }, minHeight: 0, overflowY: { lg: "auto" }, pr: 0.5 }}>
         <Grid container spacing={2}>
           <Grid size={{ xs: 12, lg: 6 }}>
             {renderMessagePanel("User message", userMessage)}
@@ -118,7 +133,7 @@ function renderReadyDetail(
         </Grid>
         {renderToolCalls(data.toolCalls)}
       </Stack>
-      <Stack spacing={2} sx={{ alignSelf: "start", position: { lg: "sticky" }, top: 24 }}>
+      <Stack spacing={2} sx={{ alignSelf: "start", maxHeight: "100%", minHeight: 0, overflowY: "auto", position: { lg: "sticky" }, pr: 0.5, top: 0 }}>
         {renderSessionSummary(data, context.detailLevel)}
         {renderProofPanel(proof, data.replyStatusAudit)}
         {renderTraceFacts(selectedTrace)}
@@ -143,6 +158,9 @@ function renderUnavailableDetail(state: TraceConsoleUnavailableState): ReactNode
 
 // Renders high-level conversation metadata and counts.
 function renderSessionSummary(data: TraceConsoleChatDetailResponse, detailLevel: "message" | "session"): ReactNode {
+  const fallbackTraceCount = data.traces.filter((trace) => trace.fallbackReason !== undefined && trace.fallbackReason !== null).length;
+  const fallbackRate = data.traces.length === 0 ? "0%" : `${Math.round((fallbackTraceCount / data.traces.length) * 100)}%`;
+
   return (
     <Box sx={glassPanelSx}>
       <Stack spacing={1.4}>
@@ -161,6 +179,7 @@ function renderSessionSummary(data: TraceConsoleChatDetailResponse, detailLevel:
           <Chip label={`${data.messages.length} messages`} size="small" sx={infoChipSx} />
           <Chip label={`${data.toolCalls.length} tool calls`} size="small" sx={infoChipSx} />
           <Chip label={`${data.traces.length} traces`} size="small" sx={infoChipSx} />
+          <Chip label={`${fallbackRate} fallback rate`} size="small" sx={fallbackTraceCount === 0 ? successChipSx : warningChipSx} />
           <Chip label={data.session.status} size="small" sx={successChipSx} />
         </Box>
         <Stack spacing={0.75}>
@@ -275,6 +294,18 @@ function renderTraceFacts(trace: PersonaChatTrace | undefined): ReactNode {
             <Grid size={{ xs: 12, md: 6 }}>
               <TraceFact label="Tool order" value={`${trace.toolCallTraceIds.length} ordered tool traces`} />
             </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <TraceFact label="Agent strategy" value={trace.strategy ?? "not recorded"} />
+            </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <TraceFact label="Agent rounds" value={trace.rounds === undefined ? "not recorded" : String(trace.rounds)} />
+            </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <TraceFact label="Stop reason" value={trace.stopReason ?? "not recorded"} />
+            </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <TraceFact label="Fallback reason" value={trace.fallbackReason ?? "none"} />
+            </Grid>
           </Grid>
         )}
       </Stack>
@@ -293,7 +324,9 @@ function renderToolCalls(toolCalls: PersonaChatToolCall[]): ReactNode {
         {toolCalls.length === 0 ? (
           <Box sx={emptyPanelSx}>No tool calls recorded.</Box>
         ) : (
-          <Stack spacing={1.25}>{toolCalls.map((toolCall, index) => renderToolCall(toolCall, index))}</Stack>
+          <Box data-testid="trace-chat-tool-call-list" sx={{ maxHeight: 480, overflowY: "auto", pr: 0.5 }}>
+            <Stack spacing={1.25}>{toolCalls.map((toolCall, index) => renderToolCall(toolCall, index))}</Stack>
+          </Box>
         )}
       </Stack>
     </Box>

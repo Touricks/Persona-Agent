@@ -31,6 +31,7 @@ describe("PersonaChatOrchestrator", () => {
     expect(provider.generatePersonaReply).toHaveBeenCalledWith({
       lockedReplyStatus: "answered",
       profileBlocks: expect.arrayContaining([expect.stringContaining("section: role_profile")]),
+      historyBlocks: [],
       userMessage: "How would Alice respond about planning?"
     });
     expect(persisted?.replyStatus).toBe("answered");
@@ -218,6 +219,9 @@ function createProfileReader(input: { missingSections?: Array<"role_profile" | "
     },
     async searchTopicProfileBlock() {
       return { profileBlock: profileBlock("block_topic", "topic_memory") };
+    },
+    async getChatHistoryBlock() {
+      return { profileBlock: "[HistoryBlock]\nblockId: history_1\n[/HistoryBlock]" };
     }
   };
 }

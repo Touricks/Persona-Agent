@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./chat": "./src/chat.ts",
     "./core": "./src/core.ts",
+    "./eval": "./src/eval.ts",
     "./gate-metadata": "./src/gate-metadata.ts",
     "./persona-document": "./src/persona-document.ts",
     "./profile-build": "./src/profile-build.ts",

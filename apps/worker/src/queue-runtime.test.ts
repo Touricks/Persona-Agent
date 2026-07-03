@@ -4,22 +4,29 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { UnrecoverableError, type Job } from "bullmq";
 import { Pool } from "pg";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import {
   queueTaskSchema,
   type QueueTask
 } from "@persona-memory/contracts/queue";
 import {
   AgentChatTranscriptImportRepository,
+  PersonaChatReadRepository,
   PersonaChatTraceRepository,
   PersonaChatTraceRepositoryError,
   ProfileBuildRepository,
   RoleRepository,
   SourceImportRepository
 } from "@persona-memory/db";
+import {
+  PersonaChatOrchestrator,
+  type PersonaChatFinalReplyProvider,
+  type PersonaChatLangChainModel
+} from "@persona-memory/deepagent-runtime";
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { BullMqTaskClient } from "./bullmq-task-client";
 import { handleChatResponseTask } from "./chat-response-handler";
+import { assertLangChainTracingDisabled, loadPersonaChatRuntime } from "./dev-worker";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { buildDeterministicJobId, buildQueueTaskIdempotencyKey } from "./queue-registry";
 import { QueueOutboxRepository } from "./outbox-repository";
@@ -92,6 +99,14 @@ test("loads text provider config with optional timeout override", () => {
     endpointId: "endpoint_profile",
     timeoutMs: 240000
   });
+});
+
+test("persona chat worker runtime defaults to langchain and keeps fixed kill switch", () => {
+  expect(loadPersonaChatRuntime({})).toBe("langchain");
+  expect(loadPersonaChatRuntime({ PERSONA_CHAT_RUNTIME: "fixed" })).toBe("fixed");
+  expect(loadPersonaChatRuntime({ PERSONA_CHAT_RUNTIME: "langchain" })).toBe("langchain");
+  expect(() => loadPersonaChatRuntime({ PERSONA_CHAT_RUNTIME: "other" })).toThrow(/Invalid PERSONA_CHAT_RUNTIME/);
+  expect(() => assertLangChainTracingDisabled({ LANGCHAIN_TRACING_V2: "true" })).toThrow(/must be unset/);
 });
 
 // Resolves the Task 3 migration SQL from repo root or package-local test cwd.
@@ -430,6 +445,70 @@ test("profile build handler completes no delta without saving a persona version 
     personaVersionCommits: 0,
     personaHeads: 0
   });
+});
+
+test("multi-source extraction qualifies message ids and verification accepts echoed references", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyTwoSourceProfileBuildRun();
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id
+  });
+  const provider: ProfileExtractionProvider = {
+    // External provider boundary fake asserting qualified ids and echoing one second-source reference.
+    generateProfileExtraction: async (request) => {
+      const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
+      const messages = request.providerInput.messages as Array<{ messageId: string; text: string }>;
+      expect(messages.length).toBe(6);
+      for (const message of messages) {
+        expect(message.messageId).toMatch(/^src[12]:/u);
+      }
+      expect(new Set(messages.map((message) => message.messageId)).size).toBe(messages.length);
+      const secondSourceMessage = messages.find((message) => message.messageId.startsWith("src2:"));
+      const targetRoleId = targetRoles[0]?.id;
+      if (secondSourceMessage === undefined || targetRoleId === undefined) {
+        throw new Error("Expected a src2-qualified message and a target role in extraction input.");
+      }
+
+      return {
+        responseId: "resp_multisource",
+        modelRef: "model.test",
+        parsedJson: {
+          signals: [
+            {
+              targetRoleHint: targetRoleId,
+              section: "role_profile",
+              observations: [
+                {
+                  claim: "Target states a second-source fact.",
+                  evidencePointers: [{ messageId: secondSourceMessage.messageId, quote: secondSourceMessage.text }]
+                }
+              ]
+            }
+          ]
+        },
+        outputTextLength: 140,
+        redactedResponse: { responseId: "resp_multisource", outputTextLength: 140 },
+        tokenUsage: { total_tokens: 60 },
+        latencyMs: 20
+      };
+    }
+  };
+  const extraction = await runProfileExtraction({
+    repository: profileBuildRepository,
+    provider,
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id
+  });
+  const verification = await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id,
+    signalSet: extraction.signalSet
+  });
+
+  expect(verification.candidateDetail.summaries).toContainEqual(
+    expect.objectContaining({ section: "role_profile", totalCount: 1, acceptedCount: 1, rejectedCount: 0 })
+  );
 });
 
 test("profile extraction service records parsed provider trace without memory writes", async () => {
@@ -891,6 +970,516 @@ test("failed_final outbox flip never overrides a durable completed reply", async
   expect(status).toMatchObject({ status: "completed", traceId, personaMessageId });
 });
 
+test("langchain runtime persists model-selected read, signals, status, and generate calls in trace order", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const provider = createPersonaChatReplyProvider("The profile says to answer with a concise plan.");
+  const scope = await createLangChainChatRuntimeScope("How would the target answer about planning?");
+  const model = createScriptedPersonaChatModel([
+    personaChatToolCall("get_role_profile_block", {
+      workspaceId: "workspace_test",
+      roleId: scope.targetRoleId,
+      personaCommitId: scope.commitId,
+      section: "role_profile"
+    }),
+    personaChatToolCall("emit_persona_reply_signals", {
+      ambiguitySignals: [],
+      missingProfileSignals: [],
+      topicHint: "planning"
+    })
+  ]);
+  const orchestrator = createLangChainPersonaChatOrchestrator({ chatRepository, provider, model });
+
+  const first = await orchestrator.generateReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: scope.userMessageId
+  });
+  const trace = await getChatTraceById(requireTraceId(first.traceId));
+  const toolCalls = await listChatTraceToolCalls(requireTraceId(first.traceId));
+  const toolNames = toolCalls.map((toolCall) => toolCall.toolName);
+  const second = await orchestrator.generateReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: scope.userMessageId
+  });
+
+  expect(first).toMatchObject({ status: "completed", replyStatus: "answered" });
+  expect(trace).toMatchObject({
+    strategy: "langchain",
+    fallbackReason: null,
+    rounds: 2,
+    stopReason: "completed",
+    replyStatus: "answered"
+  });
+  expect(toolNames).toEqual([
+    "get_role_profile_block",
+    "emit_persona_reply_signals",
+    "assess_persona_reply_status",
+    "generate_persona_reply"
+  ]);
+  expect(toolNames.indexOf("assess_persona_reply_status")).toBeLessThan(toolNames.indexOf("generate_persona_reply"));
+  expect(toolCalls[0]).toMatchObject({ toolKind: "profile_read", status: "succeeded" });
+  expect(second).toMatchObject({ status: "already_completed", traceId: first.traceId });
+  await expect(countPersonaReplies(scope.sessionId)).resolves.toBe(1);
+  expect(provider.generatePersonaReply).toHaveBeenCalledTimes(1);
+});
+
+test("langchain runtime rejects workflow-control tool calls without profile-block writes", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const provider = createPersonaChatReplyProvider("Fallback fixed plan reply.");
+  const scope = await createLangChainChatRuntimeScope("Try a write tool before answering.");
+  const beforeProfileBlocks = await countTargetProfileBlocks(scope.targetRoleId);
+  const model = createScriptedPersonaChatModel([
+    personaChatToolCall("merge_profile_patch", {
+      profileBuildRunId: "run_forbidden"
+    })
+  ]);
+  const orchestrator = createLangChainPersonaChatOrchestrator({ chatRepository, provider, model });
+
+  const result = await orchestrator.generateReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: scope.userMessageId
+  });
+  const trace = await getChatTraceById(requireTraceId(result.traceId));
+  const toolCalls = await listChatTraceToolCalls(requireTraceId(result.traceId));
+
+  expect(trace).toMatchObject({
+    strategy: "fixed",
+    fallbackReason: "unknown_tool:merge_profile_patch",
+    stopReason: "fallback"
+  });
+  expect(toolCalls[0]).toMatchObject({
+    toolName: "merge_profile_patch",
+    toolKind: "workflow_control",
+    status: "rejected"
+  });
+  await expect(countTargetProfileBlocks(scope.targetRoleId)).resolves.toBe(beforeProfileBlocks);
+});
+
+test("langchain runtime records zod tool argument rejection before signals/status evaluation", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const provider = createPersonaChatReplyProvider("I need more profile memory before answering.");
+  const scope = await createLangChainChatRuntimeScope("Answer after a malformed tool request.");
+  const model = createScriptedPersonaChatModel([
+    personaChatToolCall("get_role_profile_block", {
+      workspaceId: "workspace_test",
+      roleId: scope.targetRoleId
+    }),
+    personaChatToolCall("emit_persona_reply_signals", {
+      ambiguitySignals: [],
+      missingProfileSignals: ["role_profile tool input was rejected"],
+      topicHint: null
+    })
+  ]);
+  const orchestrator = createLangChainPersonaChatOrchestrator({ chatRepository, provider, model });
+
+  const result = await orchestrator.generateReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: scope.userMessageId
+  });
+  const trace = await getChatTraceById(requireTraceId(result.traceId));
+  const toolCalls = await listChatTraceToolCalls(requireTraceId(result.traceId));
+
+  expect(trace).toMatchObject({
+    strategy: "langchain",
+    fallbackReason: null,
+    stopReason: "completed",
+    replyStatus: "insufficient_profile"
+  });
+  expect(toolCalls.map((toolCall) => [toolCall.toolName, toolCall.status])).toEqual([
+    ["get_role_profile_block", "rejected"],
+    ["emit_persona_reply_signals", "succeeded"],
+    ["assess_persona_reply_status", "succeeded"],
+    ["generate_persona_reply", "succeeded"]
+  ]);
+});
+
+test("langchain capability failure falls back to fixed retrieval and writes one reply", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const provider = createPersonaChatReplyProvider("Fixed fallback reply.");
+  const scope = await createLangChainChatRuntimeScope("Fallback should still answer from fixed retrieval about planning.");
+  const model = createFailingCapabilityPersonaChatModel("capability probe failed for test");
+  const orchestrator = createLangChainPersonaChatOrchestrator({ chatRepository, provider, model });
+
+  const result = await orchestrator.generateReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: scope.userMessageId
+  });
+  const trace = await getChatTraceById(requireTraceId(result.traceId));
+  const toolCalls = await listChatTraceToolCalls(requireTraceId(result.traceId));
+
+  expect(trace).toMatchObject({
+    strategy: "fixed",
+    fallbackReason: "capability probe failed for test",
+    rounds: 0,
+    stopReason: "fallback"
+  });
+  expect(toolCalls.map((toolCall) => toolCall.toolName)).toEqual([
+    "list_workspace_roles",
+    "get_role_profile_block",
+    "get_role_profile_block",
+    "get_role_profile_block",
+    "search_topic_profile_block",
+    "assess_persona_reply_status",
+    "generate_persona_reply"
+  ]);
+  await expect(countPersonaReplies(scope.sessionId)).resolves.toBe(1);
+});
+
+test("langchain runtime records relationship block ids selected by the model", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const provider = createPersonaChatReplyProvider("Relationship-grounded reply.");
+  const scope = await createLangChainChatRuntimeScope("结合李雷和目标角色的协作关系，应该怎么回应？", {
+    counterpartDisplayName: "李雷"
+  });
+  const model = createScriptedPersonaChatModel([
+    personaChatToolCall("get_relationship_profile_block", {
+      workspaceId: "workspace_test",
+      ownerRoleId: scope.targetRoleId,
+      counterpartRoleId: requireScopeValue(scope.counterpartRoleId),
+      personaCommitId: scope.commitId
+    }),
+    personaChatToolCall("emit_persona_reply_signals", {
+      ambiguitySignals: [],
+      missingProfileSignals: [],
+      topicHint: null
+    })
+  ]);
+  const orchestrator = createLangChainPersonaChatOrchestrator({ chatRepository, provider, model });
+
+  const result = await orchestrator.generateReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: scope.userMessageId
+  });
+
+  await expect(getChatTraceProfileBlockIds(requireTraceId(result.traceId))).resolves.toContain(requireScopeValue(scope.relationshipBlockId));
+});
+
+test("langchain runtime persists Chinese ambiguity signals as model-sourced clarification", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const provider = createPersonaChatReplyProvider("你想问的是哪一个具体话题？");
+  const scope = await createLangChainChatRuntimeScope("那件事你怎么看？");
+  const model = createScriptedPersonaChatModel([
+    personaChatToolCall("emit_persona_reply_signals", {
+      ambiguitySignals: ["topic is ambiguous"],
+      missingProfileSignals: [],
+      topicHint: null
+    })
+  ]);
+  const orchestrator = createLangChainPersonaChatOrchestrator({ chatRepository, provider, model });
+
+  const result = await orchestrator.generateReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: scope.userMessageId
+  });
+  const trace = await getChatTraceById(requireTraceId(result.traceId));
+  const statusToolCall = (await listChatTraceToolCalls(requireTraceId(result.traceId))).find(
+    (toolCall) => toolCall.toolName === "assess_persona_reply_status"
+  );
+
+  expect(trace).toMatchObject({ strategy: "langchain", fallbackReason: null, replyStatus: "needs_clarification" });
+  expect(statusToolCall?.outputSummary).toMatchObject({
+    status: "needs_clarification",
+    reasonCode: "ambiguous_topic",
+    signalSource: "model"
+  });
+});
+
+interface LangChainChatRuntimeScope {
+  sessionId: string;
+  userMessageId: string;
+  targetRoleId: string;
+  commitId: string;
+  counterpartRoleId?: string;
+  relationshipBlockId?: string;
+  topicBlockId?: string;
+}
+
+interface ScriptedPersonaChatToolCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+interface ChatTraceMetadataRow {
+  strategy: "fixed" | "langchain" | null;
+  fallbackReason: string | null;
+  rounds: number | null;
+  stopReason: "completed" | "max_rounds" | "fallback" | "already_completed" | null;
+  replyStatus: "answered" | "needs_clarification" | "insufficient_profile";
+}
+
+interface ChatTraceToolCallRow {
+  toolName: string;
+  toolKind: string;
+  status: string;
+  outputSummary: unknown;
+}
+
+// Creates an orchestrator with real chat/read repositories and an injected scripted LangChain model.
+function createLangChainPersonaChatOrchestrator(input: {
+  chatRepository: PersonaChatTraceRepository;
+  provider: PersonaChatFinalReplyProvider;
+  model: PersonaChatLangChainModel;
+}): PersonaChatOrchestrator {
+  return new PersonaChatOrchestrator({
+    profileReader: new PersonaChatReadRepository(pool),
+    provider: input.provider,
+    repository: input.chatRepository,
+    runtime: "langchain",
+    langchainModel: input.model
+  });
+}
+
+// Creates a fake final-reply provider boundary while keeping DB/read/runtime code real.
+function createPersonaChatReplyProvider(messageText: string): PersonaChatFinalReplyProvider & { generatePersonaReply: ReturnType<typeof vi.fn> } {
+  return {
+    generatePersonaReply: vi.fn(async () => ({
+      responseId: "resp_persona_chat_test",
+      modelRef: "model.test",
+      finalOutput: { messageText },
+      outputTextLength: messageText.length,
+      redactedResponse: { responseId: "resp_persona_chat_test", outputTextLength: messageText.length },
+      tokenUsage: { total_tokens: 32 },
+      latencyMs: 10
+    }))
+  };
+}
+
+// Creates a scripted model that returns one tool call per invoke.
+function createScriptedPersonaChatModel(script: ScriptedPersonaChatToolCall[]): PersonaChatLangChainModel {
+  let index = 0;
+
+  return {
+    async ensureFunctionCallingAvailable() {
+      return;
+    },
+    async invoke() {
+      const step = script[index];
+      index += 1;
+      if (step === undefined) {
+        return { content: "continue", tool_calls: [] } as unknown as Awaited<ReturnType<PersonaChatLangChainModel["invoke"]>>;
+      }
+
+      return {
+        content: "",
+        tool_calls: [{ name: step.name, args: step.args, id: `${step.name}_${index}`, type: "tool_call" }]
+      } as unknown as Awaited<ReturnType<PersonaChatLangChainModel["invoke"]>>;
+    }
+  };
+}
+
+// Creates a model whose process-level capability probe fails.
+function createFailingCapabilityPersonaChatModel(message: string): PersonaChatLangChainModel {
+  return {
+    async ensureFunctionCallingAvailable() {
+      throw new Error(message);
+    },
+    async invoke() {
+      throw new Error("invoke should not run after failed capability probe");
+    }
+  };
+}
+
+// Builds one scripted tool call step.
+function personaChatToolCall(name: string, args: Record<string, unknown>): ScriptedPersonaChatToolCall {
+  return { name, args };
+}
+
+// Creates a target role with active profile blocks plus one queued user chat message.
+async function createLangChainChatRuntimeScope(
+  messageText: string,
+  input: { counterpartDisplayName?: string } = {}
+): Promise<LangChainChatRuntimeScope> {
+  const suffix = randomUUID().slice(0, 8);
+  const targetRoleId = `role_langchain_${suffix}`;
+  const counterpartRoleId = input.counterpartDisplayName === undefined ? undefined : `role_counterpart_${suffix}`;
+  const commitId = `commit_langchain_${suffix}`;
+  await pool.query(
+    "INSERT INTO workspace_roles (id, workspace_id, display_name, aliases, profile_class) VALUES ($1, 'workspace_test', $2, '[]'::jsonb, 'target')",
+    [targetRoleId, `LangChain Target ${suffix}`]
+  );
+  if (counterpartRoleId !== undefined && input.counterpartDisplayName !== undefined) {
+    await pool.query(
+      "INSERT INTO workspace_roles (id, workspace_id, display_name, aliases, profile_class) VALUES ($1, 'workspace_test', $2, '[]'::jsonb, 'context')",
+      [counterpartRoleId, input.counterpartDisplayName]
+    );
+  }
+  await pool.query(
+    `INSERT INTO persona_version_commits
+       (id, workspace_id, target_role_id, commit_number, trigger, source_manifest_hash, profile_document_hash)
+     VALUES ($1, 'workspace_test', $2, 1, 'conversation_profile_merge', $3, $4)`,
+    [commitId, targetRoleId, `source_langchain_${suffix}`, `document_langchain_${suffix}`]
+  );
+  await insertLangChainProfileBlock(targetRoleId, commitId, "role_profile", "Prefers concise planning answers.");
+  await insertLangChainProfileBlock(targetRoleId, commitId, "dialogue_style", "Uses calm, direct wording.");
+  await insertLangChainProfileBlock(targetRoleId, commitId, "decision_action", "Turns fuzzy asks into explicit next steps.");
+  const topicBlockId = await insertLangChainProfileBlock(targetRoleId, commitId, "topic_memory", "Planning memories mention execution risk.", {
+    topicKey: "planning"
+  });
+  const relationshipBlockId =
+    counterpartRoleId === undefined
+      ? undefined
+      : await insertLangChainProfileBlock(targetRoleId, commitId, "relationship_memory", "Relationship memory says to align expectations first.", {
+          counterpartRoleId
+        });
+  await pool.query("INSERT INTO persona_heads (workspace_id, target_role_id, active_commit_id) VALUES ('workspace_test', $1, $2)", [
+    targetRoleId,
+    commitId
+  ]);
+
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const session = await chatRepository.startPersonaChatSession({
+    workspaceId: "workspace_test",
+    targetRoleId,
+    defaultCommitId: commitId,
+    title: "LangChain runtime test"
+  });
+  const sent = await chatRepository.appendUserMessageAndEnqueueReply({
+    workspaceId: "workspace_test",
+    sessionId: session.id,
+    messageText
+  });
+
+  return {
+    sessionId: session.id,
+    userMessageId: sent.message.id,
+    targetRoleId,
+    commitId,
+    topicBlockId,
+    ...(counterpartRoleId === undefined ? {} : { counterpartRoleId }),
+    ...(relationshipBlockId === undefined ? {} : { relationshipBlockId })
+  };
+}
+
+// Inserts one read-tool-facing ProfileBlock row for the LangChain runtime tests.
+async function insertLangChainProfileBlock(
+  targetRoleId: string,
+  commitId: string,
+  section: "role_profile" | "dialogue_style" | "decision_action" | "relationship_memory" | "topic_memory",
+  sentence: string,
+  input: { counterpartRoleId?: string; topicKey?: string } = {}
+): Promise<string> {
+  const blockId = `block_${section}_${randomUUID().slice(0, 8)}`;
+  const content = [
+    "[ProfileBlock]",
+    `blockId: ${blockId}`,
+    "workspace: workspace_test",
+    `role: ${targetRoleId}`,
+    `commit: ${commitId}`,
+    `section: ${section}`,
+    "content:",
+    `- ${sentence}`,
+    "[/ProfileBlock]"
+  ].join("\n");
+  await pool.query(
+    `INSERT INTO persona_profile_blocks
+       (id, workspace_id, target_role_id, persona_commit_id, section, counterpart_role_id, topic_key, content, content_hash)
+     VALUES ($1, 'workspace_test', $2, $3, $4, $5, $6, $7, $8)`,
+    [blockId, targetRoleId, commitId, section, input.counterpartRoleId ?? null, input.topicKey ?? null, content, sha256Hex(content)]
+  );
+  return blockId;
+}
+
+// Reads one trace metadata row for P3 runtime assertions.
+async function getChatTraceById(traceId: string): Promise<ChatTraceMetadataRow> {
+  const result = await pool.query<ChatTraceMetadataRow>(
+    `SELECT
+       strategy,
+       fallback_reason AS "fallbackReason",
+       rounds,
+       stop_reason AS "stopReason",
+       reply_status AS "replyStatus"
+     FROM persona_chat_traces
+     WHERE id = $1`,
+    [traceId]
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new Error(`Missing Persona Chat trace '${traceId}'.`);
+  }
+
+  return row;
+}
+
+// Lists persisted tool calls in the exact order stored by persona_chat_traces.tool_call_trace_ids.
+async function listChatTraceToolCalls(traceId: string): Promise<ChatTraceToolCallRow[]> {
+  const result = await pool.query<ChatTraceToolCallRow>(
+    `SELECT
+       tool_call.tool_name AS "toolName",
+       tool_call.tool_kind AS "toolKind",
+       tool_call.status,
+       tool_call.output_summary AS "outputSummary"
+     FROM persona_chat_traces trace
+     CROSS JOIN LATERAL jsonb_array_elements_text(trace.tool_call_trace_ids) WITH ORDINALITY AS ordered(tool_call_id, position)
+     JOIN persona_chat_tool_calls tool_call ON tool_call.id = ordered.tool_call_id
+     WHERE trace.id = $1
+     ORDER BY ordered.position ASC`,
+    [traceId]
+  );
+
+  return result.rows;
+}
+
+// Reads profile block ids stored on the saved Persona Chat trace.
+async function getChatTraceProfileBlockIds(traceId: string): Promise<string[]> {
+  const result = await pool.query<{ usedProfileBlockIds: unknown }>(
+    `SELECT used_profile_block_ids AS "usedProfileBlockIds"
+     FROM persona_chat_traces
+     WHERE id = $1`,
+    [traceId]
+  );
+  const value = result.rows[0]?.usedProfileBlockIds;
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+// Counts target profile blocks so rejected LangChain tool calls can prove no write side effects.
+async function countTargetProfileBlocks(targetRoleId: string): Promise<number> {
+  const result = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM persona_profile_blocks WHERE workspace_id = 'workspace_test' AND target_role_id = $1",
+    [targetRoleId]
+  );
+
+  return result.rows[0]?.count ?? 0;
+}
+
+// Counts Persona Agent replies for idempotency and fallback assertions.
+async function countPersonaReplies(sessionId: string): Promise<number> {
+  const result = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM persona_chat_messages WHERE session_id = $1 AND sender = 'persona_agent'",
+    [sessionId]
+  );
+
+  return result.rows[0]?.count ?? 0;
+}
+
+// Requires a trace id from an orchestrator result before DB lookup assertions.
+function requireTraceId(traceId: string | undefined): string {
+  if (traceId === undefined) {
+    throw new Error("Expected Persona Chat orchestrator result to include traceId.");
+  }
+
+  return traceId;
+}
+
+// Requires an optional fixture value to be present for a specific integration path.
+function requireScopeValue(value: string | undefined): string {
+  if (value === undefined) {
+    throw new Error("Expected LangChain chat test scope value to be present.");
+  }
+
+  return value;
+}
+
+// Computes a stable SHA-256 hex digest for generated profile block fixtures.
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
 // Creates a chat session whose target role has an active PersonaDocument head so user messages enqueue replies.
 async function createChatReplyStatusScope(): Promise<{ sessionId: string; personaTargetRoleId: string }> {
   const suffix = randomUUID().slice(0, 8);
@@ -1114,6 +1703,105 @@ async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["
   return profileBuildRepository.startProfileBuild({
     workspaceId: "workspace_test",
     sourceDocumentIds: [source.sourceDocument.id],
+    targetRoleIds: [targetRole.id],
+    contextRoleIds: [contextRole.id],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+}
+
+// Creates two sources with colliding source-local message ids and a queued two-source build run.
+async function createReadyTwoSourceProfileBuildRun(): ReturnType<ProfileBuildRepository["startProfileBuild"]> {
+  const suffix = randomUUID().slice(0, 8);
+  const sourceRepository = new SourceImportRepository(pool);
+  const roleRepository = new RoleRepository(pool);
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const sourceDocumentIds: string[] = [];
+  for (const part of ["first", "second"] as const) {
+    const source = await sourceRepository.persistImportedSource({
+      workspaceId: "workspace_test",
+      sourceKind: "uploaded_conversation",
+      filename: `worker-multi-${part}-${suffix}.jsonl`,
+      rawTextHash: `sha256:worker-multi-${part}-${suffix}`,
+      storageUri: `artifact://local/workspaces/workspace_test/sources/worker-multi-${part}-${suffix}.jsonl`,
+      retentionPolicy: "discard_after_successful_merge",
+      parseStatus: "parsed",
+      lifecycleStatus: "staged",
+      sourceManifest: { format: "canonical_jsonl" },
+      speakers: [
+        { sourceSpeakerLabel: `Speaker A ${suffix}`, sampleText: `A ${part} sample`, messageCount: 1 },
+        { sourceSpeakerLabel: `Speaker B ${suffix}`, sampleText: `B ${part} sample`, messageCount: 1 },
+        { sourceSpeakerLabel: `Speaker C ${suffix}`, sampleText: `C ${part} sample`, messageCount: 1 }
+      ],
+      messages: [
+        {
+          sourceMessageId: `m1-${suffix}`,
+          orderIndex: 0,
+          sourceSpeakerLabel: `Speaker A ${suffix}`,
+          text: `A ${part} sample`,
+          replyTo: [],
+          sourceSpan: { lineNumber: 1 },
+          parserQuality: "normalized",
+          messageType: "human_message"
+        },
+        {
+          sourceMessageId: `m2-${suffix}`,
+          orderIndex: 1,
+          sourceSpeakerLabel: `Speaker B ${suffix}`,
+          text: `B ${part} sample`,
+          replyTo: [],
+          sourceSpan: { lineNumber: 2 },
+          parserQuality: "normalized",
+          messageType: "human_message"
+        },
+        {
+          sourceMessageId: `m3-${suffix}`,
+          orderIndex: 2,
+          sourceSpeakerLabel: `Speaker C ${suffix}`,
+          text: `C ${part} sample`,
+          replyTo: [],
+          sourceSpan: { lineNumber: 3 },
+          parserQuality: "normalized",
+          messageType: "human_message"
+        }
+      ],
+      importQualityReport: {
+        format: "canonical_jsonl",
+        status: "parsed",
+        messageCount: 3,
+        speakerCount: 3,
+        warnings: []
+      }
+    });
+    sourceDocumentIds.push(source.sourceDocument.id);
+  }
+  const targetRole = await roleRepository.createWorkspaceRole({
+    workspaceId: "workspace_test",
+    displayName: `Multi Target ${suffix}`,
+    profileClass: "target"
+  });
+  const contextRole = await roleRepository.createWorkspaceRole({
+    workspaceId: "workspace_test",
+    displayName: `Multi Context ${suffix}`,
+    profileClass: "context"
+  });
+  for (const sourceDocumentId of sourceDocumentIds) {
+    const speakers = await roleRepository.listSourceSpeakers("workspace_test", sourceDocumentId);
+    await roleRepository.commitSourceSpeakerBindings({
+      workspaceId: "workspace_test",
+      sourceDocumentId,
+      decisions: [
+        { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`), decision: "bind_existing_target", roleId: targetRole.id },
+        { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`), decision: "bind_existing_context", roleId: contextRole.id },
+        { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`), decision: "other" }
+      ]
+    });
+  }
+
+  return profileBuildRepository.startProfileBuild({
+    workspaceId: "workspace_test",
+    sourceDocumentIds,
     targetRoleIds: [targetRole.id],
     contextRoleIds: [contextRole.id],
     otherRoleIds: [],

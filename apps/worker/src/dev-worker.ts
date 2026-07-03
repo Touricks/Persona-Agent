@@ -1,6 +1,6 @@
 // Local development Worker process for implemented PersonaMemory BullMQ queues.
 import { Pool } from "pg";
-import { PersonaChatOrchestrator } from "@persona-memory/deepagent-runtime";
+import { createArkResponsesChatModel, PersonaChatOrchestrator, type PersonaChatRuntime } from "@persona-memory/deepagent-runtime";
 import {
   AgentChatTranscriptImportRepository,
   PersonaChatReadRepository,
@@ -32,6 +32,7 @@ interface WorkerRuntimeHandles {
 // Starts the local worker process for implemented queues and outbox publication.
 export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   loadEnvLocal();
+  assertLangChainTracingDisabled();
   const redisConfig = loadRedisRuntimeConfig();
   const pool = new Pool({ connectionString: process.env.DATABASE_URL ?? defaultDatabaseUrl });
   const taskClient = new BullMqTaskClient(redisConfig);
@@ -42,10 +43,15 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const personaChatRepository = new PersonaChatTraceRepository(pool);
   const personaChatReadRepository = new PersonaChatReadRepository(pool);
   const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(textProviderConfig);
+  const personaChatRuntime = loadPersonaChatRuntime();
+  const personaChatLangChainModel = personaChatRuntime === "langchain" ? createArkResponsesChatModel(textProviderConfig) : undefined;
+  await personaChatLangChainModel?.ensureFunctionCallingAvailable();
   const personaChatOrchestrator = new PersonaChatOrchestrator({
     profileReader: personaChatReadRepository,
     provider: personaChatReplyProvider,
-    repository: personaChatRepository
+    repository: personaChatRepository,
+    runtime: personaChatRuntime,
+    ...(personaChatLangChainModel === undefined ? {} : { langchainModel: personaChatLangChainModel })
   });
   const chatImportRepository = new AgentChatTranscriptImportRepository(pool);
   const outboxRepository = new QueueOutboxRepository(pool);
@@ -108,6 +114,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
     JSON.stringify({
       status: "ready",
       service: "persona-memory-worker",
+      personaChatRuntime,
       queues: ["profile-build", "chat-transcript-import", "chat-response"],
       outboxPublisher: "enabled"
     })
@@ -119,6 +126,23 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
     workers,
     interval
   };
+}
+
+// Loads the Persona Chat runtime switch while keeping fixed as the P3 default.
+export function loadPersonaChatRuntime(env: Record<string, string | undefined> = process.env): PersonaChatRuntime {
+  const value = env.PERSONA_CHAT_RUNTIME ?? "langchain";
+  if (value === "fixed" || value === "langchain") {
+    return value;
+  }
+
+  throw new Error(`Invalid PERSONA_CHAT_RUNTIME '${value}'. Expected fixed or langchain.`);
+}
+
+// Enforces ADR-010: LangSmith/LangChain tracing is not product truth.
+export function assertLangChainTracingDisabled(env: Record<string, string | undefined> = process.env): void {
+  if (env.LANGCHAIN_TRACING_V2 !== undefined && env.LANGCHAIN_TRACING_V2.length > 0) {
+    throw new Error("LANGCHAIN_TRACING_V2 must be unset for Persona Chat worker runtime.");
+  }
 }
 
 // Starts the periodic durable outbox publisher loop.

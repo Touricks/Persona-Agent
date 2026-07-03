@@ -1,0 +1,23 @@
+{
+  "name": "@persona-memory/eval-harness",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "tsx src/cli.ts",
+    "eval-harness:check": "vitest run src/eval-harness.test.ts",
+    "test": "vitest run src/eval-harness.test.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@persona-memory/contracts": "workspace:^",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "vitest": "^4.1.9"
+  }
+}

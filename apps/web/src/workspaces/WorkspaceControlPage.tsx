@@ -168,13 +168,17 @@ function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps
   const targetCount = state.summary.counts.targetRoleCount;
 
   return (
-    <Box data-screen-label="Workspace Home" sx={{ maxWidth: 1180 }}>
+    <Box
+      data-screen-label="Workspace Home"
+      sx={{ display: "flex", flexDirection: "column", height: "100%", maxWidth: 1180, minHeight: 0, overflow: "hidden" }}
+    >
       <Box
         sx={{
           display: { xs: "flex", md: "block" },
           flexDirection: "column",
-          minHeight: { xs: "auto", md: 252 },
-          mb: { xs: 3, md: 2.2 },
+          flexShrink: 0,
+          minHeight: { xs: "auto", md: 198 },
+          mb: { xs: 3, md: 1.4 },
           position: "relative"
         }}
       >
@@ -207,7 +211,7 @@ function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps
             display: "flex",
             flexDirection: "column",
             mx: "auto",
-            pt: { xs: 3, md: 6.5 },
+            pt: { xs: 3, md: 3.75 },
             textAlign: "center",
             width: { xs: "100%", md: "min(520px, 48vw)" }
           }}
@@ -217,7 +221,7 @@ function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps
         </Box>
       </Box>
 
-      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", mb: 3.5 }}>
+      <Box sx={{ display: "grid", flexShrink: 0, gap: 1.5, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", mb: 2 }}>
         {state.summary.modules.map((moduleState) => {
           const route = routes.find((item) => item.key === moduleState.key);
           if (route === undefined) {
@@ -256,8 +260,8 @@ function WorkspaceHomeModuleCard({ moduleState, route }: WorkspaceHomeModuleCard
         ...glassPanelSx,
         borderColor: `${visual.accent}42`,
         color: "inherit",
-        minHeight: 202,
-        p: { xs: 2, md: 2.5 },
+        minHeight: 148,
+        p: { xs: 2, md: 1.75 },
         textDecoration: "none",
         transition: "transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease",
         "&:hover": {
@@ -277,10 +281,10 @@ function WorkspaceHomeModuleCard({ moduleState, route }: WorkspaceHomeModuleCard
             color: "#05070f",
             display: "flex",
             flexShrink: 0,
-            height: 38,
+            height: 32,
             justifyContent: "center",
-            mb: 0.6,
-            width: 38
+            mb: 0.25,
+            width: 32
           }}
         >
           {visual.icon}
@@ -319,8 +323,8 @@ interface WorkspaceHomeActivityPanelProps {
 // Renders API-owned recent activity rows.
 function WorkspaceHomeActivityPanel({ activity, nextAction, routes, workspaceId }: WorkspaceHomeActivityPanelProps): ReactNode {
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(255, 255, 255, 0.10)", p: { xs: 2, md: 2.5 } }}>
-      <Stack spacing={1.35}>
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(255, 255, 255, 0.10)", flexShrink: 0, p: { xs: 2, md: 1.75 } }}>
+      <Stack spacing={1}>
         <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between" }}>
           <Typography component="h2" sx={{ color: "#8a93a8", fontSize: "0.76rem", fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase" }}>
             Recent activity
@@ -368,7 +372,7 @@ function selectNewestActivity(activity: readonly WorkspaceHomeActivity[]): Works
 // Renders one recent-activity row shared by the collapsed view and the expanded dialog.
 function WorkspaceActivityRow({ item }: { item: WorkspaceHomeActivity }): ReactNode {
   return (
-    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.9 }}>
+    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.65 }}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
         <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>{formatDisplayDate(item.occurredAt)}</Typography>
         <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{item.label}</Typography>
@@ -383,7 +387,7 @@ function NextActionActivityRow({ action, routes }: NextActionActivityRowProps): 
   const route = routes.find((item) => item.key === action.key);
 
   return (
-    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.9 }}>
+    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.65 }}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
         <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>Next</Typography>
         <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{action.label}</Typography>
@@ -426,7 +430,7 @@ function ModuleStatusPill({ accent, status }: { accent: string; status: Workspac
 // Renders the orbital workspace emblem from durable display name only.
 function OrbitalWorkspaceMark({ name }: { name: string }): ReactNode {
   return (
-    <Box aria-hidden="true" sx={{ height: 156, mx: "auto", position: "relative", width: 156 }}>
+    <Box aria-hidden="true" sx={{ height: 132, mx: "auto", position: "relative", width: 132 }}>
       <Box sx={{ border: "1px solid rgba(45, 212, 191, 0.18)", borderRadius: "50%", inset: 26, position: "absolute" }} />
       <Box sx={{ border: "1px solid rgba(45, 212, 191, 0.10)", borderRadius: "50%", inset: 0, position: "absolute" }} />
       <OrbitDot color="#67e8f9" left="50%" top="17%" />
@@ -440,15 +444,15 @@ function OrbitalWorkspaceMark({ name }: { name: string }): ReactNode {
           boxShadow: "0 0 42px rgba(45, 212, 191, 0.44)",
           color: "#05070f",
           display: "flex",
-          fontSize: "1.45rem",
+          fontSize: "1.25rem",
           fontWeight: 900,
-          height: 104,
+          height: 88,
           justifyContent: "center",
           left: "50%",
           position: "absolute",
           top: "50%",
           transform: "translate(-50%, -50%)",
-          width: 104
+          width: 88
         }}
       >
         {workspaceInitials(name)}

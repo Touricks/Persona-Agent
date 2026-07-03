@@ -4,8 +4,10 @@
 
 import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Chip,
@@ -19,13 +21,16 @@ import {
   Grid,
   InputLabel,
   LinearProgress,
+  Menu,
+  MenuItem as MuiMenuItem,
   MenuItem,
+  IconButton,
   Select,
   Stack,
   TextField,
   Typography
 } from "@mui/material";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import type {
   ConfirmSpeakerBindingRequest,
   SourceBindingSummary,
@@ -265,8 +270,18 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
 
   return (
     <AppShell activeRoute="roles" workspaceId={workspaceId}>
-      <Box data-screen-label="Roles / Binding" sx={{ maxWidth: 1180 }}>
-        <Stack spacing={0.75}>
+      <Box
+        data-screen-label="Roles / Binding"
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          height: { xs: "auto", lg: "100%" },
+          maxWidth: 1180,
+          minHeight: 0,
+          overflow: { xs: "visible", lg: "hidden" }
+        }}
+      >
+        <Stack spacing={0.75} sx={{ flexShrink: 0 }}>
           <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
             Role Registry
           </Typography>
@@ -276,7 +291,7 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
         </Stack>
 
         {actionError === undefined ? null : (
-          <Alert severity="error">
+          <Alert severity="error" sx={{ flexShrink: 0, mt: 2 }}>
             <Typography component="p" sx={{ fontWeight: 800 }}>
               {actionError.errorCode}
             </Typography>
@@ -363,7 +378,7 @@ export function RoleRegistryContent({
   }
 
   return (
-    <Box sx={{ mt: 3 }}>
+    <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
       <RoleRegistryReadyContent
         expandListsForServerRender={expandListsForServerRender}
         draftDecisions={draftDecisions}
@@ -409,11 +424,12 @@ function RoleRegistryReadyContent({
   const commitEnabled = activeSource?.bindingStatus === "pending" && canCommitDraftDecisions(state.sourceSpeakers, draftDecisions);
 
   return (
-    <Stack spacing={2.25}>
-      <RolePeopleSection onStartRoleEdit={onStartRoleEdit} roles={state.roles} />
-
-      <Grid container spacing={2.25}>
-        <Grid size={{ xs: 12, lg: 8 }}>
+    <Stack spacing={2.25} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0, overflow: { xs: "visible", lg: "hidden" } }}>
+      <Box sx={{ flexShrink: 0 }}>
+        <RolePeopleSection onStartRoleEdit={onStartRoleEdit} roles={state.roles} />
+      </Box>
+      <Grid container spacing={2.25} sx={{ flex: { lg: 1 }, minHeight: 0 }}>
+        <Grid size={{ xs: 12, lg: 8 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
           <SpeakerBindingPanel
             activeSource={activeSource}
             commitEnabled={commitEnabled}
@@ -429,7 +445,7 @@ function RoleRegistryReadyContent({
             bindings={state.bindings}
           />
         </Grid>
-        <Grid size={{ xs: 12, lg: 4 }}>
+        <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
           <SourceLists
             expandListsForServerRender={expandListsForServerRender}
             onRequestDeleteSource={onRequestDeleteSource}
@@ -480,22 +496,27 @@ function RoleClassPanel({
   onStartRoleEdit(role: WorkspaceRole): void;
 }): ReactNode {
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: roleClassBorder(profileClass), height: "100%" }}>
-      <Stack spacing={1.5}>
+    <Box sx={{ ...glassPanelSx, borderColor: roleClassBorder(profileClass), display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <Stack spacing={1.5} sx={{ minHeight: 0 }}>
         <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between" }}>
-          <Typography component="h2" sx={panelEyebrowSx}>
+          <Typography component="h2" data-testid={`role-class-panel-title-${profileClass}`} sx={panelEyebrowSx}>
             {title}
           </Typography>
-          <RoleClassChip profileClass={profileClass} />
+          <Chip label={roles.length} size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.08)", color: "text.secondary", fontWeight: 800 }} />
         </Box>
         {roles.length === 0 ? (
           <Typography sx={{ color: "text.secondary" }}>No {profileClass} people</Typography>
         ) : (
-          <Stack spacing={1.25}>
-            {roles.map((role) => (
-              <RoleListItem key={role.id} onStartRoleEdit={onStartRoleEdit} role={role} />
-            ))}
-          </Stack>
+          <Box
+            data-testid={`role-class-list-${profileClass}`}
+            sx={{ maxHeight: { xs: 300, lg: "clamp(200px, 32vh, 300px)" }, minHeight: 0, overflowY: "auto", pr: 0.5 }}
+          >
+            <Stack spacing={1.25}>
+              {roles.map((role) => (
+                <RoleListItem key={role.id} onStartRoleEdit={onStartRoleEdit} role={role} />
+              ))}
+            </Stack>
+          </Box>
         )}
       </Stack>
     </Box>
@@ -521,32 +542,74 @@ export function RoleClassChip({ profileClass }: { profileClass: WorkspaceRole["p
 
 // Renders one target or context role row with editable user-owned fields.
 function RoleListItem({ role, onStartRoleEdit }: { role: WorkspaceRole; onStartRoleEdit(role: WorkspaceRole): void }): ReactNode {
+  const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
+  const isMenuOpen = menuAnchorEl !== null;
+
+  // Opens the role card action menu without changing role draft state.
+  function handleOpenRoleActions(event: MouseEvent<HTMLButtonElement>): void {
+    setMenuAnchorEl(event.currentTarget);
+  }
+
+  // Closes the role card action menu.
+  function handleCloseRoleActions(): void {
+    setMenuAnchorEl(null);
+  }
+
+  // Starts the existing edit flow from the compact action menu.
+  function handleEditRole(): void {
+    handleCloseRoleActions();
+    onStartRoleEdit(role);
+  }
+
   return (
     <Box sx={{ background: "rgba(255, 255, 255, 0.03)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: 2.5, p: 1.55 }}>
       <Stack spacing={1}>
         <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
-          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontWeight: 900, wordBreak: "break-word" }}>{role.displayName}</Typography>
-            <RoleClassChip profileClass={role.profileClass} />
-          </Stack>
-          <Button onClick={() => onStartRoleEdit(role)} size="small" startIcon={<EditOutlinedIcon />} variant="outlined">
-            Edit
-          </Button>
+          <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, minWidth: 0 }}>
+            <Avatar sx={{ bgcolor: role.profileClass === "target" ? "rgba(139, 92, 246, 0.24)" : "rgba(245, 158, 11, 0.20)", color: "#f5f7fb", fontSize: "0.76rem", fontWeight: 900, height: 34, width: 34 }}>
+              {initialsFromName(role.displayName)}
+            </Avatar>
+            <Stack spacing={0.55} sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontWeight: 900, wordBreak: "break-word" }}>{role.displayName}</Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", lineHeight: 1.5, overflowWrap: "anywhere" }}>
+                {role.note.length === 0 ? "No note" : role.note}
+              </Typography>
+            </Stack>
+          </Box>
+          <IconButton
+            aria-controls={isMenuOpen ? `role-actions-${role.id}` : undefined}
+            aria-expanded={isMenuOpen ? "true" : undefined}
+            aria-haspopup="menu"
+            aria-label="Role actions"
+            onClick={handleOpenRoleActions}
+            size="small"
+            sx={{ color: "text.secondary", flexShrink: 0 }}
+          >
+            <MoreVertIcon fontSize="small" />
+          </IconButton>
+          <Menu
+            anchorEl={menuAnchorEl}
+            id={`role-actions-${role.id}`}
+            onClose={handleCloseRoleActions}
+            open={isMenuOpen}
+            slotProps={{
+              paper: {
+                sx: {
+                  bgcolor: "rgba(12, 16, 32, 0.96)",
+                  border: "1px solid rgba(255, 255, 255, 0.12)",
+                  borderRadius: 2,
+                  boxShadow: "0 18px 42px rgba(0, 0, 0, 0.45)"
+                }
+              }
+            }}
+          >
+            <MuiMenuItem onClick={handleEditRole} sx={{ fontWeight: 800 }}>
+              <EditOutlinedIcon fontSize="small" sx={{ mr: 1.2 }} />
+              Edit
+            </MuiMenuItem>
+          </Menu>
         </Box>
-        <RoleField label="note" value={role.note.length === 0 ? "No note" : role.note} />
-        <RoleField label="createdAt" value={role.createdAt} />
-        <RoleField label="updatedAt" value={role.updatedAt} />
       </Stack>
-    </Box>
-  );
-}
-
-// Renders one role metadata field without changing its backend-owned name.
-function RoleField({ label, value }: { label: string; value: string }): ReactNode {
-  return (
-    <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: "92px 1fr" } }}>
-      <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", fontWeight: 900 }}>{label}</Typography>
-      <Typography sx={{ color: "#c7cede", minWidth: 0, overflowWrap: "anywhere" }}>{value}</Typography>
     </Box>
   );
 }
@@ -570,11 +633,11 @@ function SourceLists({
   const newestProcessedSource = [...processedSources].sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2} sx={{ height: "100%", minHeight: 0, overflowY: "auto", pr: 0.5 }}>
       <Box sx={{ ...glassPanelSx, borderColor: "rgba(245, 158, 11, 0.28)", p: 2 }}>
         <Stack spacing={1.4}>
           <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
-            <Typography component="h2" sx={panelEyebrowSx}>
+            <Typography component="h2" data-testid="pending-sources-title" sx={panelEyebrowSx}>
               Pending source queue
             </Typography>
             <Chip label={pendingSources.length} size="small" sx={{ bgcolor: "rgba(245, 158, 11, 0.16)", color: "#fcd34d" }} />
@@ -582,15 +645,22 @@ function SourceLists({
           {pendingSources.length === 0 ? (
             <Typography sx={{ color: "text.secondary" }}>No pending sources.</Typography>
           ) : (
-            pendingSources.map((source) => (
-              <SourceListItem
-                key={source.sourceDocumentId}
-                onRequestDeleteSource={onRequestDeleteSource}
-                onSelectSource={onSelectSource}
-                selected={source.sourceDocumentId === selectedSourceDocumentId}
-                source={source}
-              />
-            ))
+            <Box
+              data-testid="pending-sources-list"
+              sx={{ maxHeight: { lg: "clamp(160px, 24vh, 280px)" }, minHeight: 0, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}
+            >
+              <Stack spacing={1.4}>
+                {pendingSources.map((source) => (
+                  <SourceListItem
+                    key={source.sourceDocumentId}
+                    onRequestDeleteSource={onRequestDeleteSource}
+                    onSelectSource={onSelectSource}
+                    selected={source.sourceDocumentId === selectedSourceDocumentId}
+                    source={source}
+                  />
+                ))}
+              </Stack>
+            </Box>
           )}
         </Stack>
       </Box>
@@ -598,7 +668,7 @@ function SourceLists({
       <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", p: 2 }}>
         <Stack spacing={1.4}>
           <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
-            <Typography component="h2" sx={panelEyebrowSx}>
+            <Typography component="h2" data-testid="processed-sources-title" sx={panelEyebrowSx}>
               Processed source history
             </Typography>
             <Chip label={processedSources.length} size="small" sx={{ bgcolor: "rgba(45, 212, 191, 0.14)", color: "#5eead4" }} />
@@ -777,8 +847,8 @@ function SpeakerBindingPanel({
 }): ReactNode {
   if (activeSource === undefined) {
     return (
-      <Box sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.26)" }}>
-        <Typography component="h2" sx={panelEyebrowSx}>
+      <Box sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.26)", height: "100%" }}>
+        <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
           Source Speaker Binding
         </Typography>
         <Typography sx={{ color: "text.secondary", mt: 1.2 }}>Select a pending source to bind source speakers.</Typography>
@@ -788,9 +858,9 @@ function SpeakerBindingPanel({
 
   if (activeSource.bindingStatus === "processed") {
     return (
-      <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)" }}>
+      <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", height: "100%" }}>
         <Stack spacing={1.5}>
-          <Typography component="h2" sx={panelEyebrowSx}>
+          <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
             Source binding locked
           </Typography>
           <Typography component="h3" variant="h3">
@@ -804,11 +874,11 @@ function SpeakerBindingPanel({
   }
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.30)" }}>
-      <Stack spacing={2}>
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.30)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0 }}>
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5}>
-            <Typography component="h2" sx={panelEyebrowSx}>
+            <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
               Source Speaker Binding
             </Typography>
             <Typography component="h3" variant="h3">
@@ -827,19 +897,21 @@ function SpeakerBindingPanel({
         {sourceSpeakers.length === 0 ? (
           <Typography sx={{ color: "text.secondary" }}>No source speakers loaded for this source.</Typography>
         ) : (
-          <Stack spacing={1.5}>
-            {sourceSpeakers.map((sourceSpeaker) => (
-              <BindingDecisionControl
-                key={sourceSpeaker.id}
-                binding={findConfirmedBinding(bindings, sourceSpeaker.id)}
-                contextRoles={contextRoles}
-                decision={draftDecisions[sourceSpeaker.id]}
-                onDecisionChange={(decision) => onDraftDecisionChange(sourceSpeaker.id, decision)}
-                sourceSpeaker={sourceSpeaker}
-                targetRoles={targetRoles}
-              />
-            ))}
-          </Stack>
+          <Box data-testid="speaker-binding-decision-list" sx={{ flex: 1, maxHeight: { xs: 420, lg: "none" }, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
+            <Stack spacing={1.5}>
+              {sourceSpeakers.map((sourceSpeaker) => (
+                <BindingDecisionControl
+                  key={sourceSpeaker.id}
+                  binding={findConfirmedBinding(bindings, sourceSpeaker.id)}
+                  contextRoles={contextRoles}
+                  decision={draftDecisions[sourceSpeaker.id]}
+                  onDecisionChange={(decision) => onDraftDecisionChange(sourceSpeaker.id, decision)}
+                  sourceSpeaker={sourceSpeaker}
+                  targetRoles={targetRoles}
+                />
+              ))}
+            </Stack>
+          </Box>
         )}
 
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
@@ -1173,6 +1245,18 @@ export function buildConfirmSpeakerBindingRequest(
 // Validates role displayName fields before role edit or create-new commit.
 export function validateRoleDisplayName(displayName: string): string | undefined {
   return displayName.trim().length === 0 ? "displayName is required." : undefined;
+}
+
+// Returns deterministic initials for compact role avatars.
+function initialsFromName(value: string): string {
+  const initials = value
+    .split(/\s+/u)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+
+  return initials === "" ? "PM" : initials;
 }
 
 // Builds initial draft decisions from existing confirmed bindings.

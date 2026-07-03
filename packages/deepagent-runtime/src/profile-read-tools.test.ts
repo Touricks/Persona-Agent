@@ -23,6 +23,10 @@ const reader: PersonaChatProfileReadToolReader = {
   // Returns a topic profile block for runtime dispatch tests.
   async searchTopicProfileBlock() {
     return { profileBlock: "[ProfileBlock]\nsection: topic_memory\n[/ProfileBlock]" };
+  },
+  // Returns a history block for runtime dispatch tests.
+  async getChatHistoryBlock() {
+    return { profileBlock: "[HistoryBlock]\nblockId: history_1\n[/HistoryBlock]" };
   }
 };
 
@@ -55,10 +59,15 @@ describe("Persona Chat profile read tool bindings", () => {
       roleId: "role_1",
       topicHint: "planning"
     });
+    const historyBlock = await callPersonaChatProfileReadTool(tools, "get_chat_history_block", {
+      workspaceId: "workspace_1",
+      sessionId: "session_1"
+    });
 
     expect(roleBlock.profileBlock).toContain("role_profile");
     expect(relationshipBlock.profileBlock).toContain("relationship_memory");
     expect(topicBlock.profileBlock).toContain("topic_memory");
+    expect(historyBlock.profileBlock).toContain("[HistoryBlock]");
   });
 
   it("rejects invalid tool input before calling the reader", async () => {

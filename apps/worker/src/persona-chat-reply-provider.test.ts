@@ -82,6 +82,7 @@ function providerRequest(): PersonaChatReplyProviderRequest {
   return {
     lockedReplyStatus: "answered",
     profileBlocks: ["[ProfileBlock]\nrole: Alice\ncontent:\n- Uses concise planning language.\n[/ProfileBlock]"],
+    historyBlocks: [],
     userMessage: "How would Alice respond?"
   };
 }

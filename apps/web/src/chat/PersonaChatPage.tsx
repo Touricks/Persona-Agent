@@ -30,7 +30,7 @@ import {
   Typography
 } from "@mui/material";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type {
   AgentChatTranscriptImportResult,
   PersonaChatMessage,
@@ -571,6 +571,9 @@ export function PersonaChatContent({
           display: "grid",
           gap: 2,
           gridTemplateColumns: { xs: "1fr", lg: "270px minmax(0, 1fr) 320px" },
+          height: { lg: 640 },
+          maxHeight: { lg: "70vh" },
+          minHeight: 0,
           mt: 3
         }}
       >
@@ -694,9 +697,9 @@ function renderReadyContactsPanel({
       : preview.targetRoles.filter((targetRole) => targetRole.displayName.toLowerCase().includes(normalizedSearch));
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", height: "100%" }}>
-      <Stack spacing={1.5}>
-        <Typography component="h2" sx={panelEyebrowSx}>
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden" }}>
+      <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0 }}>
+        <Typography component="h2" data-testid="chat-contacts-title" sx={panelEyebrowSx}>
           Persona contacts
         </Typography>
         <TextField
@@ -719,11 +722,13 @@ function renderReadyContactsPanel({
         {filteredTargets.length === 0 ? (
           <Box sx={noticePanelSx}>未找到匹配的联系人</Box>
         ) : (
-          <Stack spacing={1}>
-            {filteredTargets.map((targetRole) => (
-              renderTargetRoleTile(targetRole, selectedTargetRoleId === targetRole.id, onSelectTarget)
-            ))}
-          </Stack>
+          <Box data-testid="chat-contact-scroll" sx={{ flex: 1, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
+            <Stack spacing={1}>
+              {filteredTargets.map((targetRole) => (
+                renderTargetRoleTile(targetRole, selectedTargetRoleId === targetRole.id, onSelectTarget)
+              ))}
+            </Stack>
+          </Box>
         )}
       </Stack>
     </Box>
@@ -807,15 +812,15 @@ function renderConversationPanel({
 }): ReactNode {
   if (selectedTarget === undefined) {
     return (
-      <Box sx={{ ...glassPanelSx, alignItems: "center", display: "flex", justifyContent: "center", minHeight: { lg: 640 } }}>
+      <Box sx={{ ...glassPanelSx, alignItems: "center", display: "flex", height: { lg: "100%" }, justifyContent: "center", minHeight: { xs: 320, lg: 0 } }}>
         <Typography sx={{ color: "text.secondary" }}>Select a persona to chat.</Typography>
       </Box>
     );
   }
   if (!isTargetChatReady(selectedTarget)) {
     return (
-      <Box sx={{ ...glassPanelSx, borderColor: "rgba(245, 158, 11, 0.28)", minHeight: { lg: 640 } }}>
-        <Stack spacing={2} sx={{ alignItems: "center", justifyContent: "center", minHeight: { lg: 520 }, textAlign: "center" }}>
+      <Box sx={{ ...glassPanelSx, borderColor: "rgba(245, 158, 11, 0.28)", display: "flex", height: { lg: "100%" }, minHeight: { xs: 320, lg: 0 } }}>
+        <Stack spacing={2} sx={{ alignItems: "center", flex: 1, justifyContent: "center", textAlign: "center" }}>
           <Box sx={targetAvatarSx(false)}>{initialsFromName(selectedTarget.displayName)}</Box>
           <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.2rem", fontWeight: 900 }}>
             Build this persona before chatting
@@ -832,7 +837,7 @@ function renderConversationPanel({
   }
   if (conversationState.status === "loading") {
     return (
-      <Box sx={{ ...glassPanelSx, minHeight: { lg: 640 } }}>
+      <Box sx={{ ...glassPanelSx, height: { lg: "100%" }, minHeight: { xs: 320, lg: 0 } }}>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
           <CircularProgress size={20} />
           <Typography sx={{ color: "text.secondary" }}>Loading conversation</Typography>
@@ -857,8 +862,14 @@ function renderConversationPanel({
   const canSubmit = messageText.trim().length > 0 && requestState.status !== "submitting";
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", display: "flex", flexDirection: "column", minHeight: { lg: 640 } }}>
-      {renderMessages(readyConversation.messages, readyConversation.responseStatuses, workspaceId, readyConversation.session?.id, selectedTarget.displayName)}
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", display: "flex", flexDirection: "column", height: { lg: "100%" }, minHeight: 0, overflow: "hidden" }}>
+      <MessageTimeline
+        messages={readyConversation.messages}
+        responseStatuses={readyConversation.responseStatuses}
+        sessionId={readyConversation.session?.id}
+        targetName={selectedTarget.displayName}
+        workspaceId={workspaceId}
+      />
       {requestState.status === "error" ? renderRequestError(requestState) : null}
       {renderComposer({ canSubmit, messageText, onMessageTextChange, onSubmit, requestState, targetName: selectedTarget.displayName })}
     </Box>
@@ -866,13 +877,52 @@ function renderConversationPanel({
 }
 
 // Renders the immutable message timeline and pending reply indicators.
-function renderMessages(
-  messages: readonly PersonaChatMessage[],
-  responseStatuses: Record<string, PersonaChatResponseStatus>,
-  workspaceId: string,
-  sessionId: string | undefined,
-  targetName: string
-): ReactNode {
+function MessageTimeline({
+  messages,
+  responseStatuses,
+  workspaceId,
+  sessionId,
+  targetName
+}: {
+  messages: readonly PersonaChatMessage[];
+  responseStatuses: Record<string, PersonaChatResponseStatus>;
+  sessionId: string | undefined;
+  targetName: string;
+  workspaceId: string;
+}): ReactNode {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const previousMessageSignatureRef = useRef<string | undefined>(undefined);
+  const wasNearBottomRef = useRef(true);
+  const latestMessage = messages[messages.length - 1];
+  const messageSignature = `${messages.length}:${latestMessage?.id ?? "empty"}:${latestMessage?.sender ?? "none"}:${latestMessage?.replyStatus ?? "none"}`;
+
+  // Keeps initial loads and near-bottom updates pinned to the latest durable message.
+  useEffect(() => {
+    const scrollContainer = scrollContainerRef.current;
+    if (scrollContainer === null) {
+      return;
+    }
+
+    const isInitialLoad = previousMessageSignatureRef.current === undefined;
+    const latestMessageIsUserAuthored = latestMessage?.sender === "user";
+    if (isInitialLoad || latestMessageIsUserAuthored || wasNearBottomRef.current) {
+      scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      wasNearBottomRef.current = true;
+    }
+
+    previousMessageSignatureRef.current = messageSignature;
+  }, [latestMessage?.sender, messageSignature]);
+
+  // Records whether the reader is near the newest message before later updates arrive.
+  function handleMessageScroll(): void {
+    const scrollContainer = scrollContainerRef.current;
+    if (scrollContainer === null) {
+      return;
+    }
+
+    wasNearBottomRef.current = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight < 80;
+  }
+
   return (
     <Box sx={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
       <Box sx={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)", flexShrink: 0, pb: 1.5 }}>
@@ -886,7 +936,12 @@ function renderMessages(
           <Chip label="Memory-grounded" size="small" sx={neutralChipSx} />
         </Stack>
       </Box>
-      <Box sx={{ display: "flex", flex: 1, flexDirection: "column", gap: 1.35, minHeight: 330, overflowY: "auto", py: 2 }}>
+      <Box
+        data-testid="chat-message-scroll"
+        onScroll={handleMessageScroll}
+        ref={scrollContainerRef}
+        sx={{ display: "flex", flex: 1, flexDirection: "column", gap: 1.35, minHeight: 0, overflowY: "auto", py: 2 }}
+      >
         {messages.length === 0 ? (
           <Box sx={{ alignItems: "center", color: "text.secondary", display: "flex", flex: 1, fontSize: "0.95rem", justifyContent: "center", textAlign: "center" }}>
             开始和 TA 聊天
@@ -1033,9 +1088,9 @@ function renderMemoryContextPanel({
   const currentReply = deriveCurrentReplyContext(readyConversation);
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", height: "100%" }}>
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", height: "100%", minHeight: 0, overflowY: "auto" }}>
       <Stack spacing={1.2}>
-        <Typography component="h2" sx={panelEyebrowSx}>
+        <Typography component="h2" data-testid="chat-memory-context-title" sx={panelEyebrowSx}>
           Memory context
         </Typography>
         {sessionListState.status === "error" ? (

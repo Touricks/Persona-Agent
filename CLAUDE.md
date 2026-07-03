@@ -10,6 +10,14 @@
 
 Feishu input examples and external API calling examples live under `docs/reference/`. Read the relevant reference files before editing ingestion, parser, provider, or API-call behavior.
 
+## 评测测试集目录锁定（data/）
+
+根目录 `data/` 是评测测试集的唯一受锁目录（evaluation dataset root，由 `dataset.manifest.json` 的 checksum 绑定引用）。约束：
+
+- 禁止直接移动、重命名或删除 `data/` 目录及其内容。
+- 如确需变更，必须先解除对应评测数据的引用占用：检查并同步更新 `packages/eval-harness` 的数据集路径、`docs/persona_memory_v10/architecture/evaluation_module/` 下计划文档中的引用、以及历史 eval 报告对 dataset checksum 的引用，然后才能执行移动/删除。
+- 数据集内容变更后必须重新生成 `dataset.manifest.json`（checksum 失配的评估运行结果一律无效）。
+
 ## External Provider Gate
 
 Before starting implementation tasks, inspect the active `.env.local` provider settings and test every referenced external model endpoint. At minimum, provider-backed work must verify `TEXT_BASE_URL`, `TEXT_ENDPOINT_ID`, and`TEXT_API_KEY` when present or required. If any required provider is missing, unhealthy, unauthorized, or unreachable, pause implementation and ask the user for help instead of silently using mocks.

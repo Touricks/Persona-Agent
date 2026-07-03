@@ -2,9 +2,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import {
+  buildExtractionSourceIndexMap,
   profileBuildRunSchema,
   profileBuildCandidateDetailResponseSchema,
   profileBuildStepSchema,
+  qualifiedExtractionMessageId,
   providerTraceSchema,
   restorePersonaHeadResultSchema,
   retentionCleanupResultSchema,
@@ -1315,11 +1317,19 @@ interface VerificationContext {
 }
 
 // Builds lookup maps used by backend verification rules.
+// Messages are additionally indexed under the source-qualified id (src{N}:{sourceMessageId})
+// that the extraction input feeds the model, so multi-source builds resolve echoed references
+// even when bare source-local ids collide across the run's source documents.
 function buildVerificationContext(input: CandidateVerificationInput): VerificationContext {
+  const sourceIndexMap = buildExtractionSourceIndexMap(input.run.sourceDocumentIds);
   const messagesByMessageId = new Map<string, ProfileExtractionCanonicalMessage[]>();
   for (const message of input.messages) {
     addMessageAlias(messagesByMessageId, message.sourceMessageId, message);
     addMessageAlias(messagesByMessageId, message.id, message);
+    const sourceIndex = sourceIndexMap.get(message.sourceDocumentId);
+    if (sourceIndex !== undefined) {
+      addMessageAlias(messagesByMessageId, qualifiedExtractionMessageId(sourceIndex, message.sourceMessageId), message);
+    }
   }
 
   const bindingsBySpeaker = new Map(

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "hydration:check": "tsx scripts/check-hydration.ts",
+    "viewport:check": "tsx scripts/check-viewport-fit.ts",
     "web:check": "next build"
   },
   "dependencies": {

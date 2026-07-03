@@ -136,8 +136,18 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
 
   return (
     <AppShell activeRoute="profilePreview" workspaceId={workspaceId}>
-      <Box data-screen-label="Profile Preview" sx={{ maxWidth: 1180 }}>
-        <Stack spacing={0.75}>
+      <Box
+        data-screen-label="Profile Preview"
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          height: { xs: "auto", lg: "100%" },
+          maxWidth: 1180,
+          minHeight: 0,
+          overflow: { xs: "visible", lg: "hidden" }
+        }}
+      >
+        <Stack spacing={0.75} sx={{ flexShrink: 0 }}>
           <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
             Profile Preview
           </Typography>
@@ -146,14 +156,16 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
           </Typography>
         </Stack>
 
-        <ProfilePreviewContent
-          onCommitSelect={handleCommitSelect}
-          onRestoreCommit={handleRestoreCommit}
-          onTargetRoleChange={handleTargetRoleChange}
-          restoreState={restoreState}
-          state={viewState}
-          workspaceId={workspaceId}
-        />
+        <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
+          <ProfilePreviewContent
+            onCommitSelect={handleCommitSelect}
+            onRestoreCommit={handleRestoreCommit}
+            onTargetRoleChange={handleTargetRoleChange}
+            restoreState={restoreState}
+            state={viewState}
+            workspaceId={workspaceId}
+          />
+        </Box>
       </Box>
     </AppShell>
   );
@@ -254,12 +266,14 @@ function ProfilePreviewReadyContent({
   }
 
   return (
-    <Stack spacing={2.25} sx={{ mt: 3 }}>
-      <ProfilePreviewTargetSelector
-        onTargetRoleChange={onTargetRoleChange}
-        selectedTargetRoleId={preview.selectedTargetRoleId}
-        targetRoles={preview.targetRoles}
-      />
+    <Stack spacing={{ xs: 2.25, lg: 1.5 }} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0, overflow: { xs: "visible", lg: "hidden" } }}>
+      <Box sx={{ flexShrink: 0 }}>
+        <ProfilePreviewTargetSelector
+          onTargetRoleChange={onTargetRoleChange}
+          selectedTargetRoleId={preview.selectedTargetRoleId}
+          targetRoles={preview.targetRoles}
+        />
+      </Box>
 
       {restoreState.status === "error" ? (
         <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2 }}>
@@ -290,23 +304,34 @@ function ProfilePreviewReadyContent({
               selectedCommitNumber={preview.activeCommit.commitNumber}
             />
           ) : null}
-          <Grid container spacing={2.25} sx={{ alignItems: "flex-start" }}>
-            <Grid size={{ xs: 12, lg: 8 }}>
-              <Stack spacing={2.25}>
-                <ProfilePreviewCommitCard
-                  isHistorical={isHistorical}
-                  preview={preview}
-                  selectedTargetRole={selectedTargetRole}
-                  workspaceId={workspaceId}
-                />
-                <ProfilePreviewDomainAccordionList
-                  personaDocument={preview.personaDocument}
-                  roleDisplayNames={preview.roleDisplayNames}
-                />
+          <Grid container spacing={2.25} sx={{ alignItems: { xs: "flex-start", lg: "stretch" }, flex: { lg: 1 }, minHeight: 0 }}>
+            <Grid size={{ xs: 12, lg: 8 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+              <Stack spacing={{ xs: 2.25, lg: 1.5 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+                <Box sx={{ flexShrink: 0 }}>
+                  <ProfilePreviewCommitCard
+                    isHistorical={isHistorical}
+                    preview={preview}
+                    selectedTargetRole={selectedTargetRole}
+                    workspaceId={workspaceId}
+                  />
+                </Box>
+                <Box
+                  data-testid="profile-preview-domain-scroll"
+                  sx={{ flex: { lg: 1 }, minHeight: 0, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}
+                >
+                  <ProfilePreviewDomainAccordionList
+                    personaDocument={preview.personaDocument}
+                    roleDisplayNames={preview.roleDisplayNames}
+                  />
+                </Box>
               </Stack>
             </Grid>
-            <Grid size={{ xs: 12, lg: 4 }}>
-              <Stack spacing={2.25} sx={{ position: { lg: "sticky" }, top: 24 }}>
+            <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+              <Stack
+                data-testid="profile-preview-side-column"
+                spacing={2.25}
+                sx={{ height: { lg: "100%" }, minHeight: 0, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}
+              >
                 <ProfilePreviewVersionTimelineCard
                   expandListsForServerRender={expandListsForServerRender}
                   isRestoring={restoreState.status === "restoring"}
@@ -481,10 +506,10 @@ function ProfilePreviewDomainAccordionList({
   ];
 
   return (
-    <Stack spacing={1.2}>
-      {domains.map((domain, index) => (
+    <Stack spacing={{ xs: 1.2, lg: 0.8 }}>
+      {domains.map((domain) => (
         <MemoryDomainAccordion
-          defaultExpanded={index === 0}
+          defaultExpanded={false}
           key={domain.key}
           summary={domain.summary}
           title={domain.title}
@@ -514,9 +539,9 @@ function MemoryDomainAccordion({
         aria-controls={`${title.replace(/\W+/g, "-").toLowerCase()}-content`}
         expandIcon={<ExpandMoreIcon sx={{ color: "#67e8f9" }} />}
         id={`${title.replace(/\W+/g, "-").toLowerCase()}-header`}
-        sx={{ minHeight: 72, px: { xs: 2, md: 2.35 } }}
+        sx={{ minHeight: 52, px: { xs: 2, md: 2.35 }, "& .MuiAccordionSummary-content": { my: 0.75 } }}
       >
-        <Stack spacing={0.45} sx={{ minWidth: 0, pr: 1 }}>
+        <Stack spacing={0.3} sx={{ minWidth: 0, pr: 1 }}>
           <Typography sx={{ color: "#F5F7FB", fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.02rem", fontWeight: 900 }}>
             {title}
           </Typography>
@@ -525,7 +550,15 @@ function MemoryDomainAccordion({
           </Typography>
         </Stack>
       </AccordionSummary>
-      <AccordionDetails sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", px: { xs: 2, md: 2.35 }, py: 1.8 }}>
+      <AccordionDetails
+        sx={{
+          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+          maxHeight: { lg: "38vh" },
+          overflowY: { lg: "auto" },
+          px: { xs: 2, md: 2.35 },
+          py: 1.8
+        }}
+      >
         <Stack spacing={1.35}>{children}</Stack>
       </AccordionDetails>
     </Accordion>
@@ -562,10 +595,10 @@ function ProfilePreviewTargetSelector({
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(244, 114, 182, 0.28)", p: { xs: 1.6, md: 1.8 } }}>
       <Stack spacing={1.4}>
-        <Typography component="h2" sx={panelEyebrowSx}>
+        <Typography component="h2" data-testid="preview-target-selector-title" sx={panelEyebrowSx}>
           Target role
         </Typography>
-        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1, maxHeight: { lg: 96 }, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}>
           {targetRoles.map((role) => {
             const isSelected = role.id === selectValue;
             const label = `${role.displayName}: ${role.hasActivePersonaDocument ? "active version" : "no active version"}`;
@@ -722,7 +755,7 @@ function ProfilePreviewVersionTimelineCard({
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(251, 191, 36, 0.26)" }}>
       <Stack spacing={1.5}>
         <Stack spacing={0.5}>
-          <Typography component="h3" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.1rem", fontWeight: 900 }}>
+          <Typography component="h3" data-testid="preview-version-timeline-title" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.1rem", fontWeight: 900 }}>
             Version timeline
           </Typography>
           <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
@@ -832,7 +865,7 @@ function PreviewReadModelPanel({
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)" }}>
       <Stack spacing={1.35}>
-        <Typography component="h3" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.05rem", fontWeight: 900 }}>
+        <Typography component="h3" data-testid="preview-read-model-title" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.05rem", fontWeight: 900 }}>
           Read model state
         </Typography>
         <MetricRow label="Version" value={`#${activeCommit.commitNumber}`} />
@@ -882,11 +915,15 @@ function FactList({ title, facts, emptyText }: { emptyText: string; facts: reado
         <Typography sx={{ color: "text.secondary" }}>{emptyText}</Typography>
       ) : (
         <Stack spacing={0.75}>
-          {visibleFacts.map((fact) => (
-            <Box key={fact.factId} sx={memoryRowSx}>
-              {fact.statement}
-            </Box>
-          ))}
+          <Box data-testid={`profile-fact-list-${slugForTestId(title)}`} sx={showAll && dedupedFacts.length > previewListDisplayLimit ? boundedPreviewListSx : undefined}>
+            <Stack spacing={0.75}>
+              {visibleFacts.map((fact) => (
+                <Box key={fact.factId} sx={memoryRowSx}>
+                  {fact.statement}
+                </Box>
+              ))}
+            </Stack>
+          </Box>
           {hiddenFactCount > 0 ? (
             <Button onClick={() => setShowAll(true)} size="small" sx={{ alignSelf: "flex-start" }} variant="outlined">
               View all {dedupedFacts.length}
@@ -917,16 +954,20 @@ function PatternList({ title, patterns, emptyText }: { emptyText: string; patter
         <Typography sx={{ color: "text.secondary" }}>{emptyText}</Typography>
       ) : (
         <Stack spacing={0.75}>
-          {visiblePatterns.map((pattern) => (
-            <Box key={pattern.patternId} sx={memoryRowSx}>
-              <Typography sx={{ fontSize: "0.86rem", fontWeight: 750 }}>{pattern.summary}</Typography>
-              {pattern.limits === undefined || pattern.limits.length === 0 ? null : (
-                <Typography sx={{ color: "text.secondary", fontSize: "0.76rem", lineHeight: 1.5, mt: 0.4 }}>
-                  Limits: {pattern.limits.join("; ")}
-                </Typography>
-              )}
-            </Box>
-          ))}
+          <Box data-testid={`profile-pattern-list-${slugForTestId(title)}`} sx={showAll && dedupedPatterns.length > previewListDisplayLimit ? boundedPreviewListSx : undefined}>
+            <Stack spacing={0.75}>
+              {visiblePatterns.map((pattern) => (
+                <Box key={pattern.patternId} sx={memoryRowSx}>
+                  <Typography sx={{ fontSize: "0.86rem", fontWeight: 750 }}>{pattern.summary}</Typography>
+                  {pattern.limits === undefined || pattern.limits.length === 0 ? null : (
+                    <Typography sx={{ color: "text.secondary", fontSize: "0.76rem", lineHeight: 1.5, mt: 0.4 }}>
+                      Limits: {pattern.limits.join("; ")}
+                    </Typography>
+                  )}
+                </Box>
+              ))}
+            </Stack>
+          </Box>
           {hiddenPatternCount > 0 ? (
             <Button onClick={() => setShowAll(true)} size="small" sx={{ alignSelf: "flex-start" }} variant="outlined">
               View all {dedupedPatterns.length}
@@ -960,23 +1001,25 @@ function RelationshipList({
   }
 
   return (
-    <Stack spacing={1.25}>
-      {relationshipMemories.map((memory) => {
-        const counterpartName = roleDisplayNames[memory.counterpartRoleId] ?? memory.counterpartRoleId;
+    <Box data-testid="profile-relationship-list-scroll" sx={boundedRelationshipListSx}>
+      <Stack spacing={1.25}>
+        {relationshipMemories.map((memory) => {
+          const counterpartName = roleDisplayNames[memory.counterpartRoleId] ?? memory.counterpartRoleId;
 
-        return (
-          <Box key={memory.counterpartRoleId}>
-            <Typography sx={{ fontWeight: 800 }}>
-              {ownerName} -&gt; {counterpartName}
-            </Typography>
-            <Typography sx={{ color: "text.secondary" }}>{memory.summary}</Typography>
-            <FactList emptyText="No counterpart facts recorded." facts={memory.knownFactsAboutCounterpart} title="Known facts" />
-            <PatternList emptyText="No interaction patterns recorded." patterns={memory.interactionPatterns} title="Interaction patterns" />
-            <PatternList emptyText="No relationship boundaries recorded." patterns={memory.relationshipBoundaries} title="Boundaries" />
-          </Box>
-        );
-      })}
-    </Stack>
+          return (
+            <Box key={memory.counterpartRoleId}>
+              <Typography sx={{ fontWeight: 800 }}>
+                {ownerName} -&gt; {counterpartName}
+              </Typography>
+              <Typography sx={{ color: "text.secondary" }}>{memory.summary}</Typography>
+              <FactList emptyText="No counterpart facts recorded." facts={memory.knownFactsAboutCounterpart} title="Known facts" />
+              <PatternList emptyText="No interaction patterns recorded." patterns={memory.interactionPatterns} title="Interaction patterns" />
+              <PatternList emptyText="No relationship boundaries recorded." patterns={memory.relationshipBoundaries} title="Boundaries" />
+            </Box>
+          );
+        })}
+      </Stack>
+    </Box>
   );
 }
 
@@ -987,16 +1030,18 @@ function TopicList({ topicMemories, emptyText }: { emptyText: string; topicMemor
   }
 
   return (
-    <Stack spacing={1.25}>
-      {topicMemories.map((memory, index) => (
-        <Box key={memory.topicKey}>
-          <Typography sx={{ fontWeight: 800 }}>{topicDisplayName(memory, index)}</Typography>
-          <Typography sx={{ color: "text.secondary" }}>{memory.summary}</Typography>
-          <PatternList emptyText="No stance or preference recorded." patterns={memory.stanceOrPreference} title="Stance or preference" />
-          <PatternList emptyText="No ongoing threads recorded." patterns={memory.ongoingThreads} title="Ongoing threads" />
-        </Box>
-      ))}
-    </Stack>
+    <Box data-testid="profile-topic-list-scroll" sx={boundedRelationshipListSx}>
+      <Stack spacing={1.25}>
+        {topicMemories.map((memory, index) => (
+          <Box key={memory.topicKey}>
+            <Typography sx={{ fontWeight: 800 }}>{topicDisplayName(memory, index)}</Typography>
+            <Typography sx={{ color: "text.secondary" }}>{memory.summary}</Typography>
+            <PatternList emptyText="No stance or preference recorded." patterns={memory.stanceOrPreference} title="Stance or preference" />
+            <PatternList emptyText="No ongoing threads recorded." patterns={memory.ongoingThreads} title="Ongoing threads" />
+          </Box>
+        ))}
+      </Stack>
+    </Box>
   );
 }
 
@@ -1138,6 +1183,14 @@ function formatIsoDateTime(value: string): string {
   return `${value.slice(0, 16).replace("T", " ")} UTC`;
 }
 
+// Converts a section title into a stable test id fragment.
+function slugForTestId(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-|-$/gu, "");
+}
+
 // Returns stable initials for a target role avatar.
 function initialsFromName(value: string): string {
   const initials = value
@@ -1236,6 +1289,18 @@ const memoryRowSx = {
   fontSize: "0.86rem",
   lineHeight: 1.55,
   p: 1
+} as const;
+
+const boundedPreviewListSx = {
+  maxHeight: 360,
+  overflowY: "auto",
+  pr: 0.5
+} as const;
+
+const boundedRelationshipListSx = {
+  maxHeight: 420,
+  overflowY: "auto",
+  pr: 0.5
 } as const;
 
 const visuallyHiddenSx = {

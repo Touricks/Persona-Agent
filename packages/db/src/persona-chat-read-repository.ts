@@ -1,11 +1,13 @@
 // Repository for Persona Chat profile read tools that return string block wrappers.
 import type { Pool, QueryResult, QueryResultRow } from "pg";
 import {
+  getChatHistoryBlockInputSchema,
   getRelationshipProfileBlockInputSchema,
   getRoleProfileBlockInputSchema,
   listWorkspaceRolesToolInputSchema,
   profileReadToolOutputSchema,
   searchTopicProfileBlockInputSchema,
+  type GetChatHistoryBlockInput,
   type GetRelationshipProfileBlockInput,
   type GetRoleProfileBlockInput,
   type ListWorkspaceRolesToolInput,
@@ -19,7 +21,8 @@ export type PersonaChatReadRepositoryErrorCode =
   | "WORKSPACE_ROLE_NOT_FOUND"
   | "PERSONA_HEAD_NOT_FOUND"
   | "PERSONA_COMMIT_NOT_FOUND"
-  | "PROFILE_BLOCK_NOT_FOUND";
+  | "PROFILE_BLOCK_NOT_FOUND"
+  | "CHAT_HISTORY_SCOPE_VIOLATION";
 
 interface Queryable {
   query<Row extends QueryResultRow>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>;
@@ -43,6 +46,18 @@ interface PersonaCommitReadRow {
 interface ProfileBlockReadRow {
   id: string;
   content: string;
+}
+
+interface ChatHistoryCursorRow {
+  id: string;
+  createdAt: Date;
+}
+
+interface ChatHistoryMessageRow {
+  id: string;
+  sender: "user" | "persona_agent" | "assistant_system";
+  text: string;
+  createdAt: Date;
 }
 
 export class PersonaChatReadRepositoryError extends Error {
@@ -104,6 +119,19 @@ export class PersonaChatReadRepository {
     const profileBlock = await searchTopicSectionProfileBlock(this.pool, parsed.workspaceId, parsed.roleId, commitId, parsed.topicHint);
 
     return profileReadToolOutputSchema.parse({ profileBlock });
+  }
+
+  // Reads older Persona Chat history before an exclusive boundary as a deterministic string block.
+  async getChatHistoryBlock(input: GetChatHistoryBlockInput): Promise<ProfileReadToolOutput> {
+    const parsed = getChatHistoryBlockInputSchema.parse(input);
+    await assertWorkspaceExists(this.pool, parsed.workspaceId);
+    await assertChatSessionInWorkspace(this.pool, parsed.workspaceId, parsed.sessionId);
+    const cursor = await resolveChatHistoryCursor(this.pool, parsed.workspaceId, parsed.sessionId, parsed.beforeMessageId);
+    const messages = await listChatHistoryMessages(this.pool, parsed.workspaceId, parsed.sessionId, cursor, parsed.limit ?? 20);
+
+    return profileReadToolOutputSchema.parse({
+      profileBlock: formatChatHistoryBlock(parsed.workspaceId, parsed.sessionId, parsed.beforeMessageId, parsed.limit ?? 20, messages)
+    });
   }
 }
 
@@ -167,6 +195,20 @@ async function assertWorkspaceRoleExists(queryable: Queryable, workspaceId: stri
   ]);
   if (result.rows[0] === undefined) {
     throw new PersonaChatReadRepositoryError("WORKSPACE_ROLE_NOT_FOUND", `Workspace role '${roleId}' was not found.`);
+  }
+}
+
+// Verifies a chat session belongs to the requested workspace before history reads.
+async function assertChatSessionInWorkspace(queryable: Queryable, workspaceId: string, sessionId: string): Promise<void> {
+  const result = await queryable.query<{ id: string }>("SELECT id FROM persona_chat_sessions WHERE workspace_id = $1 AND id = $2", [
+    workspaceId,
+    sessionId
+  ]);
+  if (result.rows[0] === undefined) {
+    throw new PersonaChatReadRepositoryError(
+      "CHAT_HISTORY_SCOPE_VIOLATION",
+      `Chat session '${sessionId}' does not belong to workspace '${workspaceId}'.`
+    );
   }
 }
 
@@ -254,6 +296,95 @@ async function searchTopicSectionProfileBlock(
   );
 
   return requiredProfileBlock(result.rows, `Topic profile block for '${topicHint}' was not found.`);
+}
+
+// Resolves the exclusive history cursor and rejects cross-session or cross-workspace message ids.
+async function resolveChatHistoryCursor(
+  queryable: Queryable,
+  workspaceId: string,
+  sessionId: string,
+  beforeMessageId: string | undefined
+): Promise<ChatHistoryCursorRow | undefined> {
+  if (beforeMessageId === undefined) {
+    return undefined;
+  }
+
+  const result = await queryable.query<ChatHistoryCursorRow>(
+    `SELECT id, created_at AS "createdAt"
+     FROM persona_chat_messages
+     WHERE workspace_id = $1 AND session_id = $2 AND id = $3`,
+    [workspaceId, sessionId, beforeMessageId]
+  );
+  const cursor = result.rows[0];
+  if (cursor === undefined) {
+    throw new PersonaChatReadRepositoryError(
+      "CHAT_HISTORY_SCOPE_VIOLATION",
+      `History cursor message '${beforeMessageId}' does not belong to session '${sessionId}' in workspace '${workspaceId}'.`
+    );
+  }
+
+  return cursor;
+}
+
+// Lists chat messages before the cursor in newest-first order for deterministic pagination.
+async function listChatHistoryMessages(
+  queryable: Queryable,
+  workspaceId: string,
+  sessionId: string,
+  cursor: ChatHistoryCursorRow | undefined,
+  limit: number
+): Promise<ChatHistoryMessageRow[]> {
+  const cursorFilter =
+    cursor === undefined
+      ? ""
+      : `AND (created_at < $4::timestamptz OR (created_at = $4::timestamptz AND id < $5))`;
+  const values =
+    cursor === undefined ? [workspaceId, sessionId, limit] : [workspaceId, sessionId, limit, cursor.createdAt.toISOString(), cursor.id];
+  const result = await queryable.query<ChatHistoryMessageRow>(
+    `SELECT id, sender, text, created_at AS "createdAt"
+     FROM persona_chat_messages
+     WHERE workspace_id = $1
+       AND session_id = $2
+       ${cursorFilter}
+     ORDER BY created_at DESC, id DESC
+     LIMIT $3`,
+    values
+  );
+
+  return result.rows;
+}
+
+// Formats chat history as a stable string block without exposing mutable database rows as JSON.
+function formatChatHistoryBlock(
+  workspaceId: string,
+  sessionId: string,
+  beforeMessageId: string | undefined,
+  limit: number,
+  messages: ChatHistoryMessageRow[]
+): string {
+  return [
+    "[HistoryBlock]",
+    `blockId: history:${sessionId}:before:${beforeMessageId ?? "latest"}:limit:${limit}`,
+    `workspace: ${workspaceId}`,
+    `session: ${sessionId}`,
+    `beforeMessageId: ${beforeMessageId ?? "latest"}`,
+    "order: newest_first",
+    "messages:",
+    ...messages.map(formatChatHistoryMessageLine),
+    "[/HistoryBlock]"
+  ].join("\n");
+}
+
+// Formats a single chat message line for the HistoryBlock wrapper.
+function formatChatHistoryMessageLine(message: ChatHistoryMessageRow): string {
+  return `- messageId: ${message.id}; sender: ${message.sender}; createdAt: ${message.createdAt.toISOString()}; text: ${singleLineText(
+    message.text
+  )}`;
+}
+
+// Normalizes multiline chat text into one deterministic line for history blocks.
+function singleLineText(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }
 
 // Returns the first string block or raises a typed missing-block error.

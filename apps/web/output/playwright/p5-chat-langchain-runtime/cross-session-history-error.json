@@ -1,0 +1,9 @@
+{
+  "workspaceId": "workspace_p5_mr3sbk4o_e4393834",
+  "sessionId": "chat_session_p5hist_mr3shxnh_f2e54b81",
+  "crossSessionBeforeMessageId": "chat_message_2a8de7be-5288-4988-be5f-8ddd6f678016",
+  "ok": true,
+  "errorName": "PersonaChatReadRepositoryError",
+  "errorCode": "CHAT_HISTORY_SCOPE_VIOLATION",
+  "message": "History cursor message 'chat_message_2a8de7be-5288-4988-be5f-8ddd6f678016' does not belong to session 'chat_session_p5hist_mr3shxnh_f2e54b81' in workspace 'workspace_p5_mr3sbk4o_e4393834'."
+}

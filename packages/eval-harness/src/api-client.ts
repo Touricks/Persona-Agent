@@ -1,0 +1,157 @@
+// Thin typed HTTP client for the Product API; the eval-harness must reach the product only through these public routes.
+export interface EvalApiClientOptions {
+  baseUrl: string;
+  requestTimeoutMs?: number;
+}
+
+export interface EvalApiError {
+  status: number;
+  body: unknown;
+}
+
+// Minimal response shapes the driver consumes; full validation stays server-side behind the public contract.
+export interface CreatedWorkspace {
+  workspace: { id: string; displayName: string };
+}
+
+export interface ImportedSource {
+  sourceDocument: { id: string; parseStatus: string; lifecycleStatus: string };
+  speakerCount: number;
+  canonicalMessageCount: number;
+}
+
+export interface SourceSpeakerList {
+  sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string; messageCount: number }>;
+  bindings: Array<{ sourceSpeakerId: string; workspaceRoleId?: string; action: string; status: string }>;
+}
+
+export interface WorkspaceRoleList {
+  roles: Array<{ id: string; displayName: string; profileClass: "target" | "context" }>;
+}
+
+export interface SpeakerBindingDecisionInput {
+  sourceSpeakerId: string;
+  decision: "bind_existing_target" | "create_new_target" | "bind_existing_context" | "create_new_context" | "other";
+  roleId?: string;
+  displayName?: string;
+}
+
+export interface ConfirmedBindings {
+  bindings: Array<{ sourceSpeakerId: string; workspaceRoleId?: string }>;
+  workspaceRoles: Array<{ id: string; displayName: string; profileClass: "target" | "context" }>;
+}
+
+export interface StartedProfileBuild {
+  run: { id: string; status: string };
+}
+
+export interface ProfileBuildTrace {
+  run: { id: string; status: string; resultSummary: Record<string, unknown>; warnings: string[] };
+}
+
+export interface ProfilePreview {
+  [key: string]: unknown;
+}
+
+// Wraps fetch with base URL joining, JSON handling, timeout, and typed error envelopes.
+export class EvalApiClient {
+  private readonly baseUrl: string;
+  private readonly requestTimeoutMs: number;
+
+  constructor(options: EvalApiClientOptions) {
+    this.baseUrl = options.baseUrl.replace(/\/$/u, "");
+    this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
+  }
+
+  // Probes the public health route; used as the pre-run API availability gate.
+  async health(): Promise<boolean> {
+    try {
+      const response = await this.request("GET", "/api/system/health");
+      return (response as { status?: string }).status === "ok";
+    } catch {
+      return false;
+    }
+  }
+
+  // Creates one eval workspace; display name must respect the 15-character product limit.
+  async createWorkspace(displayName: string): Promise<CreatedWorkspace> {
+    return (await this.request("POST", "/api/workspaces", { displayName })) as CreatedWorkspace;
+  }
+
+  // Deletes one workspace; used by explicit cleanup, never automatically after failed runs.
+  async deleteWorkspace(workspaceId: string): Promise<void> {
+    await this.request("DELETE", `/api/workspaces/${workspaceId}`);
+  }
+
+  // Imports one conversation source file as raw text through the public import route.
+  async importSource(workspaceId: string, input: { filename: string; rawText: string; sourceFormat: "feishu_text" | "canonical_jsonl" }): Promise<ImportedSource> {
+    return (await this.request("POST", `/api/workspaces/${workspaceId}/sources`, {
+      sourceKind: "uploaded_conversation",
+      sourceFormat: input.sourceFormat,
+      filename: input.filename,
+      rawText: input.rawText
+    })) as ImportedSource;
+  }
+
+  // Lists parsed speakers and current bindings for one source document.
+  async listSourceSpeakers(workspaceId: string, sourceDocumentId: string): Promise<SourceSpeakerList> {
+    return (await this.request("GET", `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`)) as SourceSpeakerList;
+  }
+
+  // Confirms speaker binding decisions for one source document.
+  async confirmSpeakerBindings(workspaceId: string, sourceDocumentId: string, decisions: SpeakerBindingDecisionInput[]): Promise<ConfirmedBindings> {
+    return (await this.request("POST", `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`, { decisions })) as ConfirmedBindings;
+  }
+
+  // Lists the workspace role registry.
+  async listRoles(workspaceId: string): Promise<WorkspaceRoleList> {
+    return (await this.request("GET", `/api/workspaces/${workspaceId}/roles`)) as WorkspaceRoleList;
+  }
+
+  // Starts one queued profile build run.
+  async startProfileBuild(
+    workspaceId: string,
+    input: {
+      sourceDocumentIds: string[];
+      targetRoleIds: string[];
+      contextRoleIds?: string[];
+      otherRoleIds?: string[];
+      policyVersion: string;
+      promptVersion: string;
+      modelRef?: string;
+    }
+  ): Promise<StartedProfileBuild> {
+    return (await this.request("POST", `/api/workspaces/${workspaceId}/profile-builds`, input)) as StartedProfileBuild;
+  }
+
+  // Reads the read-only profile build trace used for run status polling.
+  async getProfileBuildTrace(workspaceId: string, profileBuildRunId: string): Promise<ProfileBuildTrace> {
+    return (await this.request("GET", `/api/workspaces/${workspaceId}/trace/profile-build/${profileBuildRunId}`)) as ProfileBuildTrace;
+  }
+
+  // Reads the active or role-scoped PersonaDocument preview read model.
+  async getProfilePreview(workspaceId: string, targetRoleId?: string): Promise<ProfilePreview> {
+    const query = targetRoleId === undefined ? "" : `?targetRoleId=${encodeURIComponent(targetRoleId)}`;
+    return (await this.request("GET", `/api/workspaces/${workspaceId}/profile-preview${query}`)) as ProfilePreview;
+  }
+
+  // Issues one JSON request and throws a typed error object on non-2xx responses.
+  private async request(method: string, path: string, body?: unknown): Promise<unknown> {
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? null : JSON.stringify(body),
+      signal: AbortSignal.timeout(this.requestTimeoutMs)
+    });
+    const text = await response.text();
+    const parsed: unknown = text.length === 0 ? undefined : JSON.parse(text);
+    if (!response.ok) {
+      throw Object.assign(new Error(`Product API ${method} ${path} failed with ${response.status}`), {
+        status: response.status,
+        body: parsed
+      });
+    }
+
+    return parsed;
+  }
+}

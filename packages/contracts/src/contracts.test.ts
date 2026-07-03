@@ -19,6 +19,7 @@ import {
   deleteWorkspaceResponseSchema,
   headMovementAuditSchema,
   importQualityReportSchema,
+  getChatHistoryBlockInputSchema,
   getRelationshipProfileBlockInputSchema,
   getRoleProfileBlockInputSchema,
   listWorkspacesResponseSchema,
@@ -35,6 +36,7 @@ import {
   personaChatSessionListResponseSchema,
   personaChatToolCallSchema,
   personaChatTraceSchema,
+  personaReplySignalsSchema,
   personaDocumentSchema,
   personaHeadSchema,
   profilePreviewResponseSchema,
@@ -842,9 +844,23 @@ function expectCanonicalDtoSchemasToParse(): void {
     replyStatusDecisionSchema.parse({
       status: "answered",
       reasonCode: "ok_profile_context",
+      signalSource: "regex_fallback",
       profileBlockIds: ["block_1"]
     })
   ).toMatchObject({ status: "answered" });
+
+  expect(getChatHistoryBlockInputSchema.parse({ workspaceId: "workspace_1", sessionId: "session_1", limit: 50 })).toMatchObject({
+    sessionId: "session_1",
+    limit: 50
+  });
+
+  expect(
+    personaReplySignalsSchema.parse({
+      ambiguitySignals: ["ambiguous topic"],
+      missingProfileSignals: [],
+      topicHint: "planning"
+    })
+  ).toMatchObject({ topicHint: "planning" });
 
   expect(
     assessPersonaReplyStatusInputSchema.parse({
@@ -863,9 +879,10 @@ function expectCanonicalDtoSchemasToParse(): void {
     personaReplyGenerateInputSchema.parse({
       lockedReplyStatus: "answered",
       profileBlocks: ["[ProfileBlock]\\ncontent\\n[/ProfileBlock]"],
+      historyBlocks: ["[HistoryBlock]\\ncontent\\n[/HistoryBlock]"],
       userMessage: "How would they answer?"
     })
-  ).toMatchObject({ lockedReplyStatus: "answered" });
+  ).toMatchObject({ lockedReplyStatus: "answered", historyBlocks: ["[HistoryBlock]\\ncontent\\n[/HistoryBlock]"] });
 
   expect(
     personaChatFinalOutputSchema.parse({
@@ -1071,9 +1088,13 @@ function expectCanonicalDtoSchemasToParse(): void {
       usedProfileBlockIds: ["block_1"],
       toolCallTraceIds: ["tool_trace_1"],
       replyStatus: "answered",
+      strategy: "langchain",
+      fallbackReason: null,
+      rounds: 2,
+      stopReason: "completed",
       createdAt: now
     })
-  ).toMatchObject({ replyStatus: "answered" });
+  ).toMatchObject({ replyStatus: "answered", strategy: "langchain", rounds: 2 });
 
   expect(
     agentChatTranscriptSourceSchema.parse({
@@ -1484,6 +1505,27 @@ function expectInvalidDtoValuesToBeRejected(): void {
     personaChatFinalOutputSchema.safeParse({
       messageText: "hello",
       replyStatus: "answered"
+    }).success
+  ).toBe(false);
+  expect(
+    getChatHistoryBlockInputSchema.safeParse({
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      limit: 51
+    }).success
+  ).toBe(false);
+  expect(
+    getChatHistoryBlockInputSchema.safeParse({
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      unexpected: "blocked"
+    }).success
+  ).toBe(false);
+  expect(
+    personaReplySignalsSchema.safeParse({
+      ambiguitySignals: Array.from({ length: 100 }, (_, index) => `ambiguous_${index}`),
+      missingProfileSignals: [],
+      topicHint: null
     }).success
   ).toBe(false);
 

@@ -22,5 +22,6 @@ runtime/dev-state/
 .playwright-cli/
 .playwright-mcp/
 .claude/worktrees/
+eval/runs/
 
 docs/

@@ -18,16 +18,24 @@ test("role registry renders target and context people with editable fields", () 
 
   expect(html).toContain("Target people");
   expect(html).toContain("Context people");
-  expect(html).toContain("data-testid=\"role-class-chip-target\"");
-  expect(html).toContain("data-testid=\"role-class-chip-context\"");
+  expect(html).toContain("data-testid=\"role-class-list-target\"");
+  expect(html).toContain("data-testid=\"role-class-list-context\"");
   expect(html).toContain("Alice Persona");
   expect(html).toContain("Alice owns the persona profile");
   expect(html).toContain("Bob Context");
   expect(html).toContain("Bob appears in relationship memory");
-  expect(html).toContain("createdAt");
-  expect(html).toContain("updatedAt");
-  expect(html).toContain("Edit");
+  expect(html).toContain("aria-label=\"Role actions\"");
+  expect(html).not.toContain("createdAt");
+  expect(html).not.toContain("updatedAt");
   expect(html).not.toContain("Other roles");
+});
+
+test("role card action menu trigger exposes menu semantics for every rendered role", () => {
+  const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
+
+  expect(countOccurrences(html, "aria-label=\"Role actions\"")).toBe(2);
+  expect(countOccurrences(html, "aria-haspopup=\"menu\"")).toBe(2);
+  expect(html).not.toContain(">Edit<");
 });
 
 test("role registry splits pending sources from processed source history", () => {

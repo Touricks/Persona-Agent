@@ -29,19 +29,27 @@
     "object-store:check": "pnpm --filter @persona-memory/object-store object-store:check",
     "provider-surface:check": "pnpm --filter @persona-memory/provider-surface provider-surface:check",
     "worker:check": "pnpm --filter @persona-memory/worker worker:check",
+    "eval": "pnpm --filter @persona-memory/eval-harness eval",
+    "eval-harness:check": "pnpm --filter @persona-memory/eval-harness eval-harness:check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "lint": "eslint . --max-warnings=0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@langchain/core": "1.2.1",
+    "@langchain/langgraph": "1.4.7",
+    "@langchain/openai": "1.5.3",
     "@types/node": "^26.0.1",
     "@types/pg": "^8.20.0",
+    "deepagents": "1.10.5",
     "drizzle-kit": "^0.31.10",
     "eslint": "^10.6.0",
+    "langchain": "1.5.2",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.62.0",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.9",
+    "zod": "4.4.3"
   }
 }

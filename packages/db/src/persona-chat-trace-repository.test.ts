@@ -71,6 +71,9 @@ async function expectRecordTurnPersistsTraceAndStatus(): Promise<void> {
     usedPersonaCommitIds: [fixture.commitId],
     usedProfileBlockIds: ["block_role_1"],
     replyStatus: "answered",
+    strategy: "langchain",
+    rounds: 2,
+    stopReason: "completed",
     promptVersion: "prompt.persona.reply.generate.v1",
     policyVersion: "persona-memory-v10-p0",
     modelRef: "model.v1",
@@ -109,6 +112,11 @@ async function expectRecordTurnPersistsTraceAndStatus(): Promise<void> {
     usedPersonaCommitIds: [fixture.commitId],
     usedProfileBlockIds: ["block_role_1"],
     replyStatus: "answered"
+  });
+  expect(result.trace).toMatchObject({
+    strategy: "langchain",
+    rounds: 2,
+    stopReason: "completed"
   });
   expect(result.trace.toolCallTraceIds).toHaveLength(2);
   expect(persistedPersonaMessage.rows[0]).toMatchObject({ traceId: result.trace.id, replyStatus: "answered" });

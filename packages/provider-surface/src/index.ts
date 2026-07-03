@@ -34,7 +34,9 @@ export const surfaceIds = [
   "profile.read.role_block.v1",
   "profile.read.relationship_block.v1",
   "profile.read.topic_block.v1",
+  "persona.chat_history.read.v1",
   "persona.reply_status.assess.v1",
+  "persona.reply_signals.emit.v1",
   "persona.reply.generate.v1",
   "agent_chat.import.v1"
 ] as const;
@@ -47,7 +49,9 @@ export const architectureRequiredSurfaceIds = [
   "profile.read.role_block.v1",
   "profile.read.relationship_block.v1",
   "profile.read.topic_block.v1",
+  "persona.chat_history.read.v1",
   "persona.reply_status.assess.v1",
+  "persona.reply_signals.emit.v1",
   "persona.reply.generate.v1",
   "agent_chat.import.v1"
 ] as const satisfies readonly SurfaceId[];
@@ -57,8 +61,8 @@ export const deepAgentRequiredSurfaceIds = [
   "profile.read.role_block.v1",
   "profile.read.relationship_block.v1",
   "profile.read.topic_block.v1",
-  "persona.reply_status.assess.v1",
-  "persona.reply.generate.v1",
+  "persona.chat_history.read.v1",
+  "persona.reply_signals.emit.v1",
   "source.normalize.v1",
   "source.speaker_binding.readiness.v1",
   "role.participation.classify.v1",
@@ -101,6 +105,7 @@ export type ToolSurfaceEntry = Readonly<{
   surfaceId: SurfaceId;
   runtime: SurfaceRuntime;
   toolName: string;
+  description: string;
   toolVersion: string;
   inputSchemaId: string;
   outputSchemaId: string;
@@ -118,7 +123,11 @@ export type DeepAgentConfigEntry = Readonly<{
   agentVersion: string;
   modelRef: "TEXT_ENDPOINT_ID";
   systemPromptTemplateId: string;
-  toolSurfaceIds: readonly SurfaceId[];
+  toolSurfaceIds?: readonly SurfaceId[];
+  toolAllowlist?: readonly SurfaceId[];
+  maxToolRounds?: number;
+  runtime?: "fixed" | "langchain";
+  recentHistoryTurnsInjected?: number;
   responseSchemaId?: string;
   memoryBackendMode: "postgres_product_truth" | "none";
   checkpointMode: "trace_only" | "none";
@@ -141,13 +150,13 @@ export const providerPromptTemplates = [
   {
     promptTemplateId: "prompt.profile.extract.signal.v1",
     surfaceId: "profile.extract.signal.v1",
-    promptVersion: "profile-extract-signal-v1",
+    promptVersion: "profile-extract-signal-v2",
     policyVersion: POLICY_VERSION,
     modelRole: "system",
     systemPrompt:
       "Extract candidate persona signals from provided conversation evidence. Return only the registered JSON schema and never invent backend ids, role classes, confidence scores, or product truth.",
     taskPrompt:
-      "Use source-local speaker labels, quoted evidence, and narrow claims. Every observation must cite a quote. Leave merge, version save, and head movement to backend workflow tools.",
+      "Use source-local speaker labels, quoted evidence, and narrow claims. Every observation must cite a quote, and every evidence messageId must be copied exactly as it appears in the provided messages list. Leave merge, version save, and head movement to backend workflow tools.",
     exampleRefs: ["synthetic.profile_extract.minimal.v1"]
   },
   {
@@ -159,8 +168,36 @@ export const providerPromptTemplates = [
     systemPrompt:
       "Generate the final Persona Chat message from retrieved ProfileBlock strings and a locked reply-status tool result. Do not output or overwrite reply status.",
     taskPrompt:
-      "If status is answered, respond in the target persona style using only retrieved blocks. If clarification or insufficient profile is locked, produce the matching concise user-facing message.",
+      "If status is answered, respond in the target persona style using only retrieved blocks. If clarification is locked, output exactly one concise clarification question that ends with one ? or one ？ and contains no second question mark. If insufficient profile is locked, state the boundary briefly and ask for more profile evidence without inventing facts.",
     exampleRefs: ["synthetic.persona_reply.status_locked.v1"]
+  },
+  {
+    promptTemplateId: "prompt.persona.chat_agent.system.v1",
+    surfaceId: "persona.reply_signals.emit.v1",
+    promptVersion: "persona-chat-agent-system-v1",
+    policyVersion: POLICY_VERSION,
+    modelRole: "system",
+    systemPrompt:
+      "Operate Persona Chat as a bilingual retrieval-first agent. Use only the registered Persona Chat tools, never invent ids, never write product memory, and always emit bounded reply signals through emit_persona_reply_signals before final reply generation.",
+    taskPrompt:
+      [
+        "Tool choice guidance: call list_workspace_roles when a user names another person or when counterpart identity is unclear; call get_role_profile_block for target role_profile/dialogue_style/decision_action; call get_relationship_profile_block when the message names a registered counterpart displayName or asks about the target's relationship with that counterpart; call search_topic_profile_block when the message names a specific topic or Chinese topic phrase; call get_chat_history_block only for older same-session context beyond the injected recent turns.",
+        "Signal rules: ambiguitySignals are for unresolved target, counterpart, or topic references such as '那件事' with no usable context; missingProfileSignals are for absent role, relationship, topic, or policy-unsafe profile use. Keep each signal short and concrete. topicHint should be a concise topic phrase or null.",
+        "中文示例: 用户说「那件事你怎么看？」且没有可消解上下文时, emit ambiguitySignals=[\"topic is ambiguous\"] and topicHint=null. 用户说「结合李雷的协作关系怎么回应？」且李雷是已注册 counterpart 时, read roles then relationship memory. 用户说「关于项目节奏怎么说？」时, search the topic memory with topicHint=\"项目节奏\"."
+      ].join(" "),
+    exampleRefs: ["synthetic.persona_chat_agent.tool_loop.v2", "synthetic.persona_chat_agent.zh_signals.v1"]
+  },
+  {
+    promptTemplateId: "prompt.persona.reply.generate.v2",
+    surfaceId: "persona.reply.generate.v1",
+    promptVersion: "persona-reply-generate-v2",
+    policyVersion: POLICY_VERSION,
+    modelRole: "system",
+    systemPrompt:
+      "Generate the final Persona Chat message from retrieved ProfileBlock strings, bounded HistoryBlock strings, and a locked reply-status decision. Do not output or overwrite reply status.",
+    taskPrompt:
+      "If status is answered, respond in the target persona style using only retrieved profile and history blocks. If clarification is locked, output exactly one concise clarification question that ends with one ? or one ？ and contains no second question mark. If insufficient profile is locked, state the boundary briefly and ask for more profile evidence without inventing facts.",
+    exampleRefs: ["synthetic.persona_reply.status_locked.v2"]
   }
 ] as const satisfies readonly ProviderPromptTemplateEntry[];
 
@@ -297,6 +334,30 @@ export const providerResponseSchemas = [
   }),
   schemaEntry("profile.read.topic_block.v1", "schema.profile.read.topic_block.output.v1", "output", "@persona-memory/contracts.profileReadToolOutputSchema", profileBlockOutputSchema()),
   schemaEntry(
+    "persona.chat_history.read.v1",
+    "schema.persona.chat_history.read.input.v1",
+    "input",
+    "@persona-memory/contracts.getChatHistoryBlockInputSchema",
+    {
+      type: "object",
+      required: ["workspaceId", "sessionId"],
+      properties: {
+        workspaceId: stringSchema(),
+        sessionId: stringSchema(),
+        beforeMessageId: stringSchema(),
+        limit: { type: "integer", minimum: 1, maximum: 50 }
+      },
+      additionalProperties: false
+    }
+  ),
+  schemaEntry(
+    "persona.chat_history.read.v1",
+    "schema.persona.chat_history.read.output.v1",
+    "output",
+    "@persona-memory/contracts.profileReadToolOutputSchema",
+    profileBlockOutputSchema()
+  ),
+  schemaEntry(
     "persona.reply_status.assess.v1",
     "schema.persona.reply_status.assess.input.v1",
     "input",
@@ -334,6 +395,21 @@ export const providerResponseSchemas = [
     replyStatusDecisionSchema()
   ),
   schemaEntry(
+    "persona.reply_signals.emit.v1",
+    "schema.persona.reply_signals.emit.input.v1",
+    "input",
+    "@persona-memory/contracts.personaReplySignalsSchema",
+    personaReplySignalsJsonSchema(),
+    true
+  ),
+  schemaEntry(
+    "persona.reply_signals.emit.v1",
+    "schema.persona.reply_signals.emit.output.v1",
+    "output",
+    "@persona-memory/contracts.personaReplySignalsSchema",
+    personaReplySignalsJsonSchema()
+  ),
+  schemaEntry(
     "persona.reply.generate.v1",
     "schema.persona.reply.generate.input.v1",
     "input",
@@ -348,6 +424,14 @@ export const providerResponseSchemas = [
       },
       additionalProperties: false
     },
+    true
+  ),
+  schemaEntry(
+    "persona.reply.generate.v1",
+    "schema.persona.reply.generate.input.v2",
+    "input",
+    "@persona-memory/contracts.personaReplyGenerateInputSchema",
+    personaReplyGenerateInputV2JsonSchema(),
     true
   ),
   schemaEntry(
@@ -577,12 +661,26 @@ export const toolSurfaces = [
     "schema.profile.read.topic_block.output.v1",
     "@persona-memory/contracts.profileReadToolOutputSchema"
   ),
+  readTool(
+    "persona.chat_history.read.v1",
+    "get_chat_history_block",
+    "schema.persona.chat_history.read.input.v1",
+    "schema.persona.chat_history.read.output.v1",
+    "@persona-memory/contracts.profileReadToolOutputSchema"
+  ),
   policyTool(
     "persona.reply_status.assess.v1",
     "assess_persona_reply_status",
     "schema.persona.reply_status.assess.input.v1",
     "schema.persona.reply_status.assess.output.v1",
     "@persona-memory/contracts.replyStatusDecisionSchema"
+  ),
+  policyTool(
+    "persona.reply_signals.emit.v1",
+    "emit_persona_reply_signals",
+    "schema.persona.reply_signals.emit.input.v1",
+    "schema.persona.reply_signals.emit.output.v1",
+    "@persona-memory/contracts.personaReplySignalsSchema"
   ),
   providerTool(
     "persona.reply.generate.v1",
@@ -604,22 +702,24 @@ export const toolSurfaces = [
   )
 ] as const satisfies readonly ToolSurfaceEntry[];
 
-export const deepAgentConfigs = [
+export const deepAgentConfigs: readonly DeepAgentConfigEntry[] = [
   {
     configId: "deepagent.persona_chat_orchestrator.v1",
     agentName: "PersonaChatOrchestrator",
     agentVersion: SURFACE_VERSION,
     modelRef: "TEXT_ENDPOINT_ID",
-    systemPromptTemplateId: "prompt.persona.reply.generate.v1",
-    toolSurfaceIds: [
+    systemPromptTemplateId: "prompt.persona.chat_agent.system.v1",
+    maxToolRounds: 6,
+    toolAllowlist: [
       "profile.read.workspace_roles.v1",
       "profile.read.role_block.v1",
       "profile.read.relationship_block.v1",
       "profile.read.topic_block.v1",
-      "persona.reply_status.assess.v1",
-      "persona.reply.generate.v1"
+      "persona.chat_history.read.v1",
+      "persona.reply_signals.emit.v1"
     ],
-    responseSchemaId: "schema.persona.reply.generate.output.v1",
+    runtime: "fixed",
+    recentHistoryTurnsInjected: 10,
     memoryBackendMode: "postgres_product_truth",
     checkpointMode: "trace_only"
   },
@@ -643,7 +743,7 @@ export const deepAgentConfigs = [
     memoryBackendMode: "postgres_product_truth",
     checkpointMode: "trace_only"
   }
-] as const satisfies readonly DeepAgentConfigEntry[];
+] as const;
 
 // Returns all registered provider prompt templates.
 export function listProviderPromptTemplates(): readonly ProviderPromptTemplateEntry[] {
@@ -740,6 +840,7 @@ function workflowTool(
     surfaceId,
     runtime: "workflow_tool",
     toolName,
+    description: surfaceDescription(surfaceId, toolName),
     toolVersion: SURFACE_VERSION,
     inputSchemaId,
     outputSchemaId,
@@ -765,6 +866,7 @@ function providerTool(
     surfaceId,
     runtime: "provider",
     toolName,
+    description: surfaceDescription(surfaceId, toolName),
     toolVersion: SURFACE_VERSION,
     inputSchemaId,
     outputSchemaId,
@@ -789,6 +891,7 @@ function readTool(
     surfaceId,
     runtime: "read_tool",
     toolName,
+    description: surfaceDescription(surfaceId, toolName),
     toolVersion: SURFACE_VERSION,
     inputSchemaId,
     outputSchemaId,
@@ -812,6 +915,7 @@ function policyTool(
     surfaceId,
     runtime: "policy_tool",
     toolName,
+    description: surfaceDescription(surfaceId, toolName),
     toolVersion: SURFACE_VERSION,
     inputSchemaId,
     outputSchemaId,
@@ -821,6 +925,26 @@ function policyTool(
     dbWritePermission: "trace_only",
     redactionPolicy: "metadata_only"
   };
+}
+
+// Provides repository-owned model-facing descriptions for registered surfaces.
+function surfaceDescription(surfaceId: SurfaceId, toolName: string): string {
+  switch (surfaceId) {
+    case "profile.read.workspace_roles.v1":
+      return "List target and context roles in the workspace so Persona Chat can resolve named people and counterpart role ids before deeper reads.";
+    case "profile.read.role_block.v1":
+      return "Read one target-owned role profile section by roleId, section, and optional commit id; use this for core persona, dialogue style, or decision/action context.";
+    case "profile.read.relationship_block.v1":
+      return "Read target-owned relationship memory for a registered counterpart role; use only after resolving the counterpart role id from workspace roles.";
+    case "profile.read.topic_block.v1":
+      return "Search target-owned topic memory by concise topicHint, including Chinese topic phrases that appear in the user's message.";
+    case "persona.chat_history.read.v1":
+      return "Read older same-session chat history before a message cursor when injected recent turns are insufficient.";
+    case "persona.reply_signals.emit.v1":
+      return "Emit bounded ambiguitySignals, missingProfileSignals, and topicHint for the policy-owned reply-status decision; this tool does not decide status.";
+    default:
+      return `${toolName} surface for ${surfaceId}.`;
+  }
 }
 
 // Builds a string JSON schema node.
@@ -910,13 +1034,43 @@ function profileBlockOutputSchema(): JsonSchemaObject {
 function replyStatusDecisionSchema(): JsonSchemaObject {
   return {
     type: "object",
-    required: ["status", "reasonCode", "profileBlockIds"],
+    required: ["status", "reasonCode", "signalSource", "profileBlockIds"],
     properties: {
       status: enumSchema(replyStatusValues),
       reasonCode: enumSchema(replyReasonCodeValues),
+      signalSource: enumSchema(["model", "regex_fallback"]),
       profileBlockIds: arraySchema(stringSchema()),
       clarificationSlot: enumSchema(["target_role", "counterpart_role", "topic"]),
       shortBoundaryNote: stringSchema()
+    },
+    additionalProperties: false
+  };
+}
+
+// Builds the bounded reply-signal policy-tool schema body.
+function personaReplySignalsJsonSchema(): JsonSchemaObject {
+  return {
+    type: "object",
+    required: ["ambiguitySignals", "missingProfileSignals", "topicHint"],
+    properties: {
+      ambiguitySignals: { type: "array", items: { type: "string", minLength: 1, maxLength: 240 }, maxItems: 10 },
+      missingProfileSignals: { type: "array", items: { type: "string", minLength: 1, maxLength: 240 }, maxItems: 10 },
+      topicHint: { anyOf: [{ type: "string", minLength: 1, maxLength: 120 }, { type: "null" }] }
+    },
+    additionalProperties: false
+  };
+}
+
+// Builds the v2 final-reply input schema that includes bounded chat history blocks.
+function personaReplyGenerateInputV2JsonSchema(): JsonSchemaObject {
+  return {
+    type: "object",
+    required: ["lockedReplyStatus", "profileBlocks", "historyBlocks", "userMessage"],
+    properties: {
+      lockedReplyStatus: enumSchema(replyStatusValues),
+      profileBlocks: arraySchema(stringSchema()),
+      historyBlocks: { type: "array", items: stringSchema(), maxItems: 20 },
+      userMessage: stringSchema()
     },
     additionalProperties: false
   };

@@ -79,6 +79,10 @@ export interface RecordPersonaChatTurnInput {
   usedProfileBlockIds: string[];
   toolCalls: RecordPersonaChatToolCallInput[];
   replyStatus: PersonaReplyStatus;
+  strategy?: "fixed" | "langchain";
+  fallbackReason?: string;
+  rounds?: number;
+  stopReason?: "completed" | "max_rounds" | "fallback" | "already_completed";
   modelRef?: string;
   promptVersion: string;
   policyVersion: string;
@@ -96,6 +100,10 @@ export interface RecordPersonaChatReplyForUserMessageInput {
   usedProfileBlockIds: string[];
   toolCalls: RecordPersonaChatToolCallInput[];
   replyStatus: PersonaReplyStatus;
+  strategy?: "fixed" | "langchain";
+  fallbackReason?: string;
+  rounds?: number;
+  stopReason?: "completed" | "max_rounds" | "fallback" | "already_completed";
   modelRef?: string;
   promptVersion: string;
   policyVersion: string;
@@ -121,6 +129,10 @@ interface PersonaChatTraceInsertInput {
   usedProfileBlockIds: string[];
   toolCalls: RecordPersonaChatToolCallInput[];
   replyStatus: PersonaReplyStatus;
+  strategy?: "fixed" | "langchain";
+  fallbackReason?: string;
+  rounds?: number;
+  stopReason?: "completed" | "max_rounds" | "fallback" | "already_completed";
   modelRef?: string;
   promptVersion: string;
   policyVersion: string;
@@ -203,6 +215,10 @@ interface PersonaChatTraceRow {
   usedProfileBlockIds: unknown;
   toolCallTraceIds: unknown;
   replyStatus: PersonaReplyStatus;
+  strategy: "fixed" | "langchain" | null;
+  fallbackReason: string | null;
+  rounds: number | null;
+  stopReason: "completed" | "max_rounds" | "fallback" | "already_completed" | null;
   createdAt: Date;
 }
 
@@ -769,8 +785,8 @@ async function insertChatTrace(
 ): Promise<PersonaChatTrace> {
   const result = await client.query<PersonaChatTraceRow>(
     `INSERT INTO persona_chat_traces
-       (id, workspace_id, session_id, user_message_id, target_role_ids, used_persona_commit_ids, used_profile_block_ids, tool_call_trace_ids, reply_status, model_ref, prompt_version, policy_version)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10, $11, $12)
+       (id, workspace_id, session_id, user_message_id, target_role_ids, used_persona_commit_ids, used_profile_block_ids, tool_call_trace_ids, reply_status, strategy, fallback_reason, rounds, stop_reason, model_ref, prompt_version, policy_version)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16)
      RETURNING
        id,
        workspace_id AS "workspaceId",
@@ -781,6 +797,10 @@ async function insertChatTrace(
        used_profile_block_ids AS "usedProfileBlockIds",
        tool_call_trace_ids AS "toolCallTraceIds",
        reply_status AS "replyStatus",
+       strategy,
+       fallback_reason AS "fallbackReason",
+       rounds,
+       stop_reason AS "stopReason",
        created_at AS "createdAt"`,
     [
       input.traceId ?? prefixedId("chat_trace"),
@@ -792,6 +812,10 @@ async function insertChatTrace(
       JSON.stringify(input.usedProfileBlockIds),
       JSON.stringify(toolCallTraceIds),
       input.replyStatus,
+      input.strategy ?? null,
+      input.fallbackReason ?? null,
+      input.rounds ?? null,
+      input.stopReason ?? null,
       input.modelRef ?? null,
       input.promptVersion,
       input.policyVersion
@@ -818,6 +842,10 @@ async function getExistingReplyForUserMessage(
        used_profile_block_ids AS "usedProfileBlockIds",
        tool_call_trace_ids AS "toolCallTraceIds",
        reply_status AS "replyStatus",
+       strategy,
+       fallback_reason AS "fallbackReason",
+       rounds,
+       stop_reason AS "stopReason",
        created_at AS "createdAt"
      FROM persona_chat_traces
      WHERE workspace_id = $1 AND session_id = $2 AND user_message_id = $3
@@ -1004,6 +1032,10 @@ function mapPersonaChatTraceRow(row: PersonaChatTraceRow): PersonaChatTrace {
     usedProfileBlockIds: parseStringArray(row.usedProfileBlockIds),
     toolCallTraceIds: parseStringArray(row.toolCallTraceIds),
     replyStatus: row.replyStatus,
+    ...(row.strategy === null ? {} : { strategy: row.strategy }),
+    ...(row.fallbackReason === null ? {} : { fallbackReason: row.fallbackReason }),
+    ...(row.rounds === null ? {} : { rounds: row.rounds }),
+    ...(row.stopReason === null ? {} : { stopReason: row.stopReason }),
     createdAt: row.createdAt.toISOString()
   });
 }

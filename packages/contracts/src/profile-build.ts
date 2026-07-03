@@ -198,6 +198,21 @@ export const profileExtractionSignalSetSchema = strictContractObject({
   warnings: z.array(z.string().min(1)).optional()
 });
 
+// Maps each build source document id to its deterministic 1-based extraction source index.
+// Both the extraction input builder (worker) and evidence verification (db) must derive the
+// index from the same sorted copy of run.sourceDocumentIds so qualified ids resolve symmetrically.
+export function buildExtractionSourceIndexMap(sourceDocumentIds: readonly string[]): Map<string, number> {
+  const sorted = [...new Set(sourceDocumentIds)].sort();
+  return new Map(sorted.map((sourceDocumentId, index) => [sourceDocumentId, index + 1]));
+}
+
+// Formats the build-scoped message reference fed to and echoed back by the extraction model.
+// The src{N} prefix is a temporary build-local coordinate, not a backend id, so it stays within
+// the "model never sees backend ids" boundary while making ids unique across source documents.
+export function qualifiedExtractionMessageId(sourceIndex: number, sourceMessageId: string): string {
+  return `src${sourceIndex}:${sourceMessageId}`;
+}
+
 export const profileCandidateValidationStatusSchema = z.enum(["accepted", "rejected"]);
 
 export const profileCandidateRejectionReasonSchema = z.enum([

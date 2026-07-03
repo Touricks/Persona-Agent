@@ -217,6 +217,10 @@ interface ChatTraceRow {
   usedProfileBlockIds: unknown;
   toolCallTraceIds: unknown;
   replyStatus: PersonaChatTrace["replyStatus"];
+  strategy: PersonaChatTrace["strategy"] | null;
+  fallbackReason: string | null;
+  rounds: number | null;
+  stopReason: PersonaChatTrace["stopReason"] | null;
   createdAt: Date;
 }
 
@@ -880,6 +884,10 @@ export class TraceConsoleRepository {
          used_profile_block_ids AS "usedProfileBlockIds",
          tool_call_trace_ids AS "toolCallTraceIds",
          reply_status AS "replyStatus",
+         strategy,
+         fallback_reason AS "fallbackReason",
+         rounds,
+         stop_reason AS "stopReason",
          created_at AS "createdAt"
        FROM persona_chat_traces
        WHERE workspace_id = $1 AND session_id = $2
@@ -1271,6 +1279,10 @@ function mapChatTraceRow(row: ChatTraceRow): PersonaChatTrace {
     usedProfileBlockIds: parseStringArray(row.usedProfileBlockIds),
     toolCallTraceIds: parseStringArray(row.toolCallTraceIds),
     replyStatus: row.replyStatus,
+    ...(row.strategy === null ? {} : { strategy: row.strategy }),
+    ...(row.fallbackReason === null ? {} : { fallbackReason: row.fallbackReason }),
+    ...(row.rounds === null ? {} : { rounds: row.rounds }),
+    ...(row.stopReason === null ? {} : { stopReason: row.stopReason }),
     createdAt: row.createdAt.toISOString()
   });
 }

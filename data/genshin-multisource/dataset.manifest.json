@@ -1,0 +1,184 @@
+{
+  "datasetId": "genshin-multisource",
+  "version": "1.0.0",
+  "sourceFormat": "feishu_text",
+  "generatedAt": "2026-07-03T04:09:21.531Z",
+  "checksum": "a220981e9c8c5edacff29cbcce1acd7f884211bd891f559f9b6d01d162c124e3",
+  "files": [
+    {
+      "path": "sources/1600-chapter0-feishu.txt",
+      "sha256": "acf6ce119145ae295270bf9683b25bbded95178250a046cf6df480cf9da2b170",
+      "bytes": 23937
+    },
+    {
+      "path": "sources/1600-chapter1-feishu.txt",
+      "sha256": "eca795bebcde5ae32add476e7cb75ce496c45f2f6f553809c7014890e2f92b9f",
+      "bytes": 33346
+    },
+    {
+      "path": "sources/1600-chapter2-feishu.txt",
+      "sha256": "3d03a0e9e3fabcd859fa22562744d1336f4fdca4686e2e603ffca57681fd57b1",
+      "bytes": 32972
+    },
+    {
+      "path": "sources/1601-chapter0-feishu.txt",
+      "sha256": "a29ab7bb84cf4033287c3f39d68e5016f8b25e67fa1cb3a20370f2c59b409cfb",
+      "bytes": 59555
+    },
+    {
+      "path": "sources/1601-chapter1-feishu.txt",
+      "sha256": "47414a46de1ece6b083b960bc64fb1d0d0371997b3ae022c7c41b46075201a31",
+      "bytes": 14283
+    },
+    {
+      "path": "sources/1601-chapter2-feishu.txt",
+      "sha256": "9b5d57242601cd723ac879d929ac5f969e931337f56e861220b9dee8774f85b8",
+      "bytes": 43716
+    },
+    {
+      "path": "sources/1602-chapter0-feishu.txt",
+      "sha256": "21ceb0b20879bcea808055687fadf3877c5dc13b490c6a796bff11c67e8d3c5d",
+      "bytes": 42075
+    },
+    {
+      "path": "sources/1602-chapter1-feishu.txt",
+      "sha256": "6d44f0e0ab9f789ace859e4380717aa4294cca5713d2724b2d4962fc9c17340b",
+      "bytes": 14316
+    },
+    {
+      "path": "sources/1602-chapter2-feishu.txt",
+      "sha256": "bcab3b2052b000b360a3bbfaeb1eab0eb4b33399b31446758ab194db4397d22f",
+      "bytes": 33696
+    },
+    {
+      "path": "sources/1602-chapter3-feishu.txt",
+      "sha256": "ecc5e18041f4bd097d5d50e7207f5c419f642470abaad7c02ef8de4d66467891",
+      "bytes": 29171
+    },
+    {
+      "path": "sources/1602-chapter4-feishu.txt",
+      "sha256": "9b0a8df5b23442c66c6e0b41bcc89c4e5f32b1b37e8b998b320ae20d7df66195",
+      "bytes": 11130
+    },
+    {
+      "path": "sources/1603-chapter0-feishu.txt",
+      "sha256": "a8eee3a9f5ba730bd1e1b0d039a0043ba7da5c50efaf9395914a2bd346f0b7df",
+      "bytes": 25066
+    },
+    {
+      "path": "sources/1603-chapter1-feishu.txt",
+      "sha256": "de564abbfed47420a9c70b63543250160609e90a9c673ecfbf5db2a872abb40e",
+      "bytes": 26671
+    },
+    {
+      "path": "sources/1603-chapter2-feishu.txt",
+      "sha256": "c2fa7f7be566c77be9720b1ad8a4dcf99f2461380ddd03e6ba75cffc9ebe4d88",
+      "bytes": 27256
+    },
+    {
+      "path": "sources/1604-chapter0-feishu.txt",
+      "sha256": "26d948fa2e43d3ef86248cf1d4703c828442c24ef3faeea360534efec06c9968",
+      "bytes": 55792
+    },
+    {
+      "path": "sources/1604-chapter1-feishu.txt",
+      "sha256": "e75a5c7bc8ab1a53c421529d3214d55db1eea73e6d2e0258721bd895cbbaa448",
+      "bytes": 30998
+    },
+    {
+      "path": "sources/1604-chapter2-feishu.txt",
+      "sha256": "a4b4eff37d97f51e10d47b72d3841e79318eaa874d69e3f9cb3bb3fd6c41f745",
+      "bytes": 58544
+    },
+    {
+      "path": "sources/1605-chapter0-feishu.txt",
+      "sha256": "3b292a85f6521dfde716f5ee870bb77175c78dd5d24b241028e49505b16c8178",
+      "bytes": 24339
+    },
+    {
+      "path": "sources/1605-chapter1-feishu.txt",
+      "sha256": "ea914c5a590a84c85a40702c46016ccf5db15fabbd3841e002cae9f45e53cc16",
+      "bytes": 74259
+    },
+    {
+      "path": "sources/1606-chapter0-feishu.txt",
+      "sha256": "0a00d11af608e8d1cd0bf4c305110cadcfa2a35ebb68058df35a2b5eb732a8d7",
+      "bytes": 14289
+    },
+    {
+      "path": "sources/1606-chapter1-feishu.txt",
+      "sha256": "3fa707aa59eafec337319de88df52045980571cb52fd700a3563ee33687e3d77",
+      "bytes": 53349
+    },
+    {
+      "path": "sources/1606-chapter2-feishu.txt",
+      "sha256": "76f892a579e2aa27d1a0f628812686b613c5c6bc197ec4bb2402d46c176c3265",
+      "bytes": 10594
+    },
+    {
+      "path": "sources/1607-chapter0-feishu.txt",
+      "sha256": "a5b23ff5548959242c056f65c7e613ef4f26661eff38c02a18e5731d130641a5",
+      "bytes": 12146
+    },
+    {
+      "path": "sources/1607-chapter1-feishu.txt",
+      "sha256": "ffa5aad2a87dec54557082e154744d254623a38f513dfebce0e2dacce94b1464",
+      "bytes": 48308
+    },
+    {
+      "path": "sources/1607-chapter2-feishu.txt",
+      "sha256": "4e4d50f613535126dca45921e67914dfa56a3d67e57ef28fa264668217f0a2a5",
+      "bytes": 49044
+    },
+    {
+      "path": "sources/1608-chapter0-feishu.txt",
+      "sha256": "73fa3789d177d42f32481bbd60c215c7aae3ee08368a101db1fb065cfe648805",
+      "bytes": 53978
+    },
+    {
+      "path": "sources/1608-chapter1-feishu.txt",
+      "sha256": "49d08d3006405e8df89b931f7fad8817d3da954b1b11dab008f79ad78abd8db4",
+      "bytes": 9837
+    },
+    {
+      "path": "sources/1608-chapter2-feishu.txt",
+      "sha256": "9d0f45ebf73173fc5b968627789738a8b0f45b82069477c48259269bfa9a017f",
+      "bytes": 38849
+    }
+  ],
+  "roles": [
+    {
+      "roleKey": "laoma",
+      "displayName": "菈乌玛",
+      "profileClass": "target",
+      "speakerAliases": [
+        "菈乌玛"
+      ],
+      "sourceRefs": [
+        "sources/1601-chapter0-feishu.txt",
+        "sources/1601-chapter1-feishu.txt",
+        "sources/1601-chapter2-feishu.txt"
+      ]
+    },
+    {
+      "roleKey": "nefer",
+      "displayName": "奈芙尔",
+      "profileClass": "target",
+      "speakerAliases": [
+        "奈芙尔"
+      ],
+      "sourceRefs": [
+        "sources/1604-chapter0-feishu.txt",
+        "sources/1604-chapter1-feishu.txt",
+        "sources/1604-chapter2-feishu.txt"
+      ]
+    }
+  ],
+  "unmatchedSpeakerPolicy": "context",
+  "groundTruth": {
+    "personaCards": false,
+    "replyStatusQuestions": false
+  },
+  "license": "synthetic-public-ip",
+  "notes": "原神公开剧情合成对话；角色人设公开可校验。基准角色：菈乌玛(1601)、奈芙尔(1604)。"
+}

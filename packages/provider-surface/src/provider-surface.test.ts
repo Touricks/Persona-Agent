@@ -43,7 +43,7 @@ describe("provider surface registry", () => {
       if (config.responseSchemaId !== undefined) {
         expect(schemaIds.has(config.responseSchemaId)).toBe(true);
       }
-      for (const surfaceId of config.toolSurfaceIds) {
+      for (const surfaceId of config.toolSurfaceIds ?? config.toolAllowlist ?? []) {
         expect(listToolSurfaces().some((entry) => entry.surfaceId === surfaceId)).toBe(true);
       }
     }
@@ -73,10 +73,52 @@ describe("provider surface registry", () => {
 
     expect(modelFacingSchemas.map((entry) => entry.schemaId).sort()).toEqual([
       "schema.persona.reply.generate.input.v1",
+      "schema.persona.reply.generate.input.v2",
       "schema.persona.reply.generate.output.v1",
+      "schema.persona.reply_signals.emit.input.v1",
       "schema.profile.extract.signal.output.v1"
     ]);
     expect(openObjectIssues).toEqual([]);
+  });
+
+  it("exposes exactly five read-tool surfaces to Persona Chat including chat history", () => {
+    const personaChatReadSurfaces = listToolSurfaces()
+      .filter((entry) => entry.runtime === "read_tool" && entry.allowedCallers.includes("persona_chat"))
+      .map((entry) => entry.surfaceId)
+      .sort();
+
+    expect(personaChatReadSurfaces).toEqual([
+      "persona.chat_history.read.v1",
+      "profile.read.relationship_block.v1",
+      "profile.read.role_block.v1",
+      "profile.read.topic_block.v1",
+      "profile.read.workspace_roles.v1"
+    ]);
+  });
+
+  it("defines the Persona Chat orchestrator allowlist as read tools plus reply signals", () => {
+    const personaConfig = deepAgentConfigs.find((entry) => entry.configId === "deepagent.persona_chat_orchestrator.v1");
+    const surfacesById = new Map(listToolSurfaces().map((entry) => [entry.surfaceId, entry]));
+
+    expect(personaConfig).toMatchObject({
+      systemPromptTemplateId: "prompt.persona.chat_agent.system.v1",
+      maxToolRounds: 6,
+      checkpointMode: "trace_only",
+      runtime: "fixed",
+      recentHistoryTurnsInjected: 10
+    });
+    expect([...(personaConfig?.toolAllowlist ?? [])].sort()).toEqual([
+      "persona.chat_history.read.v1",
+      "persona.reply_signals.emit.v1",
+      "profile.read.relationship_block.v1",
+      "profile.read.role_block.v1",
+      "profile.read.topic_block.v1",
+      "profile.read.workspace_roles.v1"
+    ]);
+    for (const surfaceId of personaConfig?.toolAllowlist ?? []) {
+      expect(surfacesById.get(surfaceId)?.description).toEqual(expect.any(String));
+      expect(surfacesById.get(surfaceId)?.description.length).toBeGreaterThan(40);
+    }
   });
 
   it("does not contain mutable external prompt tags or private example refs", () => {

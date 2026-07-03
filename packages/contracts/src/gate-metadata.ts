@@ -1011,6 +1011,10 @@ export const backendOwnedDtoContracts = [
       "usedProfileBlockIds",
       "toolCallTraceIds",
       "replyStatus",
+      "strategy",
+      "fallbackReason",
+      "rounds",
+      "stopReason",
       "createdAt"
     ],
     fieldOwnership: {
@@ -1023,6 +1027,10 @@ export const backendOwnedDtoContracts = [
       usedProfileBlockIds: "tool",
       toolCallTraceIds: "tool",
       replyStatus: "tool",
+      strategy: "orchestrator",
+      fallbackReason: "orchestrator",
+      rounds: "orchestrator",
+      stopReason: "orchestrator",
       createdAt: "db"
     }
   },

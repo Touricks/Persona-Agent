@@ -1,0 +1,138 @@
+{
+  "reportId": "202607031248-genshin-multisource-build",
+  "generatedAt": "2026-07-03T04:48:39.814Z",
+  "dataset": {
+    "datasetId": "genshin-multisource",
+    "version": "1.0.0",
+    "checksum": "a220981e9c8c5edacff29cbcce1acd7f884211bd891f559f9b6d01d162c124e3"
+  },
+  "fingerprint": {
+    "provider": "real",
+    "policyVersion": "persona-memory-v10-p0",
+    "promptVersion": "prompt.profile-build.p0",
+    "gitCommit": "6b0f280"
+  },
+  "runs": [
+    {
+      "runId": "genshin-multisource-laoma-fixcheck-1",
+      "datasetId": "genshin-multisource",
+      "datasetChecksum": "a220981e9c8c5edacff29cbcce1acd7f884211bd891f559f9b6d01d162c124e3",
+      "roleKey": "laoma",
+      "provider": "real",
+      "apiBaseUrl": "http://127.0.0.1:8787",
+      "policyVersion": "persona-memory-v10-p0",
+      "promptVersion": "prompt.profile-build.p0",
+      "workspaceId": "workspace_8843257c-9194-45ba-be59-7f4ea88b042d",
+      "workspaceDisplayName": "ev-laoma-1",
+      "sourceDocumentIds": [
+        "source_13cb771f-a1f2-48e2-bdfa-289f2e825d32",
+        "source_367ca3ba-b916-407f-b92f-6d7e352088ba",
+        "source_658b838d-7719-4d56-945b-c55066f47389"
+      ],
+      "targetRoleIds": [
+        "role_38ec7c9a-929a-4a49-a322-5d48a5d40f39"
+      ],
+      "contextRoleIds": [
+        "role_76b2fa54-be7a-46ce-894c-f134418b89e9",
+        "role_815eaacf-59b6-47a3-aac5-5f21f8b18073",
+        "role_2a5d4e06-20c4-4cf8-b2de-425f77d1852c",
+        "role_0c58e4bc-c222-40b4-8d70-341d66189abb",
+        "role_6b2ad0ae-909f-40b3-bd18-530c69903bc9",
+        "role_48caff0e-b362-40bc-b902-98ce1ee549d4",
+        "role_c96a9cf8-8c17-44be-bdf4-8ce0989ba6bc",
+        "role_c7260761-f56e-42af-b5c7-67f3f1330e69",
+        "role_8e881229-82b2-4a50-8fa4-83f367b6390b",
+        "role_c5293e27-3548-4064-a67e-864c2ff8e776",
+        "role_da37c821-2956-4cc6-a303-0492d83ba557",
+        "role_4b81a43c-2bc6-401a-b7c8-031e8f021bd5",
+        "role_91eb9743-5193-4db3-ad65-49ad1ab9dd0a",
+        "role_5b30e009-5399-45ea-a731-2a2472532761",
+        "role_dc51c446-6f32-4ee2-993c-7ab2ba8c6f7f",
+        "role_2ba8afb6-2e10-4fe5-82ba-994902206a7c",
+        "role_43c46ac6-f60c-4014-88cf-c815a10b807d",
+        "role_17f742a2-267a-4619-bff6-e017313333fa",
+        "role_d03dbb2d-2f58-4835-8288-8696ba4f9c11",
+        "role_398ee68c-fefb-43c2-98ab-09d5847d38c0",
+        "role_5f93c62a-9a06-42b2-95ad-fe33bb1bc283",
+        "role_24fc8243-d96a-41f8-b285-76ae11b29177",
+        "role_1abca323-5d5a-46b3-9f11-4569a22a18c2",
+        "role_86c9985a-8b12-4aff-9d7a-88b71d28dd9a",
+        "role_f84268ea-268d-45a3-b14a-aae68d161732",
+        "role_d6edc8e9-cc66-47b5-9096-0ea84b0fd6d3",
+        "role_3dc3e735-ee0e-4bcd-8eee-f5038a341dd1",
+        "role_5e465a2d-57a3-4607-9326-3afd7b1c3cf3",
+        "role_2d905ecf-dbdf-473b-8992-72c6014b6aa2",
+        "role_200efd93-7828-4de1-a4cb-174c44b5f01c",
+        "role_d5a8c2d0-cc9d-486a-9667-67c84335757d",
+        "role_2e4b67f3-0fef-416d-b0f5-c80bcca7719a",
+        "role_560f786e-dfe0-4998-80ea-ae8b7df7474c",
+        "role_2f2c16af-4cf1-4dff-849f-4e37b17eb262"
+      ],
+      "otherRoleIds": [],
+      "profileBuildRunId": "profile_build_run_e53054fc-442d-4b87-9eff-adfd64ee9cab",
+      "buildStatus": "completed",
+      "startedAt": "2026-07-03T04:46:04.060Z",
+      "finishedAt": "2026-07-03T04:48:39.790Z",
+      "wallClockMs": 155730,
+      "stages": [
+        {
+          "stage": "workspace_created",
+          "at": "2026-07-03T04:46:04.072Z",
+          "detail": {
+            "workspaceId": "workspace_8843257c-9194-45ba-be59-7f4ea88b042d"
+          }
+        },
+        {
+          "stage": "sources_imported",
+          "at": "2026-07-03T04:46:04.377Z",
+          "detail": {
+            "sourceDocumentIds": [
+              "source_13cb771f-a1f2-48e2-bdfa-289f2e825d32",
+              "source_367ca3ba-b916-407f-b92f-6d7e352088ba",
+              "source_658b838d-7719-4d56-945b-c55066f47389"
+            ]
+          }
+        },
+        {
+          "stage": "bindings_confirmed",
+          "at": "2026-07-03T04:46:04.435Z",
+          "detail": {
+            "targetRoleIds": [
+              "role_38ec7c9a-929a-4a49-a322-5d48a5d40f39"
+            ],
+            "contextRoleCount": 34
+          }
+        },
+        {
+          "stage": "build_started",
+          "at": "2026-07-03T04:46:04.445Z",
+          "detail": {
+            "profileBuildRunId": "profile_build_run_e53054fc-442d-4b87-9eff-adfd64ee9cab"
+          }
+        },
+        {
+          "stage": "build_finished",
+          "at": "2026-07-03T04:48:39.778Z",
+          "detail": {
+            "buildStatus": "completed"
+          }
+        },
+        {
+          "stage": "preview_fetched",
+          "at": "2026-07-03T04:48:39.790Z",
+          "detail": {
+            "targetRoleId": "role_38ec7c9a-929a-4a49-a322-5d48a5d40f39"
+          }
+        }
+      ]
+    }
+  ],
+  "metrics": {
+    "buildCompletion": {
+      "attempted": 1,
+      "completed": 1,
+      "completedNoDelta": 0,
+      "failed": 0
+    }
+  }
+}

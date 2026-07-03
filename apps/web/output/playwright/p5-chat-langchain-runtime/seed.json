@@ -1,0 +1,15 @@
+{
+  "workspaceId": "workspace_p5_mr3sbk4o_e4393834",
+  "targetRoleId": "role_p5_mr3sbk4o_e4393834",
+  "commitId": "commit_p5_mr3sbk4o_e4393834",
+  "documentId": "persona_document_p5_mr3sbk4o_e4393834",
+  "agentId": "persona_agent_p5_mr3sbk4o_e4393834",
+  "historySessionId": "chat_session_p5hist_mr3shxnh_f2e54b81",
+  "profileBlockIds": [
+    "block_role_p5_mr3sbk4o_e4393834",
+    "block_dialogue_p5_mr3sbk4o_e4393834",
+    "block_decision_p5_mr3sbk4o_e4393834",
+    "block_topic_p5_mr3sbk4o_e4393834"
+  ],
+  "previousHistorySessionId": "chat_session_history_p5_mr3sbk4o_e4393834"
+}

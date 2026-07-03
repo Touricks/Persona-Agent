@@ -48,6 +48,13 @@ export const searchTopicProfileBlockInputSchema = strictContractObject({
   personaCommitId: idStringSchema.optional()
 });
 
+export const getChatHistoryBlockInputSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  sessionId: idStringSchema,
+  beforeMessageId: idStringSchema.optional(),
+  limit: z.number().int().positive().max(50).optional()
+});
+
 export const profileReadToolOutputSchema = strictContractObject({
   profileBlock: z.string().min(1)
 });
@@ -66,9 +73,16 @@ export const replyStatusReasonCodeSchema = z.enum([
 export const replyStatusDecisionSchema = strictContractObject({
   status: personaReplyStatusSchema,
   reasonCode: replyStatusReasonCodeSchema,
+  signalSource: z.enum(["model", "regex_fallback"]),
   profileBlockIds: z.array(idStringSchema),
   clarificationSlot: z.enum(["target_role", "counterpart_role", "topic"]).optional(),
   shortBoundaryNote: z.string().min(1).optional()
+});
+
+export const personaReplySignalsSchema = strictContractObject({
+  ambiguitySignals: z.array(z.string().trim().min(1).max(240)).max(10),
+  missingProfileSignals: z.array(z.string().trim().min(1).max(240)).max(10),
+  topicHint: z.string().trim().min(1).max(120).nullable()
 });
 
 export const assessPersonaReplyStatusInputSchema = strictContractObject({
@@ -85,6 +99,7 @@ export const assessPersonaReplyStatusInputSchema = strictContractObject({
 export const personaReplyGenerateInputSchema = strictContractObject({
   lockedReplyStatus: personaReplyStatusSchema,
   profileBlocks: z.array(z.string().min(1)),
+  historyBlocks: z.array(z.string().min(1)).max(20).default([]),
   userMessage: z.string().min(1)
 });
 
@@ -186,6 +201,10 @@ export const personaChatTraceSchema = strictContractObject({
   usedProfileBlockIds: z.array(idStringSchema),
   toolCallTraceIds: z.array(idStringSchema),
   replyStatus: personaReplyStatusSchema,
+  strategy: z.enum(["fixed", "langchain"]).optional(),
+  fallbackReason: z.string().min(1).nullable().optional(),
+  rounds: z.number().int().nonnegative().optional(),
+  stopReason: z.enum(["completed", "max_rounds", "fallback", "already_completed"]).optional(),
   createdAt: isoDateTimeStringSchema
 });
 
@@ -235,9 +254,11 @@ export type ListWorkspaceRolesToolInput = z.infer<typeof listWorkspaceRolesToolI
 export type GetRoleProfileBlockInput = z.infer<typeof getRoleProfileBlockInputSchema>;
 export type GetRelationshipProfileBlockInput = z.infer<typeof getRelationshipProfileBlockInputSchema>;
 export type SearchTopicProfileBlockInput = z.infer<typeof searchTopicProfileBlockInputSchema>;
+export type GetChatHistoryBlockInput = z.infer<typeof getChatHistoryBlockInputSchema>;
 export type ProfileReadToolOutput = z.infer<typeof profileReadToolOutputSchema>;
 export type ReplyStatusReasonCode = z.infer<typeof replyStatusReasonCodeSchema>;
 export type ReplyStatusDecision = z.infer<typeof replyStatusDecisionSchema>;
+export type PersonaReplySignals = z.infer<typeof personaReplySignalsSchema>;
 export type AssessPersonaReplyStatusInput = z.infer<typeof assessPersonaReplyStatusInputSchema>;
 export type PersonaReplyGenerateInput = z.infer<typeof personaReplyGenerateInputSchema>;
 export type PersonaChatFinalOutput = z.infer<typeof personaChatFinalOutputSchema>;

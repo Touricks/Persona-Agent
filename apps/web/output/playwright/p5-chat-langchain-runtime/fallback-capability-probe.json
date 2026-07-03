@@ -1,0 +1,46 @@
+{
+  "result": {
+    "status": "completed",
+    "sessionId": "chat_session_c756f9d9-ce52-4d36-857c-9b3d06c63a6e",
+    "userMessageId": "chat_message_p5_fallback_ba981cd1-cb29-4b3e-9a6c-f0ef19ffcd23",
+    "personaMessageId": "chat_message_625407e6-8cff-42ec-91f1-5d76314663ad",
+    "traceId": "chat_trace_3ad1031d-a8b8-43a8-95d8-9b8b8afd4af4",
+    "replyStatus": "answered"
+  },
+  "sessionId": "chat_session_c756f9d9-ce52-4d36-857c-9b3d06c63a6e",
+  "userMessageId": "chat_message_p5_fallback_ba981cd1-cb29-4b3e-9a6c-f0ef19ffcd23",
+  "trace": {
+    "strategy": "fixed",
+    "fallbackReason": "P5 forced capability probe failure",
+    "rounds": 0,
+    "stopReason": "fallback",
+    "replyStatus": "answered"
+  },
+  "toolCalls": [
+    {
+      "toolName": "list_workspace_roles",
+      "status": "succeeded"
+    },
+    {
+      "toolName": "get_role_profile_block",
+      "status": "succeeded"
+    },
+    {
+      "toolName": "get_role_profile_block",
+      "status": "succeeded"
+    },
+    {
+      "toolName": "get_role_profile_block",
+      "status": "succeeded"
+    },
+    {
+      "toolName": "assess_persona_reply_status",
+      "status": "succeeded"
+    },
+    {
+      "toolName": "generate_persona_reply",
+      "status": "succeeded"
+    }
+  ],
+  "personaReplyCount": 1
+}
