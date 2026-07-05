@@ -1,0 +1,27 @@
+{
+  "account": "f36meng@gmail.com",
+  "workspaceId": "workspace_3fa9b634-5345-43a3-9a8b-d1369a1f7f19",
+  "target": "奈芙尔",
+  "previewBadgesVisible": true,
+  "chatSessionId": "chat_session_316398dc-cbc9-48d9-9055-b906678e23e2",
+  "replies": [
+    {
+      "turn": "你好，好久不见",
+      "replyStatus": "completed",
+      "replyText": ""
+    },
+    {
+      "turn": "最近过得怎么样？",
+      "replyStatus": "completed",
+      "replyText": ""
+    },
+    {
+      "turn": "如果一个计划进行到一半失败了，你会怎么办？",
+      "replyStatus": "completed",
+      "replyText": ""
+    }
+  ],
+  "noRefusal": true,
+  "noCountdownTheatrics": true,
+  "allAnswered": false
+}

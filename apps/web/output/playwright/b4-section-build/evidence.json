@@ -1,0 +1,65 @@
+{
+  "workspaceId": "workspace_5f5247e5-7c6f-42cd-9917-4437f948dec8",
+  "completedRun": {
+    "runId": "profile_build_run_5bc50f0a-5f13-4f03-a3bf-a7d810564b63",
+    "status": "completed",
+    "sectionStatuses": {
+      "role_profile": "extracted",
+      "topic_memory": "extracted",
+      "dialogue_style": "extracted",
+      "decision_action": "extracted",
+      "relationship_memory": "empty_no_evidence"
+    }
+  },
+  "traceDetailSectionRows": [
+    {
+      "label": "Extract Role & Identity candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Dialogue Style candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Decision / Action candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Relationship Memory candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Topic Memory candidates",
+      "visible": true
+    }
+  ],
+  "traceDetailShowsEmitToolcalls": true,
+  "partialRun": {
+    "runId": "profile_build_run_31178edf-f694-4f37-872c-cf085c07f2bd",
+    "status": "started"
+  },
+  "buildPageSectionRows": [
+    {
+      "label": "Extract Role & Identity candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Dialogue Style candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Decision / Action candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Relationship Memory candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Topic Memory candidates",
+      "visible": true
+    }
+  ],
+  "partialBannerRendered": true,
+  "verdictSectionsRendered": true
+}

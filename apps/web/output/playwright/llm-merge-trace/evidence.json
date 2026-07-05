@@ -1,0 +1,20 @@
+{
+  "workspaceId": "workspace_c7dd0196-d796-418e-a844-a63eb7c37889",
+  "firstRun": {
+    "runId": "profile_build_run_21da25a3-f983-4c37-966f-873ce2d23922",
+    "status": "completed",
+    "mergeStrategy": "llm"
+  },
+  "secondRun": {
+    "runId": "profile_build_run_5ecd95aa-9cdb-4142-82c9-3c081c0d02d0",
+    "status": "completed_no_delta",
+    "mergeStrategy": "llm"
+  },
+  "overviewListsBothRuns": true,
+  "completedDetailShowsMergeStep": true,
+  "completedDetailRendered": true,
+  "noDeltaDetailRendered": true,
+  "noDeltaDetailShowsNoDelta": true,
+  "verdictB2": true,
+  "verdictB3": true
+}

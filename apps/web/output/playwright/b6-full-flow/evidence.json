@@ -1,0 +1,60 @@
+{
+  "workspaceId": "workspace_1f46a1cc-cf26-4fae-ac4d-b90b982d71b3",
+  "profileBuildRunId": "profile_build_run_e2ebceec-83c1-4957-acb2-f109f26ab2e0",
+  "buildPageSectionRows": [
+    {
+      "label": "Extract Role & Identity candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Dialogue Style candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Decision / Action candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Relationship Memory candidates",
+      "visible": true
+    },
+    {
+      "label": "Extract Topic Memory candidates",
+      "visible": true
+    }
+  ],
+  "sectionStatuses": {
+    "role_profile": "extracted",
+    "topic_memory": "extracted",
+    "dialogue_style": "extracted",
+    "decision_action": "extracted",
+    "relationship_memory": "extracted"
+  },
+  "runStatus": "completed",
+  "previewShowsBadges": true,
+  "previewShowsRelationshipLayering": false,
+  "replyStatus": "completed",
+  "chatShowsMemoryUsed": true,
+  "chatNotRefusal": true,
+  "freeTextFindings": [
+    {
+      "page": "chat",
+      "tag": "input",
+      "type": "text",
+      "placeholder": "Search by name",
+      "ariaLabel": "",
+      "sanctioned": false,
+      "searchFilter": true
+    },
+    {
+      "page": "chat",
+      "tag": "textarea",
+      "type": "textarea",
+      "placeholder": "Message 老王...",
+      "ariaLabel": "",
+      "sanctioned": false,
+      "searchFilter": false
+    }
+  ],
+  "verdict": false
+}
