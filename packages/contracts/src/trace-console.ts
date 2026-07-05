@@ -16,6 +16,7 @@ import {
   profileBuildExplainabilityStepNameSchema,
   profileBuildCandidateDetailResponseSchema,
   profileBuildRunSchema,
+  profileBuildRunStatusSchema,
   profileBuildStepSchema,
   profileBuildStepViewStatusSchema,
   providerTraceSchema,
@@ -48,7 +49,7 @@ export const traceImportSummarySchema = strictContractObject({
 
 export const traceProfileBuildSummarySchema = strictContractObject({
   profileBuildRunId: idStringSchema,
-  status: z.enum(["queued", "running", "completed", "completed_no_delta", "failed", "cancelled"]),
+  status: profileBuildRunStatusSchema,
   sourceDocumentIds: z.array(idStringSchema),
   targetRoleIds: z.array(idStringSchema),
   stepCount: z.number().int().nonnegative(),

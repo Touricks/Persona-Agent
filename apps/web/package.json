@@ -17,6 +17,7 @@
     "@mui/material": "^9.1.2",
     "@mui/material-nextjs": "9.1.1",
     "@persona-memory/contracts": "workspace:*",
+    "jose": "^6.2.3",
     "next": "^16.2.9",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"

@@ -12,7 +12,10 @@ import { loadEnvLocal } from "./env";
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { handleChatResponseTask } from "./chat-response-handler";
 import { handleProfileBuildTask } from "./profile-build-handler";
+import { loadProfileBuildSectionConcurrency, type ProfileBuildRuntime } from "./profile-section-extraction-service";
 import { loadTextProviderConfig, ResponsesProfileExtractionProvider } from "./profile-extraction-provider";
+import { ResponsesProfileMergeProvider } from "./profile-merge-provider";
+import type { ProfileMergeRuntime } from "./profile-merge-service";
 import { ResponsesPersonaChatReplyProvider } from "./persona-chat-reply-provider";
 import { publishPendingOutbox } from "./outbox-publisher";
 import { QueueOutboxRepository } from "./outbox-repository";
@@ -40,12 +43,20 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const textProviderConfig = loadTextProviderConfig();
   const profileExtractionProvider = new ResponsesProfileExtractionProvider(textProviderConfig);
+  const profileBuildRuntime = loadProfileBuildRuntime();
+  const profileBuildSectionConcurrency = loadProfileBuildSectionConcurrency();
+  const profileMergeRuntime = loadProfileMergeRuntime();
+  const profileMergeProvider = profileMergeRuntime === "llm" ? new ResponsesProfileMergeProvider(textProviderConfig) : undefined;
   const personaChatRepository = new PersonaChatTraceRepository(pool);
   const personaChatReadRepository = new PersonaChatReadRepository(pool);
   const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(textProviderConfig);
   const personaChatRuntime = loadPersonaChatRuntime();
   const personaChatLangChainModel = personaChatRuntime === "langchain" ? createArkResponsesChatModel(textProviderConfig) : undefined;
   await personaChatLangChainModel?.ensureFunctionCallingAvailable();
+  // The B5 agentic extraction runtime reuses the already-built chat model instance when present.
+  const profileBuildLangChainModel =
+    profileBuildRuntime === "langchain" ? (personaChatLangChainModel ?? createArkResponsesChatModel(textProviderConfig)) : undefined;
+  await profileBuildLangChainModel?.ensureFunctionCallingAvailable();
   const personaChatOrchestrator = new PersonaChatOrchestrator({
     profileReader: personaChatReadRepository,
     provider: personaChatReplyProvider,
@@ -61,8 +72,18 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       config: redisConfig,
       queueName: "profile-build",
       workerRunRepository,
-      handler: async (task) => {
-        await handleProfileBuildTask({ repository: profileBuildRepository, provider: profileExtractionProvider, task });
+      handler: async (task, job) => {
+        await handleProfileBuildTask({
+          repository: profileBuildRepository,
+          provider: profileExtractionProvider,
+          task,
+          buildRuntime: profileBuildRuntime,
+          ...(profileBuildLangChainModel === undefined ? {} : { buildLangchainModel: profileBuildLangChainModel }),
+          sectionConcurrency: profileBuildSectionConcurrency,
+          attemptContext: { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
+          ...(profileMergeProvider === undefined ? {} : { mergeProvider: profileMergeProvider }),
+          mergeRuntime: profileMergeRuntime
+        });
       },
       onJobExhausted: async ({ task, error }) => {
         if (task.jobName !== "start_profile_build") {
@@ -115,6 +136,8 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       status: "ready",
       service: "persona-memory-worker",
       personaChatRuntime,
+      profileBuildRuntime,
+      profileBuildSectionConcurrency,
       queues: ["profile-build", "chat-transcript-import", "chat-response"],
       outboxPublisher: "enabled"
     })
@@ -136,6 +159,27 @@ export function loadPersonaChatRuntime(env: Record<string, string | undefined> =
   }
 
   throw new Error(`Invalid PERSONA_CHAT_RUNTIME '${value}'. Expected fixed or langchain.`);
+}
+
+// Loads the Profile Build extraction runtime switch; fixed stays the default until the B5 agentic
+// runtime passes its kill criterion (§0 stance 3: permanent deterministic fallback).
+export function loadProfileBuildRuntime(env: Record<string, string | undefined> = process.env): ProfileBuildRuntime {
+  const value = env.PROFILE_BUILD_RUNTIME ?? "fixed";
+  if (value === "fixed" || value === "langchain") {
+    return value;
+  }
+
+  throw new Error(`Invalid PROFILE_BUILD_RUNTIME '${value}'. Expected fixed or langchain.`);
+}
+
+// Loads the Profile Merge runtime selection with LLM decisions as the product default.
+export function loadProfileMergeRuntime(env: Record<string, string | undefined> = process.env): ProfileMergeRuntime {
+  const value = env.PROFILE_MERGE_RUNTIME ?? "llm";
+  if (value === "llm" || value === "deterministic") {
+    return value;
+  }
+
+  throw new Error(`Invalid PROFILE_MERGE_RUNTIME '${value}'. Expected llm or deterministic.`);
 }
 
 // Enforces ADR-010: LangSmith/LangChain tracing is not product truth.

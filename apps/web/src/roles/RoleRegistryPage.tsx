@@ -4,8 +4,12 @@
 
 import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Alert,
   Avatar,
   Box,
@@ -21,6 +25,7 @@ import {
   Grid,
   InputLabel,
   LinearProgress,
+  ListSubheader,
   Menu,
   MenuItem as MuiMenuItem,
   MenuItem,
@@ -32,19 +37,23 @@ import {
 } from "@mui/material";
 import { useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import type {
-  ConfirmSpeakerBindingRequest,
+  SaveSpeakerBindingDraftRequest,
   SourceBindingSummary,
   SourceSpeaker,
+  SpeakerBindingDraft,
   SpeakerRoleBinding,
   WorkspaceRole
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
+import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
+import { PageScrollShell } from "../shell/PageScrollShell";
 import {
   confirmSpeakerBinding,
   deletePendingSource,
   findConfirmedBinding,
   loadRoleBindingView,
+  saveSpeakerBindingDraft,
   updateWorkspaceRole,
   type RoleBindingApiErrorState,
   type RoleBindingReadyState,
@@ -58,12 +67,16 @@ interface RoleRegistryPageProps {
 
 interface RoleRegistryContentProps {
   expandListsForServerRender?: boolean;
+  expandedPendingSourceDocumentId?: string | undefined;
   state: RoleBindingViewState;
   draftDecisions: SpeakerDraftDecisionMap;
   mutationKind: RoleRegistryMutationKind;
+  savingSpeakerId?: string | undefined;
+  speakerDraftErrors: SpeakerDraftErrorMap;
   onCommitBindings(): void;
   onDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void;
   onRequestDeleteSource(source: SourceBindingSummary): void;
+  onSaveSpeakerDraft(sourceSpeakerId: string): void;
   onSelectSource(sourceDocumentId: string): void;
   onStartRoleEdit(role: WorkspaceRole): void;
 }
@@ -81,13 +94,24 @@ export type SpeakerDraftDecision =
   | { kind: "create_new_target"; displayName: string; note: string }
   | { kind: "bind_existing_context"; roleId: string }
   | { kind: "create_new_context"; displayName: string; note: string }
+  | { kind: "bind_draft_person"; originSourceSpeakerId: string }
   | { kind: "other" };
 
 export type SpeakerDraftDecisionMap = Record<string, SpeakerDraftDecision | undefined>;
 
+export type SpeakerDraftErrorMap = Record<string, RoleBindingApiErrorState | undefined>;
+
 type CreateNewDraftDecision =
   | Extract<SpeakerDraftDecision, { kind: "create_new_target" }>
   | Extract<SpeakerDraftDecision, { kind: "create_new_context" }>;
+
+// One saved create_new draft that other speakers in the same source can bind to.
+export interface DraftPersonOption {
+  originSourceSpeakerId: string;
+  originSpeakerLabel: string;
+  displayName: string;
+  profileClass: WorkspaceRole["profileClass"];
+}
 
 interface SplitSourceBindingSummaries {
   pendingSources: SourceBindingSummary[];
@@ -108,10 +132,13 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
   const [viewState, setViewState] = useState<RoleBindingViewState>({ status: "loading" });
   const [draftDecisions, setDraftDecisions] = useState<SpeakerDraftDecisionMap>({});
   const [mutationKind, setMutationKind] = useState<RoleRegistryMutationKind>("idle");
+  const [savingSpeakerId, setSavingSpeakerId] = useState<string>();
+  const [speakerDraftErrors, setSpeakerDraftErrors] = useState<SpeakerDraftErrorMap>({});
   const [actionError, setActionError] = useState<RoleBindingApiErrorState>();
   const [roleEditDraft, setRoleEditDraft] = useState<RoleEditDraft>();
   const [roleEditValidationError, setRoleEditValidationError] = useState<string>();
   const [deleteSourceTarget, setDeleteSourceTarget] = useState<SourceBindingSummary>();
+  const [expandedPendingSourceDocumentId, setExpandedPendingSourceDocumentId] = useState<string>();
 
   useEffect(() => {
     let cancelled = false;
@@ -119,6 +146,10 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
     void loadRoleBindingView(workspaceId, requestedSourceDocumentId).then((nextState) => {
       if (!cancelled) {
         setViewState(nextState);
+        if (nextState.status === "ready") {
+          setDraftDecisions(buildInitialDraftDecisions(nextState.sourceSpeakers, nextState.bindings, nextState.bindingDrafts));
+          setSpeakerDraftErrors({});
+        }
       }
     });
 
@@ -127,16 +158,10 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
     };
   }, [workspaceId, requestedSourceDocumentId]);
 
-  useEffect(() => {
-    if (viewState.status !== "ready") {
-      return;
-    }
-
-    setDraftDecisions(buildInitialDraftDecisions(viewState.sourceSpeakers, viewState.bindings));
-  }, [viewState]);
-
   // Selects a source, refreshes the binding view, and keeps the URL shareable.
   function handleSelectSource(sourceDocumentId: string): void {
+    const selectedSource = viewState.status === "ready" ? viewState.sources.find((source) => source.sourceDocumentId === sourceDocumentId) : undefined;
+    setExpandedPendingSourceDocumentId(selectedSource?.bindingStatus === "pending" ? sourceDocumentId : undefined);
     setRequestedSourceDocumentId(sourceDocumentId);
     setActionError(undefined);
     window.history.replaceState(null, "", `/workspaces/${encodeURIComponent(workspaceId)}/roles?sourceDocumentId=${encodeURIComponent(sourceDocumentId)}`);
@@ -145,7 +170,46 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
   // Stores one uncommitted speaker decision in local draft state.
   function handleDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void {
     setDraftDecisions((current) => ({ ...current, [sourceSpeakerId]: decision }));
+    setSpeakerDraftErrors((current) => ({ ...current, [sourceSpeakerId]: undefined }));
     setActionError(undefined);
+  }
+
+  // Saves one speaker's binding draft to the Product API so it survives refresh before commit.
+  async function handleSaveSpeakerDraft(sourceSpeakerId: string): Promise<void> {
+    if (viewState.status !== "ready" || viewState.selectedSourceDocumentId === undefined) {
+      return;
+    }
+    const decision = draftDecisions[sourceSpeakerId];
+    if (decision === undefined || !isDraftDecisionValid(decision)) {
+      return;
+    }
+
+    setSavingSpeakerId(sourceSpeakerId);
+    setActionError(undefined);
+    const result = await saveSpeakerBindingDraft(
+      workspaceId,
+      viewState.selectedSourceDocumentId,
+      sourceSpeakerId,
+      draftDecisionToSaveRequest(decision)
+    );
+    if ("status" in result) {
+      setSpeakerDraftErrors((current) => ({ ...current, [sourceSpeakerId]: result }));
+      setSavingSpeakerId(undefined);
+      return;
+    }
+
+    // Merge the saved draft into view state without reloading, so other speakers keep unsaved edits.
+    setViewState((current) => {
+      if (current.status !== "ready") {
+        return current;
+      }
+      const nextDrafts = current.bindingDrafts.filter((draft) => draft.sourceSpeakerId !== sourceSpeakerId);
+      nextDrafts.push(result.bindingDraft);
+      return { ...current, bindingDrafts: nextDrafts };
+    });
+    setDraftDecisions((current) => ({ ...current, [sourceSpeakerId]: decisionFromServerDraft(result.bindingDraft) }));
+    setSpeakerDraftErrors((current) => ({ ...current, [sourceSpeakerId]: undefined }));
+    setSavingSpeakerId(undefined);
   }
 
   // Opens the role edit dialog with the current user-owned display fields.
@@ -232,25 +296,24 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
     setDeleteSourceTarget(undefined);
     setDraftDecisions({});
     setRequestedSourceDocumentId(undefined);
+    setExpandedPendingSourceDocumentId(undefined);
     window.history.replaceState(null, "", `/workspaces/${encodeURIComponent(workspaceId)}/roles`);
     await reloadViewState(undefined);
     setMutationKind("idle");
   }
 
-  // Commits the complete active-source draft to Postgres through the Product API.
+  // Commits every saved server-side draft for the active source through the Product API.
   async function handleCommitBindings(): Promise<void> {
     if (viewState.status !== "ready" || viewState.selectedSourceDocumentId === undefined) {
       return;
     }
-
-    const request = buildConfirmSpeakerBindingRequest(viewState.sourceSpeakers, draftDecisions);
-    if (request === undefined) {
+    if (!canCommitSavedDrafts(viewState.sourceSpeakers, draftDecisions, viewState.bindingDrafts)) {
       return;
     }
 
     setMutationKind("committing");
     setActionError(undefined);
-    const result = await confirmSpeakerBinding(workspaceId, viewState.selectedSourceDocumentId, request);
+    const result = await confirmSpeakerBinding(workspaceId, viewState.selectedSourceDocumentId);
     if ("status" in result && result.status === "error") {
       setActionError(result);
       setMutationKind("idle");
@@ -262,53 +325,52 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
     setMutationKind("idle");
   }
 
-  // Reloads the current Role Registry API read model.
+  // Reloads the current Role Registry API read model and rehydrates draft decisions from saved state.
   async function reloadViewState(sourceDocumentId: string | undefined): Promise<void> {
     const nextState = await loadRoleBindingView(workspaceId, sourceDocumentId);
     setViewState(nextState);
+    if (nextState.status === "ready") {
+      setDraftDecisions(buildInitialDraftDecisions(nextState.sourceSpeakers, nextState.bindings, nextState.bindingDrafts));
+      setSpeakerDraftErrors({});
+    }
   }
 
   return (
     <AppShell activeRoute="roles" workspaceId={workspaceId}>
-      <Box
-        data-screen-label="Roles / Binding"
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          height: { xs: "auto", lg: "100%" },
-          maxWidth: 1180,
-          minHeight: 0,
-          overflow: { xs: "visible", lg: "hidden" }
-        }}
-      >
-        <Stack spacing={0.75} sx={{ flexShrink: 0 }}>
+      <PageScrollShell
+        banner={
+          actionError === undefined ? undefined : (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              <Typography component="p" sx={{ fontWeight: 800 }}>
+                {actionError.errorCode}
+              </Typography>
+              <Typography component="p">{actionError.message}</Typography>
+            </Alert>
+          )
+        }
+        header={
           <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
             Role Registry
           </Typography>
-          <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 720 }}>
-            Bind document-local speakers to workspace people before starting Profile Build.
-          </Typography>
-        </Stack>
-
-        {actionError === undefined ? null : (
-          <Alert severity="error" sx={{ flexShrink: 0, mt: 2 }}>
-            <Typography component="p" sx={{ fontWeight: 800 }}>
-              {actionError.errorCode}
-            </Typography>
-            <Typography component="p">{actionError.message}</Typography>
-          </Alert>
-        )}
-
+        }
+        screenLabel="Roles / Binding"
+      >
         <RoleRegistryContent
           draftDecisions={draftDecisions}
+          expandedPendingSourceDocumentId={expandedPendingSourceDocumentId}
           mutationKind={mutationKind}
           onCommitBindings={() => {
             void handleCommitBindings();
           }}
           onDraftDecisionChange={handleDraftDecisionChange}
           onRequestDeleteSource={handleRequestDeleteSource}
+          onSaveSpeakerDraft={(sourceSpeakerId) => {
+            void handleSaveSpeakerDraft(sourceSpeakerId);
+          }}
           onSelectSource={handleSelectSource}
           onStartRoleEdit={handleStartRoleEdit}
+          savingSpeakerId={savingSpeakerId}
+          speakerDraftErrors={speakerDraftErrors}
           state={viewState}
         />
 
@@ -338,7 +400,7 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
           }}
           source={deleteSourceTarget}
         />
-      </Box>
+      </PageScrollShell>
     </AppShell>
   );
 }
@@ -347,10 +409,14 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
 export function RoleRegistryContent({
   state,
   draftDecisions,
+  expandedPendingSourceDocumentId,
   mutationKind,
+  savingSpeakerId,
+  speakerDraftErrors,
   onSelectSource,
   onDraftDecisionChange,
   onCommitBindings,
+  onSaveSpeakerDraft,
   onStartRoleEdit,
   onRequestDeleteSource,
   expandListsForServerRender = false
@@ -378,19 +444,21 @@ export function RoleRegistryContent({
   }
 
   return (
-    <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
-      <RoleRegistryReadyContent
-        expandListsForServerRender={expandListsForServerRender}
-        draftDecisions={draftDecisions}
-        mutationKind={mutationKind}
-        onCommitBindings={onCommitBindings}
-        onDraftDecisionChange={onDraftDecisionChange}
-        onRequestDeleteSource={onRequestDeleteSource}
-        onSelectSource={onSelectSource}
-        onStartRoleEdit={onStartRoleEdit}
-        state={state}
-      />
-    </Box>
+    <RoleRegistryReadyContent
+      expandListsForServerRender={expandListsForServerRender}
+      draftDecisions={draftDecisions}
+      expandedPendingSourceDocumentId={expandedPendingSourceDocumentId}
+      mutationKind={mutationKind}
+      onCommitBindings={onCommitBindings}
+      onDraftDecisionChange={onDraftDecisionChange}
+      onRequestDeleteSource={onRequestDeleteSource}
+      onSaveSpeakerDraft={onSaveSpeakerDraft}
+      onSelectSource={onSelectSource}
+      onStartRoleEdit={onStartRoleEdit}
+      savingSpeakerId={savingSpeakerId}
+      speakerDraftErrors={speakerDraftErrors}
+      state={state}
+    />
   );
 }
 
@@ -398,21 +466,29 @@ export function RoleRegistryContent({
 function RoleRegistryReadyContent({
   state,
   draftDecisions,
+  expandedPendingSourceDocumentId,
   mutationKind,
+  savingSpeakerId,
+  speakerDraftErrors,
   onSelectSource,
   onDraftDecisionChange,
   onCommitBindings,
+  onSaveSpeakerDraft,
   onStartRoleEdit,
   onRequestDeleteSource,
   expandListsForServerRender = false
 }: {
   expandListsForServerRender?: boolean;
+  expandedPendingSourceDocumentId?: string | undefined;
   state: RoleBindingReadyState;
   draftDecisions: SpeakerDraftDecisionMap;
   mutationKind: RoleRegistryMutationKind;
+  savingSpeakerId?: string | undefined;
+  speakerDraftErrors: SpeakerDraftErrorMap;
   onSelectSource(sourceDocumentId: string): void;
   onDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void;
   onCommitBindings(): void;
+  onSaveSpeakerDraft(sourceSpeakerId: string): void;
   onStartRoleEdit(role: WorkspaceRole): void;
   onRequestDeleteSource(source: SourceBindingSummary): void;
 }): ReactNode {
@@ -420,8 +496,9 @@ function RoleRegistryReadyContent({
   const targetRoles = useMemo(() => rolesByProfileClass(state.roles, "target"), [state.roles]);
   const contextRoles = useMemo(() => rolesByProfileClass(state.roles, "context"), [state.roles]);
   const activeSource = state.sources.find((source) => source.sourceDocumentId === state.selectedSourceDocumentId);
-  const decidedSpeakerCount = countValidDraftDecisions(state.sourceSpeakers, draftDecisions);
-  const commitEnabled = activeSource?.bindingStatus === "pending" && canCommitDraftDecisions(state.sourceSpeakers, draftDecisions);
+  const savedSpeakerCount = countSavedDrafts(state.sourceSpeakers, draftDecisions, state.bindingDrafts);
+  const commitEnabled =
+    activeSource?.bindingStatus === "pending" && canCommitSavedDrafts(state.sourceSpeakers, draftDecisions, state.bindingDrafts);
 
   return (
     <Stack spacing={2.25} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0, overflow: { xs: "visible", lg: "hidden" } }}>
@@ -434,11 +511,15 @@ function RoleRegistryReadyContent({
             activeSource={activeSource}
             commitEnabled={commitEnabled}
             contextRoles={contextRoles}
-            decidedSpeakerCount={decidedSpeakerCount}
+            savedSpeakerCount={savedSpeakerCount}
             draftDecisions={draftDecisions}
+            bindingDrafts={state.bindingDrafts}
             isCommitting={mutationKind === "committing"}
             onCommitBindings={onCommitBindings}
             onDraftDecisionChange={onDraftDecisionChange}
+            onSaveSpeakerDraft={onSaveSpeakerDraft}
+            savingSpeakerId={savingSpeakerId}
+            speakerDraftErrors={speakerDraftErrors}
             sourceSpeakers={state.sourceSpeakers}
             targetRoles={targetRoles}
             totalSpeakerCount={state.sourceSpeakers.length}
@@ -448,6 +529,7 @@ function RoleRegistryReadyContent({
         <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
           <SourceLists
             expandListsForServerRender={expandListsForServerRender}
+            expandedSourceDocumentId={expandedPendingSourceDocumentId}
             onRequestDeleteSource={onRequestDeleteSource}
             onSelectSource={onSelectSource}
             pendingSources={sources.pendingSources}
@@ -507,16 +589,16 @@ function RoleClassPanel({
         {roles.length === 0 ? (
           <Typography sx={{ color: "text.secondary" }}>No {profileClass} people</Typography>
         ) : (
-          <Box
-            data-testid={`role-class-list-${profileClass}`}
-            sx={{ maxHeight: { xs: 300, lg: "clamp(200px, 32vh, 300px)" }, minHeight: 0, overflowY: "auto", pr: 0.5 }}
+          <BoundedScrollPane
+            dataTestId={`role-class-list-${profileClass}`}
+            maxHeight={{ xs: 300, lg: "clamp(200px, 32vh, 300px)" }}
           >
             <Stack spacing={1.25}>
               {roles.map((role) => (
                 <RoleListItem key={role.id} onStartRoleEdit={onStartRoleEdit} role={role} />
               ))}
             </Stack>
-          </Box>
+          </BoundedScrollPane>
         )}
       </Stack>
     </Box>
@@ -619,11 +701,13 @@ function SourceLists({
   pendingSources,
   processedSources,
   selectedSourceDocumentId,
+  expandedSourceDocumentId,
   onSelectSource,
   onRequestDeleteSource,
   expandListsForServerRender = false
 }: {
   expandListsForServerRender?: boolean;
+  expandedSourceDocumentId?: string | undefined;
   pendingSources: SourceBindingSummary[];
   processedSources: SourceBindingSummary[];
   selectedSourceDocumentId: string | undefined;
@@ -633,8 +717,8 @@ function SourceLists({
   const newestProcessedSource = [...processedSources].sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
 
   return (
-    <Stack spacing={2} sx={{ height: "100%", minHeight: 0, overflowY: "auto", pr: 0.5 }}>
-      <Box sx={{ ...glassPanelSx, borderColor: "rgba(245, 158, 11, 0.28)", p: 2 }}>
+    <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0, overflowY: "auto", pr: 0.5 }}>
+      <Box sx={{ ...glassPanelSx, borderColor: "rgba(245, 158, 11, 0.28)", p: 1.5 }}>
         <Stack spacing={1.4}>
           <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
             <Typography component="h2" data-testid="pending-sources-title" sx={panelEyebrowSx}>
@@ -645,14 +729,12 @@ function SourceLists({
           {pendingSources.length === 0 ? (
             <Typography sx={{ color: "text.secondary" }}>No pending sources.</Typography>
           ) : (
-            <Box
-              data-testid="pending-sources-list"
-              sx={{ maxHeight: { lg: "clamp(160px, 24vh, 280px)" }, minHeight: 0, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}
-            >
-              <Stack spacing={1.4}>
+            <BoundedScrollPane dataTestId="pending-sources-list" gateAtLg maxHeight="clamp(160px, 24vh, 280px)">
+              <Stack spacing={0.75}>
                 {pendingSources.map((source) => (
                   <SourceListItem
                     key={source.sourceDocumentId}
+                    expanded={source.sourceDocumentId === expandedSourceDocumentId}
                     onRequestDeleteSource={onRequestDeleteSource}
                     onSelectSource={onSelectSource}
                     selected={source.sourceDocumentId === selectedSourceDocumentId}
@@ -660,12 +742,12 @@ function SourceLists({
                   />
                 ))}
               </Stack>
-            </Box>
+            </BoundedScrollPane>
           )}
         </Stack>
       </Box>
 
-      <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", p: 2 }}>
+      <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", p: 1.5 }}>
         <Stack spacing={1.4}>
           <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
             <Typography component="h2" data-testid="processed-sources-title" sx={panelEyebrowSx}>
@@ -711,15 +793,18 @@ function SourceLists({
 export function SourceListItem({
   source,
   selected,
+  expanded,
   onSelectSource,
   onRequestDeleteSource
 }: {
   source: SourceBindingSummary;
   selected: boolean;
+  expanded: boolean;
   onSelectSource(sourceDocumentId: string): void;
   onRequestDeleteSource?: (source: SourceBindingSummary) => void;
 }): ReactNode {
   const progress = source.speakerCount === 0 ? 0 : (source.confirmedBindingCount / source.speakerCount) * 100;
+  const sourceLabel = source.filename ?? "Untitled source";
 
   return (
     <Box
@@ -729,42 +814,57 @@ export function SourceListItem({
         border: "1px solid",
         borderColor: selected ? "rgba(251, 191, 36, 0.50)" : "rgba(255, 255, 255, 0.08)",
         borderRadius: 2.25,
-        p: 1.25
+        overflow: "hidden",
+        p: expanded ? 1.25 : 0
       }}
     >
-      <Stack spacing={1}>
-        <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
-          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? "Untitled source"}</Typography>
-            <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
-              Imported {source.createdAt}
-            </Typography>
-          </Stack>
-          <Chip label={source.bindingStatus} size="small" sx={source.bindingStatus === "processed" ? successChipSx : warningChipSx} />
-        </Box>
-        <LinearProgress value={progress} variant="determinate" />
-        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={source.parseStatus} size="small" />
-          <Chip label={`${source.confirmedBindingCount}/${source.speakerCount} bound`} size="small" />
-          <Chip label={`${source.canonicalMessageCount} messages`} size="small" />
-        </Box>
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-          <Button onClick={() => onSelectSource(source.sourceDocumentId)} size="small" variant={selected ? "contained" : "outlined"}>
-            Select source
-          </Button>
-          {source.bindingStatus === "pending" && source.canDelete && onRequestDeleteSource !== undefined ? (
-            <Button
-              color="error"
-              onClick={() => onRequestDeleteSource(source)}
-              size="small"
-              startIcon={<DeleteOutlineOutlinedIcon />}
-              variant="outlined"
-            >
-              Delete pending source
+      {expanded ? (
+        <Stack spacing={1}>
+          <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
+            <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{sourceLabel}</Typography>
+              <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
+                Imported {source.createdAt}
+              </Typography>
+            </Stack>
+            <Chip label={source.bindingStatus} size="small" sx={source.bindingStatus === "processed" ? successChipSx : warningChipSx} />
+          </Box>
+          <LinearProgress value={progress} variant="determinate" />
+          <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+            <Chip label={source.parseStatus} size="small" />
+            <Chip label={`${source.confirmedBindingCount}/${source.speakerCount} bound`} size="small" />
+            <Chip label={`${source.canonicalMessageCount} messages`} size="small" />
+          </Box>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+            <Button onClick={() => onSelectSource(source.sourceDocumentId)} size="small" variant={selected ? "contained" : "outlined"}>
+              Select source
             </Button>
-          ) : null}
+            {source.bindingStatus === "pending" && source.canDelete && onRequestDeleteSource !== undefined ? (
+              <Button
+                color="error"
+                onClick={() => onRequestDeleteSource(source)}
+                size="small"
+                startIcon={<DeleteOutlineOutlinedIcon />}
+                variant="outlined"
+              >
+                Delete pending source
+              </Button>
+            ) : null}
+          </Box>
+        </Stack>
+      ) : (
+        <Box
+          aria-expanded="false"
+          component="button"
+          onClick={() => onSelectSource(source.sourceDocumentId)}
+          sx={compactSourceButtonSx}
+          type="button"
+        >
+          <Typography noWrap sx={{ fontWeight: 900, minWidth: 0 }}>
+            {sourceLabel}
+          </Typography>
         </Box>
-      </Stack>
+      )}
     </Box>
   );
 }
@@ -822,27 +922,35 @@ function SpeakerBindingPanel({
   activeSource,
   sourceSpeakers,
   bindings,
+  bindingDrafts,
   draftDecisions,
   targetRoles,
   contextRoles,
-  decidedSpeakerCount,
+  savedSpeakerCount,
   totalSpeakerCount,
   commitEnabled,
   isCommitting,
+  savingSpeakerId,
+  speakerDraftErrors,
   onDraftDecisionChange,
+  onSaveSpeakerDraft,
   onCommitBindings
 }: {
   activeSource: SourceBindingSummary | undefined;
   sourceSpeakers: SourceSpeaker[];
   bindings: SpeakerRoleBinding[];
+  bindingDrafts: SpeakerBindingDraft[];
   draftDecisions: SpeakerDraftDecisionMap;
   targetRoles: WorkspaceRole[];
   contextRoles: WorkspaceRole[];
-  decidedSpeakerCount: number;
+  savedSpeakerCount: number;
   totalSpeakerCount: number;
   commitEnabled: boolean;
   isCommitting: boolean;
+  savingSpeakerId?: string | undefined;
+  speakerDraftErrors: SpeakerDraftErrorMap;
   onDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void;
+  onSaveSpeakerDraft(sourceSpeakerId: string): void;
   onCommitBindings(): void;
 }): ReactNode {
   if (activeSource === undefined) {
@@ -858,8 +966,8 @@ function SpeakerBindingPanel({
 
   if (activeSource.bindingStatus === "processed") {
     return (
-      <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", height: "100%" }}>
-        <Stack spacing={1.5}>
+      <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+        <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0 }}>
           <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
             Source binding locked
           </Typography>
@@ -868,6 +976,11 @@ function SpeakerBindingPanel({
           </Typography>
           <Chip label={`${activeSource.confirmedBindingCount}/${activeSource.speakerCount} speakers processed`} size="small" sx={{ ...successChipSx, width: "fit-content" }} />
           <Typography sx={{ color: "text.secondary" }}>Processed source metadata remains in history. Binding locked for this P0 view.</Typography>
+          <BindingHistoryList
+            bindings={bindings}
+            roles={targetRoles.concat(contextRoles)}
+            sourceSpeakers={sourceSpeakers}
+          />
         </Stack>
       </Box>
     );
@@ -885,27 +998,34 @@ function SpeakerBindingPanel({
               {activeSource.filename ?? activeSource.sourceDocumentId}
             </Typography>
           </Stack>
-          <Chip label={`${decidedSpeakerCount}/${totalSpeakerCount} speakers decided`} size="small" sx={warningChipSx} />
+          <Chip label={`${savedSpeakerCount}/${totalSpeakerCount} speakers saved`} size="small" sx={warningChipSx} />
         </Box>
 
         <Box sx={{ background: "rgba(139, 92, 246, 0.08)", border: "1px solid rgba(139, 92, 246, 0.25)", borderRadius: 2.5, color: "#e0d4fc", p: 1.5 }}>
           <Typography component="p">Target = gets a full Persona profile and can chat.</Typography>
           <Typography component="p">Context = appears only inside a target&apos;s relationship memory.</Typography>
           <Typography component="p">Other = excluded from profile building.</Typography>
+          <Typography component="p">Save each speaker to keep drafts across refresh; Commit makes bindings effective.</Typography>
         </Box>
 
         {sourceSpeakers.length === 0 ? (
           <Typography sx={{ color: "text.secondary" }}>No source speakers loaded for this source.</Typography>
         ) : (
           <Box data-testid="speaker-binding-decision-list" sx={{ flex: 1, maxHeight: { xs: 420, lg: "none" }, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
-            <Stack spacing={1.5}>
+            <Stack spacing={1.2}>
               {sourceSpeakers.map((sourceSpeaker) => (
                 <BindingDecisionControl
                   key={sourceSpeaker.id}
                   binding={findConfirmedBinding(bindings, sourceSpeaker.id)}
                   contextRoles={contextRoles}
                   decision={draftDecisions[sourceSpeaker.id]}
+                  draftError={speakerDraftErrors[sourceSpeaker.id]}
+                  draftPersonOptions={buildDraftPersonOptions(sourceSpeakers, bindingDrafts, sourceSpeaker.id)}
+                  isSaving={savingSpeakerId === sourceSpeaker.id}
                   onDecisionChange={(decision) => onDraftDecisionChange(sourceSpeaker.id, decision)}
+                  onSaveDraft={() => onSaveSpeakerDraft(sourceSpeaker.id)}
+                  registeredNameError={duplicateDisplayNameError(sourceSpeaker.id, draftDecisions[sourceSpeaker.id], targetRoles.concat(contextRoles), draftDecisions)}
+                  serverDraft={bindingDrafts.find((draft) => draft.sourceSpeakerId === sourceSpeaker.id)}
                   sourceSpeaker={sourceSpeaker}
                   targetRoles={targetRoles}
                 />
@@ -916,7 +1036,7 @@ function SpeakerBindingPanel({
 
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Typography sx={{ color: "text.secondary" }}>
-            {decidedSpeakerCount}/{totalSpeakerCount} speakers decided
+            {savedSpeakerCount}/{totalSpeakerCount} speakers saved
           </Typography>
           <Button disabled={!commitEnabled || isCommitting} onClick={onCommitBindings} variant="contained">
             {isCommitting ? "Committing" : "Commit bindings"}
@@ -927,89 +1047,262 @@ function SpeakerBindingPanel({
   );
 }
 
-// Renders one source speaker and its draft decision controls.
+// Renders the read-only committed binding history for a processed source.
+export function BindingHistoryList({
+  sourceSpeakers,
+  bindings,
+  roles
+}: {
+  sourceSpeakers: SourceSpeaker[];
+  bindings: SpeakerRoleBinding[];
+  roles: WorkspaceRole[];
+}): ReactNode {
+  if (sourceSpeakers.length === 0) {
+    return <Typography sx={{ color: "text.secondary" }}>No source speakers recorded for this source.</Typography>;
+  }
+
+  return (
+    <Box data-testid="binding-history-list" sx={{ flex: 1, maxHeight: { xs: 420, lg: "none" }, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
+      <Stack spacing={1}>
+        {sourceSpeakers.map((sourceSpeaker) => {
+          const binding = findConfirmedBinding(bindings, sourceSpeaker.id);
+          const boundRole = binding?.workspaceRoleId === undefined ? undefined : roles.find((role) => role.id === binding.workspaceRoleId);
+
+          return (
+            <Box
+              data-testid={`binding-history-row-${sourceSpeaker.id}`}
+              key={sourceSpeaker.id}
+              sx={{ background: "rgba(255, 255, 255, 0.03)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: 2.25, p: 1.25 }}
+            >
+              <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+                <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+                  <Typography sx={{ fontWeight: 900 }}>{sourceSpeaker.sourceSpeakerLabel}</Typography>
+                  <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{sourceSpeaker.messageCount} messages</Typography>
+                </Stack>
+                <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                  {binding === undefined ? (
+                    <Chip label="No confirmed binding" size="small" sx={warningChipSx} />
+                  ) : binding.action === "other" ? (
+                    <Chip label="Other · excluded" size="small" sx={{ bgcolor: "rgba(148, 163, 184, 0.12)", color: "#cbd5e1" }} />
+                  ) : boundRole === undefined ? (
+                    <Chip label="Person removed" size="small" sx={warningChipSx} />
+                  ) : (
+                    <>
+                      <Typography sx={{ fontWeight: 800 }}>{boundRole.displayName}</Typography>
+                      <Chip label={boundRole.profileClass} size="small" sx={boundRole.profileClass === "target" ? successChipSx : warningChipSx} />
+                    </>
+                  )}
+                </Stack>
+              </Box>
+            </Box>
+          );
+        })}
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders one source speaker as a collapsed accordion that expands into draft decision controls.
 export function BindingDecisionControl({
   sourceSpeaker,
   binding,
   decision,
+  serverDraft,
+  draftError,
+  draftPersonOptions,
+  isSaving,
+  registeredNameError,
   targetRoles,
   contextRoles,
-  onDecisionChange
+  onDecisionChange,
+  onSaveDraft
 }: {
   sourceSpeaker: SourceSpeaker;
   binding: SpeakerRoleBinding | undefined;
   decision: SpeakerDraftDecision | undefined;
+  serverDraft: SpeakerBindingDraft | undefined;
+  draftError: RoleBindingApiErrorState | undefined;
+  draftPersonOptions: DraftPersonOption[];
+  isSaving: boolean;
+  registeredNameError: string | undefined;
   targetRoles: WorkspaceRole[];
   contextRoles: WorkspaceRole[];
   onDecisionChange(decision: SpeakerDraftDecision): void;
+  onSaveDraft(): void;
 }): ReactNode {
-  const selectedKind = decision?.kind ?? "";
+  const draftStatus = speakerDraftStatus(decision, serverDraft);
+  const targetDraftPersons = draftPersonOptions.filter((option) => option.profileClass === "target");
+  const contextDraftPersons = draftPersonOptions.filter((option) => option.profileClass === "context");
+  const originOption =
+    decision?.kind === "bind_draft_person"
+      ? draftPersonOptions.find((option) => option.originSourceSpeakerId === decision.originSourceSpeakerId)
+      : undefined;
+  const draftOriginInvalid = decision?.kind === "bind_draft_person" && originOption === undefined;
+  // bind_draft_person has no button of its own: it highlights Existing target/context by its origin's class.
+  const selectedButtonKind =
+    decision?.kind === "bind_draft_person"
+      ? originOption === undefined
+        ? ""
+        : originOption.profileClass === "target"
+          ? "bind_existing_target"
+          : "bind_existing_context"
+      : (decision?.kind ?? "");
+  const canSaveDraft =
+    isDraftDecisionValid(decision) && registeredNameError === undefined && !draftOriginInvalid && draftStatus !== "saved";
 
   return (
-    <Box data-testid={`binding-decision-control-${sourceSpeaker.id}`} sx={{ background: "rgba(255, 255, 255, 0.03)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: 2.5, p: 1.55 }}>
-      <Stack spacing={1.5}>
-        <Box sx={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+    <Accordion data-testid={`binding-decision-control-${sourceSpeaker.id}`} disableGutters sx={speakerAccordionSx}>
+      <AccordionSummary
+        aria-controls={`binding-decision-${sourceSpeaker.id}-content`}
+        expandIcon={<ExpandMoreIcon sx={{ color: "#c4b5fd" }} />}
+        id={`binding-decision-${sourceSpeaker.id}-header`}
+        sx={{ minHeight: 52, px: 1.55, "& .MuiAccordionSummary-content": { my: 0.75 } }}
+      >
+        <Box sx={{ alignItems: "center", display: "flex", flex: 1, flexWrap: "wrap", gap: 1, justifyContent: "space-between", minWidth: 0, pr: 1 }}>
+          <Stack spacing={0.25} sx={{ minWidth: 0 }}>
             <Typography sx={{ fontWeight: 900 }}>{sourceSpeaker.sourceSpeakerLabel}</Typography>
-            <Typography sx={{ color: "text.secondary" }}>{sourceSpeaker.messageCount} messages</Typography>
+            <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{sourceSpeaker.messageCount} messages</Typography>
           </Stack>
-          <Chip label={bindingStatusLabel(binding)} size="small" sx={binding === undefined ? warningChipSx : successChipSx} />
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+            <Chip label={bindingStatusLabel(binding)} size="small" sx={binding === undefined ? warningChipSx : successChipSx} />
+            <SpeakerDraftStatusChip status={draftStatus} />
+          </Stack>
         </Box>
+      </AccordionSummary>
+      <AccordionDetails sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", px: 1.55, py: 1.5 }}>
+        <Stack spacing={1.5}>
+          <Box sx={{ display: "grid", gap: 0.75, gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
+            {decisionOptions.map((option) => {
+              const disabled =
+                (option.kind === "bind_existing_target" && targetRoles.length === 0 && targetDraftPersons.length === 0) ||
+                (option.kind === "bind_existing_context" && contextRoles.length === 0 && contextDraftPersons.length === 0);
 
-        <Box sx={{ display: "grid", gap: 0.75, gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
-          {decisionOptions.map((option) => {
-            const disabled =
-              (option.kind === "bind_existing_target" && targetRoles.length === 0) ||
-              (option.kind === "bind_existing_context" && contextRoles.length === 0);
+              return (
+                <DecisionOptionButton
+                  disabled={disabled}
+                  key={option.kind}
+                  label={option.label}
+                  onClick={() => {
+                    if (selectedButtonKind === option.kind) {
+                      return;
+                    }
+                    onDecisionChange(nextDraftDecision(decision, option.kind, sourceSpeaker));
+                  }}
+                  selected={selectedButtonKind === option.kind}
+                />
+              );
+            })}
+          </Box>
 
-            return (
-              <DecisionOptionButton
-                disabled={disabled}
-                key={option.kind}
-                label={option.label}
-                onClick={() => onDecisionChange(nextDraftDecision(decision, option.kind, sourceSpeaker))}
-                selected={selectedKind === option.kind}
-              />
-            );
-          })}
-        </Box>
+          {selectedButtonKind === "bind_existing_target" ? (
+            <KnownPersonSelect
+              draftPersons={targetDraftPersons}
+              label="Existing target person"
+              onSelect={(encoded) => onDecisionChange(knownPersonDecision("target", encoded))}
+              roles={targetRoles}
+              selectId={`known-person-${sourceSpeaker.id}-target`}
+              value={knownPersonValue(decision, targetDraftPersons)}
+            />
+          ) : null}
 
-        {decision?.kind === "bind_existing_target" ? (
-          <ExistingRoleSelect
-            label="Existing target role"
-            onRoleChange={(roleId) => onDecisionChange({ kind: "bind_existing_target", roleId })}
-            roles={targetRoles}
-            value={decision.roleId}
-          />
-        ) : null}
+          {selectedButtonKind === "bind_existing_context" ? (
+            <KnownPersonSelect
+              draftPersons={contextDraftPersons}
+              label="Existing context person"
+              onSelect={(encoded) => onDecisionChange(knownPersonDecision("context", encoded))}
+              roles={contextRoles}
+              selectId={`known-person-${sourceSpeaker.id}-context`}
+              value={knownPersonValue(decision, contextDraftPersons)}
+            />
+          ) : null}
 
-        {decision?.kind === "bind_existing_context" ? (
-          <ExistingRoleSelect
-            label="Existing context role"
-            onRoleChange={(roleId) => onDecisionChange({ kind: "bind_existing_context", roleId })}
-            roles={contextRoles}
-            value={decision.roleId}
-          />
-        ) : null}
+          {decision?.kind === "create_new_target" ? (
+            <NewRoleFields
+              decision={decision}
+              onChange={(nextDecision) => onDecisionChange(nextDecision)}
+              profileClass="target"
+              registeredNameError={registeredNameError}
+            />
+          ) : null}
 
-        {decision?.kind === "create_new_target" ? (
-          <NewRoleFields
-            decision={decision}
-            onChange={(nextDecision) => onDecisionChange(nextDecision)}
-            profileClass="target"
-          />
-        ) : null}
+          {decision?.kind === "create_new_context" ? (
+            <NewRoleFields
+              decision={decision}
+              onChange={(nextDecision) => onDecisionChange(nextDecision)}
+              profileClass="context"
+              registeredNameError={registeredNameError}
+            />
+          ) : null}
 
-        {decision?.kind === "create_new_context" ? (
-          <NewRoleFields
-            decision={decision}
-            onChange={(nextDecision) => onDecisionChange(nextDecision)}
-            profileClass="context"
-          />
-        ) : null}
-      </Stack>
-    </Box>
+          {draftOriginInvalid ? (
+            <Typography sx={{ color: "#fca5a5", fontSize: "0.8rem" }}>
+              The referenced draft person is no longer available. Choose a decision again.
+            </Typography>
+          ) : null}
+
+          {draftError === undefined ? null : (
+            <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2 }}>
+              <Typography component="p" sx={{ fontWeight: 800 }}>
+                {draftError.errorCode}
+              </Typography>
+              <Typography component="p">{draftError.message}</Typography>
+            </Alert>
+          )}
+
+          <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+            <Button
+              data-testid={`save-binding-draft-${sourceSpeaker.id}`}
+              disabled={!canSaveDraft || isSaving}
+              onClick={onSaveDraft}
+              size="small"
+              variant="outlined"
+            >
+              {isSaving ? "Saving draft" : "Save draft"}
+            </Button>
+          </Box>
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
   );
+}
+
+// Renders the per-speaker saved/unsaved draft state chip.
+function SpeakerDraftStatusChip({ status }: { status: SpeakerDraftStatus }): ReactNode {
+  if (status === "saved") {
+    return <Chip label="Draft saved" size="small" sx={successChipSx} />;
+  }
+  if (status === "unsaved") {
+    return <Chip label="Unsaved changes" size="small" sx={warningChipSx} />;
+  }
+
+  return <Chip label="Not saved" size="small" sx={{ bgcolor: "rgba(148, 163, 184, 0.12)", color: "#cbd5e1" }} />;
+}
+
+// Maps one merged known-person selection back into a local draft decision.
+export function knownPersonDecision(profileClass: WorkspaceRole["profileClass"], encoded: string): SpeakerDraftDecision {
+  if (encoded.startsWith("draft:")) {
+    return { kind: "bind_draft_person", originSourceSpeakerId: encoded.slice("draft:".length) };
+  }
+  const kind = profileClass === "target" ? "bind_existing_target" : "bind_existing_context";
+
+  return { kind, roleId: encoded.startsWith("role:") ? encoded.slice("role:".length) : "" };
+}
+
+// Encodes the current decision as the merged known-person select value.
+export function knownPersonValue(decision: SpeakerDraftDecision | undefined, draftPersons: readonly DraftPersonOption[]): string {
+  if (decision === undefined) {
+    return "";
+  }
+  if (decision.kind === "bind_existing_target" || decision.kind === "bind_existing_context") {
+    return decision.roleId.length === 0 ? "" : `role:${decision.roleId}`;
+  }
+  if (decision.kind === "bind_draft_person") {
+    return draftPersons.some((option) => option.originSourceSpeakerId === decision.originSourceSpeakerId)
+      ? `draft:${decision.originSourceSpeakerId}`
+      : "";
+  }
+
+  return "";
 }
 
 // Renders one selectable speaker decision as a compact Observatory card.
@@ -1049,31 +1342,40 @@ function DecisionOptionButton({
   );
 }
 
-// Renders a select field for binding a speaker to an existing role.
-function ExistingRoleSelect({
+// Renders one merged select of committed workspace people and same-source saved draft people.
+function KnownPersonSelect({
   label,
+  selectId,
   value,
   roles,
-  onRoleChange
+  draftPersons,
+  onSelect
 }: {
   label: string;
+  selectId: string;
   value: string;
   roles: WorkspaceRole[];
-  onRoleChange(roleId: string): void;
+  draftPersons: DraftPersonOption[];
+  onSelect(encoded: string): void;
 }): ReactNode {
-  const labelId = `${label.replace(/\s+/gu, "-").toLowerCase()}-label`;
-
   return (
     <FormControl fullWidth error={value.length === 0} size="small">
-      <InputLabel id={labelId}>{label}</InputLabel>
-      <Select label={label} labelId={labelId} onChange={(event) => onRoleChange(String(event.target.value))} value={value}>
+      <InputLabel id={`${selectId}-label`}>{label}</InputLabel>
+      <Select label={label} labelId={`${selectId}-label`} onChange={(event) => onSelect(String(event.target.value))} value={value}>
+        {roles.length === 0 ? null : <ListSubheader>Workspace people</ListSubheader>}
         {roles.map((role) => (
-          <MenuItem key={role.id} value={role.id}>
+          <MenuItem key={role.id} value={`role:${role.id}`}>
             {role.displayName}
           </MenuItem>
         ))}
+        {draftPersons.length === 0 ? null : <ListSubheader>Draft people (this source)</ListSubheader>}
+        {draftPersons.map((option) => (
+          <MenuItem key={option.originSourceSpeakerId} value={`draft:${option.originSourceSpeakerId}`}>
+            {option.displayName} · draft · from {option.originSpeakerLabel}
+          </MenuItem>
+        ))}
       </Select>
-      {value.length === 0 ? <FormHelperText>Select one existing role before commit.</FormHelperText> : null}
+      {value.length === 0 ? <FormHelperText>Select one person before commit.</FormHelperText> : null}
     </FormControl>
   );
 }
@@ -1082,13 +1384,15 @@ function ExistingRoleSelect({
 function NewRoleFields({
   decision,
   profileClass,
+  registeredNameError,
   onChange
 }: {
   decision: CreateNewDraftDecision;
   profileClass: "target" | "context";
+  registeredNameError: string | undefined;
   onChange(decision: CreateNewDraftDecision): void;
 }): ReactNode {
-  const displayNameError = validateRoleDisplayName(decision.displayName);
+  const displayNameError = validateRoleDisplayName(decision.displayName) ?? registeredNameError;
 
   return (
     <Stack spacing={1}>
@@ -1211,35 +1515,159 @@ export function splitSourcesByBindingStatus(sources: readonly SourceBindingSumma
   };
 }
 
-// Counts source speakers whose draft decisions are valid for commit.
-export function countValidDraftDecisions(sourceSpeakers: readonly SourceSpeaker[], draftDecisions: SpeakerDraftDecisionMap): number {
-  return sourceSpeakers.filter((sourceSpeaker) => isDraftDecisionValid(draftDecisions[sourceSpeaker.id])).length;
+export type SpeakerDraftStatus = "missing" | "saved" | "unsaved";
+
+// Classifies one speaker's local decision against the saved server draft.
+export function speakerDraftStatus(
+  decision: SpeakerDraftDecision | undefined,
+  serverDraft: SpeakerBindingDraft | undefined
+): SpeakerDraftStatus {
+  if (decision === undefined) {
+    return "missing";
+  }
+  if (serverDraft === undefined) {
+    return "unsaved";
+  }
+
+  return decisionsEqual(decision, decisionFromServerDraft(serverDraft)) ? "saved" : "unsaved";
 }
 
-// Returns true when every parsed source speaker has exactly one valid draft decision.
-export function canCommitDraftDecisions(sourceSpeakers: readonly SourceSpeaker[], draftDecisions: SpeakerDraftDecisionMap): boolean {
-  return sourceSpeakers.length > 0 && countValidDraftDecisions(sourceSpeakers, draftDecisions) === sourceSpeakers.length;
-}
-
-// Builds the bulk binding request submitted to the Product API.
-export function buildConfirmSpeakerBindingRequest(
+// Counts speakers whose local decision matches a saved server draft.
+export function countSavedDrafts(
   sourceSpeakers: readonly SourceSpeaker[],
+  draftDecisions: SpeakerDraftDecisionMap,
+  bindingDrafts: readonly SpeakerBindingDraft[]
+): number {
+  return sourceSpeakers.filter(
+    (sourceSpeaker) =>
+      speakerDraftStatus(
+        draftDecisions[sourceSpeaker.id],
+        bindingDrafts.find((draft) => draft.sourceSpeakerId === sourceSpeaker.id)
+      ) === "saved"
+  ).length;
+}
+
+// Returns true when every speaker has a saved server draft with no unsaved local edits.
+export function canCommitSavedDrafts(
+  sourceSpeakers: readonly SourceSpeaker[],
+  draftDecisions: SpeakerDraftDecisionMap,
+  bindingDrafts: readonly SpeakerBindingDraft[]
+): boolean {
+  return sourceSpeakers.length > 0 && countSavedDrafts(sourceSpeakers, draftDecisions, bindingDrafts) === sourceSpeakers.length;
+}
+
+// Compares two local draft decisions for saved/unsaved detection.
+function decisionsEqual(left: SpeakerDraftDecision, right: SpeakerDraftDecision): boolean {
+  if (left.kind !== right.kind) {
+    return false;
+  }
+  if (left.kind === "bind_existing_target" || left.kind === "bind_existing_context") {
+    return left.roleId === (right as Extract<SpeakerDraftDecision, { roleId: string }>).roleId;
+  }
+  if (left.kind === "create_new_target" || left.kind === "create_new_context") {
+    const other = right as CreateNewDraftDecision;
+    return left.displayName.trim() === other.displayName.trim() && left.note === other.note;
+  }
+  if (left.kind === "bind_draft_person") {
+    return left.originSourceSpeakerId === (right as Extract<SpeakerDraftDecision, { originSourceSpeakerId: string }>).originSourceSpeakerId;
+  }
+
+  return true;
+}
+
+// Converts one saved server draft into the local editable decision shape.
+export function decisionFromServerDraft(draft: SpeakerBindingDraft): SpeakerDraftDecision {
+  if (draft.decision === "bind_existing_target" || draft.decision === "bind_existing_context") {
+    return { kind: draft.decision, roleId: draft.roleId ?? "" };
+  }
+  if (draft.decision === "create_new_target" || draft.decision === "create_new_context") {
+    return { kind: draft.decision, displayName: draft.displayName ?? "", note: draft.note };
+  }
+  if (draft.decision === "bind_draft_person") {
+    return { kind: "bind_draft_person", originSourceSpeakerId: draft.originSourceSpeakerId ?? "" };
+  }
+
+  return { kind: "other" };
+}
+
+// Converts one valid local decision into the draft save request payload.
+export function draftDecisionToSaveRequest(decision: SpeakerDraftDecision): SaveSpeakerBindingDraftRequest {
+  if (decision.kind === "bind_existing_target" || decision.kind === "bind_existing_context") {
+    return { decision: decision.kind, roleId: decision.roleId };
+  }
+  if (decision.kind === "create_new_target" || decision.kind === "create_new_context") {
+    return {
+      decision: decision.kind,
+      displayName: decision.displayName.trim(),
+      ...(decision.note.trim().length === 0 ? {} : { note: decision.note })
+    };
+  }
+  if (decision.kind === "bind_draft_person") {
+    return { decision: "bind_draft_person", originSourceSpeakerId: decision.originSourceSpeakerId };
+  }
+
+  return { decision: "other" };
+}
+
+// Lists saved create_new drafts from other speakers as bindable draft persons.
+export function buildDraftPersonOptions(
+  sourceSpeakers: readonly SourceSpeaker[],
+  bindingDrafts: readonly SpeakerBindingDraft[],
+  currentSourceSpeakerId: string
+): DraftPersonOption[] {
+  return bindingDrafts.flatMap((draft) => {
+    if (draft.sourceSpeakerId === currentSourceSpeakerId) {
+      return [];
+    }
+    if (draft.decision !== "create_new_target" && draft.decision !== "create_new_context") {
+      return [];
+    }
+    const originSpeaker = sourceSpeakers.find((speaker) => speaker.id === draft.sourceSpeakerId);
+    if (originSpeaker === undefined || draft.displayName === undefined) {
+      return [];
+    }
+
+    return [
+      {
+        originSourceSpeakerId: draft.sourceSpeakerId,
+        originSpeakerLabel: originSpeaker.sourceSpeakerLabel,
+        displayName: draft.displayName,
+        profileClass: draft.decision === "create_new_target" ? "target" : "context"
+      }
+    ];
+  });
+}
+
+// Flags a create_new displayName that is already registered by a workspace role or another speaker's draft.
+export function duplicateDisplayNameError(
+  sourceSpeakerId: string,
+  decision: SpeakerDraftDecision | undefined,
+  roles: readonly WorkspaceRole[],
   draftDecisions: SpeakerDraftDecisionMap
-): ConfirmSpeakerBindingRequest | undefined {
-  if (!canCommitDraftDecisions(sourceSpeakers, draftDecisions)) {
+): string | undefined {
+  if (decision === undefined || (decision.kind !== "create_new_target" && decision.kind !== "create_new_context")) {
+    return undefined;
+  }
+  const displayName = decision.displayName.trim();
+  if (displayName.length === 0) {
     return undefined;
   }
 
-  return {
-    decisions: sourceSpeakers.map((sourceSpeaker) => {
-      const decision = draftDecisions[sourceSpeaker.id];
-      if (decision === undefined) {
-        throw new Error(`Missing draft decision for source speaker '${sourceSpeaker.id}'.`);
-      }
+  if (roles.some((role) => role.displayName === displayName)) {
+    return "This name is already registered.";
+  }
+  const takenByOtherSpeaker = Object.entries(draftDecisions).some(([otherSpeakerId, otherDecision]) => {
+    if (otherSpeakerId === sourceSpeakerId || otherDecision === undefined) {
+      return false;
+    }
 
-      return speakerDraftDecisionToRequest(sourceSpeaker.id, decision);
-    })
-  };
+    return (
+      (otherDecision.kind === "create_new_target" || otherDecision.kind === "create_new_context") &&
+      otherDecision.displayName.trim() === displayName
+    );
+  });
+
+  return takenByOtherSpeaker ? "This name is already registered." : undefined;
 }
 
 // Validates role displayName fields before role edit or create-new commit.
@@ -1259,10 +1687,19 @@ function initialsFromName(value: string): string {
   return initials === "" ? "PM" : initials;
 }
 
-// Builds initial draft decisions from existing confirmed bindings.
-function buildInitialDraftDecisions(sourceSpeakers: readonly SourceSpeaker[], bindings: readonly SpeakerRoleBinding[]): SpeakerDraftDecisionMap {
+// Builds initial draft decisions from saved server drafts, falling back to committed bindings.
+function buildInitialDraftDecisions(
+  sourceSpeakers: readonly SourceSpeaker[],
+  bindings: readonly SpeakerRoleBinding[],
+  bindingDrafts: readonly SpeakerBindingDraft[]
+): SpeakerDraftDecisionMap {
   const nextDraft: SpeakerDraftDecisionMap = {};
   for (const sourceSpeaker of sourceSpeakers) {
+    const serverDraft = bindingDrafts.find((draft) => draft.sourceSpeakerId === sourceSpeaker.id);
+    if (serverDraft !== undefined) {
+      nextDraft[sourceSpeaker.id] = decisionFromServerDraft(serverDraft);
+      continue;
+    }
     const binding = findConfirmedBinding(bindings, sourceSpeaker.id);
     if (binding !== undefined) {
       nextDraft[sourceSpeaker.id] = draftDecisionFromBinding(binding);
@@ -1310,8 +1747,8 @@ function nextDraftDecision(
   return { kind: "other" };
 }
 
-// Checks whether one draft decision has all fields needed by the API contract.
-function isDraftDecisionValid(decision: SpeakerDraftDecision | undefined): boolean {
+// Checks whether one draft decision has all fields needed by the draft save contract.
+export function isDraftDecisionValid(decision: SpeakerDraftDecision | undefined): boolean {
   if (decision === undefined) {
     return false;
   }
@@ -1321,36 +1758,11 @@ function isDraftDecisionValid(decision: SpeakerDraftDecision | undefined): boole
   if (decision.kind === "create_new_target" || decision.kind === "create_new_context") {
     return validateRoleDisplayName(decision.displayName) === undefined;
   }
+  if (decision.kind === "bind_draft_person") {
+    return decision.originSourceSpeakerId.trim().length > 0;
+  }
 
   return true;
-}
-
-// Converts one valid draft decision into the public five-decision request shape.
-function speakerDraftDecisionToRequest(sourceSpeakerId: string, decision: SpeakerDraftDecision): ConfirmSpeakerBindingRequest["decisions"][number] {
-  if (decision.kind === "bind_existing_target") {
-    return { sourceSpeakerId, decision: "bind_existing_target", roleId: decision.roleId };
-  }
-  if (decision.kind === "bind_existing_context") {
-    return { sourceSpeakerId, decision: "bind_existing_context", roleId: decision.roleId };
-  }
-  if (decision.kind === "create_new_target") {
-    return {
-      sourceSpeakerId,
-      decision: "create_new_target",
-      displayName: decision.displayName.trim(),
-      ...(decision.note.trim().length === 0 ? {} : { note: decision.note })
-    };
-  }
-  if (decision.kind === "create_new_context") {
-    return {
-      sourceSpeakerId,
-      decision: "create_new_context",
-      displayName: decision.displayName.trim(),
-      ...(decision.note.trim().length === 0 ? {} : { note: decision.note })
-    };
-  }
-
-  return { sourceSpeakerId, decision: "other" };
 }
 
 // Filters roles by profile class so other never appears in the registry UI.
@@ -1377,12 +1789,46 @@ const glassPanelSx = {
   p: { xs: 2.25, md: 2.75 }
 } as const;
 
+const speakerAccordionSx = {
+  background: "rgba(255, 255, 255, 0.03)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: 2.5,
+  boxShadow: "none",
+  color: "inherit",
+  overflow: "hidden",
+  "&.Mui-expanded": {
+    margin: 0
+  },
+  "&::before": {
+    display: "none"
+  }
+} as const;
+
 const panelEyebrowSx = {
   color: "#8a93a8",
   fontSize: "0.72rem",
   fontWeight: 900,
   letterSpacing: "0.06em",
   textTransform: "uppercase"
+} as const;
+
+const compactSourceButtonSx = {
+  alignItems: "center",
+  background: "transparent",
+  border: 0,
+  color: "inherit",
+  cursor: "pointer",
+  display: "flex",
+  font: "inherit",
+  justifyContent: "flex-start",
+  minHeight: 40,
+  p: 1,
+  textAlign: "left",
+  width: "100%",
+  "&:focus-visible": {
+    outline: "2px solid rgba(34, 211, 238, 0.75)",
+    outlineOffset: -2
+  }
 } as const;
 
 const successChipSx = {

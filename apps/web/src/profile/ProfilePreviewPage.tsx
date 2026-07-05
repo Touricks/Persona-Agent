@@ -25,18 +25,24 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { profileBuildDomainMetadataMap, profileSectionSchema } from "@persona-memory/contracts";
 import type {
   PersonaDocument,
+  ProfileBuildSectionStatus,
   ProfileFact,
   ProfilePattern,
   ProfilePreviewResponse,
   ProfilePreviewTargetRole,
   ProfilePreviewVersionTimelineItem,
   RelationshipMemory,
+  RelationshipMemoryEntry,
   TopicMemory
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
+import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
+import { PageScrollShell } from "../shell/PageScrollShell";
+import { ScrollFillPane } from "../shell/ScrollFillPane";
 import {
   loadProfilePreview,
   restoreProfilePreviewHead,
@@ -136,37 +142,23 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
 
   return (
     <AppShell activeRoute="profilePreview" workspaceId={workspaceId}>
-      <Box
-        data-screen-label="Profile Preview"
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          height: { xs: "auto", lg: "100%" },
-          maxWidth: 1180,
-          minHeight: 0,
-          overflow: { xs: "visible", lg: "hidden" }
-        }}
-      >
-        <Stack spacing={0.75} sx={{ flexShrink: 0 }}>
+      <PageScrollShell
+        header={
           <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
             Profile Preview
           </Typography>
-          <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 760 }}>
-            Browse active and historical five-domain Persona profiles for target people.
-          </Typography>
-        </Stack>
-
-        <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
-          <ProfilePreviewContent
-            onCommitSelect={handleCommitSelect}
-            onRestoreCommit={handleRestoreCommit}
-            onTargetRoleChange={handleTargetRoleChange}
-            restoreState={restoreState}
-            state={viewState}
-            workspaceId={workspaceId}
-          />
-        </Box>
-      </Box>
+        }
+        screenLabel="Profile Preview"
+      >
+        <ProfilePreviewContent
+          onCommitSelect={handleCommitSelect}
+          onRestoreCommit={handleRestoreCommit}
+          onTargetRoleChange={handleTargetRoleChange}
+          restoreState={restoreState}
+          state={viewState}
+          workspaceId={workspaceId}
+        />
+      </PageScrollShell>
     </AppShell>
   );
 }
@@ -315,23 +307,19 @@ function ProfilePreviewReadyContent({
                     workspaceId={workspaceId}
                   />
                 </Box>
-                <Box
-                  data-testid="profile-preview-domain-scroll"
-                  sx={{ flex: { lg: 1 }, minHeight: 0, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}
-                >
+                <Box sx={{ flexShrink: 0 }}>
+                  <ProfilePreviewDomainStatusBadges noEvidenceReasons={preview.noEvidenceReasons} sectionStatuses={preview.sectionStatuses} />
+                </Box>
+                <ScrollFillPane dataTestId="profile-preview-domain-scroll" fillMode="flex">
                   <ProfilePreviewDomainAccordionList
                     personaDocument={preview.personaDocument}
                     roleDisplayNames={preview.roleDisplayNames}
                   />
-                </Box>
+                </ScrollFillPane>
               </Stack>
             </Grid>
             <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
-              <Stack
-                data-testid="profile-preview-side-column"
-                spacing={2.25}
-                sx={{ height: { lg: "100%" }, minHeight: 0, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}
-              >
+              <ScrollFillPane as="stack" dataTestId="profile-preview-side-column" spacing={2.25}>
                 <ProfilePreviewVersionTimelineCard
                   expandListsForServerRender={expandListsForServerRender}
                   isRestoring={restoreState.status === "restoring"}
@@ -341,7 +329,7 @@ function ProfilePreviewReadyContent({
                   versionTimeline={preview.versionTimeline ?? []}
                 />
                 <PreviewReadModelPanel activeCommit={preview.activeCommit} workspaceId={workspaceId} />
-              </Stack>
+              </ScrollFillPane>
             </Grid>
           </Grid>
         </>
@@ -406,6 +394,64 @@ function ProfilePreviewCommitCard({
       </Stack>
     </Box>
   );
+}
+
+// Renders the five-domain tri-state extraction badges for the previewed version (B6b). Each domain shows
+// exactly one of: 有内容 (extracted), 无证据 (empty_no_evidence, with the persisted noEvidenceReason as a
+// native tooltip so no popper/id is emitted into the initial render), 抽取失败 (failed_provider|failed_validation),
+// or the neutral 未构建 fallback when the previewed commit has no per-section outcome. Domains render in the
+// canonical profileSectionSchema order with labels from profileBuildDomainMetadataMap; fully SSR-stable.
+function ProfilePreviewDomainStatusBadges({
+  sectionStatuses,
+  noEvidenceReasons
+}: {
+  noEvidenceReasons: ProfilePreviewResponse["noEvidenceReasons"];
+  sectionStatuses: ProfilePreviewResponse["sectionStatuses"];
+}): ReactNode {
+  return (
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 211, 238, 0.24)", p: { xs: 1.6, md: 1.8 } }}>
+      <Stack spacing={1.2}>
+        <Typography component="h3" data-testid="preview-domain-status-title" sx={panelEyebrowSx}>
+          Domain extraction status
+        </Typography>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+          {profileSectionSchema.options.map((section) => {
+            const status = sectionStatuses?.[section];
+            const badge = resolveDomainStatusBadge(status);
+            const reason = status === "empty_no_evidence" ? noEvidenceReasons?.[section] : undefined;
+
+            return (
+              <Chip
+                data-testid={`preview-domain-status-${section}`}
+                key={section}
+                label={`${profileBuildDomainMetadataMap[section].label}: ${badge.text}`}
+                size="small"
+                sx={badge.sx}
+                {...(reason === undefined ? {} : { title: reason })}
+              />
+            );
+          })}
+        </Stack>
+      </Stack>
+    </Box>
+  );
+}
+
+// Maps one persisted per-section extraction status to its tri-state badge text and chip styling. An
+// absent status (never attempted, short-circuited, or a commit not tied to a run) is the neutral 未构建
+// fallback so the row renders for every previewed version without crashing.
+function resolveDomainStatusBadge(status: ProfileBuildSectionStatus | undefined): { sx: { bgcolor: string; color: string }; text: string } {
+  if (status === "extracted") {
+    return { sx: successChipSx, text: "有内容" };
+  }
+  if (status === "empty_no_evidence") {
+    return { sx: warningChipSx, text: "无证据" };
+  }
+  if (status === "failed_provider" || status === "failed_validation") {
+    return { sx: dangerChipSx, text: "抽取失败" };
+  }
+
+  return { sx: neutralChipSx, text: "未构建" };
 }
 
 // Renders the five PersonaDocument dashboard domain areas as Observatory accordions.
@@ -984,7 +1030,10 @@ function PatternList({ title, patterns, emptyText }: { emptyText: string; patter
   );
 }
 
-// Renders directed relationship memories from owner target to counterpart.
+// Renders directed relationship memories file-style: one card per counterpart with the deterministic
+// currentSummary as its header, then the append-only entries newest-first (by importOrdinal), each
+// showing its import segment, source-document chips, and layered facts/patterns/boundaries. Raw source
+// text never renders here (evidence quotes are stripped server-side before Preview). SSR-stable.
 function RelationshipList({
   relationshipMemories,
   roleDisplayNames,
@@ -1001,26 +1050,57 @@ function RelationshipList({
   }
 
   return (
-    <Box data-testid="profile-relationship-list-scroll" sx={boundedRelationshipListSx}>
-      <Stack spacing={1.25}>
+    <BoundedScrollPane dataTestId="profile-relationship-list-scroll" maxHeight={420}>
+      <Stack spacing={1.5}>
         {relationshipMemories.map((memory) => {
           const counterpartName = roleDisplayNames[memory.counterpartRoleId] ?? memory.counterpartRoleId;
+          const entriesNewestFirst = [...memory.entries].sort((left, right) => right.importOrdinal - left.importOrdinal);
 
           return (
             <Box key={memory.counterpartRoleId}>
               <Typography sx={{ fontWeight: 800 }}>
                 {ownerName} -&gt; {counterpartName}
               </Typography>
-              <Typography sx={{ color: "text.secondary" }}>{memory.summary}</Typography>
-              <FactList emptyText="No counterpart facts recorded." facts={memory.knownFactsAboutCounterpart} title="Known facts" />
-              <PatternList emptyText="No interaction patterns recorded." patterns={memory.interactionPatterns} title="Interaction patterns" />
-              <PatternList emptyText="No relationship boundaries recorded." patterns={memory.relationshipBoundaries} title="Boundaries" />
+              <Typography sx={{ color: "text.secondary", mb: 0.75 }}>{memory.currentSummary}</Typography>
+              <Stack spacing={1}>
+                {entriesNewestFirst.map((entry) => (
+                  <RelationshipEntryCard entry={entry} key={entry.entryId} />
+                ))}
+              </Stack>
             </Box>
           );
         })}
       </Stack>
+    </BoundedScrollPane>
+  );
+}
+
+// Renders one append-only relationship entry as a stacked memory layer with its import segment order,
+// source-document chips, and layered facts/patterns/boundaries reusing the shared list components.
+function RelationshipEntryCard({ entry }: { entry: RelationshipMemoryEntry }): ReactNode {
+  return (
+    <Box sx={nestedPanelSx}>
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap", gap: 0.5, mb: 0.5 }}>
+        <Chip label={`段序 #${entry.importOrdinal}`} size="small" sx={infoChipSx} />
+        {entry.sourceDocumentIds.map((sourceDocumentId) => (
+          <Chip key={sourceDocumentId} label={shortSourceDocumentId(sourceDocumentId)} size="small" sx={neutralChipSx} />
+        ))}
+      </Stack>
+      <Typography sx={{ color: "text.secondary", fontSize: "0.84rem", lineHeight: 1.55 }}>{entry.summary}</Typography>
+      <FactList emptyText="No counterpart facts recorded." facts={entry.knownFactsAboutCounterpart} title="Known facts" />
+      <PatternList emptyText="No interaction patterns recorded." patterns={entry.interactionPatterns} title="Interaction patterns" />
+      <PatternList emptyText="No relationship boundaries recorded." patterns={entry.relationshipBoundaries} title="Boundaries" />
     </Box>
   );
+}
+
+// Shortens a source-document id for a compact provenance chip while keeping it recognizable.
+function shortSourceDocumentId(sourceDocumentId: string): string {
+  if (sourceDocumentId.length <= 16) {
+    return sourceDocumentId;
+  }
+
+  return `${sourceDocumentId.slice(0, 8)}…${sourceDocumentId.slice(-4)}`;
 }
 
 // Renders topic memory summaries.
@@ -1030,7 +1110,7 @@ function TopicList({ topicMemories, emptyText }: { emptyText: string; topicMemor
   }
 
   return (
-    <Box data-testid="profile-topic-list-scroll" sx={boundedRelationshipListSx}>
+    <BoundedScrollPane dataTestId="profile-topic-list-scroll" maxHeight={420}>
       <Stack spacing={1.25}>
         {topicMemories.map((memory, index) => (
           <Box key={memory.topicKey}>
@@ -1041,7 +1121,7 @@ function TopicList({ topicMemories, emptyText }: { emptyText: string; topicMemor
           </Box>
         ))}
       </Stack>
-    </Box>
+    </BoundedScrollPane>
   );
 }
 
@@ -1297,12 +1377,6 @@ const boundedPreviewListSx = {
   pr: 0.5
 } as const;
 
-const boundedRelationshipListSx = {
-  maxHeight: 420,
-  overflowY: "auto",
-  pr: 0.5
-} as const;
-
 const visuallyHiddenSx = {
   border: 0,
   clip: "rect(0 0 0 0)",
@@ -1333,4 +1407,9 @@ const infoChipSx = {
 const neutralChipSx = {
   bgcolor: "rgba(148, 163, 184, 0.12)",
   color: "#cbd5e1"
+} as const;
+
+const dangerChipSx = {
+  bgcolor: "rgba(248, 113, 113, 0.16)",
+  color: "#fca5a5"
 } as const;

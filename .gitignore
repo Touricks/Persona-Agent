@@ -22,6 +22,16 @@ runtime/dev-state/
 .playwright-cli/
 .playwright-mcp/
 .claude/worktrees/
-eval/runs/
 
+# Too much expiration content, need summarization before push
 docs/
+specs/
+.specify/
+
+# Too large
+data/
+eval/
+
+# May contains secret:
+AGENTS.md
+CLAUDE.md

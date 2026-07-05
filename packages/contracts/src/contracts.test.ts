@@ -10,6 +10,8 @@ import {
   candidateObservationSchema,
   canonicalConversationMessageSchema,
   confirmSpeakerBindingRequestSchema,
+  saveSpeakerBindingDraftRequestSchema,
+  speakerBindingDraftSchema,
   confirmSpeakerBindingResponseSchema,
   conversationSourceImportRequestSchema,
   conversationSourceImportResponseSchema,
@@ -45,11 +47,19 @@ import {
   profileBuildDomainMetadataMap,
   profileBuildExplainabilityStepNames,
   profileBuildRunSchema,
+  profileBuildRunStatusSchema,
   profileBuildScopeSchema,
+  profileBuildSectionStatusMapSchema,
+  profileBuildSectionStepName,
+  profileBuildSectionStepNames,
   profileBuildStepSchema,
   profileBuildStepMetadataMap,
   profileExtractionSignalSetSchema,
+  profileSectionVerifyDryrunInputSchema,
+  profileSectionVerifyDryrunResultSchema,
+  profileSectionExtractionEmitSchema,
   profileReadToolOutputSchema,
+  profileMergeModelOutputSchema,
   profileMergePatchSchema,
   profilePatchSignalSchema,
   providerTraceSchema,
@@ -391,27 +401,31 @@ function expectCanonicalDtoSchemasToParse(): void {
     updatedAt: now
   });
 
+  expect(confirmSpeakerBindingRequestSchema.parse({})).toEqual({});
+  expect(() => confirmSpeakerBindingRequestSchema.parse({ decisions: [] })).toThrow();
+
   expect(
-    confirmSpeakerBindingRequestSchema.parse({
-      decisions: [
-        {
-          sourceSpeakerId: "speaker_1",
-          decision: "create_new_target",
-          displayName: "Alice",
-          note: "Created from source speaker"
-        },
-        {
-          sourceSpeakerId: "speaker_2",
-          decision: "bind_existing_context",
-          roleId: "role_context"
-        },
-        {
-          sourceSpeakerId: "speaker_3",
-          decision: "other"
-        }
-      ]
+    saveSpeakerBindingDraftRequestSchema.parse({
+      decision: "create_new_target",
+      displayName: "Alice",
+      note: "Created from source speaker"
     })
-  ).toMatchObject({ decisions: [{ decision: "create_new_target" }, { decision: "bind_existing_context" }, { decision: "other" }] });
+  ).toMatchObject({ decision: "create_new_target", displayName: "Alice" });
+  expect(
+    saveSpeakerBindingDraftRequestSchema.parse({ decision: "bind_draft_person", originSourceSpeakerId: "speaker_1" })
+  ).toMatchObject({ decision: "bind_draft_person" });
+  expect(() => saveSpeakerBindingDraftRequestSchema.parse({ decision: "bind_draft_person" })).toThrow();
+
+  const bindingDraft = speakerBindingDraftSchema.parse({
+    id: "draft_1",
+    workspaceId: "workspace_1",
+    sourceDocumentId: "src_1",
+    sourceSpeakerId: "speaker_1",
+    decision: "create_new_target",
+    displayName: "Alice",
+    note: "",
+    updatedAt: now
+  });
 
   expect(
     confirmSpeakerBindingResponseSchema.parse({
@@ -433,9 +447,10 @@ function expectCanonicalDtoSchemasToParse(): void {
           createdAt: now
         }
       ],
-      bindings: [speakerBinding]
+      bindings: [speakerBinding],
+      bindingDrafts: [bindingDraft]
     })
-  ).toMatchObject({ sourceSpeakers: [{ sourceSpeakerLabel: "Alice" }] });
+  ).toMatchObject({ sourceSpeakers: [{ sourceSpeakerLabel: "Alice" }], bindingDrafts: [{ decision: "create_new_target" }] });
 
   expect(
     profileBuildScopeSchema.parse({
@@ -518,15 +533,36 @@ function expectCanonicalDtoSchemasToParse(): void {
   expect(profileBuildExplainabilityStepNames).toEqual([
     "prepare_build",
     "extract_profile_patch",
+    "extract_profile_patch:role_profile",
+    "extract_profile_patch:dialogue_style",
+    "extract_profile_patch:decision_action",
+    "extract_profile_patch:relationship_memory",
+    "extract_profile_patch:topic_memory",
     "verify_candidate_signals",
     "merge_profile_patch",
     "save_persona_version",
     "retention_cleanup",
     "write_trace"
   ]);
+  expect(profileBuildSectionStepNames).toEqual([
+    "extract_profile_patch:role_profile",
+    "extract_profile_patch:dialogue_style",
+    "extract_profile_patch:decision_action",
+    "extract_profile_patch:relationship_memory",
+    "extract_profile_patch:topic_memory"
+  ]);
+  expect(profileBuildSectionStepName("role_profile")).toBe("extract_profile_patch:role_profile");
+  expect(profileBuildSectionStepName("topic_memory")).toBe("extract_profile_patch:topic_memory");
   expect(profileBuildStepMetadataMap.prepare_build.label).toBe("Prepare build");
   expect(profileBuildStepMetadataMap.extract_profile_patch.label).toBe("Extract five-domain profile candidates");
+  expect(profileBuildStepMetadataMap["extract_profile_patch:role_profile"].label).toBe("Extract Role & Identity candidates");
+  expect(profileBuildStepMetadataMap["extract_profile_patch:relationship_memory"].description).toContain("per counterpart");
   expect(profileBuildStepMetadataMap.write_trace.label).toBe("Finalize build trace");
+  expect(profileBuildRunStatusSchema.parse("completed_partial")).toBe("completed_partial");
+  expect(profileBuildSectionStatusMapSchema.parse({ role_profile: "extracted", dialogue_style: "failed_provider" })).toMatchObject({
+    role_profile: "extracted"
+  });
+  expect(profileBuildSectionStatusMapSchema.safeParse({ role_profile: "not_a_status" }).success).toBe(false);
   expect(profileBuildDomainMetadataMap.role_profile.label).toBe("Role & Identity");
   expect(profileBuildDomainMetadataMap.dialogue_style.label).toBe("Dialogue Style");
   expect(profileBuildDomainMetadataMap.decision_action.label).toBe("Decision / Action");
@@ -620,6 +656,65 @@ function expectCanonicalDtoSchemasToParse(): void {
     })
   ).toMatchObject({ signals: [{ targetRoleHint: "Alice" }] });
 
+  const emitSignal = {
+    targetRoleHint: "Alice",
+    observations: [
+      {
+        claim: "Alice prefers concise replies.",
+        evidencePointers: [{ messageId: "src1:message_1", quote: "短一点就好" }]
+      }
+    ]
+  };
+  expect(profileSectionExtractionEmitSchema.parse({ signals: [emitSignal] })).toMatchObject({
+    signals: [{ targetRoleHint: "Alice", observations: [{ claim: "Alice prefers concise replies." }] }]
+  });
+  expect(
+    profileSectionExtractionEmitSchema.parse({ noEvidence: true, noEvidenceReason: "No messages in this domain mention topic preferences." })
+  ).toMatchObject({ noEvidence: true });
+  // Reverse: signals and noEvidence together violate the XOR invariant.
+  expect(profileSectionExtractionEmitSchema.safeParse({ signals: [emitSignal], noEvidence: true, noEvidenceReason: "x" }).success).toBe(false);
+  // Reverse: noEvidence without a reason is rejected (no-evidence must be a logged decision).
+  expect(profileSectionExtractionEmitSchema.safeParse({ noEvidence: true }).success).toBe(false);
+  // Reverse: neither signals nor noEvidence provided.
+  expect(profileSectionExtractionEmitSchema.safeParse({ warnings: ["orphan warning"] }).success).toBe(false);
+  // Reverse: empty signals array is not a valid "has signals" emit.
+  expect(profileSectionExtractionEmitSchema.safeParse({ signals: [] }).success).toBe(false);
+  // Reverse: a signal without a targetRoleHint cannot be attributed by verification.
+  expect(profileSectionExtractionEmitSchema.safeParse({ signals: [{ observations: emitSignal.observations }] }).success).toBe(false);
+  // Reverse: the model may not self-report the loop-pinned section through the contract.
+  expect(profileSectionExtractionEmitSchema.safeParse({ section: "dialogue_style", signals: [emitSignal] }).success).toBe(false);
+  // Reverse: warnings above the bound are rejected.
+  expect(
+    profileSectionExtractionEmitSchema.safeParse({
+      signals: [emitSignal],
+      warnings: Array.from({ length: 11 }, (_, index) => `warning_${index}`)
+    }).success
+  ).toBe(false);
+
+  const dryrunCandidate = {
+    targetRoleHint: "Alice",
+    claim: "Alice prefers concise replies.",
+    evidencePointers: [{ messageId: "src1:message_1", quote: "短一点就好" }]
+  };
+  expect(profileSectionVerifyDryrunInputSchema.parse({ candidates: [] })).toMatchObject({ candidates: [] });
+  expect(profileSectionVerifyDryrunInputSchema.parse({ candidates: [dryrunCandidate] })).toMatchObject({
+    candidates: [{ targetRoleHint: "Alice" }]
+  });
+  expect(profileSectionVerifyDryrunInputSchema.safeParse({ candidates: Array.from({ length: 31 }, () => dryrunCandidate) }).success).toBe(false);
+  // Reverse: dry-run candidates without a targetRoleHint are rejected.
+  expect(profileSectionVerifyDryrunInputSchema.safeParse({ candidates: [{ claim: "x", evidencePointers: dryrunCandidate.evidencePointers }] }).success).toBe(false);
+  expect(
+    profileSectionVerifyDryrunResultSchema.parse({
+      results: [
+        { candidateIndex: 0, decision: "accept", pointerRepaired: true },
+        { candidateIndex: 1, decision: "reject", rejectionReason: "quote_mismatch", remediationHint: "Re-quote the exact message text.", modelFixable: true },
+        { candidateIndex: 2, decision: "reject", rejectionReason: "speaker_binding_missing", remediationHint: "Swap to evidence with a bound speaker or drop the pointer.", modelFixable: false }
+      ],
+      acceptedCount: 1,
+      rejectedCount: 2
+    })
+  ).toMatchObject({ acceptedCount: 1, rejectedCount: 2 });
+
   expect(
     providerTraceSchema.parse({
       id: "provider_trace_1",
@@ -651,6 +746,34 @@ function expectCanonicalDtoSchemasToParse(): void {
       createdAt: now
     })
   ).toMatchObject({ profileBuildRunId: "run_1" });
+
+  expect(
+    profileMergeModelOutputSchema.parse({
+      decisions: [
+        { observationRecordId: "observation_1", action: "add", subsection: "identityFacts" },
+        { observationRecordId: "observation_2", action: "merge_into", subsection: "tonePatterns", targetItemId: "profile_pattern_1", revisedSummary: "Prefers concise, direct answers even under pressure." },
+        { observationRecordId: "observation_3", action: "duplicate", subsection: "stanceOrPreference", targetItemId: "profile_pattern_2", topicKeyHint: "项目节奏" }
+      ],
+      sectionSummaries: [{ section: "dialogue_style", summary: "Concise, direct tone with fast repair moves." }],
+      warnings: ["one observation was ambiguous"]
+    })
+  ).toMatchObject({ decisions: [{ action: "add" }, { action: "merge_into" }, { action: "duplicate" }] });
+
+  expect(() =>
+    profileMergeModelOutputSchema.parse({
+      decisions: [{ observationRecordId: "observation_1", action: "rewrite_document", subsection: "identityFacts" }]
+    })
+  ).toThrow();
+  expect(() =>
+    profileMergeModelOutputSchema.parse({
+      decisions: [{ observationRecordId: "observation_1", action: "add", subsection: "identityFacts", revisedSummary: "x".repeat(301) }]
+    })
+  ).toThrow();
+  expect(() =>
+    profileMergeModelOutputSchema.parse({
+      decisions: [{ observationRecordId: "observation_1", action: "add", subsection: "identityFacts", personaCommitId: "commit_1" }]
+    })
+  ).toThrow();
 
   const personaDocument = personaDocumentSchema.parse(validPersonaDocument());
   expect(personaDocument).toMatchObject({
@@ -721,9 +844,22 @@ function expectCanonicalDtoSchemasToParse(): void {
       roleDisplayNames: {
         role_1: "Alice",
         role_2: "Bob"
+      },
+      sectionStatuses: {
+        role_profile: "extracted",
+        dialogue_style: "empty_no_evidence",
+        topic_memory: "failed_provider"
+      },
+      noEvidenceReasons: {
+        dialogue_style: "No dialogue style evidence in build scope."
       }
     })
-  ).toMatchObject({ selectedTargetRoleId: "role_1", activeCommit: { commitNumber: 1 } });
+  ).toMatchObject({
+    selectedTargetRoleId: "role_1",
+    activeCommit: { commitNumber: 1 },
+    sectionStatuses: { role_profile: "extracted", dialogue_style: "empty_no_evidence", topic_memory: "failed_provider" },
+    noEvidenceReasons: { dialogue_style: "No dialogue style evidence in build scope." }
+  });
 
   expect(
     savePersonaVersionRequestSchema.parse({
@@ -1446,10 +1582,18 @@ function validPersonaDocument(): unknown {
     relationshipMemories: [
       {
         counterpartRoleId: "role_2",
-        summary: "Works closely with Bob.",
-        knownFactsAboutCounterpart: [fact],
-        interactionPatterns: [pattern],
-        relationshipBoundaries: [pattern]
+        currentSummary: "Works closely with Bob.（累计 1 段构建记录）",
+        entries: [
+          {
+            entryId: "relationship_entry_1",
+            importOrdinal: 1,
+            sourceDocumentIds: ["source_1"],
+            summary: "Works closely with Bob.",
+            knownFactsAboutCounterpart: [fact],
+            interactionPatterns: [pattern],
+            relationshipBoundaries: [pattern]
+          }
+        ]
       }
     ],
     topicMemories: [

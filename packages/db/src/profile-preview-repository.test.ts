@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { personaDocumentVersion } from "@persona-memory/contracts";
 import { ProfileBuildRepository } from "./profile-build-repository";
 import { ProfilePreviewRepository } from "./profile-preview-repository";
 import { RoleRepository } from "./role-repository";
@@ -100,6 +101,24 @@ async function expectActivePreviewReturnsSanitizedFiveDomainDocument(): Promise<
     relationshipMemories: [{ counterpartRoleId: scope.contextRoleId }],
     topicMemories: [{ normalizedTopic: "Planning" }]
   });
+  // Relationship memory keeps its file-style layering (currentSummary + append-only entries) while every
+  // entry is sanitized: counterpart facts stay visible but evidence-quote examples and fact source
+  // summaries are stripped inside each entry so Preview never leaks raw source.
+  const previewedRelationship = preview.personaDocument?.relationshipMemories[0];
+  expect(previewedRelationship).toMatchObject({
+    counterpartRoleId: scope.contextRoleId,
+    currentSummary: "Target -> context relationship.",
+    entries: [
+      expect.objectContaining({
+        importOrdinal: 1,
+        summary: "Target -> context relationship.",
+        knownFactsAboutCounterpart: [{ factId: "fact_1", statement: "Target prefers practical answers." }]
+      })
+    ]
+  });
+  expect(JSON.stringify(previewedRelationship)).not.toContain("examples");
+  expect(JSON.stringify(previewedRelationship)).not.toContain("sourceSummary");
+  expect(JSON.stringify(previewedRelationship)).not.toContain("RAW_SOURCE_QUOTE");
   expect(preview.roleDisplayNames[scope.targetRoleId]).toBe("Preview Target");
   expect(preview.roleDisplayNames[scope.contextRoleId]).toBe("Preview Context");
   expect(serializedPreview).not.toContain("RAW_SOURCE_QUOTE");
@@ -123,7 +142,7 @@ async function expectContextRoleCannotPreviewPersonaDocument(): Promise<void> {
 
 // Verifies target roles without active heads produce a no-document empty state.
 async function expectTargetWithoutDocumentReturnsEmptyState(): Promise<void> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Preview Empty Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Preview Empty Workspace", ownerId: "user_service_eval" });
   const targetRole = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
     displayName: "Empty Target",
@@ -146,7 +165,7 @@ async function expectHistoricalCommitPreviewIsStable(): Promise<void> {
     workspaceId: scope.workspaceId,
     profileBuildRunId: secondRun.profileBuildRunId,
     targetRoleId: scope.targetRoleId,
-    documentVersion: "persona-document.v10",
+    documentVersion: personaDocumentVersion,
     personaDocument: validPersonaDocumentFor(scope, "commit_preview_history_2", "Current profile summary."),
     sourceManifest: { profileBuildRunId: secondRun.profileBuildRunId, sourceDocumentIds: [scope.sourceDocumentId] },
     profileChangeSummary: { profileBuildRunId: secondRun.profileBuildRunId, changedSections: ["role_profile"] }
@@ -192,7 +211,7 @@ async function createSavedPersonaVersion(commitId: string, summary: string): Pro
 
 // Creates source, target, context, and speaker bindings ready for profile build.
 async function createPreviewBuildScope(): Promise<PreviewBuildScope> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Preview Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Preview Workspace", ownerId: "user_service_eval" });
   const source = await sourceRepository.persistImportedSource({
     workspaceId: workspace.id,
     sourceKind: "uploaded_conversation",
@@ -248,13 +267,20 @@ async function createPreviewBuildScope(): Promise<PreviewBuildScope> {
     displayName: "Preview Context",
     profileClass: "context"
   });
+  for (const draft of [
+    { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker A"), request: { decision: "bind_existing_target", roleId: targetRole.id } as const },
+    { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker B"), request: { decision: "bind_existing_context", roleId: contextRole.id } as const }
+  ]) {
+    await roleRepository.saveSpeakerBindingDraft({
+      workspaceId: workspace.id,
+      sourceDocumentId: source.sourceDocument.id,
+      sourceSpeakerId: draft.sourceSpeakerId,
+      request: draft.request
+    });
+  }
   await roleRepository.commitSourceSpeakerBindings({
     workspaceId: workspace.id,
-    sourceDocumentId: source.sourceDocument.id,
-    decisions: [
-      { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker A"), decision: "bind_existing_target", roleId: targetRole.id },
-      { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker B"), decision: "bind_existing_context", roleId: contextRole.id }
-    ]
+    sourceDocumentId: source.sourceDocument.id
   });
 
   return {
@@ -314,10 +340,18 @@ function validPersonaDocumentFor(scope: PreviewBuildScope, commitId: string, sum
     relationshipMemories: [
       {
         counterpartRoleId: scope.contextRoleId,
-        summary: "Target -> context relationship.",
-        knownFactsAboutCounterpart: [fact],
-        interactionPatterns: [pattern],
-        relationshipBoundaries: [pattern]
+        currentSummary: "Target -> context relationship.",
+        entries: [
+          {
+            entryId: `relationship_entry_${scope.contextRoleId}`,
+            importOrdinal: 1,
+            sourceDocumentIds: [scope.sourceDocumentId],
+            summary: "Target -> context relationship.",
+            knownFactsAboutCounterpart: [fact],
+            interactionPatterns: [pattern],
+            relationshipBoundaries: [pattern]
+          }
+        ]
       }
     ],
     topicMemories: [

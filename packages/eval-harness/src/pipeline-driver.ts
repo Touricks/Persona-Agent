@@ -5,7 +5,7 @@ import type { EvalDatasetManifest, EvalProviderMode, EvalRunRecord } from "@pers
 import { EvalApiClient, type SpeakerBindingDecisionInput } from "./api-client";
 import type { RunStore } from "./run-store";
 
-export const terminalBuildStatuses = new Set(["completed", "completed_no_delta", "failed", "cancelled"]);
+export const terminalBuildStatuses = new Set(["completed", "completed_no_delta", "completed_partial", "failed", "cancelled"]);
 
 export interface BuildPipelineInput {
   client: EvalApiClient;
@@ -224,8 +224,16 @@ export function workspaceDisplayName(roleKey: string, runId: string): string {
 }
 
 // Narrows an API-provided status string to the known build status vocabulary.
-function parseBuildStatus(status: string): "queued" | "running" | "completed" | "completed_no_delta" | "failed" | "cancelled" {
-  if (status === "queued" || status === "running" || status === "completed" || status === "completed_no_delta" || status === "failed" || status === "cancelled") {
+function parseBuildStatus(status: string): "queued" | "running" | "completed" | "completed_no_delta" | "completed_partial" | "failed" | "cancelled" {
+  if (
+    status === "queued" ||
+    status === "running" ||
+    status === "completed" ||
+    status === "completed_no_delta" ||
+    status === "completed_partial" ||
+    status === "failed" ||
+    status === "cancelled"
+  ) {
     return status;
   }
 

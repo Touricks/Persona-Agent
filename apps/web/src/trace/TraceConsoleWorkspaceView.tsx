@@ -79,15 +79,12 @@ export function TraceConsoleWorkspaceView({ workspaceId, state, expandListsForSe
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
       <Box data-screen-label="Trace Console" sx={{ maxWidth: 1180 }}>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", mb: 0.75 }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", mb: 2.25 }}>
           <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
             Trace Console
           </Typography>
           <Chip label="Read-only" size="small" sx={neutralChipSx} />
         </Stack>
-        <Typography sx={{ color: "text.secondary", lineHeight: 1.65, mb: 2.25, maxWidth: 680 }}>
-          A calm record of what happened to imports, bindings, builds, and chats. This surface reads trace rows and does not edit product data.
-        </Typography>
 
         {state.status === "ready" ? <ReadyTraceConsole data={state.data} expandListsForServerRender={expandListsForServerRender} workspaceId={workspaceId} /> : renderUnavailableTraceConsole(state)}
       </Box>
@@ -402,7 +399,7 @@ function buildTraceEvents(data: TraceConsoleOverviewResponse, workspaceId: strin
     if (item.workflowToolCallCount > 0 || item.providerTraceCount > 0) {
       events.push(providerToolEvent(item, workspaceId));
     }
-    if (item.status === "completed" || item.status === "completed_no_delta") {
+    if (item.status === "completed" || item.status === "completed_no_delta" || item.status === "completed_partial") {
       events.push(mergeVersionHeadEvent(item, workspaceId));
     }
   });

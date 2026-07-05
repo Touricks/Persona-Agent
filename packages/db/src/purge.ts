@@ -4,6 +4,7 @@ export const workspaceScopedTableNames = [
   "source_documents",
   "source_speakers",
   "speaker_role_bindings",
+  "source_speaker_binding_drafts",
   "canonical_conversation_messages",
   "import_quality_reports",
   "profile_build_runs",

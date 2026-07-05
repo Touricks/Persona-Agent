@@ -8,8 +8,10 @@ import {
   ProfilePreviewRepository,
   PersonaChatTraceRepository,
   RoleRepository,
+  SessionRepository,
   SourceImportRepository,
   TraceConsoleRepository,
+  UserRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
 import {
@@ -21,6 +23,7 @@ import {
 } from "@persona-memory/object-store";
 import type { SystemReadinessCheck } from "./routes/system";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
+import { AuthService } from "./auth-service";
 import { ProfileBuildService } from "./profile-build-service";
 import { PersonaChatService } from "./persona-chat-service";
 import { ProfilePreviewService } from "./profile-preview-service";
@@ -32,6 +35,7 @@ import { WorkspaceService } from "./workspace-service";
 type Env = Record<string, string | undefined>;
 
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
+const defaultAuthSessionJwtSecret = "persona-memory-local-dev-only-auth-session-secret";
 const s3ConfigKeys = ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const;
 
 export interface CreateApiRuntimeServicesOptions {
@@ -42,6 +46,8 @@ export interface CreateApiRuntimeServicesOptions {
 
 export interface ApiRuntimeServices {
   agentChatTranscriptImportService: AgentChatTranscriptImportService;
+  authService: AuthService;
+  serviceAccountToken: string | undefined;
   profileBuildService: ProfileBuildService;
   personaChatService: PersonaChatService;
   profilePreviewService: ProfilePreviewService;
@@ -85,6 +91,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
   const env = options.env ?? process.env;
   const pool = options.pool ?? new Pool({ connectionString: databaseUrlFromEnv(env) });
   const artifactStore = options.artifactStore ?? createRuntimeArtifactStore(env);
+  const authService = new AuthService({
+    userRepository: new UserRepository(pool),
+    sessionRepository: new SessionRepository(pool),
+    jwtSecret: new TextEncoder().encode(env.AUTH_SESSION_JWT_SECRET ?? defaultAuthSessionJwtSecret)
+  });
   const workspaceService = new WorkspaceService({
     workspaceRepository: new WorkspaceRepository(pool)
   });
@@ -119,6 +130,8 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
 
   return {
     agentChatTranscriptImportService,
+    authService,
+    serviceAccountToken: env.EVAL_HARNESS_SERVICE_TOKEN,
     profileBuildService,
     personaChatService,
     profilePreviewService,
@@ -127,6 +140,16 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     traceConsoleService,
     workspaceService,
     readinessChecks: [
+      {
+        name: "postgres-user-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "postgres-session-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
       {
         name: "postgres-workspace-repository",
         status: "ready",
@@ -169,6 +192,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: artifactStoreReadinessName(artifactStore),
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "auth-service",
         status: "ready",
         source: "runtime-dependency"
       },

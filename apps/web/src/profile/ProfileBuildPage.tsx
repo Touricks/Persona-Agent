@@ -27,8 +27,12 @@ import {
   type WorkspaceRole
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
+import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
-import { shouldPollProfileBuildRun } from "./profile-build-explainability";
+import { PageScrollShell } from "../shell/PageScrollShell";
+import { ScrollFillPane } from "../shell/ScrollFillPane";
+import { getTraceConsoleOverview } from "../trace/trace-console-client";
+import { selectAgentRunSummary, selectResumableProfileBuildRunId, selectSectionStatus, shouldPollProfileBuildRun } from "./profile-build-explainability";
 import {
   buildDefaultProfileBuildRequest,
   loadProfileBuildRunDetail,
@@ -91,6 +95,25 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
     void loadProfileBuildView(workspaceId).then((nextState) => {
       if (!cancelled) {
         setViewState(nextState);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
+
+  // Resumes polling for a run already queued/running for this workspace, without clobbering a run
+  // this browser session just started via handleStartBuild.
+  useEffect(() => {
+    let cancelled = false;
+    void getTraceConsoleOverview(workspaceId, { limit: 1 }).then((result) => {
+      if (cancelled || result.status !== "ready") {
+        return;
+      }
+      const resumableRunId = selectResumableProfileBuildRunId(result.data.profileBuilds);
+      if (resumableRunId !== undefined) {
+        setActiveRunId((current) => current ?? resumableRunId);
       }
     });
 
@@ -166,49 +189,36 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
 
   return (
     <AppShell activeRoute="profileBuild" workspaceId={workspaceId}>
-      <Box
-        data-screen-label="Profile Build"
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          height: { xs: "auto", lg: "100%" },
-          maxWidth: 1180,
-          minHeight: 0,
-          overflow: { xs: "visible", lg: "hidden" }
-        }}
-      >
-        <Stack spacing={0.75} sx={{ flexShrink: 0 }}>
+      <PageScrollShell
+        banner={
+          actionError === undefined ? undefined : (
+            <Box sx={{ ...glassPanelSx, borderColor: "rgba(248, 113, 113, 0.34)", mt: 2 }}>
+              <Alert severity="error" sx={{ bgcolor: "transparent" }}>
+                <Typography component="p" sx={{ fontWeight: 800 }}>
+                  {actionError.errorCode}
+                </Typography>
+                <Typography component="p">{actionError.message}</Typography>
+              </Alert>
+            </Box>
+          )
+        }
+        header={
           <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
             Profile Build
           </Typography>
-          <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 760 }}>
-            Watch extraction, verification, and merge turn processed conversations into five-domain memory.
-          </Typography>
-        </Stack>
-
-        {actionError === undefined ? null : (
-          <Box sx={{ ...glassPanelSx, borderColor: "rgba(248, 113, 113, 0.34)", flexShrink: 0, mt: 2 }}>
-            <Alert severity="error" sx={{ bgcolor: "transparent" }}>
-              <Typography component="p" sx={{ fontWeight: 800 }}>
-                {actionError.errorCode}
-              </Typography>
-              <Typography component="p">{actionError.message}</Typography>
-            </Alert>
-          </Box>
-        )}
-
-        <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
-          <ProfileBuildContent
-            isStarting={mutationKind === "starting"}
-            onStartBuild={() => {
-              void handleStartBuild();
-            }}
-            runDetailState={runDetailState}
-            state={viewState}
-            workspaceId={workspaceId}
-          />
-        </Box>
-      </Box>
+        }
+        screenLabel="Profile Build"
+      >
+        <ProfileBuildContent
+          isStarting={mutationKind === "starting"}
+          onStartBuild={() => {
+            void handleStartBuild();
+          }}
+          runDetailState={runDetailState}
+          state={viewState}
+          workspaceId={workspaceId}
+        />
+      </PageScrollShell>
     </AppShell>
   );
 }
@@ -290,28 +300,25 @@ function ProfileBuildReadyContent({
 
   return (
     <Stack spacing={2.25} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0, overflow: { xs: "visible", lg: "hidden" } }}>
-      <Box sx={{ flexShrink: 0 }}>
-        <BuildReadinessCard
-          contextRoleCount={contextRoles.length}
-          processedSourceCount={processedSources.length}
-          targetRoleCount={targetRoles.length}
-          totalSourceCount={state.sources.length}
-          unavailableProcessedSourceCount={unavailableProcessedSources.length}
-        />
-      </Box>
-      <Box sx={{ flexShrink: 0 }}>
-        <TargetScopeStrip contextRoles={contextRoles} targetRoles={targetRoles} />
-      </Box>
+      <Stack direction={{ xs: "column", lg: "row" }} spacing={2.25} sx={{ flexShrink: 0 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <BuildReadinessCard
+            contextRoleCount={contextRoles.length}
+            processedSourceCount={processedSources.length}
+            targetRoleCount={targetRoles.length}
+            totalSourceCount={state.sources.length}
+          />
+        </Box>
+        <Box sx={{ flexShrink: 0, width: { xs: "auto", lg: 320 } }}>
+          <TargetScopeStrip contextRoles={contextRoles} targetRoles={targetRoles} />
+        </Box>
+      </Stack>
 
       <Grid container spacing={2.25} sx={{ flex: { lg: 1 }, minHeight: 0 }}>
         <Grid size={{ xs: 12, lg: 8 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
-          <Stack
-            data-testid="profile-build-primary-column"
-            spacing={2.25}
-            sx={{ height: { lg: "100%" }, minHeight: 0, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}
-          >
-            <ProfileBuildSteps expandListsForServerRender={expandListsForServerRender} steps={runDetail?.stepViews} />
+          <ScrollFillPane as="stack" dataTestId="profile-build-primary-column" spacing={2.25}>
             <ProfileBuildDomainProgressCards domainProgress={runDetail?.domainProgress} />
+            <ProfileBuildSteps expandListsForServerRender={expandListsForServerRender} steps={runDetail?.stepViews} />
             {runDetail === undefined ? null : (
               <PersistedBuildRun
                 detail={runDetail}
@@ -321,21 +328,16 @@ function ProfileBuildReadyContent({
                 workspaceId={workspaceId}
               />
             )}
-          </Stack>
+          </ScrollFillPane>
         </Grid>
         <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
-          <Stack
-            data-testid="profile-build-side-column"
-            spacing={2.25}
-            sx={{ height: { lg: "100%" }, minHeight: 0, overflowY: { lg: "auto" }, pr: { lg: 0.5 } }}
-          >
+          <ScrollFillPane as="stack" dataTestId="profile-build-side-column" spacing={2.25}>
             <ProfileBuildActionCard
               canStart={canStart}
               isStarting={isStarting}
               onStartBuild={onStartBuild}
               runDetailState={runDetailState}
               unavailableProcessedSourceCount={unavailableProcessedSources.length}
-              workspaceId={workspaceId}
             />
             <ProfileBuildScopeCard
               contextRoles={contextRoles}
@@ -343,7 +345,8 @@ function ProfileBuildReadyContent({
               processedSources={processedSources}
               targetRoles={targetRoles}
             />
-          </Stack>
+            <ProfileBuildTraceLink runDetailState={runDetailState} workspaceId={workspaceId} />
+          </ScrollFillPane>
         </Grid>
       </Grid>
     </Stack>
@@ -359,18 +362,24 @@ function TargetScopeStrip({
   targetRoles: WorkspaceRole[];
 }): ReactNode {
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(168, 85, 247, 0.28)", p: { xs: 1.6, md: 1.8 } }}>
-      <Stack direction={{ xs: "column", md: "row" }} spacing={1.4} sx={{ alignItems: { xs: "stretch", md: "center" } }}>
-        <Box sx={{ flexShrink: 0, minWidth: 168 }}>
-          <Typography data-testid="build-scope-strip-title" sx={panelEyebrowSx}>Target scope</Typography>
-          <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", lineHeight: 1.6, mt: 0.5 }}>
-            People included in this build.
-          </Typography>
+    <Box
+      data-testid="target-scope-card"
+      sx={{
+        ...glassPanelSx,
+        borderColor: "rgba(168, 85, 247, 0.28)",
+        display: "flex",
+        height: "100%",
+        p: { xs: 1.6, md: 1.8 }
+      }}
+    >
+      <Stack spacing={1.1} sx={{ flex: 1, minWidth: 0 }}>
+        <Box>
+          <Typography data-testid="build-scope-strip-title" sx={panelEyebrowSx}>People included in this build</Typography>
         </Box>
         <Stack
           direction="row"
           spacing={1}
-          sx={{ flexWrap: "wrap", gap: 1, justifyContent: { xs: "flex-start", md: "flex-end" }, maxHeight: 72, overflowY: "auto" }}
+          sx={{ flexWrap: "wrap", gap: 1, maxHeight: { xs: 320, lg: 96 }, overflowY: "auto" }}
         >
           {targetRoles.length === 0 ? (
             <Chip label="No target people" size="small" sx={warningChipSx} />
@@ -405,7 +414,6 @@ function RoleScopeChip({ role }: { role: WorkspaceRole }): ReactNode {
 function BuildReadinessCard({
   totalSourceCount,
   processedSourceCount,
-  unavailableProcessedSourceCount,
   targetRoleCount,
   contextRoleCount
 }: {
@@ -413,24 +421,26 @@ function BuildReadinessCard({
   processedSourceCount: number;
   targetRoleCount: number;
   totalSourceCount: number;
-  unavailableProcessedSourceCount: number;
 }): ReactNode {
   const bindingReady = processedSourceCount > 0;
   const targetReady = targetRoleCount > 0;
   const readyToQueue = bindingReady && targetReady;
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: readyToQueue ? "rgba(34, 211, 238, 0.34)" : "rgba(245, 158, 11, 0.30)" }}>
-      <Stack spacing={1.7}>
+    <Box
+      data-testid="build-readiness-card"
+      sx={{
+        ...glassPanelSx,
+        borderColor: readyToQueue ? "rgba(34, 211, 238, 0.34)" : "rgba(245, 158, 11, 0.30)",
+        height: "100%",
+        p: { xs: 1.6, md: 1.8 }
+      }}
+    >
+      <Stack spacing={1.2}>
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-          <Box>
-            <Typography component="h2" data-testid="build-readiness-title" sx={panelEyebrowSx}>
-              Build readiness
-            </Typography>
-            <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", lineHeight: 1.6, mt: 0.55 }}>
-              Source readiness, speaker binding, and target role scope are checked before a build can queue.
-            </Typography>
-          </Box>
+          <Typography component="h2" data-testid="build-readiness-title" sx={panelEyebrowSx}>
+            Build readiness
+          </Typography>
           <Chip label={readyToQueue ? "ready to queue" : "blocked"} size="small" sx={readyToQueue ? successChipSx : warningChipSx} />
         </Box>
         <Grid container spacing={1.2}>
@@ -459,12 +469,6 @@ function BuildReadinessCard({
             <ReadinessFact label="Context roles" tone="info" value={`${contextRoleCount} context`} />
           </Grid>
         </Grid>
-        {unavailableProcessedSourceCount === 0 ? null : (
-          <Box sx={noticePanelSx}>
-            {unavailableProcessedSourceCount} processed source
-            {unavailableProcessedSourceCount === 1 ? " is" : "s are"} retained only as history after cleanup.
-          </Box>
-        )}
       </Stack>
     </Box>
   );
@@ -585,9 +589,9 @@ function ScopeSection<TItem>({
       {items.length === 0 ? (
         <Box sx={{ ...noticePanelSx, borderColor: title === "Context people" ? "rgba(34, 211, 238, 0.20)" : "rgba(245, 158, 11, 0.28)" }}>{emptyLabel}</Box>
       ) : (
-        <Box data-testid={`profile-build-scope-${scopeSectionTestId(title)}`} sx={{ maxHeight: 240, overflowY: "auto", pr: 0.5 }}>
+        <BoundedScrollPane dataTestId={`profile-build-scope-${scopeSectionTestId(title)}`} maxHeight={240}>
           <Stack spacing={1}>{items.map((item) => renderItem(item))}</Stack>
-        </Box>
+        </BoundedScrollPane>
       )}
     </Stack>
   );
@@ -648,23 +652,16 @@ function ProfileBuildActionCard({
   isStarting,
   runDetailState,
   onStartBuild,
-  unavailableProcessedSourceCount,
-  workspaceId
+  unavailableProcessedSourceCount
 }: {
   canStart: boolean;
   isStarting: boolean;
   onStartBuild(): void;
   runDetailState: ProfileBuildRunDetailState;
   unavailableProcessedSourceCount: number;
-  workspaceId: string;
 }): ReactNode {
-  const traceHref =
-    runDetailState.status === "ready"
-      ? `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(runDetailState.detail.run.id)}`
-      : `/workspaces/${encodeURIComponent(workspaceId)}/trace`;
-
   return (
-    <Box sx={{ ...glassPanelSx, height: "100%", p: { xs: 2, md: 2.25 } }}>
+    <Box sx={{ ...glassPanelSx, p: { xs: 2, md: 2.25 } }}>
       <Stack spacing={1.75}>
         <Typography component="h2" data-testid="build-run-title" sx={panelEyebrowSx}>
           Build run
@@ -691,11 +688,28 @@ function ProfileBuildActionCard({
           </Box>
         )}
         {renderRunDetailState(runDetailState)}
-        <Button LinkComponent={Link} href={traceHref} sx={{ justifyContent: "space-between" }} variant="outlined">
-          {runDetailState.status === "ready" ? "Open profile-build trace" : "Open Trace Console"}
-        </Button>
       </Stack>
     </Box>
+  );
+}
+
+// Renders the read-only trace console link for the latest run state.
+function ProfileBuildTraceLink({
+  runDetailState,
+  workspaceId
+}: {
+  runDetailState: ProfileBuildRunDetailState;
+  workspaceId: string;
+}): ReactNode {
+  const traceHref =
+    runDetailState.status === "ready"
+      ? `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(runDetailState.detail.run.id)}`
+      : `/workspaces/${encodeURIComponent(workspaceId)}/trace`;
+
+  return (
+    <Button LinkComponent={Link} fullWidth href={traceHref} sx={{ justifyContent: "space-between" }} variant="outlined">
+      {runDetailState.status === "ready" ? "Open profile-build trace" : "Open Trace Console"}
+    </Button>
   );
 }
 
@@ -739,7 +753,6 @@ function PersistedBuildRun({
 }): ReactNode {
   const sourceById = new Map(sources.map((source) => [source.sourceDocumentId, source]));
   const roleById = new Map(roles.map((role) => [role.id, role]));
-  const providerTraceSummary = summarizeProviderTraces(detail);
   const traceDetailHref = `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(detail.run.id)}`;
 
   return (
@@ -787,7 +800,7 @@ function PersistedBuildRun({
 
       <Grid container spacing={2} sx={{ mt: 2 }}>
         <Grid size={{ xs: 12, lg: 4 }}>
-          <ProviderTraceSummary providerTraceSummary={providerTraceSummary} />
+          <ProviderTraceSummary disablePortalForServerRender={expandListsForServerRender} providerTraces={detail.providerTraces} />
         </Grid>
         <Grid size={{ xs: 12, lg: 4 }}>
           <CandidateAndRejectionSummary detail={detail} disablePortalForServerRender={expandListsForServerRender} roleById={roleById} />
@@ -862,6 +875,10 @@ function BuildRunOutcomeBanner({ detail }: { detail: TraceConsoleProfileBuildExp
       title: "No profile delta",
       body: "No profile version was saved for this run."
     },
+    completed_partial: {
+      title: "Build completed with gaps",
+      body: "Core identity was built, but one or more profile domains failed and were left unchanged from the previous version. Open Trace for per-domain status."
+    },
     failed: {
       title: "Build failed",
       body: "The main page shows only redacted error and warning summaries. Open Trace for persisted details."
@@ -909,12 +926,16 @@ function renderBuildWarning(warning: string | undefined): ReactNode {
   );
 }
 
-// Renders redacted provider-trace counts without showing provider payloads.
+// Renders redacted provider-trace counts and a per-trace list including rejection reasons.
 function ProviderTraceSummary({
-  providerTraceSummary
+  disablePortalForServerRender = false,
+  providerTraces
 }: {
-  providerTraceSummary: ReturnType<typeof summarizeProviderTraces>;
+  disablePortalForServerRender?: boolean;
+  providerTraces: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"];
 }): ReactNode {
+  const providerTraceSummary = summarizeProviderTraces(providerTraces);
+
   return (
     <Box sx={{ ...subtlePanelSx, height: "100%" }}>
       <Stack spacing={1}>
@@ -927,7 +948,48 @@ function ProviderTraceSummary({
           <Chip label={`${providerTraceSummary.rejected} rejected`} size="small" sx={warningChipSx} />
           <Chip label={`${providerTraceSummary.failed} failed`} size="small" sx={providerTraceSummary.failed > 0 ? errorChipSx : neutralChipSx} />
         </Box>
-        {providerTraceSummary.total === 0 ? <Box sx={noticePanelSx}>Extraction has not run yet.</Box> : null}
+        {providerTraces.length === 0 ? (
+          <Box sx={noticePanelSx}>Extraction has not run yet.</Box>
+        ) : (
+          <ExpandableListSection
+            count={providerTraces.length}
+            dialogTitle="Redacted provider traces"
+            disablePortalForServerRender={disablePortalForServerRender}
+            initialExpanded={disablePortalForServerRender}
+            latest={renderProviderTraceRow(providerTraces[providerTraces.length - 1])}
+          >
+            <Stack spacing={1}>{providerTraces.map((trace) => renderProviderTraceRow(trace))}</Stack>
+          </ExpandableListSection>
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders one provider trace row, surfacing the redacted rejection reason when not parsed.
+function renderProviderTraceRow(
+  trace: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"][number] | undefined
+): ReactNode {
+  if (trace === undefined) {
+    return null;
+  }
+
+  return (
+    <Box key={trace.id} sx={nestedPanelSx}>
+      <Stack spacing={0.5}>
+        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+          <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{trace.providerSurfaceId}</Typography>
+          <Chip
+            label={trace.parseStatus}
+            size="small"
+            sx={trace.parseStatus === "parsed" ? successChipSx : trace.parseStatus === "rejected" ? warningChipSx : errorChipSx}
+          />
+        </Box>
+        {trace.parseStatus === "parsed" || trace.rejectionReason === undefined ? null : (
+          <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
+            {trace.rejectionReason}
+          </Typography>
+        )}
       </Stack>
     </Box>
   );
@@ -1139,7 +1201,8 @@ function BuildRunSummaryList({
   );
 }
 
-// Renders the seven logical build steps with user-facing labels and explanations.
+// Renders the logical build steps (workflow steps plus the per-section extraction rollup and its
+// five per-domain steps) with user-facing labels and explanations.
 function ProfileBuildSteps({
   steps,
   expandListsForServerRender = false
@@ -1223,12 +1286,63 @@ function ProfileBuildStepRow({ step }: { step: TimelineStepRow }): ReactNode {
             This step has not started yet.
           </Typography>
         ) : null}
+        {step.stepName === "extract_profile_patch" && step.status === "running" ? (
+          <Typography sx={{ color: "text.secondary" }} variant="body2">
+            Extracting candidates across all five profile domains in one model call. Per-domain breakdown appears once this step completes.
+          </Typography>
+        ) : null}
+        {renderStepAgentRunLine(step.outputSummary)}
         {step.startedAt === undefined ? null : <BuildRunField label="startedAt" value={step.startedAt} />}
+        {step.status === "running" && step.startedAt !== undefined ? <RunningStepElapsed startedAt={step.startedAt} /> : null}
         {step.finishedAt === undefined ? null : <BuildRunField label="finishedAt" value={step.finishedAt} />}
         {step.errorSummary === undefined ? null : <BuildRunField label="Redacted error" value={JSON.stringify(step.errorSummary)} />}
       </Stack>
     </Box>
   );
+}
+
+// Renders the per-section extraction agent-runtime chips (strategy, rounds, stop reason, and the
+// distinct-tone fallback/section-status fields) for a persisted section step; renders nothing for
+// steps that carry no agentRunSummary so the pre-B4 and skeleton timeline rows stay unchanged.
+function renderStepAgentRunLine(outputSummary: Record<string, unknown> | undefined): ReactNode {
+  if (outputSummary === undefined) {
+    return null;
+  }
+
+  const summary = selectAgentRunSummary(outputSummary);
+  if (summary === undefined) {
+    return null;
+  }
+
+  const sectionStatus = selectSectionStatus(outputSummary);
+
+  return (
+    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+      <Chip label={summary.strategy} size="small" sx={summary.strategy === "langchain" ? infoChipSx : neutralChipSx} />
+      <Chip label={`${summary.rounds} round${summary.rounds === 1 ? "" : "s"}`} size="small" sx={neutralChipSx} />
+      <Chip label={`stop: ${summary.stopReason}`} size="small" sx={neutralChipSx} />
+      {sectionStatus === undefined ? null : <Chip label={sectionStatus} size="small" sx={buildSectionStatusChipSx(sectionStatus)} />}
+      {summary.fallbackReason === undefined ? null : <Chip label={`fallback: ${summary.fallbackReason}`} size="small" sx={warningChipSx} />}
+      {summary.noEvidenceReasonRedactions === undefined ? null : (
+        <Chip label={`${summary.noEvidenceReasonRedactions} redactions`} size="small" sx={warningChipSx} />
+      )}
+    </Box>
+  );
+}
+
+// Maps a persisted per-section extraction status to page chip colors (failed_* reads as an error tone).
+function buildSectionStatusChipSx(sectionStatus: string) {
+  if (sectionStatus === "extracted") {
+    return successChipSx;
+  }
+  if (sectionStatus.startsWith("failed")) {
+    return errorChipSx;
+  }
+  if (sectionStatus === "empty_no_evidence") {
+    return warningChipSx;
+  }
+
+  return neutralChipSx;
 }
 
 // Renders five-domain progress without inventing extraction results.
@@ -1245,40 +1359,31 @@ function ProfileBuildDomainProgressCards({
         <Typography component="h2" data-testid="build-domains-title" sx={panelEyebrowSx}>
           Five-Domain Extraction
         </Typography>
-        <Grid container spacing={1.25}>
+        <Stack spacing={1.25}>
           {rows.map((domain) => (
-            <Grid key={domain.section} size={{ xs: 12, sm: 6 }}>
-              <Box sx={{ ...subtlePanelSx, height: "100%" }}>
-              <Stack spacing={1}>
-                <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
-                  <Stack spacing={0.25}>
-                    <Typography sx={{ fontWeight: 900 }}>{domain.label}</Typography>
-                    <Typography sx={{ color: "text.secondary" }} variant="body2">
-                      {profileDomainProductName(domain.section)}
-                    </Typography>
-                  </Stack>
-                  <Chip label={domainStatusLabel(domain.status)} size="small" sx={domain.status === "recorded" ? successChipSx : neutralChipSx} />
-                </Box>
-                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                  <MetricBlock label="candidates" value={formatDomainMetric(domain.candidateCount)} />
-                  <MetricBlock label="accepted" value={formatDomainMetric(domain.verifiedCount)} tone="success" />
-                  <MetricBlock label="rejected" value={formatDomainMetric(domain.rejectedCount)} tone="error" />
-                </Box>
-                {domain.candidateCount === undefined ? (
-                  <Typography sx={{ color: "text.secondary" }} variant="body2">
-                    Not available yet. Domain counts require persisted run detail.
-                  </Typography>
-                ) : null}
-                {domain.candidateCount === 0 ? (
-                  <Typography sx={{ color: "text.secondary" }} variant="body2">
-                    No extraction results have been recorded for this domain yet.
-                  </Typography>
-                ) : null}
+            <Box key={domain.section} sx={subtlePanelSx}>
+              <Stack spacing={0.75}>
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  spacing={{ xs: 1, sm: 1.75 }}
+                  sx={{ alignItems: { xs: "flex-start", sm: "center" } }}
+                >
+                  <Typography sx={{ flexShrink: 0, fontWeight: 900, minWidth: { sm: 148 } }}>{domain.label}</Typography>
+                  <Box sx={{ display: "flex", flex: 1, flexWrap: "wrap", gap: 1.5 }}>
+                    <MetricBlock label="candidates" value={formatDomainMetric(domain.candidateCount)} />
+                    <MetricBlock label="accepted" value={formatDomainMetric(domain.verifiedCount)} tone="success" />
+                    <MetricBlock label="rejected" value={formatDomainMetric(domain.rejectedCount)} tone="error" />
+                  </Box>
+                  <Chip
+                    label={domainStatusLabel(domain.status)}
+                    size="small"
+                    sx={{ ...(domain.status === "recorded" ? successChipSx : neutralChipSx), flexShrink: 0 }}
+                  />
+                </Stack>
               </Stack>
             </Box>
-          </Grid>
-        ))}
-      </Grid>
+          ))}
+        </Stack>
       </Stack>
     </Box>
   );
@@ -1310,17 +1415,17 @@ function MetricBlock({
 }
 
 // Summarizes provider trace parse statuses without treating traces as profile truth.
-function summarizeProviderTraces(detail: TraceConsoleProfileBuildExplainabilityResponse): {
+function summarizeProviderTraces(providerTraces: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"]): {
   failed: number;
   parsed: number;
   rejected: number;
   total: number;
 } {
   return {
-    total: detail.providerTraces.length,
-    parsed: detail.providerTraces.filter((trace) => trace.parseStatus === "parsed").length,
-    rejected: detail.providerTraces.filter((trace) => trace.parseStatus === "rejected").length,
-    failed: detail.providerTraces.filter((trace) => trace.parseStatus === "failed").length
+    total: providerTraces.length,
+    parsed: providerTraces.filter((trace) => trace.parseStatus === "parsed").length,
+    rejected: providerTraces.filter((trace) => trace.parseStatus === "rejected").length,
+    failed: providerTraces.filter((trace) => trace.parseStatus === "failed").length
   };
 }
 
@@ -1367,6 +1472,36 @@ function BuildRunField({ label, value }: { label: string; value: string }): Reac
       <Typography sx={{ minWidth: 0, overflowWrap: "anywhere" }}>{value}</Typography>
     </Box>
   );
+}
+
+// Renders live elapsed time for a running step from a local clock; the 2s poll (not this timer)
+// remains the source of truth for status transitions.
+function RunningStepElapsed({ startedAt }: { startedAt: string }): ReactNode {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+
+  return <BuildRunField label="running for" value={formatElapsedSeconds(startedAt, now)} />;
+}
+
+// Formats elapsed time from an ISO start timestamp to a coarse, human-readable duration.
+export function formatElapsedSeconds(startedAt: string, nowMs: number): string {
+  const elapsedMs = Math.max(0, nowMs - new Date(startedAt).getTime());
+  const totalSeconds = Math.floor(elapsedMs / 1000);
+  if (totalSeconds < 60) {
+    return `${totalSeconds}s`;
+  }
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}m ${seconds}s`;
 }
 
 // Builds canonical timeline rows for the pre-run empty state without claiming progress.
@@ -1458,7 +1593,7 @@ function runStatusChipSx(status: TraceConsoleProfileBuildExplainabilityResponse[
   if (status === "queued" || status === "running") {
     return infoChipSx;
   }
-  if (status === "cancelled" || status === "completed_no_delta") {
+  if (status === "cancelled" || status === "completed_no_delta" || status === "completed_partial") {
     return warningChipSx;
   }
 

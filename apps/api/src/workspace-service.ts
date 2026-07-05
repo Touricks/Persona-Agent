@@ -33,20 +33,41 @@ export class WorkspaceService {
     this.workspaceRepository = dependencies.workspaceRepository;
   }
 
-  // Creates a workspace from explicit user input.
-  async createWorkspace(request: CreateWorkspaceRequest): Promise<CreateWorkspaceResponse> {
+  // Creates a workspace owned by the authenticated user.
+  async createWorkspace(request: CreateWorkspaceRequest, ownerId: string): Promise<CreateWorkspaceResponse> {
     const workspace = await this.workspaceRepository.createWorkspace({
-      displayName: normalizeWorkspaceDisplayName(request.displayName)
+      displayName: normalizeWorkspaceDisplayName(request.displayName),
+      ownerId
     });
 
     return createWorkspaceResponseSchema.parse({ workspace });
   }
 
-  // Lists durable workspaces ordered by recent activity.
-  async listWorkspaces(): Promise<ListWorkspacesResponse> {
-    const workspaces = await this.workspaceRepository.listWorkspaces();
+  // Lists durable workspaces owned by the authenticated user, ordered by recent activity.
+  async listWorkspaces(ownerId: string): Promise<ListWorkspacesResponse> {
+    const workspaces = await this.workspaceRepository.listWorkspaces(ownerId);
 
     return listWorkspacesResponseSchema.parse({ workspaces });
+  }
+
+  // Reads the owning user id for the workspace ownership guard, or undefined when the workspace does not exist.
+  async getWorkspaceOwnerId(workspaceId: string): Promise<string | undefined> {
+    return this.workspaceRepository.getWorkspaceOwnerId(workspaceId);
+  }
+
+  // Asserts every workspace id is owned by the user, reporting missing or foreign ids the same way as a bulk not-found error.
+  async assertAllOwnedBy(workspaceIds: readonly string[], userId: string): Promise<void> {
+    const unauthorizedWorkspaceIds: string[] = [];
+    for (const workspaceId of workspaceIds) {
+      const ownerId = await this.workspaceRepository.getWorkspaceOwnerId(workspaceId);
+      if (ownerId === undefined || ownerId !== userId) {
+        unauthorizedWorkspaceIds.push(workspaceId);
+      }
+    }
+
+    if (unauthorizedWorkspaceIds.length > 0) {
+      throw mapWorkspaceServiceError(new WorkspaceRepositoryError("WORKSPACE_NOT_FOUND", "Workspace not found.", unauthorizedWorkspaceIds));
+    }
   }
 
   // Reads one workspace by id, including the newest active profile summary for shell surfaces.

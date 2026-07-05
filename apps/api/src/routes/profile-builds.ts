@@ -9,7 +9,9 @@ import {
 import { ApiError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
 import type { ProfileBuildService } from "../profile-build-service";
+import type { WorkspaceService } from "../workspace-service";
 import { registerZodRoute } from "../zod-route";
+import { resolveAuthenticatedUserId, requireWorkspaceOwnedByUser, type ApiAuthContext } from "../auth-guard";
 
 const workspaceParamsSchema = z
   .object({
@@ -23,6 +25,8 @@ type WorkspaceParams = z.infer<typeof workspaceParamsSchema>;
 export function registerProfileBuildRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
   profileBuildService: ProfileBuildService | undefined
 ): void {
   registerZodRoute<Record<string, never>, StartProfileBuildRequest, StartProfileBuildResponse, WorkspaceParams>(
@@ -37,7 +41,9 @@ export function registerProfileBuildRoutes(
       paramsSchema: workspaceParamsSchema,
       bodySchema: startProfileBuildRequestSchema,
       // Starts a queued profile build run and marks the HTTP response as created.
-      handler: async ({ params, body, reply }) => {
+      handler: async ({ params, body, request, reply }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        await requireWorkspaceOwnedByUser(requireWorkspaceServiceForAccessCheck(workspaceService), params.workspaceId, userId);
         const response = await requireProfileBuildService(profileBuildService).startProfileBuild(params.workspaceId, body);
         reply.status(201);
         return response;
@@ -54,4 +60,13 @@ function requireProfileBuildService(profileBuildService: ProfileBuildService | u
   }
 
   return profileBuildService;
+}
+
+// Resolves the configured workspace service or returns a typed readiness error.
+function requireWorkspaceServiceForAccessCheck(workspaceService: WorkspaceService | undefined): WorkspaceService {
+  if (workspaceService === undefined) {
+    throw new ApiError(503, "API_DEPENDENCY_MISSING", "Workspace service is not configured.");
+  }
+
+  return workspaceService;
 }

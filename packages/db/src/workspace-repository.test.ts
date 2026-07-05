@@ -29,7 +29,7 @@ afterAll(async () => {
 });
 
 test("reads an empty workspace home summary from persisted workspace state", async () => {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Empty Home Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Empty Home Workspace", ownerId: "user_service_eval" });
   const summary = await workspaceRepository.getWorkspaceHomeSummary(workspace.id);
 
   expect(summary.workspace).toMatchObject({ id: workspace.id, displayName: "Empty Home Workspace" });
@@ -81,7 +81,7 @@ test("reads workspace home module status from persisted product tables", async (
 
 test("lists workspace catalog active profile commit from persisted head state", async () => {
   const fixture = await createWorkspaceHomeFixture();
-  const summaries = await workspaceRepository.listWorkspaces();
+  const summaries = await workspaceRepository.listWorkspaces("user_service_eval");
   const summary = summaries.find((workspaceSummary) => workspaceSummary.id === fixture.workspaceId);
 
   expect(summary?.activeProfile).toMatchObject({
@@ -102,7 +102,7 @@ test("reads workspace active profile summary for the detail read model", async (
   expect(activeProfile).toMatchObject({ activeHeadCount: 1, commitNumber: 1 });
   expect(activeProfile?.targetRoleDisplayName).toContain("Target");
 
-  const emptyWorkspace = await workspaceRepository.createWorkspace({ displayName: "No Head WS" });
+  const emptyWorkspace = await workspaceRepository.createWorkspace({ displayName: "No Head WS", ownerId: "user_service_eval" });
   await expect(workspaceRepository.getWorkspaceActiveProfileSummary(emptyWorkspace.id)).resolves.toBeUndefined();
 });
 
@@ -123,7 +123,7 @@ interface WorkspaceHomeFixture {
 // Creates a persisted workspace home fixture without browser-local shortcuts.
 async function createWorkspaceHomeFixture(): Promise<WorkspaceHomeFixture> {
   const suffix = randomUUID().slice(0, 8);
-  const workspace = await workspaceRepository.createWorkspace({ displayName: `Home Fixture ${suffix}` });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: `Home Fixture ${suffix}`, ownerId: "user_service_eval" });
   const sourceDocumentId = `source_home_${suffix}`;
   const targetRoleId = `role_target_${suffix}`;
   const contextRoleId = `role_context_${suffix}`;

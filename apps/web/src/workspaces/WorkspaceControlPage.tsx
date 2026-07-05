@@ -191,9 +191,6 @@ function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps
             width: { xs: "100%", md: "auto" }
           }}
         >
-          <Typography sx={{ color: "#8a93a8", fontSize: "0.78rem", fontWeight: 800 }}>
-            Workbench / {state.summary.workspace.displayName}
-          </Typography>
           <Typography component="h1" sx={{ fontSize: { xs: "2rem", md: "28px" }, letterSpacing: 0, lineHeight: 1.15 }} variant="h1">
             {state.summary.workspace.displayName}
           </Typography>

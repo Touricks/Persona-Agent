@@ -376,7 +376,9 @@ function mapPersonaDocumentRow(row: ProfilePreviewDocumentRow): PersonaDocument 
   });
 }
 
-// Removes source quote-bearing optional fields before the dashboard API returns profile memory.
+// Removes source quote-bearing optional fields before the dashboard API returns profile memory. For
+// relationship memory this reaches inside every append-only entry so evidence-quote examples and fact
+// source summaries never leak into Preview (roadmap: Preview 不含原始文档).
 function sanitizePersonaDocumentForPreview(document: PersonaDocument): PersonaDocument {
   return personaDocumentSchema.parse({
     ...document,
@@ -400,10 +402,16 @@ function sanitizePersonaDocumentForPreview(document: PersonaDocument): PersonaDo
     },
     relationshipMemories: document.relationshipMemories.map((memory) => ({
       counterpartRoleId: memory.counterpartRoleId,
-      summary: memory.summary,
-      knownFactsAboutCounterpart: memory.knownFactsAboutCounterpart.map(stripFactSourceSummary),
-      interactionPatterns: memory.interactionPatterns.map(stripPatternExamples),
-      relationshipBoundaries: memory.relationshipBoundaries.map(stripPatternExamples)
+      currentSummary: memory.currentSummary,
+      entries: memory.entries.map((entry) => ({
+        entryId: entry.entryId,
+        importOrdinal: entry.importOrdinal,
+        sourceDocumentIds: entry.sourceDocumentIds,
+        summary: entry.summary,
+        knownFactsAboutCounterpart: entry.knownFactsAboutCounterpart.map(stripFactSourceSummary),
+        interactionPatterns: entry.interactionPatterns.map(stripPatternExamples),
+        relationshipBoundaries: entry.relationshipBoundaries.map(stripPatternExamples)
+      }))
     })),
     topicMemories: document.topicMemories.map((memory) => ({
       topicKey: memory.topicKey,

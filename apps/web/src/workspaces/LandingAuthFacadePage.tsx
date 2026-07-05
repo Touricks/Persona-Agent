@@ -1,10 +1,12 @@
-// Client-rendered public Landing/Auth facade for PersonaMemory visual parity.
+// Client-rendered public Landing/Auth page: real register/login backed by the Product API, workspace-scoped memory copy.
 
 "use client";
 
 import { Box, Button, Divider, Stack, TextField, Typography } from "@mui/material";
 import type { ChangeEvent, CSSProperties, FormEvent, ReactNode } from "react";
 import { useState } from "react";
+import { authPasswordMinLength } from "@persona-memory/contracts";
+import { registerAccount, loginAccount } from "../auth/auth-client";
 
 type AuthFacadeMode = "signup" | "signin";
 type AuthNotice = { severity: "error" | "info"; text: string } | undefined;
@@ -91,11 +93,14 @@ const landingFeatures: readonly LandingFeature[] = [
   }
 ];
 
-// Renders the Landing/Auth facade with no persisted auth or product state.
+// Renders the Landing/Auth page, submitting register/login to the Product API and redirecting on success.
 export function LandingAuthFacadePage(): ReactNode {
   const [mode, setMode] = useState<AuthFacadeMode>("signup");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [notice, setNotice] = useState<AuthNotice>(undefined);
+  const [submitting, setSubmitting] = useState(false);
 
   // Updates the transient email form value only.
   function handleEmailChange(event: ChangeEvent<HTMLInputElement>): void {
@@ -103,38 +108,52 @@ export function LandingAuthFacadePage(): ReactNode {
     setNotice(undefined);
   }
 
-  // Handles facade email submit without creating accounts or sessions.
-  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+  // Updates the transient password form value only.
+  function handlePasswordChange(event: ChangeEvent<HTMLInputElement>): void {
+    setPassword(event.target.value);
+    setNotice(undefined);
+  }
+
+  // Updates the transient confirm-password form value only.
+  function handleConfirmPasswordChange(event: ChangeEvent<HTMLInputElement>): void {
+    setConfirmPassword(event.target.value);
+    setNotice(undefined);
+  }
+
+  // Submits register or login to the Product API and redirects to Workbench on success.
+  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (!email.includes("@")) {
       setNotice({ severity: "error", text: "Enter a valid email address to continue." });
       return;
     }
+    if (password.length < authPasswordMinLength) {
+      setNotice({ severity: "error", text: `Password must be at least ${authPasswordMinLength} characters.` });
+      return;
+    }
+    if (mode === "signup" && password !== confirmPassword) {
+      setNotice({ severity: "error", text: "Passwords do not match." });
+      return;
+    }
 
-    setNotice({
-      severity: "info",
-      text: "Sign-in is not connected in this preview. No account was created."
-    });
+    setSubmitting(true);
+    const result = mode === "signup" ? await registerAccount(email, password) : await loginAccount(email, password);
+    setSubmitting(false);
+
+    if (result.status === "error") {
+      setNotice({ severity: "error", text: result.message });
+      return;
+    }
+
+    window.location.assign("/workbench");
   }
 
-  // Switches between facade sign-up and sign-in copy.
+  // Switches between sign-up and sign-in copy, clearing transient form and notice state.
   function handleModeChange(nextMode: AuthFacadeMode): void {
     setMode(nextMode);
+    setPassword("");
+    setConfirmPassword("");
     setNotice(undefined);
-  }
-
-  // Moves the facade focus to an auth mode without creating any auth state.
-  function handleUnavailableAuth(nextMode: AuthFacadeMode): void {
-    setMode(nextMode);
-    setNotice({
-      severity: "info",
-      text: "Sign-in is not connected in this preview. No account was created."
-    });
-  }
-
-  // Displays a transient error state requested by the design reference.
-  function handleSimulatedError(): void {
-    setNotice({ severity: "error", text: "Connection unavailable. No product state changed." });
   }
 
   return (
@@ -157,7 +176,7 @@ export function LandingAuthFacadePage(): ReactNode {
           <Stack direction="row" spacing="10px" useFlexGap>
             <Button
               onClick={() => {
-                handleUnavailableAuth("signin");
+                handleModeChange("signin");
               }}
               sx={navButtonSx}
               variant="outlined"
@@ -166,7 +185,7 @@ export function LandingAuthFacadePage(): ReactNode {
             </Button>
             <Button
               onClick={() => {
-                handleUnavailableAuth("signup");
+                handleModeChange("signup");
               }}
               sx={navPrimaryButtonSx}
               variant="contained"
@@ -213,13 +232,13 @@ export function LandingAuthFacadePage(): ReactNode {
                 Upload chats, bind speakers, build five-domain memory, and chat with the people your conversations remember.
               </Typography>
               <Typography sx={{ color: "#8a93a8", fontSize: { xs: "13px", md: "13.5px" }, lineHeight: 1.65, mb: { xs: "22px", md: "26px" }, maxWidth: "520px" }}>
-                PersonaMemory helps you transform real conversation history into structured, versioned persona memory. Each target role can become a profile-grounded chat
+                PersonaHub helps you transform real conversation history into structured, versioned persona memory. Each target role can become a profile-grounded chat
                 contact you can inspect, update, and audit.
               </Typography>
               <Stack direction={{ xs: "column", sm: "row" }} spacing="12px" sx={{ mb: "12px" }} useFlexGap>
                 <Button
                   onClick={() => {
-                    handleUnavailableAuth("signup");
+                    handleModeChange("signup");
                   }}
                   sx={heroPrimaryButtonSx}
                   variant="contained"
@@ -228,7 +247,7 @@ export function LandingAuthFacadePage(): ReactNode {
                 </Button>
                 <Button
                   onClick={() => {
-                    handleUnavailableAuth("signin");
+                    handleModeChange("signin");
                   }}
                   sx={heroButtonSx}
                   variant="outlined"
@@ -253,13 +272,17 @@ export function LandingAuthFacadePage(): ReactNode {
 
           <Box sx={{ mt: { xs: "0", md: 0 } }}>
             <AuthFacadeCard
+              confirmPassword={confirmPassword}
               email={email}
               mode={mode}
               notice={notice}
+              onConfirmPasswordChange={handleConfirmPasswordChange}
               onEmailChange={handleEmailChange}
               onModeChange={handleModeChange}
-              onSimulatedError={handleSimulatedError}
+              onPasswordChange={handlePasswordChange}
               onSubmit={handleSubmit}
+              password={password}
+              submitting={submitting}
             />
           </Box>
         </Box>
@@ -276,7 +299,7 @@ export function LandingAuthFacadePage(): ReactNode {
               textTransform: "uppercase"
             }}
           >
-            What PersonaMemory does
+            What PersonaHub does
           </Typography>
           <Box sx={{ display: "grid", gap: { xs: "10px", md: "14px" }, gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(5, 1fr)" } }}>
             {landingFeatures.map((feature) => (
@@ -378,42 +401,45 @@ function LandingBrandMark(): ReactNode {
           whiteSpace: "nowrap"
         }}
       >
-        PersonaMemory
+        PersonaHub
       </Typography>
-      <Box
-        component="span"
-        sx={{
-          border: "1px solid rgba(255,255,255,0.12)",
-          borderRadius: "999px",
-          color: "#AAB2C3",
-          fontSize: "11.5px",
-          px: "9px",
-          py: "3px",
-          whiteSpace: "nowrap"
-        }}
-      >
-        Observatory
-      </Box>
     </Box>
   );
 }
 
 interface AuthFacadeCardProps {
+  confirmPassword: string;
   email: string;
   mode: AuthFacadeMode;
   notice: AuthNotice;
+  onConfirmPasswordChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onEmailChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onModeChange: (mode: AuthFacadeMode) => void;
-  onSimulatedError: () => void;
+  onPasswordChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  password: string;
+  submitting: boolean;
 }
 
-// Renders the visual auth form while keeping auth unavailable and non-persistent.
-function AuthFacadeCard({ email, mode, notice, onEmailChange, onModeChange, onSimulatedError, onSubmit }: AuthFacadeCardProps): ReactNode {
+// Renders the real register/login form submitted to the Product API.
+function AuthFacadeCard({
+  confirmPassword,
+  email,
+  mode,
+  notice,
+  onConfirmPasswordChange,
+  onEmailChange,
+  onModeChange,
+  onPasswordChange,
+  onSubmit,
+  password,
+  submitting
+}: AuthFacadeCardProps): ReactNode {
   const isSignup = mode === "signup";
   const authTitle = isSignup ? "Sign up" : "Sign in";
-  const authSubtitle = isSignup ? "Create your PersonaMemory account." : "Welcome back.";
+  const authSubtitle = isSignup ? "Create your PersonaHub account." : "Welcome back.";
   const switchLinkText = isSignup ? "Already have an account? Sign in" : "Need a workspace account? Sign up";
+  const submitLabel = isSignup ? "Create account" : "Sign in";
 
   return (
     <Box
@@ -452,36 +478,67 @@ function AuthFacadeCard({ email, mode, notice, onEmailChange, onModeChange, onSi
           onChange={onEmailChange}
           placeholder="you@email.com"
           size="small"
-          slotProps={{ htmlInput: { "aria-describedby": "landing-auth-email-helper" } }}
           sx={emailFieldSx}
           type="email"
           value={email}
           variant="outlined"
         />
-        <Typography id="landing-auth-email-helper" sx={{ color: "#5a6478", fontSize: "11px", mb: "14px" }}>
-          We'll send a secure sign-in link.
-        </Typography>
 
-        <Button fullWidth sx={emailButtonSx} type="submit" variant="contained">
-          Continue with Email
+        <Typography component="label" htmlFor="landing-auth-password" sx={{ color: "#8a93a8", display: "block", fontSize: "11px", fontWeight: 700, mb: "6px" }}>
+          Password
+        </Typography>
+        <TextField
+          autoComplete={isSignup ? "new-password" : "current-password"}
+          fullWidth
+          hiddenLabel
+          id="landing-auth-password"
+          onChange={onPasswordChange}
+          placeholder="At least 8 characters"
+          size="small"
+          sx={emailFieldSx}
+          type="password"
+          value={password}
+          variant="outlined"
+        />
+
+        {isSignup ? (
+          <>
+            <Typography
+              component="label"
+              htmlFor="landing-auth-confirm-password"
+              sx={{ color: "#8a93a8", display: "block", fontSize: "11px", fontWeight: 700, mb: "6px" }}
+            >
+              Confirm password
+            </Typography>
+            <TextField
+              autoComplete="new-password"
+              fullWidth
+              hiddenLabel
+              id="landing-auth-confirm-password"
+              onChange={onConfirmPasswordChange}
+              placeholder="Re-enter your password"
+              size="small"
+              sx={emailFieldSx}
+              type="password"
+              value={confirmPassword}
+              variant="outlined"
+            />
+          </>
+        ) : null}
+
+        <Button disabled={submitting} fullWidth sx={{ ...emailButtonSx, mt: "4px" }} type="submit" variant="contained">
+          {submitLabel}
         </Button>
 
         <Divider aria-hidden="true" component="div" role="presentation" sx={dividerSx}>
           or
         </Divider>
 
-        <Button
-          fullWidth
-          onClick={onSimulatedError}
-          startIcon={<GoogleGlyph />}
-          sx={googleButtonSx}
-          type="button"
-          variant="outlined"
-        >
-          Continue with Google
+        <Button disabled fullWidth startIcon={<GoogleGlyph />} sx={googleButtonSx} type="button" variant="outlined">
+          Continue with Google (coming soon)
         </Button>
 
-        <Box sx={{ fontSize: "12.5px", mb: "8px", textAlign: "center" }}>
+        <Box sx={{ fontSize: "12.5px", textAlign: "center" }}>
           <Button
             onClick={() => {
               onModeChange(isSignup ? "signin" : "signup");
@@ -491,12 +548,6 @@ function AuthFacadeCard({ email, mode, notice, onEmailChange, onModeChange, onSi
             variant="text"
           >
             {switchLinkText}
-          </Button>
-        </Box>
-
-        <Box sx={{ borderTop: "1px solid rgba(255,255,255,0.07)", pt: "10px", textAlign: "center" }}>
-          <Button onClick={onSimulatedError} sx={simulateButtonSx} type="button" variant="text">
-            Simulate error (demo)
           </Button>
         </Box>
       </Box>
@@ -574,7 +625,7 @@ function OrbitDot({ color, left, size, top }: { color: string; left: string; siz
   return <Box sx={{ background: color, borderRadius: "50%", height: size, left, position: "absolute", top, transform: "translate(-50%,-50%)", width: size }} />;
 }
 
-// Renders the PersonaMemory network mark.
+// Renders the PersonaHub network mark.
 function BrandGlyph(): ReactNode {
   return (
     <svg aria-hidden="true" fill="none" height="17" viewBox="0 0 24 24" width="17">
@@ -805,17 +856,4 @@ const switchButtonSx = {
   textTransform: "none",
   textUnderlineOffset: "2px",
   "&:hover": { background: "transparent", color: "#a5f3fc", textDecoration: "underline" }
-} as const;
-
-const simulateButtonSx = {
-  color: "#5a6478",
-  fontFamily: "Manrope, sans-serif",
-  fontSize: "10.5px",
-  lineHeight: 1,
-  minWidth: "auto",
-  p: 0,
-  textDecoration: "underline",
-  textTransform: "none",
-  textUnderlineOffset: "2px",
-  "&:hover": { background: "transparent", color: "#8a93a8", textDecoration: "underline" }
 } as const;

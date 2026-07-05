@@ -341,18 +341,60 @@ export const speakerBindingDecisionRequestSchema = z.discriminatedUnion("decisio
   otherSpeakerDecisionRequestSchema
 ]);
 
-export const confirmSpeakerBindingRequestSchema = strictContractObject({
-  decisions: z.array(speakerBindingDecisionRequestSchema).min(1)
-});
+export const confirmSpeakerBindingRequestSchema = strictContractObject({});
 
 export const confirmSpeakerBindingResponseSchema = strictContractObject({
   bindings: z.array(speakerRoleBindingSchema).min(1),
   workspaceRoles: z.array(workspaceRoleSchema)
 });
 
+export const speakerBindingDraftDecisionSchema = z.enum([
+  "bind_existing_target",
+  "create_new_target",
+  "bind_existing_context",
+  "create_new_context",
+  "bind_draft_person",
+  "other"
+]);
+
+export const speakerBindingDraftSchema = strictContractObject({
+  id: idStringSchema,
+  workspaceId: idStringSchema,
+  sourceDocumentId: idStringSchema,
+  sourceSpeakerId: idStringSchema,
+  decision: speakerBindingDraftDecisionSchema,
+  roleId: idStringSchema.optional(),
+  displayName: nonEmptyStringSchema.optional(),
+  note: z.string().max(maxWorkspaceRoleNoteLength),
+  originSourceSpeakerId: idStringSchema.optional(),
+  updatedAt: isoDateTimeStringSchema
+});
+
+export const saveSpeakerBindingDraftRequestSchema = z.discriminatedUnion("decision", [
+  strictContractObject({ decision: z.literal("bind_existing_target"), roleId: idStringSchema }),
+  strictContractObject({
+    decision: z.literal("create_new_target"),
+    displayName: nonEmptyStringSchema,
+    note: z.string().max(maxWorkspaceRoleNoteLength).optional()
+  }),
+  strictContractObject({ decision: z.literal("bind_existing_context"), roleId: idStringSchema }),
+  strictContractObject({
+    decision: z.literal("create_new_context"),
+    displayName: nonEmptyStringSchema,
+    note: z.string().max(maxWorkspaceRoleNoteLength).optional()
+  }),
+  strictContractObject({ decision: z.literal("bind_draft_person"), originSourceSpeakerId: idStringSchema }),
+  strictContractObject({ decision: z.literal("other") })
+]);
+
+export const saveSpeakerBindingDraftResponseSchema = strictContractObject({
+  bindingDraft: speakerBindingDraftSchema
+});
+
 export const sourceSpeakerListResponseSchema = strictContractObject({
   sourceSpeakers: z.array(sourceSpeakerSchema),
-  bindings: z.array(speakerRoleBindingSchema)
+  bindings: z.array(speakerRoleBindingSchema),
+  bindingDrafts: z.array(speakerBindingDraftSchema)
 });
 
 export type SourceFormat = z.infer<typeof sourceFormatSchema>;
@@ -399,3 +441,7 @@ export type SpeakerBindingDecisionRequest = z.infer<typeof speakerBindingDecisio
 export type ConfirmSpeakerBindingRequest = z.infer<typeof confirmSpeakerBindingRequestSchema>;
 export type ConfirmSpeakerBindingResponse = z.infer<typeof confirmSpeakerBindingResponseSchema>;
 export type SourceSpeakerListResponse = z.infer<typeof sourceSpeakerListResponseSchema>;
+export type SpeakerBindingDraftDecision = z.infer<typeof speakerBindingDraftDecisionSchema>;
+export type SpeakerBindingDraft = z.infer<typeof speakerBindingDraftSchema>;
+export type SaveSpeakerBindingDraftRequest = z.infer<typeof saveSpeakerBindingDraftRequestSchema>;
+export type SaveSpeakerBindingDraftResponse = z.infer<typeof saveSpeakerBindingDraftResponseSchema>;

@@ -16,7 +16,9 @@ import {
 import { ApiError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
 import type { PersonaChatService } from "../persona-chat-service";
+import type { WorkspaceService } from "../workspace-service";
 import { registerZodRoute } from "../zod-route";
+import { resolveAuthenticatedUserId, requireWorkspaceOwnedByUser, type ApiAuthContext } from "../auth-guard";
 
 const workspaceParamsSchema = z
   .object({
@@ -49,6 +51,8 @@ type WorkspaceSessionMessageParams = z.infer<typeof workspaceSessionMessageParam
 export function registerPersonaChatRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
   personaChatService: PersonaChatService | undefined
 ): void {
   registerZodRoute<Record<string, never>, StartPersonaChatSessionRequest, StartPersonaChatSessionResponse, WorkspaceParams>(
@@ -63,7 +67,8 @@ export function registerPersonaChatRoutes(
       paramsSchema: workspaceParamsSchema,
       bodySchema: startPersonaChatSessionRequestSchema,
       // Starts a durable Persona Chat session and marks the HTTP response as created.
-      handler: async ({ params, body, reply }) => {
+      handler: async ({ params, body, request, reply }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
         const response = await requirePersonaChatService(personaChatService).startSession(params.workspaceId, body);
         reply.status(201);
         return response;
@@ -83,7 +88,10 @@ export function registerPersonaChatRoutes(
       responseDescription: "Workspace Persona Chat sessions",
       paramsSchema: workspaceParamsSchema,
       // Lists durable Persona Chat sessions for a workspace.
-      handler: async ({ params }) => requirePersonaChatService(personaChatService).listSessions(params.workspaceId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requirePersonaChatService(personaChatService).listSessions(params.workspaceId);
+      }
     },
     routes
   );
@@ -99,7 +107,10 @@ export function registerPersonaChatRoutes(
       responseDescription: "Persona Chat session detail",
       paramsSchema: workspaceSessionParamsSchema,
       // Reads one durable Persona Chat session detail.
-      handler: async ({ params }) => requirePersonaChatService(personaChatService).getSessionDetail(params.workspaceId, params.sessionId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requirePersonaChatService(personaChatService).getSessionDetail(params.workspaceId, params.sessionId);
+      }
     },
     routes
   );
@@ -115,7 +126,10 @@ export function registerPersonaChatRoutes(
       responseDescription: "Persona Chat messages",
       paramsSchema: workspaceSessionParamsSchema,
       // Lists immutable messages for one Persona Chat session.
-      handler: async ({ params }) => requirePersonaChatService(personaChatService).listMessages(params.workspaceId, params.sessionId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requirePersonaChatService(personaChatService).listMessages(params.workspaceId, params.sessionId);
+      }
     },
     routes
   );
@@ -132,7 +146,8 @@ export function registerPersonaChatRoutes(
       paramsSchema: workspaceSessionParamsSchema,
       bodySchema: sendPersonaChatMessageRequestSchema,
       // Persists a user message and returns the queued response intent.
-      handler: async ({ params, body, reply }) => {
+      handler: async ({ params, body, request, reply }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
         const response = await requirePersonaChatService(personaChatService).sendMessage(params.workspaceId, params.sessionId, body);
         reply.status(202);
         return response;
@@ -152,8 +167,10 @@ export function registerPersonaChatRoutes(
       responseDescription: "Persona Chat response generation status",
       paramsSchema: workspaceSessionMessageParamsSchema,
       // Reads durable reply-generation status for one user message.
-      handler: async ({ params }) =>
-        requirePersonaChatService(personaChatService).getResponseStatus(params.workspaceId, params.sessionId, params.userMessageId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requirePersonaChatService(personaChatService).getResponseStatus(params.workspaceId, params.sessionId, params.userMessageId);
+      }
     },
     routes
   );
@@ -166,4 +183,24 @@ function requirePersonaChatService(personaChatService: PersonaChatService | unde
   }
 
   return personaChatService;
+}
+
+// Resolves the configured workspace service or returns a typed readiness error.
+function requireWorkspaceServiceForAccessCheck(workspaceService: WorkspaceService | undefined): WorkspaceService {
+  if (workspaceService === undefined) {
+    throw new ApiError(503, "API_DEPENDENCY_MISSING", "Workspace service is not configured.");
+  }
+
+  return workspaceService;
+}
+
+// Resolves the authenticated user and asserts they own the workspace before any Persona Chat handler runs.
+async function requireWorkspaceAccess(
+  request: Parameters<typeof resolveAuthenticatedUserId>[0],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
+  workspaceId: string
+): Promise<void> {
+  const userId = await resolveAuthenticatedUserId(request, authContext);
+  await requireWorkspaceOwnedByUser(requireWorkspaceServiceForAccessCheck(workspaceService), workspaceId, userId);
 }

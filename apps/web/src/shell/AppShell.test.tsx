@@ -12,10 +12,34 @@ test("workspace shell renders the provided workspace name and account footer", (
   );
 
   expect(html).toContain("Local Test Workspace");
-  expect(html).toContain("Alex Rivera");
-  expect(html).toContain("alex.rivera@gmail.com");
-  expect(html).toContain("/landing");
+  // Session state loads client-side after mount; a static-server render shows the pre-session-load fallback.
+  expect(html).toContain("Signed out");
+  expect(html).toContain("Log out");
   expect(html).not.toContain("Workspace Observatory");
+});
+
+test("workspace shell renders the PersonaHub wordmark with no Observatory badge", () => {
+  const html = renderToStaticMarkup(
+    <AppShell activeRoute="chat" workspaceDisplayName="Local Test Workspace" workspaceId="workspace_shell_test">
+      <main>Chat content</main>
+    </AppShell>
+  );
+
+  expect(html).toContain("PersonaHub");
+  expect(html).not.toContain("Observatory");
+});
+
+test("catalog shell (no workspace selected) renders a brand mark and a working logout control", () => {
+  const html = renderToStaticMarkup(
+    <AppShell activeRoute="workbench">
+      <main>Workbench content</main>
+    </AppShell>
+  );
+
+  expect(html).toContain("PersonaHub");
+  expect(html).toContain("Log out");
+  expect(html).not.toContain("Observatory");
+  expect(html).toContain("Workbench content");
 });
 
 test("workspace shell read model uses a neutral loading label before the workspace read model arrives", () => {

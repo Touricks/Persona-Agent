@@ -9,7 +9,9 @@ import type {
 import { ApiError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
 import type { TraceConsoleService } from "../trace-console-service";
+import type { WorkspaceService } from "../workspace-service";
 import { registerZodRoute } from "../zod-route";
+import { resolveAuthenticatedUserId, requireWorkspaceOwnedByUser, type ApiAuthContext } from "../auth-guard";
 
 const workspaceParamsSchema = z
   .object({
@@ -51,6 +53,8 @@ type TraceOverviewQuery = z.infer<typeof traceOverviewQuerySchema>;
 export function registerTraceConsoleRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
   traceConsoleService: TraceConsoleService | undefined
 ): void {
   registerZodRoute<TraceOverviewQuery, Record<string, never>, TraceConsoleOverviewResponse, WorkspaceParams>(
@@ -65,8 +69,10 @@ export function registerTraceConsoleRoutes(
       paramsSchema: workspaceParamsSchema,
       querySchema: traceOverviewQuerySchema,
       // Reads workspace trace summaries without creating product rows.
-      handler: async ({ params, query }) =>
-        requireTraceConsoleService(traceConsoleService).getWorkspaceTraceOverview(params.workspaceId, query.limit)
+      handler: async ({ params, query, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireTraceConsoleService(traceConsoleService).getWorkspaceTraceOverview(params.workspaceId, query.limit);
+      }
     },
     routes
   );
@@ -82,8 +88,10 @@ export function registerTraceConsoleRoutes(
       responseDescription: "Profile build trace detail",
       paramsSchema: profileBuildParamsSchema,
       // Reads profile build trace details without creating product rows.
-      handler: async ({ params }) =>
-        requireTraceConsoleService(traceConsoleService).getProfileBuildTrace(params.workspaceId, params.profileBuildRunId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireTraceConsoleService(traceConsoleService).getProfileBuildTrace(params.workspaceId, params.profileBuildRunId);
+      }
     },
     routes
   );
@@ -99,7 +107,10 @@ export function registerTraceConsoleRoutes(
       responseDescription: "Persona Chat session trace detail",
       paramsSchema: chatSessionParamsSchema,
       // Reads Persona Chat session trace details without creating product rows.
-      handler: async ({ params }) => requireTraceConsoleService(traceConsoleService).getPersonaChatTrace(params.workspaceId, params.sessionId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireTraceConsoleService(traceConsoleService).getPersonaChatTrace(params.workspaceId, params.sessionId);
+      }
     },
     routes
   );
@@ -115,8 +126,10 @@ export function registerTraceConsoleRoutes(
       responseDescription: "Persona Chat user-message trace detail",
       paramsSchema: chatMessageParamsSchema,
       // Reads Persona Chat message trace details without creating product rows.
-      handler: async ({ params }) =>
-        requireTraceConsoleService(traceConsoleService).getPersonaChatTrace(params.workspaceId, params.sessionId, params.userMessageId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireTraceConsoleService(traceConsoleService).getPersonaChatTrace(params.workspaceId, params.sessionId, params.userMessageId);
+      }
     },
     routes
   );
@@ -129,4 +142,24 @@ function requireTraceConsoleService(traceConsoleService: TraceConsoleService | u
   }
 
   return traceConsoleService;
+}
+
+// Resolves the configured workspace service or returns a typed readiness error.
+function requireWorkspaceServiceForAccessCheck(workspaceService: WorkspaceService | undefined): WorkspaceService {
+  if (workspaceService === undefined) {
+    throw new ApiError(503, "API_DEPENDENCY_MISSING", "Workspace service is not configured.");
+  }
+
+  return workspaceService;
+}
+
+// Resolves the authenticated user and asserts they own the workspace before any Trace Console handler runs.
+async function requireWorkspaceAccess(
+  request: Parameters<typeof resolveAuthenticatedUserId>[0],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
+  workspaceId: string
+): Promise<void> {
+  const userId = await resolveAuthenticatedUserId(request, authContext);
+  await requireWorkspaceOwnedByUser(requireWorkspaceServiceForAccessCheck(workspaceService), workspaceId, userId);
 }

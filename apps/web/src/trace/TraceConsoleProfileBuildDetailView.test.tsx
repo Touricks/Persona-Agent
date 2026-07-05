@@ -32,6 +32,100 @@ test("profile-build trace detail renders read-only workflow evidence", () => {
   expect(html).not.toContain("PersonaDocument editor");
 });
 
+test("profile-build trace detail renders provider trace rejection reasons", () => {
+  const detail = profileBuildTraceDetail();
+  detail.providerTraces = [
+    ...detail.providerTraces,
+    {
+      id: "provider_trace_rejected",
+      workspaceId: "workspace_trace_test",
+      profileBuildRunId: "profile_build_run_1",
+      providerSurfaceId: "profile.extract.signal.v1",
+      promptTemplateId: "prompt.profile-build.p0",
+      jsonSchemaId: "profile-extraction-signal-set.v1",
+      policyVersion: "persona-memory-v10-p0",
+      requestHash: "hash_2",
+      redactedRequest: { messageCount: 12 },
+      parseStatus: "rejected",
+      rejectionReason: "Provider extraction output failed schema validation.",
+      latencyMs: 8,
+      createdAt: now
+    }
+  ];
+
+  const html = renderToStaticMarkup(
+    <TraceConsoleProfileBuildDetailView
+      profileBuildRunId="profile_build_run_1"
+      state={{ status: "ready", data: detail }}
+      workspaceId="workspace_trace_test"
+    />
+  );
+
+  expect(html).toContain("Provider extraction output failed schema validation.");
+});
+
+test("profile-build trace detail renders per-section agent-run fields and grouped toolcalls", () => {
+  const detail = profileBuildTraceDetail();
+  const runId = "profile_build_run_1";
+  detail.stepViews = [
+    ...detail.stepViews,
+    {
+      stepName: "extract_profile_patch:role_profile",
+      label: "Extract Role & Identity candidates",
+      description: "Collect Role & Identity candidate observations for the target role in an isolated per-domain extraction channel.",
+      status: "succeeded",
+      hasPersistedRow: true,
+      outputSummary: {
+        sectionStatus: "extracted",
+        agentRunSummary: { strategy: "fixed", rounds: 1, stopReason: "completed" }
+      },
+      startedAt: now,
+      finishedAt: now
+    },
+    {
+      stepName: "extract_profile_patch:dialogue_style",
+      label: "Extract Dialogue Style candidates",
+      description: "Collect Dialogue Style candidate observations for the target role in an isolated per-domain extraction channel.",
+      status: "succeeded",
+      hasPersistedRow: true,
+      outputSummary: {
+        sectionStatus: "empty_no_evidence",
+        agentRunSummary: {
+          strategy: "langchain",
+          section: "dialogue_style",
+          rounds: 3,
+          stopReason: "fallback",
+          fallbackReason: "capability_probe_failed"
+        }
+      },
+      startedAt: now,
+      finishedAt: now
+    }
+  ];
+  detail.workflowToolCalls = [
+    ...detail.workflowToolCalls,
+    sectionToolCall(runId, "role_profile", 2, "append_profile_section_signals"),
+    sectionToolCall(runId, "role_profile", 1, "emit_profile_section_signals"),
+    sectionToolCall(runId, "dialogue_style", 1, "emit_profile_section_signals")
+  ];
+
+  const html = renderToStaticMarkup(
+    <TraceConsoleProfileBuildDetailView
+      profileBuildRunId={runId}
+      state={{ status: "ready", data: detail }}
+      workspaceId="workspace_trace_test"
+    />
+  );
+
+  expect(html).toContain("stop: completed");
+  expect(html).toContain("stop: fallback");
+  expect(html).toContain("fallback: capability_probe_failed");
+  expect(html).toContain("langchain");
+  expect(html).toContain("empty_no_evidence");
+  expect(html).toContain("2 tool calls");
+  expect(html).toContain("1 tool call");
+});
+
 test("profile-build trace detail renders typed unavailable state", () => {
   const html = renderToStaticMarkup(
     <TraceConsoleProfileBuildDetailView
@@ -50,6 +144,27 @@ test("profile-build trace detail renders typed unavailable state", () => {
   expect(html).toContain("Profile build run was not found.");
   expect(html).toContain("Status 404");
 });
+
+// Builds one per-section extraction workflow tool-call row keyed by the append form the worker uses.
+function sectionToolCall(
+  runId: string,
+  section: string,
+  seq: number,
+  toolName: string
+): TraceConsoleProfileBuildExplainabilityResponse["workflowToolCalls"][number] {
+  return {
+    id: `workflow_tool_${section}_${seq}`,
+    workspaceId: "workspace_trace_test",
+    profileBuildRunId: runId,
+    toolName,
+    toolKind: "extract",
+    inputSummary: { section, seq },
+    outputSummary: { section, agentToolKind: "emit" },
+    status: "succeeded",
+    idempotencyKey: `profile-build:${runId}:${section}:${seq}:${toolName}`,
+    createdAt: now
+  };
+}
 
 // Builds a representative Profile Build explainability response.
 function profileBuildTraceDetail(): TraceConsoleProfileBuildExplainabilityResponse {

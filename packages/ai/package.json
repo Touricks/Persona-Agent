@@ -1,0 +1,16 @@
+{
+  "name": "@persona-memory/ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ai:check": "vitest run src",
+    "test": "vitest run src",
+    "surface:export": "tsx src/cli/export-surface.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "types": "./src/index.ts"
+}

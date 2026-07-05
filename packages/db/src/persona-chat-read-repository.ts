@@ -22,6 +22,7 @@ export type PersonaChatReadRepositoryErrorCode =
   | "PERSONA_HEAD_NOT_FOUND"
   | "PERSONA_COMMIT_NOT_FOUND"
   | "PROFILE_BLOCK_NOT_FOUND"
+  | "PROFILE_SECTION_EMPTY"
   | "CHAT_HISTORY_SCOPE_VIOLATION";
 
 interface Queryable {
@@ -244,7 +245,7 @@ async function getRoleSectionProfileBlock(
     [workspaceId, roleId, personaCommitId, section]
   );
 
-  return requiredProfileBlock(result.rows, `Profile block '${section}' was not found.`);
+  return requiredProfileBlock(result.rows, `Profile block '${section}' was not found.`, "PROFILE_SECTION_EMPTY");
 }
 
 // Reads a relationship-memory block by owner and counterpart role.
@@ -295,7 +296,7 @@ async function searchTopicSectionProfileBlock(
     [workspaceId, roleId, personaCommitId, query, topicHint]
   );
 
-  return requiredProfileBlock(result.rows, `Topic profile block for '${topicHint}' was not found.`);
+  return requiredProfileBlock(result.rows, `Topic profile block for '${topicHint}' was not found.`, "PROFILE_SECTION_EMPTY");
 }
 
 // Resolves the exclusive history cursor and rejects cross-session or cross-workspace message ids.
@@ -387,11 +388,18 @@ function singleLineText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-// Returns the first string block or raises a typed missing-block error.
-function requiredProfileBlock(rows: ProfileBlockReadRow[], message: string): string {
+// Returns the first string block or raises a typed empty-section / missing-block error.
+// Callers pass the empty-result error code so consumers can distinguish a section that
+// simply has no persona_profile_blocks rows (PROFILE_SECTION_EMPTY, a degradable empty
+// domain for chat fail-soft) from a genuine read failure surfaced elsewhere in the chain.
+function requiredProfileBlock(
+  rows: ProfileBlockReadRow[],
+  message: string,
+  emptyErrorCode: PersonaChatReadRepositoryErrorCode = "PROFILE_BLOCK_NOT_FOUND"
+): string {
   const row = rows[0];
   if (row === undefined) {
-    throw new PersonaChatReadRepositoryError("PROFILE_BLOCK_NOT_FOUND", message);
+    throw new PersonaChatReadRepositoryError(emptyErrorCode, message);
   }
 
   return includeProfileBlockId(row.id, row.content);

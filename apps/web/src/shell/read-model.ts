@@ -153,7 +153,7 @@ const profileDomains: readonly ProfileDomainShellItem[] = [
 
 const catalogReadModel: ShellReadModel = {
   scope: "catalog",
-  workspaceName: "PersonaMemory",
+  workspaceName: "PersonaHub",
   routeSummary: "Workspace Catalog",
   routes: catalogRoutes,
   roleItems,

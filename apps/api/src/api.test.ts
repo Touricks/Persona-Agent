@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { FastifyInstance, InjectOptions } from "fastify";
 import { Client, Pool } from "pg";
 import { expect, test } from "vitest";
 import { LocalArtifactStore } from "@persona-memory/object-store";
@@ -14,13 +15,16 @@ import {
   ProfileBuildRepository,
   ProfilePreviewRepository,
   RoleRepository,
+  SessionRepository,
   SourceImportRepository,
   TraceConsoleRepository,
+  UserRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
-import { maxBulkDeleteWorkspaceCount, type SpeakerBindingDecisionRequest, type WorkspaceHomeSummaryResponse } from "@persona-memory/contracts";
+import { maxBulkDeleteWorkspaceCount, personaDocumentVersion, type SaveSpeakerBindingDraftRequest, type WorkspaceHomeSummaryResponse } from "@persona-memory/contracts";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
+import { AuthService } from "./auth-service";
 import { redactApiErrorMessage } from "./errors";
 import { PersonaChatService } from "./persona-chat-service";
 import { ProfileBuildService } from "./profile-build-service";
@@ -66,12 +70,29 @@ interface ApiInjectFixture {
   app: RuntimeApiApp["app"];
 }
 
-// Creates and closes an API app around an injection assertion.
+const testServiceAccountToken = "test-service-account-token";
+const testAuthSessionJwtSecret = new TextEncoder().encode("test-auth-session-jwt-secret");
+
+// Wraps app.inject so every call defaults to eval-harness service-account auth unless a test overrides the header itself.
+function withServiceAccountAuth(app: FastifyInstance): FastifyInstance {
+  const originalInject = app.inject.bind(app);
+  app.inject = (async (options: InjectOptions | string) => {
+    const normalizedOptions: InjectOptions = typeof options === "string" ? { url: options } : options;
+    return originalInject({
+      ...normalizedOptions,
+      headers: { authorization: `Bearer ${testServiceAccountToken}`, ...normalizedOptions.headers }
+    });
+  }) as FastifyInstance["inject"];
+
+  return app;
+}
+
+// Creates and closes an API app around an injection assertion, defaulting to service-account auth.
 async function withApiApp(
   assertion: (app: Awaited<ReturnType<typeof createApiApp>>) => Promise<void>,
   options: CreateApiAppOptions = {}
 ): Promise<void> {
-  const app = await createApiApp(options);
+  const app = withServiceAccountAuth(await createApiApp({ serviceAccountToken: testServiceAccountToken, ...options }));
   try {
     await assertion(app);
   } finally {
@@ -109,16 +130,25 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const personaChatService = new PersonaChatService({ personaChatTraceRepository: chatRepository, profilePreviewService });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
   const traceConsoleService = new TraceConsoleService({ traceConsoleRepository });
-  const app = await createApiApp({
-    workspaceService,
-    sourceImportService,
-    roleBindingService,
-    profileBuildService,
-    profilePreviewService,
-    personaChatService,
-    agentChatTranscriptImportService,
-    traceConsoleService
+  const authService = new AuthService({
+    userRepository: new UserRepository(pool),
+    sessionRepository: new SessionRepository(pool),
+    jwtSecret: testAuthSessionJwtSecret
   });
+  const app = withServiceAccountAuth(
+    await createApiApp({
+      workspaceService,
+      sourceImportService,
+      roleBindingService,
+      profileBuildService,
+      profilePreviewService,
+      personaChatService,
+      agentChatTranscriptImportService,
+      traceConsoleService,
+      authService,
+      serviceAccountToken: testServiceAccountToken
+    })
+  );
 
   return {
     app,
@@ -169,13 +199,14 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
     loadEnvLocal: false,
     logger: false,
     env: {
-      PERSONA_LOCAL_WORKSPACE_DIR: artifactWorkspaceDir
+      PERSONA_LOCAL_WORKSPACE_DIR: artifactWorkspaceDir,
+      EVAL_HARNESS_SERVICE_TOKEN: testServiceAccountToken
     },
     pool
   });
 
   return {
-    app: runtimeApp.app,
+    app: withServiceAccountAuth(runtimeApp.app),
     runtimeApp,
     pool,
     bootstrapClient,
@@ -397,30 +428,88 @@ test("workspace route reports missing dependency only when service is deliberate
 });
 
 test("source import route reports missing dependency only when service is deliberately omitted", async () => {
-  await withApiApp(async (app) => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/workspaces/workspace_missing/sources",
-      payload: {
-        sourceKind: "uploaded_conversation",
-        sourceFormat: "feishu_text",
-        filename: "feishu_input.txt",
-        rawText: "说话人 1 00:01\n你好"
-      }
-    });
-    const body = response.json() as { error: { code: string; message: string } };
+  const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
+  const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
+  const testSchema = `persona_missing_source_svc_${randomUUID().replaceAll("-", "_")}`;
+  const bootstrapClient = new Client({ connectionString: databaseUrl });
+  await bootstrapClient.connect();
+  await bootstrapClient.query(`CREATE SCHEMA ${testSchema}`);
+  await bootstrapClient.query(`SET search_path TO ${testSchema}`);
+  await bootstrapClient.query(migrationSql);
+  const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
 
-    expect(response.statusCode).toBe(503);
-    expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
-    expect(body.error.message).toBe("Source import service is not configured.");
-  });
+  try {
+    // Configures workspaceService (so ownership resolves) while deliberately omitting sourceImportService.
+    const workspaceService = new WorkspaceService({ workspaceRepository: new WorkspaceRepository(pool) });
+    const app = withServiceAccountAuth(await createApiApp({ workspaceService, serviceAccountToken: testServiceAccountToken }));
+    try {
+      const createResponse = await app.inject({ method: "POST", url: "/api/workspaces", payload: { displayName: "Missing Import" } });
+      const workspaceId = (createResponse.json() as { workspace: { id: string } }).workspace.id;
+
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/workspaces/${workspaceId}/sources`,
+        payload: {
+          sourceKind: "uploaded_conversation",
+          sourceFormat: "feishu_text",
+          filename: "feishu_input.txt",
+          rawText: "说话人 1 00:01\n你好"
+        }
+      });
+      const body = response.json() as { error: { code: string; message: string } };
+
+      expect(response.statusCode).toBe(503);
+      expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
+      expect(body.error.message).toBe("Source import service is not configured.");
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await pool.end();
+    await bootstrapClient.query(`DROP SCHEMA IF EXISTS ${testSchema} CASCADE`);
+    await bootstrapClient.end();
+  }
 });
 
+// Creates an isolated-schema app with a real, owned workspace so a single downstream service's absence can be tested in isolation.
+async function withMissingServiceWorkspace(
+  extraOptions: CreateApiAppOptions,
+  assertion: (app: FastifyInstance, workspaceId: string) => Promise<void>
+): Promise<void> {
+  const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
+  const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
+  const testSchema = `persona_missing_svc_${randomUUID().replaceAll("-", "_")}`;
+  const bootstrapClient = new Client({ connectionString: databaseUrl });
+  await bootstrapClient.connect();
+  await bootstrapClient.query(`CREATE SCHEMA ${testSchema}`);
+  await bootstrapClient.query(`SET search_path TO ${testSchema}`);
+  await bootstrapClient.query(migrationSql);
+  const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
+
+  try {
+    const workspaceService = new WorkspaceService({ workspaceRepository: new WorkspaceRepository(pool) });
+    const app = withServiceAccountAuth(
+      await createApiApp({ workspaceService, serviceAccountToken: testServiceAccountToken, ...extraOptions })
+    );
+    try {
+      const createResponse = await app.inject({ method: "POST", url: "/api/workspaces", payload: { displayName: "Missing Svc WS" } });
+      const workspaceId = (createResponse.json() as { workspace: { id: string } }).workspace.id;
+      await assertion(app, workspaceId);
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await pool.end();
+    await bootstrapClient.query(`DROP SCHEMA IF EXISTS ${testSchema} CASCADE`);
+    await bootstrapClient.end();
+  }
+}
+
 test("persona chat session route reports missing dependency only when service is deliberately omitted", async () => {
-  await withApiApp(async (app) => {
+  await withMissingServiceWorkspace({}, async (app, workspaceId) => {
     const response = await app.inject({
       method: "POST",
-      url: "/api/workspaces/workspace_missing/persona-chat/sessions",
+      url: `/api/workspaces/${workspaceId}/persona-chat/sessions`,
       payload: {
         targetRoleId: "role_missing"
       }
@@ -434,10 +523,10 @@ test("persona chat session route reports missing dependency only when service is
 });
 
 test("agent chat transcript import route reports missing dependency only when service is deliberately omitted", async () => {
-  await withApiApp(async (app) => {
+  await withMissingServiceWorkspace({}, async (app, workspaceId) => {
     const response = await app.inject({
       method: "POST",
-      url: "/api/workspaces/workspace_missing/chat-transcript-imports",
+      url: `/api/workspaces/${workspaceId}/chat-transcript-imports`,
       payload: {
         sessionId: "chat_session_missing",
         allowedUpdateOwnerRoleId: "role_owner",
@@ -450,6 +539,163 @@ test("agent chat transcript import route reports missing dependency only when se
     expect(response.statusCode).toBe(503);
     expect(body.error.code).toBe("API_DEPENDENCY_MISSING");
     expect(body.error.message).toBe("Agent Chat transcript import service is not configured.");
+  });
+});
+
+interface AuthApiFixture {
+  app: FastifyInstance;
+  pool: Pool;
+  bootstrapClient: Client;
+  testSchema: string;
+}
+
+// Creates an isolated-schema API app wired with a real AuthService and no service-account bypass, for cookie-flow tests.
+async function createAuthApiFixture(): Promise<AuthApiFixture> {
+  const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
+  const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
+  const testSchema = `persona_auth_api_${randomUUID().replaceAll("-", "_")}`;
+  const bootstrapClient = new Client({ connectionString: databaseUrl });
+  await bootstrapClient.connect();
+  await bootstrapClient.query(`CREATE SCHEMA ${testSchema}`);
+  await bootstrapClient.query(`SET search_path TO ${testSchema}`);
+  await bootstrapClient.query(migrationSql);
+
+  const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
+  const workspaceService = new WorkspaceService({ workspaceRepository: new WorkspaceRepository(pool) });
+  const authService = new AuthService({
+    userRepository: new UserRepository(pool),
+    sessionRepository: new SessionRepository(pool),
+    jwtSecret: testAuthSessionJwtSecret
+  });
+  const app = await createApiApp({ authService, workspaceService });
+
+  return { app, pool, bootstrapClient, testSchema };
+}
+
+// Creates and cleans up an auth-focused API fixture around an assertion.
+async function withAuthApi(assertion: (fixture: AuthApiFixture) => Promise<void>): Promise<void> {
+  const fixture = await createAuthApiFixture();
+  try {
+    await assertion(fixture);
+  } finally {
+    await fixture.app.close();
+    await fixture.pool.end();
+    await fixture.bootstrapClient.query(`DROP SCHEMA IF EXISTS ${fixture.testSchema} CASCADE`);
+    await fixture.bootstrapClient.end();
+  }
+}
+
+// Extracts the pm_session Set-Cookie value's name=value pair for use as a Cookie request header.
+function extractSessionCookieHeader(response: { headers: Record<string, unknown> }): string {
+  const setCookie = response.headers["set-cookie"];
+  const raw = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+  if (typeof raw !== "string") {
+    throw new Error("Expected a set-cookie response header.");
+  }
+
+  return raw.split(";")[0] ?? "";
+}
+
+test("register creates an account, signs in with a session cookie, and reads it back via /api/auth/session", async () => {
+  await withAuthApi(async (fixture) => {
+    const registerResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email: "new-user@example.com", password: "correct-horse-battery" }
+    });
+    expect(registerResponse.statusCode).toBe(201);
+    expect((registerResponse.json() as { user: { email: string } }).user.email).toBe("new-user@example.com");
+
+    const sessionResponse = await fixture.app.inject({
+      method: "GET",
+      url: "/api/auth/session",
+      headers: { cookie: extractSessionCookieHeader(registerResponse) }
+    });
+
+    expect(sessionResponse.statusCode).toBe(200);
+    expect((sessionResponse.json() as { user: { email: string } }).user.email).toBe("new-user@example.com");
+  });
+});
+
+test("logout revokes the session so it no longer authenticates", async () => {
+  await withAuthApi(async (fixture) => {
+    const registerResponse = await fixture.app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email: "logout-user@example.com", password: "correct-horse-battery" }
+    });
+    const cookieHeader = extractSessionCookieHeader(registerResponse);
+
+    const logoutResponse = await fixture.app.inject({ method: "POST", url: "/api/auth/logout", headers: { cookie: cookieHeader } });
+    expect(logoutResponse.statusCode).toBe(200);
+
+    const sessionAfterLogout = await fixture.app.inject({ method: "GET", url: "/api/auth/session", headers: { cookie: cookieHeader } });
+    expect(sessionAfterLogout.statusCode).toBe(401);
+  });
+});
+
+test("login rejects an incorrect or unknown email with the same invalid-credentials error", async () => {
+  await withAuthApi(async (fixture) => {
+    await fixture.app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email: "wrong-pass@example.com", password: "correct-horse-battery" }
+    });
+
+    const badPassword = await fixture.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "wrong-pass@example.com", password: "incorrect-password" }
+    });
+    const unknownEmail = await fixture.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "missing@example.com", password: "incorrect-password" }
+    });
+
+    expect(badPassword.statusCode).toBe(401);
+    expect(unknownEmail.statusCode).toBe(401);
+    expect((badPassword.json() as { error: { code: string } }).error.code).toBe("AUTH_INVALID_CREDENTIALS");
+    expect((unknownEmail.json() as { error: { code: string } }).error.code).toBe("AUTH_INVALID_CREDENTIALS");
+  });
+});
+
+test("workspace routes require authentication and scope the catalog to the session's own user", async () => {
+  await withAuthApi(async (fixture) => {
+    const unauthenticated = await fixture.app.inject({ method: "GET", url: "/api/workspaces" });
+    expect(unauthenticated.statusCode).toBe(401);
+
+    const userACookie = extractSessionCookieHeader(
+      await fixture.app.inject({
+        method: "POST",
+        url: "/api/auth/register",
+        payload: { email: "owner-a@example.com", password: "correct-horse-battery" }
+      })
+    );
+    const userBCookie = extractSessionCookieHeader(
+      await fixture.app.inject({
+        method: "POST",
+        url: "/api/auth/register",
+        payload: { email: "owner-b@example.com", password: "correct-horse-battery" }
+      })
+    );
+
+    const createdByA = await fixture.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: { cookie: userACookie },
+      payload: { displayName: "Owner A WS" }
+    });
+    expect(createdByA.statusCode).toBe(201);
+    const workspaceIdA = (createdByA.json() as { workspace: { id: string } }).workspace.id;
+
+    const listAsA = await fixture.app.inject({ method: "GET", url: "/api/workspaces", headers: { cookie: userACookie } });
+    const listAsB = await fixture.app.inject({ method: "GET", url: "/api/workspaces", headers: { cookie: userBCookie } });
+    expect((listAsA.json() as { workspaces: Array<{ id: string }> }).workspaces.map((workspace) => workspace.id)).toContain(workspaceIdA);
+    expect((listAsB.json() as { workspaces: Array<{ id: string }> }).workspaces.map((workspace) => workspace.id)).not.toContain(workspaceIdA);
+
+    const getAsB = await fixture.app.inject({ method: "GET", url: `/api/workspaces/${workspaceIdA}`, headers: { cookie: userBCookie } });
+    expect(getAsB.statusCode).toBe(404);
   });
 });
 
@@ -920,6 +1166,65 @@ test("profile preview route returns active sanitized PersonaDocument dashboard",
   });
 });
 
+test("profile preview route surfaces per-section badge statuses and no-evidence reasons", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    const profileBuildRunId = await saveActiveApiPersonaDocument(fixture, ready, "commit_api_badges_1", "Badge profile summary.");
+    await fixture.profileBuildRepository.ensureSectionExtractionSteps({ workspaceId: ready.workspaceId, profileBuildRunId });
+    await fixture.profileBuildRepository.recordProfileSectionExtractionResult({
+      workspaceId: ready.workspaceId,
+      profileBuildRunId,
+      section: "dialogue_style",
+      sectionStatus: "empty_no_evidence",
+      noEvidenceReason: "No dialogue style evidence in build scope."
+    });
+    await fixture.profileBuildRepository.finalizeProfileBuildTrace({
+      workspaceId: ready.workspaceId,
+      profileBuildRunId,
+      summary: {},
+      sectionStatuses: {
+        role_profile: "extracted",
+        dialogue_style: "empty_no_evidence",
+        decision_action: "failed_provider"
+      }
+    });
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(ready.targetRoleId)}`
+    });
+    const body = response.json() as {
+      activeCommit?: { lastProfileBuildRunId?: string };
+      noEvidenceReasons?: Record<string, string>;
+      sectionStatuses?: Record<string, string>;
+    };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.activeCommit?.lastProfileBuildRunId).toBe(profileBuildRunId);
+    expect(body.sectionStatuses).toMatchObject({
+      role_profile: "extracted",
+      dialogue_style: "empty_no_evidence",
+      decision_action: "failed_provider"
+    });
+    expect(body.noEvidenceReasons).toMatchObject({ dialogue_style: "No dialogue style evidence in build scope." });
+  });
+});
+
+test("profile preview route omits badge statuses when the producing run has no per-section outcomes", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    await saveActiveApiPersonaDocument(fixture, ready, "commit_api_badges_neutral_1", "Neutral badge summary.");
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${ready.workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(ready.targetRoleId)}`
+    });
+    const body = response.json() as { noEvidenceReasons?: unknown; sectionStatuses?: unknown };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.sectionStatuses).toBeUndefined();
+    expect(body.noEvidenceReasons).toBeUndefined();
+  });
+});
+
 test("profile preview restore route moves active head without creating a new commit", async () => {
   await withSourceImportApi(async (fixture) => {
     const ready = await prepareProfileBuildScopeViaApi(fixture);
@@ -1323,7 +1628,7 @@ test("role registry routes create list and update workspace roles", async () => 
   });
 });
 
-test("speaker binding routes commit five-decision source bindings", async () => {
+test("speaker binding routes save per-speaker drafts and commit them as source bindings", async () => {
   await withSourceImportApi(async (fixture) => {
     const workspaceId = await createWorkspaceViaApi(fixture, "Binding Route");
     const sourceDocumentId = await importCanonicalSourceViaApi(fixture, workspaceId);
@@ -1334,19 +1639,13 @@ test("speaker binding routes commit five-decision source bindings", async () => 
     const speakersBody = speakersResponse.json() as {
       sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string }>;
       bindings: unknown[];
+      bindingDrafts: unknown[];
     };
     const speakerA = findApiSpeaker(speakersBody.sourceSpeakers, "Speaker A");
     const speakerB = findApiSpeaker(speakersBody.sourceSpeakers, "Speaker B");
     const speakerC = findApiSpeaker(speakersBody.sourceSpeakers, "Speaker C");
-    const roleResponse = await fixture.app.inject({
-      method: "POST",
-      url: `/api/workspaces/${workspaceId}/roles`,
-      payload: {
-        displayName: "Existing Target",
-        profileClass: "target"
-      }
-    });
-    const roleBody = roleResponse.json() as { role: { id: string } };
+    const draftUrl = (sourceSpeakerId: string): string =>
+      `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers/${sourceSpeakerId}/binding-draft`;
     const contextRoleResponse = await fixture.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/roles`,
@@ -1357,59 +1656,92 @@ test("speaker binding routes commit five-decision source bindings", async () => 
     });
     const contextRoleBody = contextRoleResponse.json() as { role: { id: string } };
 
+    // Draft-save validation: wrong role class, name already registered by a role, invalid origin.
     const wrongClassResponse = await fixture.app.inject({
+      method: "PUT",
+      url: draftUrl(speakerA.id),
+      payload: { decision: "bind_existing_target", roleId: contextRoleBody.role.id }
+    });
+    const takenByRoleResponse = await fixture.app.inject({
+      method: "PUT",
+      url: draftUrl(speakerA.id),
+      payload: { decision: "create_new_target", displayName: "Existing Context" }
+    });
+    const invalidOriginResponse = await fixture.app.inject({
+      method: "PUT",
+      url: draftUrl(speakerB.id),
+      payload: { decision: "bind_draft_person", originSourceSpeakerId: speakerA.id }
+    });
+
+    // Save valid drafts: A creates a new target person, B binds to A's draft person.
+    const draftAResponse = await fixture.app.inject({
+      method: "PUT",
+      url: draftUrl(speakerA.id),
+      payload: { decision: "create_new_target", displayName: "Created Target", note: "Created note" }
+    });
+    const takenByDraftResponse = await fixture.app.inject({
+      method: "PUT",
+      url: draftUrl(speakerB.id),
+      payload: { decision: "create_new_target", displayName: "Created Target" }
+    });
+    const draftBResponse = await fixture.app.inject({
+      method: "PUT",
+      url: draftUrl(speakerB.id),
+      payload: { decision: "bind_draft_person", originSourceSpeakerId: speakerA.id }
+    });
+
+    // Commit is blocked while speaker C has no saved draft.
+    const incompleteCommitResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
+      payload: {}
+    });
+    const incompleteCommitBody = incompleteCommitResponse.json() as { error: { code: string } };
+    const legacyPayloadResponse = await fixture.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
       payload: {
-        decisions: [
-          { sourceSpeakerId: speakerA.id, decision: "bind_existing_target", roleId: contextRoleBody.role.id },
-          { sourceSpeakerId: speakerB.id, decision: "other" },
-          { sourceSpeakerId: speakerC.id, decision: "other" }
-        ]
+        decisions: [{ sourceSpeakerId: speakerC.id, decision: "other" }]
       }
     });
+    const draftCResponse = await fixture.app.inject({
+      method: "PUT",
+      url: draftUrl(speakerC.id),
+      payload: { decision: "bind_existing_context", roleId: contextRoleBody.role.id }
+    });
+
+    // Saved drafts survive reads before commit (refresh persistence read model).
+    const persistedSpeakersResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`
+    });
+    const persistedSpeakersBody = persistedSpeakersResponse.json() as {
+      bindings: unknown[];
+      bindingDrafts: Array<{ sourceSpeakerId: string; decision: string; displayName?: string; originSourceSpeakerId?: string }>;
+    };
+    const rolesBeforeCommitResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/roles`
+    });
+    const rolesBeforeCommitBody = rolesBeforeCommitResponse.json() as { roles: Array<{ displayName: string }> };
+
     const bindingResponse = await fixture.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
-      payload: {
-        decisions: [
-          { sourceSpeakerId: speakerA.id, decision: "bind_existing_target", roleId: roleBody.role.id },
-          { sourceSpeakerId: speakerB.id, decision: "create_new_context", displayName: "Created Context", note: "Created note" },
-          { sourceSpeakerId: speakerC.id, decision: "other" }
-        ]
-      }
+      payload: {}
     });
     const bindingBody = bindingResponse.json() as {
-      bindings: Array<{ id: string; workspaceRoleId?: string; action: string }>;
+      bindings: Array<{ sourceSpeakerId: string; workspaceRoleId?: string; action: string }>;
       workspaceRoles: Array<{ id: string; displayName: string; note: string; profileClass: string }>;
     };
-    const legacyResponse = await fixture.app.inject({
-      method: "POST",
-      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
-      payload: {
-        sourceSpeakerId: speakerA.id,
-        action: "ignore"
-      }
-    });
-    const legacyBody = legacyResponse.json() as { error: { code: string } };
-    const missingExistingRoleResponse = await fixture.app.inject({
-      method: "POST",
-      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
-      payload: {
-        decisions: [
-          { sourceSpeakerId: speakerA.id, decision: "bind_existing_target" },
-          { sourceSpeakerId: speakerB.id, decision: "other" },
-          { sourceSpeakerId: speakerC.id, decision: "other" }
-        ]
-      }
-    });
-    const missingExistingRoleBody = missingExistingRoleResponse.json() as { error: { code: string } };
+    const createdTargetRole = bindingBody.workspaceRoles.find((role) => role.displayName === "Created Target");
     const finalSpeakersResponse = await fixture.app.inject({
       method: "GET",
       url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`
     });
     const finalSpeakersBody = finalSpeakersResponse.json() as {
       bindings: Array<{ action: string; status: string; workspaceRoleId?: string }>;
+      bindingDrafts: unknown[];
     };
     const summariesResponse = await fixture.app.inject({
       method: "GET",
@@ -1431,6 +1763,11 @@ test("speaker binding routes commit five-decision source bindings", async () => 
         WHERE id = $1`,
       [sourceDocumentId]
     );
+    const draftAfterProcessedResponse = await fixture.app.inject({
+      method: "PUT",
+      url: draftUrl(speakerA.id),
+      payload: { decision: "other" }
+    });
     const deleteProcessedResponse = await fixture.app.inject({
       method: "DELETE",
       url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}`
@@ -1438,20 +1775,48 @@ test("speaker binding routes commit five-decision source bindings", async () => 
 
     expect(speakersResponse.statusCode).toBe(200);
     expect(speakersBody.bindings).toHaveLength(0);
-    expect(roleResponse.statusCode).toBe(201);
+    expect(speakersBody.bindingDrafts).toHaveLength(0);
     expect(contextRoleResponse.statusCode).toBe(201);
-    expect(bindingResponse.statusCode).toBe(201);
-    expect(bindingBody.bindings).toContainEqual(expect.objectContaining({ action: "bind_existing_target", workspaceRoleId: roleBody.role.id }));
-    expect(bindingBody.bindings).toContainEqual(expect.objectContaining({ action: "create_new_context" }));
-    expect(bindingBody.bindings).toContainEqual(expect.objectContaining({ action: "other" }));
-    expect(bindingBody.workspaceRoles).toContainEqual(expect.objectContaining({ displayName: "Created Context", note: "Created note", profileClass: "context" }));
-    expect(legacyResponse.statusCode).toBe(400);
-    expect(legacyBody.error.code).toBe("BINDING_DECISION_INVALID");
-    expect(missingExistingRoleResponse.statusCode).toBe(400);
-    expect(missingExistingRoleBody.error.code).toBe("BINDING_EXISTING_ROLE_REQUIRED");
     expect(wrongClassResponse.statusCode).toBe(400);
-    expect(deleteProcessedResponse.statusCode).toBe(409);
+    expect((wrongClassResponse.json() as { error: { code: string } }).error.code).toBe("BINDING_ROLE_CLASS_MISMATCH");
+    expect(takenByRoleResponse.statusCode).toBe(400);
+    expect((takenByRoleResponse.json() as { error: { code: string } }).error.code).toBe("DRAFT_DISPLAY_NAME_TAKEN");
+    expect(invalidOriginResponse.statusCode).toBe(400);
+    expect((invalidOriginResponse.json() as { error: { code: string } }).error.code).toBe("DRAFT_ORIGIN_INVALID");
+    expect(draftAResponse.statusCode).toBe(200);
+    expect(takenByDraftResponse.statusCode).toBe(400);
+    expect((takenByDraftResponse.json() as { error: { code: string } }).error.code).toBe("DRAFT_DISPLAY_NAME_TAKEN");
+    expect(draftBResponse.statusCode).toBe(200);
+    expect(incompleteCommitResponse.statusCode).toBe(400);
+    expect(incompleteCommitBody.error.code).toBe("BINDING_DECISION_INVALID");
+    expect(legacyPayloadResponse.statusCode).toBe(400);
+    expect(draftCResponse.statusCode).toBe(200);
+    expect(persistedSpeakersBody.bindings).toHaveLength(0);
+    expect(persistedSpeakersBody.bindingDrafts).toHaveLength(3);
+    expect(persistedSpeakersBody.bindingDrafts).toContainEqual(
+      expect.objectContaining({ sourceSpeakerId: speakerA.id, decision: "create_new_target", displayName: "Created Target" })
+    );
+    expect(persistedSpeakersBody.bindingDrafts).toContainEqual(
+      expect.objectContaining({ sourceSpeakerId: speakerB.id, decision: "bind_draft_person", originSourceSpeakerId: speakerA.id })
+    );
+    expect(rolesBeforeCommitBody.roles.map((role) => role.displayName)).not.toContain("Created Target");
+    expect(bindingResponse.statusCode).toBe(201);
+    expect(createdTargetRole).toMatchObject({ displayName: "Created Target", note: "Created note", profileClass: "target" });
+    expect(bindingBody.workspaceRoles.filter((role) => role.displayName === "Created Target")).toHaveLength(1);
+    expect(bindingBody.bindings).toContainEqual(
+      expect.objectContaining({ sourceSpeakerId: speakerA.id, action: "create_new_target", workspaceRoleId: createdTargetRole?.id })
+    );
+    expect(bindingBody.bindings).toContainEqual(
+      expect.objectContaining({ sourceSpeakerId: speakerB.id, action: "bind_existing_target", workspaceRoleId: createdTargetRole?.id })
+    );
+    expect(bindingBody.bindings).toContainEqual(
+      expect.objectContaining({ sourceSpeakerId: speakerC.id, action: "bind_existing_context", workspaceRoleId: contextRoleBody.role.id })
+    );
     expect(finalSpeakersBody.bindings.filter((binding) => binding.status === "confirmed")).toHaveLength(3);
+    expect(finalSpeakersBody.bindingDrafts).toHaveLength(0);
+    expect(draftAfterProcessedResponse.statusCode).toBe(409);
+    expect((draftAfterProcessedResponse.json() as { error: { code: string } }).error.code).toBe("SOURCE_ALREADY_PROCESSED");
+    expect(deleteProcessedResponse.statusCode).toBe(409);
     expect(sourceRawPointer.rows[0]).toMatchObject({ storageUri: null, hasStorageKey: false });
     expect(summariesResponse.statusCode).toBe(200);
     expect(summariesBody.sources).toContainEqual(
@@ -1554,7 +1919,7 @@ test("profile build route rejects source discarded by retention cleanup", async 
       workspaceId: ready.workspaceId,
       profileBuildRunId: firstBody.run.id,
       targetRoleId: ready.targetRoleId,
-      documentVersion: "persona-document.v1",
+      documentVersion: personaDocumentVersion,
       personaDocument: buildApiPreviewPersonaDocument(ready, "commit_discarded_api_1", "Discarded source API profile"),
       sourceManifest: { profileBuildRunId: firstBody.run.id, sourceDocumentIds: [ready.sourceDocumentId] },
       profileChangeSummary: { changedSections: ["role_profile"] }
@@ -2080,19 +2445,25 @@ async function createRoleViaApi(
   return body.role.id;
 }
 
-// Binds every source speaker decision through the public API.
+// Saves one draft per speaker and commits them through the public API.
 async function bindSpeakersViaApi(
   fixture: ApiInjectFixture,
   workspaceId: string,
   sourceDocumentId: string,
-  decisions: SpeakerBindingDecisionRequest[]
+  decisions: Array<{ sourceSpeakerId: string } & SaveSpeakerBindingDraftRequest>
 ): Promise<void> {
+  for (const { sourceSpeakerId, ...draftRequest } of decisions) {
+    const draftResponse = await fixture.app.inject({
+      method: "PUT",
+      url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers/${sourceSpeakerId}/binding-draft`,
+      payload: draftRequest
+    });
+    expect(draftResponse.statusCode).toBe(200);
+  }
   const response = await fixture.app.inject({
     method: "POST",
     url: `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`,
-    payload: {
-      decisions
-    }
+    payload: {}
   });
 
   expect(response.statusCode).toBe(201);
@@ -2126,7 +2497,7 @@ async function saveActiveApiPersonaDocument(
     workspaceId: ready.workspaceId,
     profileBuildRunId: startBody.run.id,
     targetRoleId: ready.targetRoleId,
-    documentVersion: "persona-document.v10",
+    documentVersion: personaDocumentVersion,
     personaDocument: buildApiPreviewPersonaDocument(ready, commitId, summary),
     sourceManifest: { profileBuildRunId: startBody.run.id, sourceDocumentIds: [ready.sourceDocumentId] },
     profileChangeSummary: { profileBuildRunId: startBody.run.id, changedSections: ["role_profile"] }
@@ -2165,10 +2536,18 @@ function buildApiPreviewPersonaDocument(scope: ReadyProfileBuildApiScope, person
     relationshipMemories: [
       {
         counterpartRoleId: scope.contextRoleId,
-        summary: "Target -> context relationship.",
-        knownFactsAboutCounterpart: [fact],
-        interactionPatterns: [pattern],
-        relationshipBoundaries: [pattern]
+        currentSummary: "Target -> context relationship.",
+        entries: [
+          {
+            entryId: `relationship_entry_${scope.contextRoleId}`,
+            importOrdinal: 1,
+            sourceDocumentIds: [scope.sourceDocumentId],
+            summary: "Target -> context relationship.",
+            knownFactsAboutCounterpart: [fact],
+            interactionPatterns: [pattern],
+            relationshipBoundaries: [pattern]
+          }
+        ]
       }
     ],
     topicMemories: [

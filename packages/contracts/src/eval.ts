@@ -2,7 +2,8 @@
 // These are evaluation tooling contracts, NOT product DTOs: they never cross the LLM boundary, are not
 // registered in gate metadata, and are intentionally excluded from the package index export surface.
 import { z } from "zod";
-import { profileBuildRunStatusSchema } from "./profile-build";
+import { profileSectionSchema } from "./core";
+import { profileBuildRunStatusSchema, profileCandidateRejectionReasonSchema } from "./profile-build";
 import { sourceFormatSchema } from "./source-role";
 
 export const evalSha256Schema = z.string().regex(/^[0-9a-f]{64}$/u, "must be a lowercase hex sha256");
@@ -96,6 +97,121 @@ export const evalRunRecordSchema = z
   })
   .strict();
 
+export const evalCandidateQualitySectionSchema = z
+  .object({
+    section: profileSectionSchema,
+    totalCount: z.number().int().nonnegative(),
+    acceptedCount: z.number().int().nonnegative(),
+    rejectedCount: z.number().int().nonnegative(),
+    rejectionReasons: z.array(
+      z
+        .object({
+          reason: profileCandidateRejectionReasonSchema,
+          count: z.number().int().nonnegative()
+        })
+        .strict()
+    )
+  })
+  .strict();
+
+export const evalCandidateQualityRunSchema = z
+  .object({
+    runId: z.string().min(1),
+    roleKey: z.string().min(1),
+    totalCount: z.number().int().nonnegative(),
+    acceptedCount: z.number().int().nonnegative(),
+    rejectedCount: z.number().int().nonnegative(),
+    sections: z.array(evalCandidateQualitySectionSchema)
+  })
+  .strict();
+
+export const evalCandidateQualityMetricsSchema = z
+  .object({
+    runCount: z.number().int().nonnegative(),
+    totalCount: z.number().int().nonnegative(),
+    acceptedCount: z.number().int().nonnegative(),
+    rejectedCount: z.number().int().nonnegative(),
+    sections: z.array(evalCandidateQualitySectionSchema),
+    runs: z.array(evalCandidateQualityRunSchema)
+  })
+  .strict();
+
+export const evalTokenUsageMetricsSchema = z
+  .object({
+    tracedRunCount: z.number().int().nonnegative(),
+    traceCount: z.number().int().nonnegative(),
+    inputTokens: z.number().int().nonnegative(),
+    cachedInputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    reasoningTokens: z.number().int().nonnegative(),
+    totalTokens: z.number().int().nonnegative()
+  })
+  .strict();
+
+export const evalDriftRateSchema = z
+  .object({
+    numerator: z.number().nonnegative(),
+    denominator: z.number().nonnegative(),
+    rate: z.number().nonnegative()
+  })
+  .strict();
+
+export const evalDriftSectionSchema = z
+  .object({
+    roleKey: z.string().min(1),
+    section: profileSectionSchema,
+    runCount: z.number().int().nonnegative(),
+    pairCount: z.number().int().nonnegative(),
+    blockCountRange: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]),
+    structure: evalDriftRateSchema,
+    content: evalDriftRateSchema,
+    evidence: evalDriftRateSchema
+  })
+  .strict();
+
+export const evalDriftCalibrationItemSchema = z
+  .object({
+    roleKey: z.string().min(1),
+    section: profileSectionSchema,
+    leftRunId: z.string().min(1),
+    rightRunId: z.string().min(1),
+    leftText: z.string(),
+    rightText: z.string(),
+    similarity: z.number().nonnegative(),
+    automatic: z.enum(["same", "different"]),
+    manual: z.enum(["same", "different"]),
+    note: z.string().optional()
+  })
+  .strict();
+
+export const evalDriftMetricsSchema = z
+  .object({
+    method: z.string().min(1),
+    contentSimilarityThreshold: z.number().nonnegative(),
+    embeddingEndpointId: z.string().min(1).optional(),
+    roles: z.array(
+      z
+        .object({
+          roleKey: z.string().min(1),
+          runCount: z.number().int().nonnegative(),
+          sections: z.array(evalDriftSectionSchema)
+        })
+        .strict()
+    ),
+    sections: z.array(evalDriftSectionSchema),
+    calibration: z
+      .object({
+        sampleCount: z.number().int().nonnegative(),
+        agreementRate: z.number().nonnegative(),
+        annotator: z.string().min(1).optional(),
+        annotatedAt: z.string().min(1).optional(),
+        items: z.array(evalDriftCalibrationItemSchema)
+      })
+      .strict()
+      .optional()
+  })
+  .strict();
+
 // Aggregated eval report; E1 carries build-completion counts, later phases add metric blocks.
 export const evalReportSchema = z
   .object({
@@ -127,7 +243,10 @@ export const evalReportSchema = z
             completedNoDelta: z.number().int().nonnegative(),
             failed: z.number().int().nonnegative()
           })
-          .strict()
+          .strict(),
+        candidateQuality: evalCandidateQualityMetricsSchema,
+        tokenUsage: evalTokenUsageMetricsSchema,
+        drift: evalDriftMetricsSchema.optional()
       })
       .strict()
   })
@@ -140,4 +259,11 @@ export type EvalProviderMode = z.infer<typeof evalProviderModeSchema>;
 export type EvalRunStage = z.infer<typeof evalRunStageSchema>;
 export type EvalRunStageRecord = z.infer<typeof evalRunStageRecordSchema>;
 export type EvalRunRecord = z.infer<typeof evalRunRecordSchema>;
+export type EvalCandidateQualityMetrics = z.infer<typeof evalCandidateQualityMetricsSchema>;
+export type EvalCandidateQualityRun = z.infer<typeof evalCandidateQualityRunSchema>;
+export type EvalCandidateQualitySection = z.infer<typeof evalCandidateQualitySectionSchema>;
+export type EvalTokenUsageMetrics = z.infer<typeof evalTokenUsageMetricsSchema>;
+export type EvalDriftCalibrationItem = z.infer<typeof evalDriftCalibrationItemSchema>;
+export type EvalDriftMetrics = z.infer<typeof evalDriftMetricsSchema>;
+export type EvalDriftSection = z.infer<typeof evalDriftSectionSchema>;
 export type EvalReport = z.infer<typeof evalReportSchema>;

@@ -57,6 +57,58 @@ export class WorkerCancelledError extends WorkerRuntimeError {
   }
 }
 
+export type ProfileBuildSectionFailureStatus = "failed_provider" | "failed_validation";
+
+export type ProfileBuildSectionFailureAction = "throw_retryable" | "throw_final" | "record_continue_partial";
+
+export interface ProfileBuildSectionFailureRule {
+  sectionStatus: ProfileBuildSectionFailureStatus;
+  coreSection: boolean;
+  finalAttempt: boolean;
+  action: ProfileBuildSectionFailureAction;
+  classification: WorkerFailureClassification | "none";
+}
+
+// Section-level failure audit table (B4, mirrors the chat P5 discipline): how each per-domain
+// extraction failure maps to retry behavior. Core (role_profile) failures always abort the run;
+// non-core failures retry via BullMQ while attempts remain and downgrade to completed_partial on
+// the final attempt. Non-final validation failures stay retryable on purpose — single-call schema
+// flakiness was the E2 total-loss cause the per-section channel exists to absorb.
+export const profileBuildSectionFailureAudit: readonly ProfileBuildSectionFailureRule[] = [
+  { sectionStatus: "failed_provider", coreSection: true, finalAttempt: false, action: "throw_retryable", classification: "retryable_provider" },
+  { sectionStatus: "failed_provider", coreSection: true, finalAttempt: true, action: "throw_retryable", classification: "retryable_provider" },
+  { sectionStatus: "failed_validation", coreSection: true, finalAttempt: false, action: "throw_retryable", classification: "retryable_provider" },
+  { sectionStatus: "failed_validation", coreSection: true, finalAttempt: true, action: "throw_final", classification: "final_validation" },
+  { sectionStatus: "failed_provider", coreSection: false, finalAttempt: false, action: "throw_retryable", classification: "retryable_provider" },
+  { sectionStatus: "failed_provider", coreSection: false, finalAttempt: true, action: "record_continue_partial", classification: "none" },
+  { sectionStatus: "failed_validation", coreSection: false, finalAttempt: false, action: "throw_retryable", classification: "retryable_provider" },
+  { sectionStatus: "failed_validation", coreSection: false, finalAttempt: true, action: "record_continue_partial", classification: "none" }
+] as const;
+
+// Resolves the audited action for one section failure; unknown combinations cannot occur because the
+// table is exhaustive over the two failure statuses × core × attempt-position dimensions.
+export function resolveSectionFailureAction(
+  sectionStatus: ProfileBuildSectionFailureStatus | string,
+  coreSection: boolean,
+  finalAttempt: boolean
+): ProfileBuildSectionFailureRule {
+  const rule = profileBuildSectionFailureAudit.find(
+    (candidate) =>
+      candidate.sectionStatus === sectionStatus && candidate.coreSection === coreSection && candidate.finalAttempt === finalAttempt
+  );
+  if (rule === undefined) {
+    return {
+      sectionStatus: "failed_provider",
+      coreSection,
+      finalAttempt,
+      action: "throw_retryable",
+      classification: "retryable_provider"
+    };
+  }
+
+  return rule;
+}
+
 // Classifies unknown errors for worker run persistence.
 export function classifyWorkerError(error: unknown): WorkerFailureClassification {
   if (error instanceof WorkerRuntimeError) {

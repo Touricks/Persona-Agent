@@ -9,7 +9,9 @@ import {
 import { ApiError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
 import type { AgentChatTranscriptImportService } from "../agent-chat-transcript-import-service";
+import type { WorkspaceService } from "../workspace-service";
 import { registerZodRoute } from "../zod-route";
+import { resolveAuthenticatedUserId, requireWorkspaceOwnedByUser, type ApiAuthContext } from "../auth-guard";
 
 const workspaceParamsSchema = z
   .object({
@@ -23,6 +25,8 @@ type WorkspaceParams = z.infer<typeof workspaceParamsSchema>;
 export function registerAgentChatImportRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
   agentChatTranscriptImportService: AgentChatTranscriptImportService | undefined
 ): void {
   registerZodRoute<Record<string, never>, AgentChatTranscriptImportRequest, AgentChatTranscriptImportResult, WorkspaceParams>(
@@ -37,7 +41,9 @@ export function registerAgentChatImportRoutes(
       paramsSchema: workspaceParamsSchema,
       bodySchema: agentChatTranscriptImportRequestSchema,
       // Imports the chat transcript and marks the response as created.
-      handler: async ({ params, body, reply }) => {
+      handler: async ({ params, body, request, reply }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        await requireWorkspaceOwnedByUser(requireWorkspaceServiceForAccessCheck(workspaceService), params.workspaceId, userId);
         const response = await requireAgentChatTranscriptImportService(agentChatTranscriptImportService).importAgentChatTranscript(
           params.workspaceId,
           body
@@ -59,4 +65,13 @@ function requireAgentChatTranscriptImportService(
   }
 
   return agentChatTranscriptImportService;
+}
+
+// Resolves the configured workspace service or returns a typed readiness error.
+function requireWorkspaceServiceForAccessCheck(workspaceService: WorkspaceService | undefined): WorkspaceService {
+  if (workspaceService === undefined) {
+    throw new ApiError(503, "API_DEPENDENCY_MISSING", "Workspace service is not configured.");
+  }
+
+  return workspaceService;
 }

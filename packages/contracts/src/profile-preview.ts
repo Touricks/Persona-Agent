@@ -3,8 +3,10 @@ import { z } from "zod";
 import {
   idStringSchema,
   isoDateTimeStringSchema,
+  profileSectionSchema,
   strictContractObject
 } from "./core";
+import { profileBuildSectionStatusMapSchema } from "./profile-build";
 import { personaDocumentSchema } from "./persona-document";
 
 export const profilePreviewEmptyStateReasonSchema = z.enum([
@@ -50,6 +52,11 @@ export const profilePreviewVersionTimelineItemSchema = strictContractObject({
   sourceDocumentCount: z.number().int().nonnegative().optional()
 });
 
+// Partial map of profile domain to the persisted, worker-redacted no-evidence reason for an
+// empty_no_evidence section. Additive Preview field (B6b): only populated for sections whose producing
+// run recorded a noEvidenceReason, rendered as tri-state badge tooltip text (Preview shows no raw source).
+export const profilePreviewNoEvidenceReasonMapSchema = z.partialRecord(profileSectionSchema, z.string().min(1));
+
 export const profilePreviewResponseSchema = strictContractObject({
   workspaceId: idStringSchema,
   targetRoles: z.array(profilePreviewTargetRoleSchema),
@@ -58,11 +65,17 @@ export const profilePreviewResponseSchema = strictContractObject({
   activeCommit: profilePreviewCommitMetadataSchema.optional(),
   versionTimeline: z.array(profilePreviewVersionTimelineItemSchema).optional(),
   personaDocument: personaDocumentSchema.optional(),
-  roleDisplayNames: z.record(idStringSchema, z.string().min(1))
+  roleDisplayNames: z.record(idStringSchema, z.string().min(1)),
+  // Additive B6b tri-state badge inputs derived from the run that produced the previewed commit
+  // (activeCommit.lastProfileBuildRunId). Both optional: absent when the commit cannot be tied to a run
+  // or the run predates per-section outcomes, so Preview badges fall back to the neutral "未构建" state.
+  sectionStatuses: profileBuildSectionStatusMapSchema.optional(),
+  noEvidenceReasons: profilePreviewNoEvidenceReasonMapSchema.optional()
 });
 
 export type ProfilePreviewEmptyStateReason = z.infer<typeof profilePreviewEmptyStateReasonSchema>;
 export type ProfilePreviewTargetRole = z.infer<typeof profilePreviewTargetRoleSchema>;
 export type ProfilePreviewCommitMetadata = z.infer<typeof profilePreviewCommitMetadataSchema>;
 export type ProfilePreviewVersionTimelineItem = z.infer<typeof profilePreviewVersionTimelineItemSchema>;
+export type ProfilePreviewNoEvidenceReasonMap = z.infer<typeof profilePreviewNoEvidenceReasonMapSchema>;
 export type ProfilePreviewResponse = z.infer<typeof profilePreviewResponseSchema>;

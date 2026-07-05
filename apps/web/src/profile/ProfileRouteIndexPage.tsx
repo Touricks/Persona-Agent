@@ -24,14 +24,9 @@ export function ProfileRouteIndexPage({ workspaceId }: ProfileRouteIndexPageProp
   return (
     <AppShell activeRoute="profileBuild" workspaceId={workspaceId}>
       <Stack spacing={3}>
-        <Stack spacing={0.75}>
-          <Typography component="h2" variant="h1">
-            Profile
-          </Typography>
-          <Typography sx={{ color: "text.secondary", maxWidth: 760 }}>
-            Profile is split into workflow explainability and saved Persona profile preview surfaces.
-          </Typography>
-        </Stack>
+        <Typography component="h2" variant="h1">
+          Profile
+        </Typography>
 
         <Card>
           <CardContent>

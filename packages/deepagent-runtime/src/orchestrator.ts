@@ -26,11 +26,12 @@ import {
   type PersonaReplyGenerateInput,
   type PersonaReplyStatus,
   type ProfileReadToolOutput,
+  type ProfileSection,
   type ReplyStatusDecision,
   type ReplyStatusReasonCode,
   type SearchTopicProfileBlockInput
 } from "@persona-memory/contracts";
-import { getDeepAgentConfig, getProviderPromptTemplate, getToolSurface, type SurfaceId, type ToolSurfaceEntry } from "@persona-memory/provider-surface";
+import { getDeepAgentConfig, resolveActivePrompt, getToolSurface, type ProviderPromptTemplateEntry, type SurfaceId, type ToolSurfaceEntry } from "@persona-memory/ai";
 import { runLangChainRetrieval, type PersonaChatLangChainModel } from "./langchain/agent";
 import type { PersonaChatAgentRunSummary } from "./langchain/trace-bridge";
 
@@ -152,7 +153,6 @@ const profileReadToolSurfaceIds = {
   get_chat_history_block: "persona.chat_history.read.v1"
 } as const satisfies Record<PersonaChatProfileReadToolName, SurfaceId>;
 
-const personaReplyPromptTemplateId = "prompt.persona.reply.generate.v1";
 const roleProfileSections = ["role_profile", "dialogue_style", "decision_action"] as const;
 
 export class PersonaChatOrchestrator {
@@ -213,7 +213,8 @@ export class PersonaChatOrchestrator {
       retrievedProfileBlockIds: retrieval.profileBlockIds,
       questionOrMessage: userMessage.text,
       ambiguitySignals: retrieval.ambiguitySignals,
-      missingProfileSignals: retrieval.missingProfileSignals
+      missingProfileSignals: retrieval.missingProfileSignals,
+      emptySections: retrieval.emptySections
     }, retrieval.signalSource);
     const finalInput = buildPersonaReplyGenerateInput({
       statusToolCall,
@@ -241,7 +242,8 @@ export class PersonaChatOrchestrator {
           inputSummary: {
             retrievedProfileBlockCount: retrieval.profileBlockIds.length,
             ambiguitySignalCount: detectAmbiguitySignals(userMessage.text).length,
-            missingProfileSignalCount: retrieval.missingProfileSignals.length
+            missingProfileSignalCount: retrieval.missingProfileSignals.length,
+            emptySectionCount: retrieval.emptySections.length
           },
           outputSummary: statusToolCall.decision,
           status: "succeeded"
@@ -299,6 +301,7 @@ export class PersonaChatOrchestrator {
     profileBlockIds: string[];
     ambiguitySignals: string[];
     missingProfileSignals: string[];
+    emptySections: ProfileSection[];
     toolCalls: PersonaChatReplyPersistenceToolCallInput[];
     signalSource: "model" | "regex_fallback";
     run: PersonaChatAgentRunSummary;
@@ -331,11 +334,18 @@ export class PersonaChatOrchestrator {
           }
         };
       }
-      if (langchainRetrieval.run.fallbackReason === undefined) {
-        return { ...langchainRetrieval, signalSource: "model" };
+      // A LangChain run that emitted signals but retrieved zero profile blocks is a
+      // retrieval-strategy fluctuation, not a genuinely empty persona: fall back to the
+      // deterministic fixed plan before status assessment so search variance never
+      // amplifies into a refusal. Ambiguity clarifications are exempt — they need no profile
+      // blocks, so a zero-block ambiguous run stays on the model path.
+      const langchainAmbiguous = langchainRetrieval.ambiguitySignals.length > 0;
+      if (langchainRetrieval.run.fallbackReason === undefined && (langchainRetrieval.profileBlockIds.length > 0 || langchainAmbiguous)) {
+        return { ...langchainRetrieval, emptySections: [], signalSource: "model" };
       }
 
       const fixed = await this.retrieveProfileBlocks(input);
+      const fallbackReason = langchainRetrieval.run.fallbackReason ?? "langchain_zero_blocks";
       return {
         ...fixed,
         toolCalls: [...langchainRetrieval.toolCalls, ...fixed.toolCalls],
@@ -343,7 +353,7 @@ export class PersonaChatOrchestrator {
           strategy: "fixed",
           rounds: langchainRetrieval.run.rounds,
           stopReason: "fallback",
-          fallbackReason: langchainRetrieval.run.fallbackReason
+          fallbackReason
         }
       };
     }
@@ -363,6 +373,7 @@ export class PersonaChatOrchestrator {
     profileBlockIds: string[];
     ambiguitySignals: string[];
     missingProfileSignals: string[];
+    emptySections: ProfileSection[];
     toolCalls: PersonaChatReplyPersistenceToolCallInput[];
     signalSource: "regex_fallback";
     run: PersonaChatAgentRunSummary;
@@ -370,6 +381,7 @@ export class PersonaChatOrchestrator {
     const profileBlocks: string[] = [];
     const profileBlockIds: string[] = [];
     const missingProfileSignals: string[] = [];
+    const emptySections: ProfileSection[] = [];
     const toolCalls: PersonaChatReplyPersistenceToolCallInput[] = [];
     const roles = await callPersonaChatProfileReadTool(this.profileReadTools, "list_workspace_roles", { workspaceId: input.workspaceId });
     toolCalls.push({
@@ -399,14 +411,25 @@ export class PersonaChatOrchestrator {
           status: "succeeded"
         });
       } catch (error) {
-        missingProfileSignals.push(`${section} profile block is missing`);
-        toolCalls.push({
-          toolName: "get_role_profile_block",
-          toolKind: "profile_read",
-          inputSummary: { roleId: input.targetRoleId, section },
-          outputSummary: { error: summarizeError(error) },
-          status: "failed"
-        });
+        if (isProfileSectionEmptyError(error)) {
+          emptySections.push(section);
+          toolCalls.push({
+            toolName: "get_role_profile_block",
+            toolKind: "profile_read",
+            inputSummary: { roleId: input.targetRoleId, section },
+            outputSummary: { section, emptySection: true, profileBlockIds: [] },
+            status: "succeeded"
+          });
+        } else {
+          missingProfileSignals.push(`${section} profile block is missing`);
+          toolCalls.push({
+            toolName: "get_role_profile_block",
+            toolKind: "profile_read",
+            inputSummary: { roleId: input.targetRoleId, section },
+            outputSummary: { error: summarizeError(error) },
+            status: "failed"
+          });
+        }
       }
     }
 
@@ -430,14 +453,25 @@ export class PersonaChatOrchestrator {
           status: "succeeded"
         });
       } catch (error) {
-        missingProfileSignals.push("topic memory is missing");
-        toolCalls.push({
-          toolName: "search_topic_profile_block",
-          toolKind: "profile_read",
-          inputSummary: { roleId: input.targetRoleId, topicHint },
-          outputSummary: { error: summarizeError(error) },
-          status: "failed"
-        });
+        if (isProfileSectionEmptyError(error)) {
+          emptySections.push("topic_memory");
+          toolCalls.push({
+            toolName: "search_topic_profile_block",
+            toolKind: "profile_read",
+            inputSummary: { roleId: input.targetRoleId, topicHint },
+            outputSummary: { section: "topic_memory", emptySection: true, profileBlockIds: [] },
+            status: "succeeded"
+          });
+        } else {
+          missingProfileSignals.push("topic memory is missing");
+          toolCalls.push({
+            toolName: "search_topic_profile_block",
+            toolKind: "profile_read",
+            inputSummary: { roleId: input.targetRoleId, topicHint },
+            outputSummary: { error: summarizeError(error) },
+            status: "failed"
+          });
+        }
       }
     }
 
@@ -447,6 +481,7 @@ export class PersonaChatOrchestrator {
       profileBlockIds: [...new Set(profileBlockIds)],
       ambiguitySignals: detectAmbiguitySignals(input.userMessageText),
       missingProfileSignals,
+      emptySections,
       toolCalls,
       signalSource: "regex_fallback",
       run: {
@@ -555,7 +590,7 @@ export function parsePersonaChatFinalOutput(output: unknown): PersonaChatFinalOu
   return personaChatFinalOutputSchema.parse(output);
 }
 
-// Loads and verifies a provider-surface read tool entry for Persona Chat.
+// Loads and verifies an AI-registry read tool entry for Persona Chat.
 function requireReadToolSurface(surfaceId: SurfaceId): ToolSurfaceEntry {
   const surface = getToolSurface(surfaceId);
   if (surface === undefined) {
@@ -581,7 +616,10 @@ function requirePersonaChatSurface(surfaceId: SurfaceId, runtime: ToolSurfaceEnt
   return surface;
 }
 
-// Computes the policy-owned status decision from retrieval and ambiguity signals.
+// Computes the policy-owned status decision from retrieval, ambiguity, missing, and empty signals.
+// B2 narrowing: insufficient_profile is reserved for a missing/empty role_profile core section (or a
+// policy block), or an entirely empty retrieval. Any other empty or missing domain degrades to
+// `answered` with a boundary note so partial persona versions stay conversational.
 function assessReplyStatusDecision(input: AssessPersonaReplyStatusInput, signalSource: ReplyStatusDecision["signalSource"]): ReplyStatusDecision {
   if (input.ambiguitySignals.length > 0) {
     const reasonCode = ambiguityReasonCode(input.ambiguitySignals);
@@ -595,14 +633,30 @@ function assessReplyStatusDecision(input: AssessPersonaReplyStatusInput, signalS
     });
   }
 
-  if (input.missingProfileSignals.length > 0 || input.retrievedProfileBlockIds.length === 0) {
+  const emptySections = input.emptySections ?? [];
+  const roleProfileUnavailable = includesCoreProfileMiss(input.missingProfileSignals) || emptySections.includes("role_profile");
+
+  if (roleProfileUnavailable || input.retrievedProfileBlockIds.length === 0) {
     const reasonCode = missingProfileReasonCode(input.missingProfileSignals);
     return replyStatusDecisionSchema.parse({
       status: "insufficient_profile",
       reasonCode,
       signalSource,
       profileBlockIds: input.retrievedProfileBlockIds,
-      shortBoundaryNote: input.missingProfileSignals[0] ?? "No profile blocks were retrieved."
+      shortBoundaryNote: input.missingProfileSignals[0] ?? describeEmptySections(emptySections) ?? "No profile blocks were retrieved.",
+      ...(emptySections.length === 0 ? {} : { emptySections })
+    });
+  }
+
+  if (input.missingProfileSignals.length > 0 || emptySections.length > 0) {
+    const reasonCode = input.missingProfileSignals.length > 0 ? missingProfileReasonCode(input.missingProfileSignals) : "ok_profile_context";
+    return replyStatusDecisionSchema.parse({
+      status: "answered",
+      reasonCode,
+      signalSource,
+      profileBlockIds: input.retrievedProfileBlockIds,
+      shortBoundaryNote: describeDegradedDimensions(input.missingProfileSignals, emptySections),
+      ...(emptySections.length === 0 ? {} : { emptySections })
     });
   }
 
@@ -612,6 +666,42 @@ function assessReplyStatusDecision(input: AssessPersonaReplyStatusInput, signalS
     signalSource,
     profileBlockIds: input.retrievedProfileBlockIds
   });
+}
+
+// Determines whether any missing-profile signal names the role_profile core section or a policy
+// block, the only missing-signal classes that still force insufficient_profile after B2 narrowing.
+function includesCoreProfileMiss(missingProfileSignals: readonly string[]): boolean {
+  return missingProfileSignals.some((signal) => {
+    const lower = signal.toLowerCase();
+    if (lower.includes("policy") || lower.includes("blocked")) {
+      return true;
+    }
+    if (lower.includes("dialogue") || lower.includes("decision") || lower.includes("relationship") || lower.includes("topic")) {
+      return false;
+    }
+
+    return lower.includes("role");
+  });
+}
+
+// Builds a short human note naming empty (no-content) persona domains, or undefined when none.
+function describeEmptySections(emptySections: readonly string[]): string | undefined {
+  if (emptySections.length === 0) {
+    return undefined;
+  }
+
+  return `No stored content for: ${emptySections.join(", ")}.`;
+}
+
+// Builds the degraded-answer boundary note from non-core missing signals and empty domains.
+function describeDegradedDimensions(missingProfileSignals: readonly string[], emptySections: readonly string[]): string {
+  const parts: string[] = [...missingProfileSignals];
+  const emptyNote = describeEmptySections(emptySections);
+  if (emptyNote !== undefined) {
+    parts.push(emptyNote);
+  }
+
+  return parts.length > 0 ? parts.join(" ") : "Some persona dimensions have limited information.";
 }
 
 // Maps ambiguity signals to the required reply-status reason code.
@@ -686,14 +776,9 @@ function resolveChatCommitId(detail: PersonaChatSessionDetailResponse): string |
   return detail.session.defaultCommitId ?? detail.targetRole.activeCommitId ?? detail.defaultCommitId;
 }
 
-// Loads registered final reply prompt metadata for persistence.
-function requirePersonaReplyPrompt(): NonNullable<ReturnType<typeof getProviderPromptTemplate>> {
-  const prompt = getProviderPromptTemplate(personaReplyPromptTemplateId);
-  if (prompt === undefined || prompt.surfaceId !== "persona.reply.generate.v1") {
-    throw new Error("Persona Chat final reply prompt template is not registered.");
-  }
-
-  return prompt;
+// Resolves the active final reply prompt metadata for persistence, honoring AI_PROMPT_OVERRIDES.
+function requirePersonaReplyPrompt(): ProviderPromptTemplateEntry {
+  return resolveActivePrompt("persona.reply.generate.v1");
 }
 
 // Extracts a conservative topic hint from direct user wording.
@@ -708,17 +793,34 @@ function inferTopicHint(userMessageText: string): string | undefined {
   return undefined;
 }
 
-// Detects ambiguity signals without using free-form model output.
+// Detects ambiguity signals without using free-form model output. Only the regex_fallback path
+// uses this helper (the LangChain path takes model-authored signals); it emits canonical English
+// signal strings so downstream reason-code classification stays contract-stable. Chinese
+// demonstrative-reference patterns are covered here because product data is Chinese and the
+// prior English-only fallback produced zero ambiguity signals for it.
 function detectAmbiguitySignals(userMessageText: string): string[] {
   const lower = userMessageText.toLowerCase();
   const signals: string[] = [];
-  if (lower.includes("which target") || lower.includes("which person") || lower.includes("who should")) {
+  if (
+    lower.includes("which target") ||
+    lower.includes("which person") ||
+    lower.includes("who should") ||
+    /哪个角色|哪一个角色|哪位|哪个人|谁来(回答|说|回)|该谁|应该谁/u.test(userMessageText)
+  ) {
     signals.push("target role is ambiguous");
   }
-  if (lower.includes("which counterpart") || lower.includes("which relationship")) {
+  if (
+    lower.includes("which counterpart") ||
+    lower.includes("which relationship") ||
+    /哪个关系|哪一段关系|哪段关系|对方是谁|跟谁|和谁|与谁/u.test(userMessageText)
+  ) {
     signals.push("counterpart role is ambiguous");
   }
-  if (lower.includes("what topic") || lower.includes("which topic")) {
+  if (
+    lower.includes("what topic") ||
+    lower.includes("which topic") ||
+    /那件事|这件事|那个事|那事儿|那件|哪件事|哪一件事|你说的是哪|你指的是哪|指的是哪个|指的是哪件|哪个话题|之前那件/u.test(userMessageText)
+  ) {
     signals.push("topic is ambiguous");
   }
 
@@ -766,6 +868,18 @@ function simpleDeterministicDigest(value: string): string {
 // Summarizes errors for trace output without leaking raw stack traces.
 function summarizeError(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
+}
+
+// Detects the repository's typed empty-section result by its stable error code, without importing
+// the @persona-memory/db error class (keeps deepagent-runtime free of a db dependency). An empty
+// section (no persona_profile_blocks rows) is a degradable domain, not a read failure.
+function isProfileSectionEmptyError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "PROFILE_SECTION_EMPTY"
+  );
 }
 
 // Enforces final reply text boundaries that do not require another model call.

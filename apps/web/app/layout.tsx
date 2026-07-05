@@ -7,8 +7,8 @@ import "./globals.css";
 import { AppProviders } from "./providers";
 
 export const metadata: Metadata = {
-  title: "PersonaMemory",
-  description: "PersonaMemory workspace shell"
+  title: "PersonaHub",
+  description: "PersonaHub workspace shell"
 };
 
 interface RootLayoutProps {

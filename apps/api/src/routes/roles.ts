@@ -5,10 +5,13 @@ import {
   confirmSpeakerBindingRequestSchema,
   createWorkspaceRoleRequestSchema,
   maxWorkspaceRoleNoteLength,
+  saveSpeakerBindingDraftRequestSchema,
   updateWorkspaceRoleRequestSchema,
   type ConfirmSpeakerBindingRequest,
   type ConfirmSpeakerBindingResponse,
   type CreateWorkspaceRoleRequest,
+  type SaveSpeakerBindingDraftRequest,
+  type SaveSpeakerBindingDraftResponse,
   type SourceBindingSummaryListResponse,
   type SourceSpeakerListResponse,
   type UpdateWorkspaceRoleRequest,
@@ -18,7 +21,9 @@ import {
 import { ApiError, apiErrorFromZodError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
 import type { DeleteSourceResponse, RoleBindingService } from "../role-binding-service";
+import type { WorkspaceService } from "../workspace-service";
 import { registerZodRoute } from "../zod-route";
+import { resolveAuthenticatedUserId, requireWorkspaceOwnedByUser, type ApiAuthContext } from "../auth-guard";
 
 const workspaceParamsSchema = z
   .object({
@@ -40,14 +45,25 @@ const sourceParamsSchema = z
   })
   .strict();
 
+const sourceSpeakerParamsSchema = z
+  .object({
+    workspaceId: z.string().min(1),
+    sourceDocumentId: z.string().min(1),
+    sourceSpeakerId: z.string().min(1)
+  })
+  .strict();
+
 type WorkspaceParams = z.infer<typeof workspaceParamsSchema>;
 type RoleParams = z.infer<typeof roleParamsSchema>;
 type SourceParams = z.infer<typeof sourceParamsSchema>;
+type SourceSpeakerParams = z.infer<typeof sourceSpeakerParamsSchema>;
 
 // Registers role registry and source speaker binding routes.
 export function registerRoleRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
   roleBindingService: RoleBindingService | undefined
 ): void {
   registerZodRoute<Record<string, never>, CreateWorkspaceRoleRequest, WorkspaceRoleResponse, WorkspaceParams>(
@@ -63,7 +79,8 @@ export function registerRoleRoutes(
       bodySchema: createWorkspaceRoleRequestSchema,
       validationErrorMapper: mapRoleValidationError,
       // Creates a workspace role and marks the HTTP response as created.
-      handler: async ({ params, body, reply }) => {
+      handler: async ({ params, body, request, reply }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
         const response = await requireRoleBindingService(roleBindingService).createWorkspaceRole(params.workspaceId, body);
         reply.status(201);
         return response;
@@ -83,7 +100,10 @@ export function registerRoleRoutes(
       responseDescription: "Workspace roles",
       paramsSchema: workspaceParamsSchema,
       // Lists workspace roles for the registry.
-      handler: ({ params }) => requireRoleBindingService(roleBindingService).listWorkspaceRoles(params.workspaceId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireRoleBindingService(roleBindingService).listWorkspaceRoles(params.workspaceId);
+      }
     },
     routes
   );
@@ -101,8 +121,10 @@ export function registerRoleRoutes(
       bodySchema: updateWorkspaceRoleRequestSchema,
       validationErrorMapper: mapRoleValidationError,
       // Updates user-owned role display fields.
-      handler: ({ params, body }) =>
-        requireRoleBindingService(roleBindingService).updateWorkspaceRole(params.workspaceId, params.roleId, body)
+      handler: async ({ params, body, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireRoleBindingService(roleBindingService).updateWorkspaceRole(params.workspaceId, params.roleId, body);
+      }
     },
     routes
   );
@@ -118,7 +140,10 @@ export function registerRoleRoutes(
       responseDescription: "Imported sources with speaker binding progress",
       paramsSchema: workspaceParamsSchema,
       // Lists imported sources with binding progress for the Role Registry.
-      handler: ({ params }) => requireRoleBindingService(roleBindingService).listSourceBindingSummaries(params.workspaceId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireRoleBindingService(roleBindingService).listSourceBindingSummaries(params.workspaceId);
+      }
     },
     routes
   );
@@ -134,8 +159,36 @@ export function registerRoleRoutes(
       responseDescription: "Source speakers and bindings",
       paramsSchema: sourceParamsSchema,
       // Lists source speakers and current binding rows.
-      handler: ({ params }) =>
-        requireRoleBindingService(roleBindingService).listSourceSpeakers(params.workspaceId, params.sourceDocumentId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireRoleBindingService(roleBindingService).listSourceSpeakers(params.workspaceId, params.sourceDocumentId);
+      }
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, SaveSpeakerBindingDraftRequest, SaveSpeakerBindingDraftResponse, SourceSpeakerParams>(
+    app,
+    {
+      method: "put",
+      url: "/api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers/:sourceSpeakerId/binding-draft",
+      operationId: "saveSpeakerBindingDraft",
+      summary: "Save one speaker's binding draft",
+      tags: ["roles", "sources"],
+      responseDescription: "Saved speaker binding draft",
+      paramsSchema: sourceSpeakerParamsSchema,
+      bodySchema: saveSpeakerBindingDraftRequestSchema,
+      validationErrorMapper: mapSpeakerBindingValidationError,
+      // Upserts one speaker's saved draft; drafts never create roles or effective bindings.
+      handler: async ({ params, body, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireRoleBindingService(roleBindingService).saveSpeakerBindingDraft(
+          params.workspaceId,
+          params.sourceDocumentId,
+          params.sourceSpeakerId,
+          body
+        );
+      }
     },
     routes
   );
@@ -146,18 +199,18 @@ export function registerRoleRoutes(
       method: "post",
       url: "/api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings",
       operationId: "confirmSourceSpeakerBinding",
-      summary: "Confirm a source speaker binding",
+      summary: "Commit saved speaker binding drafts",
       tags: ["roles", "sources"],
-      responseDescription: "Confirmed speaker binding",
+      responseDescription: "Confirmed speaker bindings",
       paramsSchema: sourceParamsSchema,
       bodySchema: confirmSpeakerBindingRequestSchema,
       validationErrorMapper: mapSpeakerBindingValidationError,
-      // Confirms a source speaker binding and marks the HTTP response as created.
-      handler: async ({ params, body, reply }) => {
+      // Commits every saved draft for the source and marks the HTTP response as created.
+      handler: async ({ params, request, reply }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
         const response = await requireRoleBindingService(roleBindingService).confirmSpeakerBinding(
           params.workspaceId,
-          params.sourceDocumentId,
-          body
+          params.sourceDocumentId
         );
         reply.status(201);
         return response;
@@ -177,8 +230,10 @@ export function registerRoleRoutes(
       responseDescription: "Deleted pending source",
       paramsSchema: sourceParamsSchema,
       // Deletes only pending unbound sources while preserving processed source history.
-      handler: ({ params }) =>
-        requireRoleBindingService(roleBindingService).deletePendingSource(params.workspaceId, params.sourceDocumentId)
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireRoleBindingService(roleBindingService).deletePendingSource(params.workspaceId, params.sourceDocumentId);
+      }
     },
     routes
   );
@@ -191,6 +246,26 @@ function requireRoleBindingService(roleBindingService: RoleBindingService | unde
   }
 
   return roleBindingService;
+}
+
+// Resolves the configured workspace service or returns a typed readiness error.
+function requireWorkspaceServiceForAccessCheck(workspaceService: WorkspaceService | undefined): WorkspaceService {
+  if (workspaceService === undefined) {
+    throw new ApiError(503, "API_DEPENDENCY_MISSING", "Workspace service is not configured.");
+  }
+
+  return workspaceService;
+}
+
+// Resolves the authenticated user and asserts they own the workspace before any role/source handler runs.
+async function requireWorkspaceAccess(
+  request: Parameters<typeof resolveAuthenticatedUserId>[0],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
+  workspaceId: string
+): Promise<void> {
+  const userId = await resolveAuthenticatedUserId(request, authContext);
+  await requireWorkspaceOwnedByUser(requireWorkspaceServiceForAccessCheck(workspaceService), workspaceId, userId);
 }
 
 // Maps role DTO validation failures that have product-level error codes.
@@ -213,8 +288,11 @@ function mapSpeakerBindingValidationError(error: z.ZodError): ApiError {
   if (hasIssuePathSegment(error, "roleId")) {
     return mappedValidationError(error, "BINDING_EXISTING_ROLE_REQUIRED", "bind_existing decisions require roleId.");
   }
+  if (hasIssuePathSegment(error, "originSourceSpeakerId")) {
+    return mappedValidationError(error, "DRAFT_ORIGIN_INVALID", "bind_draft_person drafts require originSourceSpeakerId.");
+  }
   if (hasIssuePathSegment(error, "decision") || hasIssuePathSegment(error, "decisions")) {
-    return mappedValidationError(error, "BINDING_DECISION_INVALID", "Speaker binding request must use the five public decisions.");
+    return mappedValidationError(error, "BINDING_DECISION_INVALID", "Speaker binding request must use the supported decisions.");
   }
 
   return apiErrorFromZodError(error);

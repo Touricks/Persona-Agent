@@ -9,6 +9,7 @@ import {
   confirmSpeakerBinding,
   deletePendingSource,
   loadRoleBindingView,
+  saveSpeakerBindingDraft,
   selectSourceDocumentId,
   updateWorkspaceRole
 } from "./role-binding-client";
@@ -30,8 +31,65 @@ test("loads source summaries roles and active source speakers", async () => {
     status: "ready",
     selectedSourceDocumentId: "source_web_test",
     sourceSpeakers: [{ sourceSpeakerLabel: "Alice" }],
-    bindings: [{ action: "bind_existing_target" }]
+    bindings: [{ action: "bind_existing_target" }],
+    bindingDrafts: [{ decision: "create_new_target", displayName: "Draft Person" }]
   });
+});
+
+test("saves one speaker binding draft through PUT", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse({
+      bindingDraft: {
+        id: "draft_web_test",
+        workspaceId: "workspace_web_test",
+        sourceDocumentId: "source_web_test",
+        sourceSpeakerId: "speaker_alice",
+        decision: "create_new_target",
+        displayName: "Draft Person",
+        note: "",
+        updatedAt: "2026-06-30T08:20:00.000Z"
+      }
+    })
+  );
+  const result = await saveSpeakerBindingDraft(
+    "workspace_web_test",
+    "source_web_test",
+    "speaker_alice",
+    { decision: "create_new_target", displayName: "Draft Person" },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+  const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    "http://api.test/api/workspaces/workspace_web_test/sources/source_web_test/speakers/speaker_alice/binding-draft"
+  );
+  expect(requestInit.method).toBe("PUT");
+  expect(JSON.parse(requestInit.body as string)).toEqual({ decision: "create_new_target", displayName: "Draft Person" });
+  expect(result).toMatchObject({ bindingDraft: { decision: "create_new_target", displayName: "Draft Person" } });
+});
+
+test("maps duplicate draft names to the typed error envelope", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse(
+      {
+        error: {
+          code: "DRAFT_DISPLAY_NAME_TAKEN",
+          message: "Display name 'Draft Person' is already registered in this workspace.",
+          requestId: "req-test"
+        }
+      },
+      400
+    )
+  );
+  const result = await saveSpeakerBindingDraft(
+    "workspace_web_test",
+    "source_web_test",
+    "speaker_bob",
+    { decision: "create_new_target", displayName: "Draft Person" },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+
+  expect(result).toMatchObject({ status: "error", errorCode: "DRAFT_DISPLAY_NAME_TAKEN", statusCode: 400 });
 });
 
 test("falls back to latest pending source when requested source is absent", () => {
@@ -40,7 +98,7 @@ test("falls back to latest pending source when requested source is absent", () =
   expect(selectedSourceDocumentId).toBe("source_web_test");
 });
 
-test("confirms all source speaker binding decisions through one POST", async () => {
+test("commits saved drafts through one empty-body POST", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(
     jsonResponse(
       {
@@ -83,29 +141,12 @@ test("confirms all source speaker binding decisions through one POST", async () 
       201
     )
   );
-  const result = await confirmSpeakerBinding(
-    "workspace_web_test",
-    "source_web_test",
-    {
-      decisions: [
-        { sourceSpeakerId: "speaker_alice", decision: "bind_existing_target", roleId: "role_alice" },
-        { sourceSpeakerId: "speaker_bob", decision: "create_new_context", displayName: "Bob Context", note: "Context note" },
-        { sourceSpeakerId: "speaker_other", decision: "other" }
-      ]
-    },
-    { apiBaseUrl: "http://api.test", fetcher }
-  );
+  const result = await confirmSpeakerBinding("workspace_web_test", "source_web_test", { apiBaseUrl: "http://api.test", fetcher });
   const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
 
   expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_web_test/sources/source_web_test/speaker-bindings");
   expect(requestInit.method).toBe("POST");
-  expect(JSON.parse(requestInit.body as string)).toEqual({
-    decisions: [
-      { sourceSpeakerId: "speaker_alice", decision: "bind_existing_target", roleId: "role_alice" },
-      { sourceSpeakerId: "speaker_bob", decision: "create_new_context", displayName: "Bob Context", note: "Context note" },
-      { sourceSpeakerId: "speaker_other", decision: "other" }
-    ]
-  });
+  expect(JSON.parse(requestInit.body as string)).toEqual({});
   expect(result).toMatchObject({
     bindings: [
       { action: "bind_existing_target", workspaceRoleId: "role_alice" },
@@ -255,6 +296,18 @@ function sourceSpeakerListResponse(): SourceSpeakerListResponse {
         status: "confirmed",
         confirmedByUser: true,
         updatedAt: "2026-06-30T08:10:00.000Z"
+      }
+    ],
+    bindingDrafts: [
+      {
+        id: "draft_web_test",
+        workspaceId: "workspace_web_test",
+        sourceDocumentId: "source_web_test",
+        sourceSpeakerId: "speaker_alice",
+        decision: "create_new_target",
+        displayName: "Draft Person",
+        note: "",
+        updatedAt: "2026-06-30T08:20:00.000Z"
       }
     ]
   };

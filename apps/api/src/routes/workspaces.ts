@@ -23,6 +23,7 @@ import type { OpenApiRoute } from "../openapi";
 import type { SourceImportService } from "../source-import-service";
 import type { WorkspaceService } from "../workspace-service";
 import { registerZodRoute } from "../zod-route";
+import { resolveAuthenticatedUserId, requireWorkspaceOwnedByUser, type ApiAuthContext } from "../auth-guard";
 
 const workspaceParamsSchema = z
   .object({
@@ -36,6 +37,7 @@ type WorkspaceParams = z.infer<typeof workspaceParamsSchema>;
 export function registerWorkspaceRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
+  authContext: ApiAuthContext,
   workspaceService: WorkspaceService | undefined,
   sourceImportService: SourceImportService | undefined
 ): void {
@@ -48,8 +50,11 @@ export function registerWorkspaceRoutes(
       summary: "List workspaces",
       tags: ["workspaces"],
       responseDescription: "Workspace catalog",
-      // Lists durable workspace catalog rows.
-      handler: () => requireWorkspaceService(workspaceService).listWorkspaces()
+      // Lists durable workspace catalog rows owned by the authenticated user.
+      handler: async ({ request }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        return requireWorkspaceService(workspaceService).listWorkspaces(userId);
+      }
     },
     routes
   );
@@ -64,9 +69,10 @@ export function registerWorkspaceRoutes(
       tags: ["workspaces"],
       responseDescription: "Created workspace",
       bodySchema: createWorkspaceRequestSchema,
-      // Creates a workspace and marks the HTTP response as created.
-      handler: async ({ body, reply }) => {
-        const response = await requireWorkspaceService(workspaceService).createWorkspace(body);
+      // Creates a workspace owned by the authenticated user and marks the HTTP response as created.
+      handler: async ({ body, request, reply }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        const response = await requireWorkspaceService(workspaceService).createWorkspace(body, userId);
         reply.status(201);
         return response;
       }
@@ -84,8 +90,13 @@ export function registerWorkspaceRoutes(
       tags: ["workspaces"],
       responseDescription: "Deleted workspaces",
       bodySchema: bulkDeleteWorkspacesRequestSchema,
-      // Deletes selected workspaces through the WorkspaceService all-or-nothing boundary.
-      handler: ({ body }) => requireWorkspaceService(workspaceService).deleteWorkspaces(body.workspaceIds)
+      // Deletes selected workspaces owned by the authenticated user through the WorkspaceService all-or-nothing boundary.
+      handler: async ({ body, request }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        const service = requireWorkspaceService(workspaceService);
+        await service.assertAllOwnedBy(body.workspaceIds, userId);
+        return service.deleteWorkspaces(body.workspaceIds);
+      }
     },
     routes
   );
@@ -100,8 +111,13 @@ export function registerWorkspaceRoutes(
       tags: ["workspaces"],
       responseDescription: "Workspace",
       paramsSchema: workspaceParamsSchema,
-      // Reads one durable workspace catalog row.
-      handler: ({ params }) => requireWorkspaceService(workspaceService).getWorkspace(params.workspaceId)
+      // Reads one durable workspace catalog row owned by the authenticated user.
+      handler: async ({ params, request }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        const service = requireWorkspaceService(workspaceService);
+        await requireWorkspaceOwnedByUser(service, params.workspaceId, userId);
+        return service.getWorkspace(params.workspaceId);
+      }
     },
     routes
   );
@@ -117,7 +133,12 @@ export function registerWorkspaceRoutes(
       responseDescription: "Workspace Home module state",
       paramsSchema: workspaceParamsSchema,
       // Reads the workspace home dashboard state from repository-backed product tables.
-      handler: ({ params }) => requireWorkspaceService(workspaceService).getWorkspaceHomeSummary(params.workspaceId)
+      handler: async ({ params, request }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        const service = requireWorkspaceService(workspaceService);
+        await requireWorkspaceOwnedByUser(service, params.workspaceId, userId);
+        return service.getWorkspaceHomeSummary(params.workspaceId);
+      }
     },
     routes
   );
@@ -134,7 +155,12 @@ export function registerWorkspaceRoutes(
       paramsSchema: workspaceParamsSchema,
       bodySchema: updateWorkspaceRequestSchema,
       // Updates user-owned workspace catalog fields.
-      handler: ({ params, body }) => requireWorkspaceService(workspaceService).updateWorkspace(params.workspaceId, body)
+      handler: async ({ params, body, request }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        const service = requireWorkspaceService(workspaceService);
+        await requireWorkspaceOwnedByUser(service, params.workspaceId, userId);
+        return service.updateWorkspace(params.workspaceId, body);
+      }
     },
     routes
   );
@@ -150,7 +176,12 @@ export function registerWorkspaceRoutes(
       responseDescription: "Deleted workspace",
       paramsSchema: workspaceParamsSchema,
       // Deletes the workspace and workspace-scoped product rows.
-      handler: ({ params }) => requireWorkspaceService(workspaceService).deleteWorkspace(params.workspaceId)
+      handler: async ({ params, request }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        const service = requireWorkspaceService(workspaceService);
+        await requireWorkspaceOwnedByUser(service, params.workspaceId, userId);
+        return service.deleteWorkspace(params.workspaceId);
+      }
     },
     routes
   );
@@ -167,7 +198,9 @@ export function registerWorkspaceRoutes(
       paramsSchema: workspaceParamsSchema,
       bodySchema: conversationSourceImportRequestSchema,
       // Imports a workspace source and marks the HTTP response as created.
-      handler: async ({ params, body, reply }) => {
+      handler: async ({ params, body, request, reply }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        await requireWorkspaceOwnedByUser(requireWorkspaceService(workspaceService), params.workspaceId, userId);
         const response = await requireSourceImportService(sourceImportService).importConversationSource(params.workspaceId, body);
         reply.status(201);
         return response;

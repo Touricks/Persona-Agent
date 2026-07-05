@@ -8,7 +8,7 @@ export * from "./outbox-publisher";
 export * from "./outbox-repository";
 export * from "./profile-extraction-provider";
 export * from "./persona-chat-reply-provider";
-export * from "./profile-extraction-service";
+export * from "./profile-section-extraction-service";
 export * from "./profile-build-handler";
 export * from "./profile-merge-service";
 export * from "./queue-registry";

@@ -40,14 +40,19 @@ export type TraceConsoleProfileBuildDetailState = TraceConsoleProfileBuildDetail
 export interface TraceConsoleClientOptions {
   apiBaseUrl?: string;
   fetcher?: typeof fetch;
+  requestHeaders?: Record<string, string>;
 }
 
 // Fetches a workspace Trace Console overview through the same-origin API by default.
 export async function getTraceConsoleOverview(
   workspaceId: string,
-  options: TraceConsoleClientOptions = {}
+  options: TraceConsoleClientOptions & { limit?: number } = {}
 ): Promise<TraceConsoleOverviewState> {
-  const result = await requestTraceJson(buildTraceConsoleOverviewPath(workspaceId), workspaceId, options);
+  const path =
+    options.limit === undefined
+      ? buildTraceConsoleOverviewPath(workspaceId)
+      : `${buildTraceConsoleOverviewPath(workspaceId)}?limit=${encodeURIComponent(String(options.limit))}`;
+  const result = await requestTraceJson(path, workspaceId, options);
   if (result.status === "unavailable") {
     return result;
   }
@@ -143,7 +148,10 @@ async function requestTraceJson(path: string, workspaceId: string, options: Trac
   const apiBaseUrl = options.apiBaseUrl ?? resolvePersonaMemoryWebApiBaseUrl();
 
   try {
-    const response = await fetcher(buildWebApiUrl(path, apiBaseUrl), { cache: "no-store" });
+    const response = await fetcher(buildWebApiUrl(path, apiBaseUrl), {
+      cache: "no-store",
+      ...(options.requestHeaders === undefined || Object.keys(options.requestHeaders).length === 0 ? {} : { headers: options.requestHeaders })
+    });
     const body = await readTraceResponseJson(response);
     if (!response.ok) {
       const envelope = body as { error?: { message?: unknown } };

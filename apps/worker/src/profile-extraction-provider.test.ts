@@ -25,15 +25,18 @@ test("Responses provider writes local JSONL trace for successful model calls", a
     });
     const result = await provider.generateProfileExtraction(providerRequest());
     const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+    const requestBody = JSON.parse(String(requestInit.body)) as Record<string, unknown>;
     const traceLine = await readSingleTraceLine(traceRoot);
 
     expect(fetcher.mock.calls[0]?.[0]).toBe("https://provider.example/api/v3/responses");
     expect((requestInit.headers as Record<string, string>).Authorization).toBe("Bearer secret-key");
+    // The per-section budgets drive reasoning effort through the request instead of a hardcoded value.
+    expect(requestBody.reasoning).toEqual({ effort: "low" });
     expect(result.responseId).toBe("resp_success");
     expect(result.parsedJson).toEqual({ signals: [], warnings: ["none"] });
     expect(traceLine.status).toBe("succeeded");
     expect(traceLine.providerResponseId).toBe("resp_success");
-    expect(traceLine.providerSurfaceId).toBe("profile.extract.signal.v1");
+    expect(traceLine.providerSurfaceId).toBe("profile.extract.section_signals.emit.v1");
     expect(JSON.stringify(traceLine)).toContain("system prompt");
     expect(JSON.stringify(traceLine)).toContain("source text for local trace");
     expect(JSON.stringify(traceLine)).toContain("warnings");
@@ -81,7 +84,7 @@ function providerRequest(): ProfileExtractionProviderRequest {
   return {
     systemPrompt: "system prompt",
     taskPrompt: "task prompt",
-    jsonSchemaId: "profile.extraction.signal.v1",
+    jsonSchemaId: "schema.profile.extract.section_signals.emit.input.v1",
     jsonSchema: {
       type: "object",
       properties: {
@@ -92,11 +95,12 @@ function providerRequest(): ProfileExtractionProviderRequest {
       additionalProperties: false
     },
     policyVersion: "persona-memory-v10-p0",
-    promptTemplateId: "profile.extract.signal.prompt.v1",
+    promptTemplateId: "prompt.profile.extract.section.v1",
     providerInput: {
       messages: [{ text: "source text for local trace" }]
     },
-    providerSurfaceId: "profile.extract.signal.v1"
+    providerSurfaceId: "profile.extract.section_signals.emit.v1",
+    reasoningEffort: "low"
   };
 }
 

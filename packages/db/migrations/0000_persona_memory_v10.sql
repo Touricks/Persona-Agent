@@ -1,12 +1,37 @@
+CREATE TABLE users (
+  id text PRIMARY KEY,
+  email text NOT NULL,
+  password_hash text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX users_email_idx ON users(email);
+COMMENT ON TABLE users IS 'PersonaMemory account credentials; owns workspaces.owner_id.';
+
+CREATE TABLE sessions (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX sessions_user_idx ON sessions(user_id);
+COMMENT ON TABLE sessions IS 'Server-side session rows keyed by the SHA-256 hash of the raw session token cookie.';
+
 CREATE TABLE workspaces (
   id text PRIMARY KEY,
   display_name text NOT NULL,
+  owner_id text REFERENCES users(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   last_activity_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX workspaces_last_activity_idx ON workspaces(last_activity_at DESC, created_at DESC);
+CREATE INDEX workspaces_owner_idx ON workspaces(owner_id);
 COMMENT ON TABLE workspaces IS 'Tenant/workspace boundary for all PersonaMemory product state.';
+
+INSERT INTO users (id, email, password_hash)
+VALUES ('user_service_eval', 'service-eval@persona-memory.local', 'SERVICE_ACCOUNT_NO_PASSWORD_LOGIN');
+COMMENT ON COLUMN workspaces.owner_id IS 'Owning user id; seeded service account user_service_eval backstops legacy/eval-created workspaces.';
 
 CREATE TABLE workspace_roles (
   id text PRIMARY KEY,
@@ -75,6 +100,23 @@ CREATE INDEX speaker_bindings_workspace_source_idx ON speaker_role_bindings(work
 CREATE INDEX speaker_bindings_role_idx ON speaker_role_bindings(workspace_id, workspace_role_id);
 COMMENT ON TABLE speaker_role_bindings IS 'Per-source speaker binding decision. Legacy action values are retained for migration safety, but public APIs accept only target/context/other decisions.';
 
+CREATE TABLE source_speaker_binding_drafts (
+  id text PRIMARY KEY,
+  workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  source_document_id text NOT NULL REFERENCES source_documents(id) ON DELETE CASCADE,
+  source_speaker_id text NOT NULL REFERENCES source_speakers(id) ON DELETE CASCADE,
+  decision text NOT NULL CHECK (decision IN ('bind_existing_target','create_new_target','bind_existing_context','create_new_context','bind_draft_person','other')),
+  workspace_role_id text REFERENCES workspace_roles(id) ON DELETE SET NULL,
+  display_name text,
+  note text NOT NULL DEFAULT '',
+  origin_source_speaker_id text REFERENCES source_speakers(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (source_speaker_id)
+);
+CREATE INDEX speaker_binding_drafts_source_idx ON source_speaker_binding_drafts(workspace_id, source_document_id);
+COMMENT ON TABLE source_speaker_binding_drafts IS 'Per-speaker saved binding draft. Drafts survive refresh but never create roles or effective bindings until the source-level commit; commit consumes and deletes them.';
+
 CREATE TABLE canonical_conversation_messages (
   id text PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -112,7 +154,7 @@ CREATE TABLE profile_build_runs (
   target_role_ids jsonb NOT NULL,
   context_role_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
   other_role_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
-  status text NOT NULL CHECK (status IN ('queued','running','completed','completed_no_delta','failed','cancelled')),
+  status text NOT NULL CHECK (status IN ('queued','running','completed','completed_no_delta','completed_partial','failed','cancelled')),
   policy_version text NOT NULL,
   prompt_version text NOT NULL,
   model_ref text,

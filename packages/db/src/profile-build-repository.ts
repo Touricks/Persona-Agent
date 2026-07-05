@@ -2,11 +2,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import {
-  buildExtractionSourceIndexMap,
   profileBuildRunSchema,
   profileBuildCandidateDetailResponseSchema,
+  profileBuildSectionStatusMapSchema,
+  profileBuildSectionStatusSchema,
+  profileBuildSectionStepName,
   profileBuildStepSchema,
-  qualifiedExtractionMessageId,
+  profileSectionSchema,
   providerTraceSchema,
   restorePersonaHeadResultSchema,
   retentionCleanupResultSchema,
@@ -16,16 +18,20 @@ import {
   type PersonaDocument,
   type PersonaHead,
   type PersonaVersionCommit,
+  type RelationshipMemory,
   type HeadMovementAudit,
   type CandidateObservation,
   type ProfileBuildRun,
   type ProfileBuildCandidateDetailResponse,
+  type ProfileBuildSectionStatus,
+  type ProfileBuildSectionStatusMap,
   type ProfileBuildStep,
   type ProfileCandidateEvidenceView,
   type ProfileCandidateObservationView,
   type ProfileCandidateRejectionReason,
   type ProfileDomainCandidateSummary,
   type ProfileExtractionSignalSet,
+  type ProfilePatchSignal,
   type ProviderTrace,
   type ProviderTraceParseStatus,
   type ProfileSection,
@@ -40,6 +46,23 @@ import {
   type WorkflowToolKind
 } from "@persona-memory/contracts";
 import { startProfileBuildTaskSchema } from "@persona-memory/contracts/queue";
+import {
+  buildVerificationContext,
+  normalizeForMatch,
+  verifyCandidateObservation,
+  type CandidateEvidenceInsert,
+  type CandidateVerificationDecision,
+  type ProfileExtractionCanonicalMessage,
+  type ProfileExtractionSpeakerBinding,
+  type ProfileExtractionTargetRole,
+  type RejectedPointerMeta,
+  type VerificationContext
+} from "./profile-build-verification";
+
+// Deterministic five-section order shared by every per-section extraction/verify path. Mirrors
+// profileSectionSchema so the section steps, DB stats, and Architecture 05 §3 decision table all
+// iterate the same domains in the same order.
+const profileSectionOrder = profileSectionSchema.options as readonly ProfileSection[];
 
 const discardedCanonicalMessageText = "[discarded after successful merge]";
 
@@ -75,30 +98,23 @@ export interface MarkProfileBuildStartedResult {
   workflowToolCalls: WorkflowToolCall[];
 }
 
-export interface ProfileExtractionCanonicalMessage {
-  id: string;
-  sourceDocumentId: string;
-  sourceMessageId: string;
-  orderIndex: number;
-  sourceSpeakerLabel: string;
-  text: string;
-  sourceSpan: Record<string, unknown>;
-  timestamp: Date | null;
+export interface GetProfileBuildSectionStatusViewInput {
+  workspaceId: string;
+  profileBuildRunId: string;
 }
 
-export interface ProfileExtractionSpeakerBinding {
-  sourceDocumentId: string;
-  sourceSpeakerLabel: string;
-  workspaceRoleId: string | null;
-  workspaceRoleDisplayName: string | null;
-  profileClass: "target" | "context" | "other" | null;
-  action: string;
+// Read-only per-section extraction outcome for Profile Preview badges (B6b): the finalized status map
+// persisted on result_summary.sectionStatuses plus the worker-redacted noEvidenceReason recorded on each
+// empty_no_evidence section step. Both optional so a run without per-section outcomes (legacy or in-flight)
+// yields an empty view instead of throwing.
+export interface ProfileBuildSectionStatusView {
+  sectionStatuses?: ProfileBuildSectionStatusMap;
+  noEvidenceReasons?: Partial<Record<ProfileSection, string>>;
 }
 
-export interface ProfileExtractionTargetRole {
-  id: string;
-  displayName: string;
-  profileClass: "target";
+export interface ProfileMergeCounterpartCandidate {
+  labels: string[];
+  roleId: string;
 }
 
 export interface PreparedProfileExtractionInput {
@@ -172,6 +188,7 @@ export interface GetProfileMergeInputInput {
 
 export interface ProfileMergeTargetInput {
   acceptedObservations: ProfileCandidateObservationView[];
+  counterpartCandidates: ProfileMergeCounterpartCandidate[];
   previousDocument?: PersonaDocument;
   rejectedObservationCount: number;
   run: ProfileBuildRun;
@@ -195,6 +212,28 @@ export interface MarkProfileBuildMergeSucceededResult {
   workflowToolCall: WorkflowToolCall;
 }
 
+export interface RecordProfileMergeProviderTraceInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  targetRoleId: string;
+  providerSurfaceId: string;
+  promptTemplateId: string;
+  jsonSchemaId: string;
+  policyVersion: string;
+  requestHash: string;
+  redactedRequest: Record<string, unknown>;
+  parseStatus: ProviderTraceParseStatus;
+  redactedResponse?: Record<string, unknown>;
+  rejectionReason?: string;
+  modelRef?: string;
+  tokenUsage?: Record<string, unknown>;
+  latencyMs?: number;
+}
+
+export interface RecordProfileMergeProviderTraceResult {
+  providerTrace: ProviderTrace;
+}
+
 export interface CompleteProfileBuildNoDeltaInput {
   profileBuildRunId: string;
   reason: string;
@@ -211,10 +250,120 @@ export interface FinalizeProfileBuildTraceInput {
   profileBuildRunId: string;
   summary: Record<string, unknown>;
   workspaceId: string;
+  // B3+: per-section extraction outcomes drive the Architecture 05 §3 terminal-state decision table.
+  // When provided, they are persisted into resultSummary and may upgrade the run to completed_partial
+  // (any failed_* section while role_profile succeeded) or, defensively, to failed (role_profile failed).
+  sectionStatuses?: ProfileBuildSectionStatusMap;
 }
 
 export interface FinalizeProfileBuildTraceResult {
   run: ProfileBuildRun;
+  step: ProfileBuildStep;
+  workflowToolCall: WorkflowToolCall;
+}
+
+// One provider trace to persist alongside a per-section extraction result (optional; fixed/langchain
+// runtimes attach the underlying call). The section identifier lives inside the redacted request/response
+// JSONB (no schema column added) so multi-call per-section traces stay attributable in Trace Console.
+export interface RecordProfileSectionProviderTraceInput {
+  providerSurfaceId: string;
+  promptTemplateId: string;
+  jsonSchemaId: string;
+  policyVersion: string;
+  requestHash: string;
+  redactedRequest: Record<string, unknown>;
+  parseStatus: ProviderTraceParseStatus;
+  redactedResponse?: Record<string, unknown>;
+  rejectionReason?: string;
+  modelRef?: string;
+  tokenUsage?: Record<string, unknown>;
+  latencyMs?: number;
+}
+
+// One append-only workflow tool-call row for a per-section extraction loop. Unlike the skeleton
+// upsert (`profile-build:{runId}:{toolName}`, overwrite-on-conflict), these use the append key form
+// `profile-build:{runId}:{section}:{seq}:{toolName}` with ON CONFLICT DO NOTHING so a loop can record
+// multiple ordered calls of the same tool name and replay stays a no-op.
+export interface ProfileSectionExtractionToolCallInput {
+  seq: number;
+  toolName: string;
+  toolKind: WorkflowToolKind;
+  status: ProfileBuildStep["status"];
+  outputSummary: Record<string, unknown>;
+  inputSummary?: Record<string, unknown>;
+}
+
+export interface RecordProfileSectionExtractionResultInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  section: ProfileSection;
+  sectionStatus: ProfileBuildSectionStatus;
+  observationCount?: number;
+  warningCount?: number;
+  // Caller has already run the deterministic redaction guard (verbatim source quotes replaced) before
+  // handing the reason to persistence; only present for empty_no_evidence sections.
+  noEvidenceReason?: string;
+  agentRunSummary?: Record<string, unknown>;
+  errorSummary?: Record<string, unknown>;
+  providerTrace?: RecordProfileSectionProviderTraceInput;
+  toolCalls?: ProfileSectionExtractionToolCallInput[];
+}
+
+export interface RecordProfileSectionExtractionResultResult {
+  step: ProfileBuildStep;
+  workflowToolCalls: WorkflowToolCall[];
+  providerTrace?: ProviderTrace;
+}
+
+export interface VerifyProfileSectionCandidatesInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  section: ProfileSection;
+  signalSet: ProfileExtractionSignalSet;
+  providerTraceId?: string;
+}
+
+export interface VerifyProfileSectionCandidatesResult {
+  section: ProfileSection;
+  acceptedCount: number;
+  rejectedCount: number;
+  warningCount: number;
+  candidateDetail: ProfileBuildCandidateDetailResponse;
+}
+
+export interface MarkVerifyCandidateSignalsSucceededInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  summary: Record<string, unknown>;
+}
+
+export interface MarkVerifyCandidateSignalsSucceededResult {
+  step: ProfileBuildStep;
+  workflowToolCall: WorkflowToolCall;
+}
+
+// Writes the aggregate `extract_profile_patch` rollup step and tool call terminal after every section is
+// terminal (B4+). `summary` is merged into outputSummary alongside the recomputed sectionStatuses.
+export interface MarkSectionExtractionRollupCompletedInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  summary?: Record<string, unknown>;
+}
+
+export interface MarkSectionExtractionRollupCompletedResult {
+  step: ProfileBuildStep;
+  workflowToolCall: WorkflowToolCall;
+}
+
+// Marks retention cleanup skipped when a run carries a failed_* section (Architecture 06 §7); `reason`
+// is a short human-readable justification recorded on the step/tool-call outputSummary.
+export interface MarkRetentionCleanupSkippedInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  reason: string;
+}
+
+export interface MarkRetentionCleanupSkippedResult {
   step: ProfileBuildStep;
   workflowToolCall: WorkflowToolCall;
 }
@@ -543,11 +692,342 @@ export class ProfileBuildRepository {
     }
   }
 
+  // Idempotently creates the five per-section `extract_profile_patch:{section}` steps in queued state
+  // (B3+). Create-if-absent (ON CONFLICT DO NOTHING) so a redelivery that re-runs this never resets a
+  // section that has already progressed to running/terminal — the section is the minimal replay unit.
+  // The aggregate `extract_profile_patch` rollup step from the skeleton is left untouched.
+  async ensureSectionExtractionSteps(input: MarkProfileBuildStartedInput): Promise<ProfileBuildStep[]> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      const steps: ProfileBuildStep[] = [];
+      for (const section of profileSectionOrder) {
+        steps.push(await insertSectionExtractionStepIfAbsent(client, run, section));
+      }
+      await client.query("COMMIT");
+
+      return steps;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Records one per-section extraction result in a single transaction (B3+): an optional per-section
+  // provider trace (section tag lives inside the redacted request/response JSONB), the section step
+  // terminal state, and append-only workflow tool-call rows. Replay-safe: the step terminal write is a
+  // deterministic-id upsert and the tool-call rows use ON CONFLICT DO NOTHING on the append key, so a
+  // redelivery of an already-recorded section is a no-op.
+  async recordProfileSectionExtractionResult(
+    input: RecordProfileSectionExtractionResultInput
+  ): Promise<RecordProfileSectionExtractionResultResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      const providerTrace =
+        input.providerTrace === undefined
+          ? undefined
+          : await insertProviderTrace(client, {
+              workspaceId: run.workspaceId,
+              profileBuildRunId: run.id,
+              providerSurfaceId: input.providerTrace.providerSurfaceId,
+              promptTemplateId: input.providerTrace.promptTemplateId,
+              jsonSchemaId: input.providerTrace.jsonSchemaId,
+              policyVersion: input.providerTrace.policyVersion,
+              requestHash: input.providerTrace.requestHash,
+              redactedRequest: { ...input.providerTrace.redactedRequest, section: input.section, stepName: profileBuildSectionStepName(input.section) },
+              parseStatus: input.providerTrace.parseStatus,
+              ...(input.providerTrace.redactedResponse === undefined
+                ? {}
+                : { redactedResponse: { ...input.providerTrace.redactedResponse, section: input.section } }),
+              ...(input.providerTrace.rejectionReason === undefined ? {} : { rejectionReason: input.providerTrace.rejectionReason }),
+              ...(input.providerTrace.modelRef === undefined ? {} : { modelRef: input.providerTrace.modelRef }),
+              ...(input.providerTrace.tokenUsage === undefined ? {} : { tokenUsage: input.providerTrace.tokenUsage }),
+              ...(input.providerTrace.latencyMs === undefined ? {} : { latencyMs: input.providerTrace.latencyMs })
+            });
+      const stepStatus = isSucceededSectionStatus(input.sectionStatus) ? "succeeded" : "failed";
+      const outputSummary = {
+        sectionStatus: input.sectionStatus,
+        ...(input.observationCount === undefined ? {} : { observationCount: input.observationCount }),
+        ...(input.warningCount === undefined ? {} : { warningCount: input.warningCount }),
+        ...(input.noEvidenceReason === undefined ? {} : { noEvidenceReason: input.noEvidenceReason }),
+        ...(input.agentRunSummary === undefined ? {} : { agentRunSummary: input.agentRunSummary }),
+        ...(providerTrace === undefined ? {} : { providerTraceId: providerTrace.id })
+      };
+      const step = await upsertSectionExtractionResultStep(client, run, input.section, stepStatus, outputSummary, input.errorSummary);
+      const workflowToolCalls: WorkflowToolCall[] = [];
+      for (const toolCall of input.toolCalls ?? []) {
+        workflowToolCalls.push(await appendSectionWorkflowToolCall(client, run, input.section, toolCall));
+      }
+      await client.query("COMMIT");
+
+      return { step, workflowToolCalls, ...(providerTrace === undefined ? {} : { providerTrace }) };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Per-section authoritative verification (B3+): verifies the section's parsed candidates through the
+  // shared pure-function body and persists candidate read-model rows, but does NOT write the aggregate
+  // `verify_candidate_signals` step (that is written once after every section is terminal by
+  // `markVerifyCandidateSignalsSucceeded`). Deterministic pointer repair and rejected-pointer metadata
+  // are handled inside the shared persistence core.
+  async verifyProfileSectionCandidates(input: VerifyProfileSectionCandidatesInput): Promise<VerifyProfileSectionCandidatesResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      if (run.status !== "running") {
+        throw new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_NOT_READY", `Profile build run '${input.profileBuildRunId}' is not running.`);
+      }
+      const messages = await listExtractionMessages(client, run);
+      const speakerBindings = await listExtractionSpeakerBindings(client, run);
+      const targetRoles = await listExtractionTargetRoles(client, run);
+      const context = buildVerificationContext({
+        messages,
+        sourceDocumentIds: run.sourceDocumentIds,
+        speakerBindings,
+        targetRoles
+      });
+      const counts = await persistVerifiedSignals(client, {
+        run,
+        context,
+        signals: input.signalSet.signals,
+        seenCandidateKeys: new Set<string>(),
+        ...(input.signalSet.warnings === undefined ? {} : { setWarnings: input.signalSet.warnings }),
+        ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId })
+      });
+      const candidateDetail = await listProfileBuildCandidateDetail(client, run.workspaceId, run.id);
+      await client.query("COMMIT");
+
+      return { section: input.section, candidateDetail, ...counts };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Writes the aggregate `verify_candidate_signals` step and workflow tool call once every section is
+  // terminal (B3+). The aggregate counts come from durable DB rows (`observation_records`), never from
+  // an in-memory signal set, so replaying this is safe and its verdict depends only on persisted state.
+  async markVerifyCandidateSignalsSucceeded(
+    input: MarkVerifyCandidateSignalsSucceededInput
+  ): Promise<MarkVerifyCandidateSignalsSucceededResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      const candidateDetail = await listProfileBuildCandidateDetail(client, run.workspaceId, run.id);
+      const outputSummary = {
+        ...input.summary,
+        totalCount: candidateDetail.summaries.reduce((total, summary) => total + summary.totalCount, 0),
+        acceptedCount: candidateDetail.summaries.reduce((total, summary) => total + summary.acceptedCount, 0),
+        rejectedCount: candidateDetail.summaries.reduce((total, summary) => total + summary.rejectedCount, 0)
+      };
+      const step = await upsertProfileBuildStep(client, {
+        id: deterministicStepId(run.id, "verify_candidate_signals"),
+        run,
+        stepName: "verify_candidate_signals",
+        status: "succeeded",
+        inputRef: { profileBuildRunId: run.id },
+        outputSummary,
+        markFinished: true
+      });
+      const workflowToolCall = await upsertWorkflowToolCall(client, run, {
+        toolName: "verify_candidate_signals",
+        toolKind: "trace",
+        status: "succeeded",
+        outputSummary
+      });
+      await client.query("COMMIT");
+
+      return { step, workflowToolCall };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Reads the durable per-section extraction status map for a run (B4+). Read-only: for each of the five
+  // `extract_profile_patch:{section}` steps that exists and whose output_summary.sectionStatus parses as a
+  // valid ProfileBuildSectionStatus, records {section: status}; absent/unstarted sections are omitted, so a
+  // role_profile fail-fast that short-circuits the other four still yields a valid partial map. The map is
+  // validated against profileBuildSectionStatusMapSchema before returning.
+  async getProfileBuildSectionStatusMap(input: MarkProfileBuildStartedInput): Promise<ProfileBuildSectionStatusMap> {
+    const client = await this.pool.connect();
+    try {
+      const run = await getProfileBuildRun(client, input);
+      return await deriveProfileBuildSectionStatusMap(client, run);
+    } finally {
+      client.release();
+    }
+  }
+
+  // Reads the durable per-section extraction status view for one run without mutating state (B6b). Profile
+  // Preview binds this to the run that produced the previewed commit to render five-domain tri-state badges.
+  // sectionStatuses comes from the finalized result_summary.sectionStatuses snapshot (validated against
+  // profileBuildSectionStatusMapSchema); noEvidenceReasons comes from each empty_no_evidence section step's
+  // output_summary.noEvidenceReason (already worker-redacted before persistence). A missing run or absent
+  // outcomes returns an empty view so the read-only preview path never throws for an unpurgeable run gap.
+  async getProfileBuildSectionStatusView(input: GetProfileBuildSectionStatusViewInput): Promise<ProfileBuildSectionStatusView> {
+    const client = await this.pool.connect();
+    try {
+      const runResult = await client.query<{ resultSummary: unknown }>(
+        `SELECT result_summary AS "resultSummary" FROM profile_build_runs WHERE workspace_id = $1 AND id = $2`,
+        [input.workspaceId, input.profileBuildRunId]
+      );
+      const runRow = runResult.rows[0];
+      if (runRow === undefined) {
+        return {};
+      }
+      const view: ProfileBuildSectionStatusView = {};
+      const parsedStatuses = profileBuildSectionStatusMapSchema.safeParse(parseRecord(runRow.resultSummary).sectionStatuses);
+      if (parsedStatuses.success && Object.keys(parsedStatuses.data).length > 0) {
+        view.sectionStatuses = parsedStatuses.data;
+      }
+      const noEvidenceReasons: Partial<Record<ProfileSection, string>> = {};
+      for (const section of profileSectionOrder) {
+        const step = await getProfileBuildStep(client, {
+          workspaceId: input.workspaceId,
+          profileBuildRunId: input.profileBuildRunId,
+          stepName: profileBuildSectionStepName(section)
+        });
+        const reason = step?.outputSummary.noEvidenceReason;
+        if (typeof reason === "string" && reason.length > 0) {
+          noEvidenceReasons[section] = reason;
+        }
+      }
+      if (Object.keys(noEvidenceReasons).length > 0) {
+        view.noEvidenceReasons = noEvidenceReasons;
+      }
+
+      return view;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Writes the aggregate `extract_profile_patch` rollup step and workflow tool call to their terminal state
+  // once every section is terminal (B4+). The section status map is recomputed from durable section-step
+  // rows (never an in-memory set), so a replay converges on the same terminal state. Aggregate status:
+  // `failed` when role_profile is failed_* or absent (its failure fails the whole run); otherwise
+  // `succeeded` — a non-core failed_* section keeps the rollup succeeded because that gap is visible
+  // per-section and drives completed_partial at run level, not a rollup failure. Single transaction.
+  async markSectionExtractionRollupCompleted(
+    input: MarkSectionExtractionRollupCompletedInput
+  ): Promise<MarkSectionExtractionRollupCompletedResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      const sectionStatuses = await deriveProfileBuildSectionStatusMap(client, run);
+      const status = resolveSectionRollupStepStatus(sectionStatuses);
+      const outputSummary = { sectionStatuses, ...(input.summary ?? {}) };
+      const step = await upsertProfileBuildStep(client, {
+        id: deterministicStepId(run.id, "extract_profile_patch"),
+        run,
+        stepName: "extract_profile_patch",
+        status,
+        inputRef: { profileBuildRunId: run.id },
+        outputSummary,
+        markFinished: true
+      });
+      const workflowToolCall = await upsertWorkflowToolCall(client, run, {
+        toolName: "extract_profile_patch",
+        toolKind: "extract",
+        status,
+        outputSummary
+      });
+      await client.query("COMMIT");
+
+      return { step, workflowToolCall };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Marks retention cleanup skipped when a run carries a failed_* section (Architecture 06 §7): discarding
+  // the raw source is forbidden while a section may still need re-extraction. Replay-safe and never
+  // downgrades — if retention_cleanup already reached a success terminal (`succeeded` from a real cleanup
+  // or `skipped` from a prior call) the existing step and tool call are returned unchanged; otherwise the
+  // step is written `skipped` with { skipped: true, reason } (+ finished_at) and the retention tool call is
+  // marked `skipped` (toolKind `trace`, matching the skeleton). Single transaction.
+  async markRetentionCleanupSkipped(
+    input: MarkRetentionCleanupSkippedInput
+  ): Promise<MarkRetentionCleanupSkippedResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, input);
+      const existingStep = await getProfileBuildStep(client, {
+        workspaceId: run.workspaceId,
+        profileBuildRunId: run.id,
+        stepName: "retention_cleanup"
+      });
+      if (existingStep !== undefined && (existingStep.status === "succeeded" || existingStep.status === "skipped")) {
+        const existingToolCall = await getWorkflowToolCallByKey(client, run.workspaceId, `profile-build:${run.id}:retention_cleanup`);
+        await client.query("COMMIT");
+
+        return { step: existingStep, workflowToolCall: existingToolCall };
+      }
+
+      const outputSummary = { skipped: true, reason: input.reason };
+      const step = await upsertProfileBuildStep(client, {
+        id: deterministicStepId(run.id, "retention_cleanup"),
+        run,
+        stepName: "retention_cleanup",
+        status: "skipped",
+        inputRef: { profileBuildRunId: run.id },
+        outputSummary,
+        markFinished: true
+      });
+      const workflowToolCall = await upsertWorkflowToolCall(client, run, {
+        toolName: "retention_cleanup",
+        toolKind: "trace",
+        status: "skipped",
+        outputSummary
+      });
+      await client.query("COMMIT");
+
+      return { step, workflowToolCall };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   // Reads one persisted profile build step for idempotent worker orchestration.
   async getProfileBuildStep(input: GetProfileBuildStepInput): Promise<ProfileBuildStep | undefined> {
     const client = await this.pool.connect();
     try {
       return await getProfileBuildStep(client, input);
+    } finally {
+      client.release();
+    }
+  }
+
+  // Marks one queued profile build step running with an honest startedAt; a safe no-op once the
+  // step has left 'queued', so BullMQ redelivery never resets an already-running or terminal step.
+  async markProfileBuildStepRunning(input: GetProfileBuildStepInput): Promise<ProfileBuildStep | undefined> {
+    const client = await this.pool.connect();
+    try {
+      return await markStepRunningIfQueued(client, input);
     } finally {
       client.release();
     }
@@ -578,6 +1058,7 @@ export class ProfileBuildRepository {
         ?.sections.flatMap((section) => section.observations) ?? [];
       const acceptedObservations = targetObservations.filter((observation) => observation.verification.validationStatus === "accepted");
       const rejectedObservationCount = targetObservations.filter((observation) => observation.verification.validationStatus === "rejected").length;
+      const counterpartCandidates = buildMergeCounterpartCandidates(await listExtractionSpeakerBindings(client, run));
       const head = await getPersonaHead(client, input.workspaceId, input.targetRoleId);
       const previousDocument =
         head?.activeCommitId === undefined
@@ -588,6 +1069,7 @@ export class ProfileBuildRepository {
         run,
         targetRoleId: input.targetRoleId,
         acceptedObservations,
+        counterpartCandidates,
         rejectedObservationCount,
         totalObservationCount: targetObservations.length,
         ...(previousDocument === undefined ? {} : { previousDocument })
@@ -677,6 +1159,27 @@ export class ProfileBuildRepository {
     }
   }
 
+  // Records one LLM merge-decision provider trace row scoped to a run target; step state stays with markProfileBuildMergeSucceeded.
+  async recordProfileMergeProviderTrace(input: RecordProfileMergeProviderTraceInput): Promise<RecordProfileMergeProviderTraceResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await getProfileBuildRun(client, input);
+      const providerTrace = await insertProviderTrace(client, {
+        ...input,
+        redactedRequest: { ...input.redactedRequest, targetRoleId: input.targetRoleId, stepName: "merge_profile_patch" }
+      });
+      await client.query("COMMIT");
+
+      return { providerTrace };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   // Completes a build run without creating a PersonaVersionCommit when merge has no valid delta.
   async completeProfileBuildNoDelta(input: CompleteProfileBuildNoDeltaInput): Promise<CompleteProfileBuildNoDeltaResult> {
     const client = await this.pool.connect();
@@ -700,27 +1203,38 @@ export class ProfileBuildRepository {
     }
   }
 
-  // Finalizes the Profile Build trace summary after merge/version/retention state is durable.
+  // Finalizes the Profile Build trace summary after merge/version/retention state is durable. When
+  // per-section outcomes are supplied (B3+), they are written into resultSummary and applied to the
+  // Architecture 05 §3 terminal-state decision table: a failed_* non-core section while role_profile
+  // succeeded upgrades the run to completed_partial regardless of delta; role_profile failed forces
+  // failed (a defensive branch — the handler normally fails such runs through markProfileBuildRunFailed);
+  // otherwise the status set by save (completed / completed_no_delta by delta) is left unchanged.
   async finalizeProfileBuildTrace(input: FinalizeProfileBuildTraceInput): Promise<FinalizeProfileBuildTraceResult> {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
       const run = await getProfileBuildRun(client, input);
-      const updatedRun = await updateProfileBuildRunResultSummary(client, run, input.summary);
+      const summary =
+        input.sectionStatuses === undefined ? input.summary : { ...input.summary, sectionStatuses: input.sectionStatuses };
+      const statusUpgrade = resolveFinalizeRunStatusUpgrade(input.sectionStatuses);
+      const updatedRun =
+        statusUpgrade === undefined
+          ? await updateProfileBuildRunResultSummary(client, run, summary)
+          : await updateProfileBuildRunFinalStatus(client, run, statusUpgrade, summary);
       const step = await upsertProfileBuildStep(client, {
         id: deterministicStepId(updatedRun.id, "write_trace"),
         run: updatedRun,
         stepName: "write_trace",
         status: "succeeded",
         inputRef: { profileBuildRunId: updatedRun.id },
-        outputSummary: input.summary,
+        outputSummary: summary,
         markFinished: true
       });
       const workflowToolCall = await upsertWorkflowToolCall(client, updatedRun, {
         toolName: "write_trace",
         toolKind: "trace",
         status: "succeeded",
-        outputSummary: input.summary
+        outputSummary: summary
       });
       await client.query("COMMIT");
 
@@ -830,6 +1344,9 @@ export class ProfileBuildRepository {
       await client.query("BEGIN");
       const run = await getProfileBuildRun(client, input);
       assertRunCompletedForRetention(run);
+      // Architecture 06 §7 double-insurance: even for a completed/completed_no_delta run, a durable
+      // failed_* section forbids discarding raw source (the worker skip is the first line of defense).
+      assertNoFailedSectionForRetention(run, await deriveProfileBuildSectionStatusMap(client, run));
       const discardedSourceDocumentIds = await markDiscardableSources(client, run);
       const redactedCanonicalMessageCount = await redactCanonicalMessages(client, run.workspaceId, discardedSourceDocumentIds);
       await upsertProfileBuildStep(client, {
@@ -1133,6 +1650,27 @@ async function listExtractionSpeakerBindings(client: PoolClient, run: ProfileBui
   }));
 }
 
+// Builds the context-role alias set used by merge to resolve accepted relationship scope hints.
+function buildMergeCounterpartCandidates(bindings: ProfileExtractionSpeakerBinding[]): ProfileMergeCounterpartCandidate[] {
+  const byRoleId = new Map<string, Set<string>>();
+  for (const binding of bindings) {
+    if (binding.profileClass !== "context" || binding.workspaceRoleId === null) {
+      continue;
+    }
+
+    const labels = byRoleId.get(binding.workspaceRoleId) ?? new Set<string>();
+    labels.add(binding.sourceSpeakerLabel);
+    if (binding.workspaceRoleDisplayName !== null) {
+      labels.add(binding.workspaceRoleDisplayName);
+    }
+    byRoleId.set(binding.workspaceRoleId, labels);
+  }
+
+  return [...byRoleId.entries()]
+    .map(([roleId, labels]) => ({ roleId, labels: [...labels].sort() }))
+    .sort((left, right) => left.roleId.localeCompare(right.roleId));
+}
+
 // Lists target roles selected for the extraction request.
 async function listExtractionTargetRoles(client: PoolClient, run: ProfileBuildRun): Promise<ProfileExtractionTargetRole[]> {
   const result = await client.query<ProfileExtractionTargetRole>(
@@ -1228,63 +1766,84 @@ interface CandidateVerificationInput {
   targetRoles: ProfileExtractionTargetRole[];
 }
 
-interface CandidateEvidenceInsert {
-  canonicalMessageId: string;
-  evidenceRole: "support" | "counter";
-  quote: string;
-  quoteMatchStatus: "exact" | "normalized";
-  sourceDocumentId: string;
-  sourceMessageId: string;
-  sourceSpan: Record<string, unknown>;
-  speakerRoleId: string;
-  timestamp: Date | null;
-}
-
-interface CandidateVerificationDecision {
-  evidence: CandidateEvidenceInsert[];
-  rejectionReason?: ProfileCandidateRejectionReason;
-  targetRoleId?: string;
-}
-
-// Verifies all parsed profile signals and persists candidate read-model rows.
+// Verifies all parsed profile signals and persists candidate read-model rows (aggregate legacy path).
 async function verifyCandidateSignals(
   client: PoolClient,
   input: CandidateVerificationInput
 ): Promise<{ acceptedCount: number; rejectedCount: number; warningCount: number }> {
-  const context = buildVerificationContext(input);
+  const context = buildVerificationContext({
+    messages: input.messages,
+    sourceDocumentIds: input.run.sourceDocumentIds,
+    speakerBindings: input.speakerBindings,
+    targetRoles: input.targetRoles
+  });
+
+  return persistVerifiedSignals(client, {
+    run: input.run,
+    context,
+    signals: input.signalSet.signals,
+    seenCandidateKeys: new Set<string>(),
+    ...(input.signalSet.warnings === undefined ? {} : { setWarnings: input.signalSet.warnings }),
+    ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId })
+  });
+}
+
+interface PersistVerifiedSignalsInput {
+  run: ProfileBuildRun;
+  context: VerificationContext;
+  signals: ProfilePatchSignal[];
+  seenCandidateKeys: Set<string>;
+  setWarnings?: string[];
+  providerTraceId?: string;
+}
+
+// Shared verify-then-persist core called by both the aggregate legacy path (`verifyCandidateSignals`)
+// and the per-section authoritative path (`verifyProfileSectionCandidates`). Verification is the pure,
+// side-effect-free shared body (parity with the dry-run tool by construction), so this function only
+// owns the persistence: deterministic pointer repair inside verification rewrites messageId to its
+// qualified form, so the dedupe key, observation id, and evidence id all derive from the repaired
+// `effectiveObservation`. A repaired pointer stamps `pointerRepaired` into evidence source_span, and a
+// rejected candidate stores redaction-safe `rejectedPointerMeta` in the observation scope.
+async function persistVerifiedSignals(
+  client: PoolClient,
+  input: PersistVerifiedSignalsInput
+): Promise<{ acceptedCount: number; rejectedCount: number; warningCount: number }> {
   let acceptedCount = 0;
   let rejectedCount = 0;
   let warningCount = 0;
 
-  for (const warning of input.signalSet.warnings ?? []) {
+  for (const warning of input.setWarnings ?? []) {
     await insertTraceIssue(client, input.run, "PROFILE_EXTRACTION_WARNING", warning, "warning", `set:${warning}`);
     warningCount += 1;
   }
 
-  for (const signal of input.signalSet.signals) {
+  for (const signal of input.signals) {
     for (const warning of signal.warnings ?? []) {
       await insertTraceIssue(client, input.run, "PROFILE_SIGNAL_WARNING", warning, "warning", `${signal.targetRoleHint}:${signal.section}:${warning}`);
       warningCount += 1;
     }
 
     for (const observation of signal.observations) {
-      const candidateKey = buildCandidateDedupeKey(input.run.id, signal.targetRoleHint, signal.section, observation);
-      if (context.seenCandidateKeys.has(candidateKey)) {
+      const decision: CandidateVerificationDecision = verifyCandidateObservation(input.context, signal.targetRoleHint, signal.section, observation);
+      const candidateKey = buildCandidateDedupeKey(input.run.id, signal.targetRoleHint, signal.section, decision.effectiveObservation);
+      if (input.seenCandidateKeys.has(candidateKey)) {
         continue;
       }
-      context.seenCandidateKeys.add(candidateKey);
+      input.seenCandidateKeys.add(candidateKey);
 
-      const decision = verifyCandidateObservation(context, signal.targetRoleHint, signal.section, observation);
-      const evidenceViews = await insertVerifiedEvidenceRefs(client, input.run, decision.evidence);
+      const evidenceViews = await insertVerifiedEvidenceRefs(client, input.run, decision.evidence, decision.pointerRepaired === true);
       const observationRecord = await insertObservationRecord(client, {
         run: input.run,
         ...(decision.targetRoleId === undefined ? {} : { targetRoleId: decision.targetRoleId }),
         section: signal.section,
-        observation,
+        observation: decision.effectiveObservation,
         targetRoleHint: signal.targetRoleHint,
         ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId }),
         validationStatus: decision.rejectionReason === undefined ? "validated" : "rejected",
         ...(decision.rejectionReason === undefined ? {} : { rejectionReason: decision.rejectionReason }),
+        ...(decision.rejectionReason === undefined || decision.rejectedPointerMeta === undefined
+          ? {}
+          : { rejectedPointerMeta: decision.rejectedPointerMeta }),
         evidenceRefIds: evidenceViews.map((evidence) => evidence.evidenceRefId)
       });
 
@@ -1308,223 +1867,25 @@ async function verifyCandidateSignals(
   return { acceptedCount, rejectedCount, warningCount };
 }
 
-interface VerificationContext {
-  bindingsBySpeaker: Map<string, ProfileExtractionSpeakerBinding>;
-  messagesByMessageId: Map<string, ProfileExtractionCanonicalMessage[]>;
-  run: ProfileBuildRun;
-  seenCandidateKeys: Set<string>;
-  targetRoleByHint: Map<string, ProfileExtractionTargetRole | "ambiguous">;
-}
-
-// Builds lookup maps used by backend verification rules.
-// Messages are additionally indexed under the source-qualified id (src{N}:{sourceMessageId})
-// that the extraction input feeds the model, so multi-source builds resolve echoed references
-// even when bare source-local ids collide across the run's source documents.
-function buildVerificationContext(input: CandidateVerificationInput): VerificationContext {
-  const sourceIndexMap = buildExtractionSourceIndexMap(input.run.sourceDocumentIds);
-  const messagesByMessageId = new Map<string, ProfileExtractionCanonicalMessage[]>();
-  for (const message of input.messages) {
-    addMessageAlias(messagesByMessageId, message.sourceMessageId, message);
-    addMessageAlias(messagesByMessageId, message.id, message);
-    const sourceIndex = sourceIndexMap.get(message.sourceDocumentId);
-    if (sourceIndex !== undefined) {
-      addMessageAlias(messagesByMessageId, qualifiedExtractionMessageId(sourceIndex, message.sourceMessageId), message);
-    }
-  }
-
-  const bindingsBySpeaker = new Map(
-    input.speakerBindings.map((binding) => [`${binding.sourceDocumentId}:${normalizeForMatch(binding.sourceSpeakerLabel)}`, binding])
-  );
-  const targetRoleByHint = new Map<string, ProfileExtractionTargetRole | "ambiguous">();
-  for (const role of input.targetRoles) {
-    addTargetRoleHint(targetRoleByHint, role.id, role);
-    addTargetRoleHint(targetRoleByHint, role.displayName, role);
-  }
-
-  return {
-    bindingsBySpeaker,
-    messagesByMessageId,
-    run: input.run,
-    seenCandidateKeys: new Set(),
-    targetRoleByHint
-  };
-}
-
-// Adds a canonical message alias while preserving ambiguity.
-function addMessageAlias(
-  messagesByMessageId: Map<string, ProfileExtractionCanonicalMessage[]>,
-  alias: string,
-  message: ProfileExtractionCanonicalMessage
-): void {
-  const normalizedAlias = normalizeForMatch(alias);
-  const existing = messagesByMessageId.get(normalizedAlias) ?? [];
-  messagesByMessageId.set(normalizedAlias, [...existing, message]);
-}
-
-// Adds a target role hint and records ambiguous display names.
-function addTargetRoleHint(
-  targetRoleByHint: Map<string, ProfileExtractionTargetRole | "ambiguous">,
-  hint: string,
-  role: ProfileExtractionTargetRole
-): void {
-  const normalizedHint = normalizeForMatch(hint);
-  const existing = targetRoleByHint.get(normalizedHint);
-  if (existing === undefined || (existing !== "ambiguous" && existing.id === role.id)) {
-    targetRoleByHint.set(normalizedHint, role);
-    return;
-  }
-
-  targetRoleByHint.set(normalizedHint, "ambiguous");
-}
-
-// Verifies one candidate observation against source scope, binding, role, quote, and numeric guards.
-function verifyCandidateObservation(
-  context: VerificationContext,
-  targetRoleHint: string,
-  section: ProfileSection,
-  observation: CandidateObservation
-): CandidateVerificationDecision {
-  const targetRole = resolveTargetRole(context, targetRoleHint);
-  if (targetRole === undefined) {
-    return { evidence: [], rejectionReason: "target_role_unresolved" };
-  }
-
-  const evidence: CandidateEvidenceInsert[] = [];
-  let rejectionReason: ProfileCandidateRejectionReason | undefined;
-
-  for (const pointer of observation.evidencePointers) {
-    const message = resolveCanonicalMessage(context, pointer.messageId);
-    if (message === undefined) {
-      rejectionReason ??= "message_outside_build_scope";
-      continue;
-    }
-
-    const quoteMatchStatus = matchQuote(message.text, pointer.quote);
-    if (quoteMatchStatus === undefined) {
-      rejectionReason ??= "quote_mismatch";
-      continue;
-    }
-
-    const binding = context.bindingsBySpeaker.get(`${message.sourceDocumentId}:${normalizeForMatch(message.sourceSpeakerLabel)}`);
-    const roleDecision = verifySpeakerRoleForCandidate(binding, targetRole.id, section, observation.scopeHint?.counterpartSpeakerLabel);
-    if (roleDecision !== undefined) {
-      rejectionReason ??= roleDecision;
-      continue;
-    }
-
-    if (binding?.workspaceRoleId === null || binding?.workspaceRoleId === undefined) {
-      rejectionReason ??= "speaker_binding_missing";
-      continue;
-    }
-
-    evidence.push({
-      canonicalMessageId: message.id,
-      evidenceRole: pointer.role ?? "support",
-      quote: pointer.quote,
-      quoteMatchStatus,
-      sourceDocumentId: message.sourceDocumentId,
-      sourceMessageId: message.sourceMessageId,
-      sourceSpan: message.sourceSpan,
-      speakerRoleId: binding.workspaceRoleId,
-      timestamp: message.timestamp
-    });
-  }
-
-  if (evidence.length === 0 && rejectionReason === undefined) {
-    rejectionReason = "no_valid_evidence";
-  }
-
-  if (rejectionReason === undefined && hasUnsupportedNumericOrFrequencyClaim(observation.claim, evidence.map((item) => item.quote))) {
-    rejectionReason = "unsupported_numeric_or_frequency_claim";
-  }
-
-  return {
-    targetRoleId: targetRole.id,
-    evidence,
-    ...(rejectionReason === undefined ? {} : { rejectionReason })
-  };
-}
-
-// Resolves a provider-authored target role hint to one selected target role.
-function resolveTargetRole(context: VerificationContext, targetRoleHint: string): ProfileExtractionTargetRole | undefined {
-  const resolved = context.targetRoleByHint.get(normalizeForMatch(targetRoleHint));
-  return resolved === undefined || resolved === "ambiguous" ? undefined : resolved;
-}
-
-// Resolves message ids only inside the selected Profile Build source scope.
-function resolveCanonicalMessage(context: VerificationContext, messageId: string): ProfileExtractionCanonicalMessage | undefined {
-  const matches = context.messagesByMessageId.get(normalizeForMatch(messageId)) ?? [];
-  return matches.length === 1 ? matches[0] : undefined;
-}
-
-// Applies role-class rules for source speaker evidence.
-function verifySpeakerRoleForCandidate(
-  binding: ProfileExtractionSpeakerBinding | undefined,
-  targetRoleId: string,
-  section: ProfileSection,
-  counterpartSpeakerLabel: string | undefined
-): ProfileCandidateRejectionReason | undefined {
-  if (binding === undefined) {
-    return "speaker_binding_missing";
-  }
-
-  if (binding.action === "other" || binding.profileClass === "other") {
-    return "other_role_excluded";
-  }
-
-  if (binding.workspaceRoleId === null || binding.profileClass === null) {
-    return "speaker_binding_missing";
-  }
-
-  if (binding.profileClass === "target") {
-    return binding.workspaceRoleId === targetRoleId ? undefined : "target_role_mismatch";
-  }
-
-  if (binding.profileClass === "context") {
-    const counterpartMatches =
-      section === "relationship_memory" &&
-      counterpartSpeakerLabel !== undefined &&
-      (normalizeForMatch(counterpartSpeakerLabel) === normalizeForMatch(binding.sourceSpeakerLabel) ||
-        normalizeForMatch(counterpartSpeakerLabel) === normalizeForMatch(binding.workspaceRoleDisplayName ?? ""));
-
-    return counterpartMatches ? undefined : "context_role_only_counterpart";
-  }
-
-  return "speaker_binding_missing";
-}
-
-// Classifies a quote match without accepting hallucinated text.
-function matchQuote(messageText: string, quote: string): "exact" | "normalized" | undefined {
-  if (messageText.includes(quote)) {
-    return "exact";
-  }
-
-  return normalizeForMatch(messageText).includes(normalizeForMatch(quote)) ? "normalized" : undefined;
-}
-
-// Rejects unsupported quantitative/frequency claims unless the same signal is present in evidence text.
-function hasUnsupportedNumericOrFrequencyClaim(claim: string, quotes: string[]): boolean {
-  const normalizedClaim = normalizeForMatch(claim);
-  const normalizedEvidence = normalizeForMatch(quotes.join(" "));
-  const numericTokens = claim.match(/\b\d+(?:\.\d+)?%?\b/g) ?? [];
-  const frequencyTokens = ["always", "never", "daily", "weekly", "monthly", "yearly", "every day", "every week", "every month", "every year"].filter(
-    (token) => normalizedClaim.includes(token)
-  );
-  const tokens = [...numericTokens, ...frequencyTokens];
-
-  return tokens.some((token) => !normalizedEvidence.includes(normalizeForMatch(token)));
-}
-
 // Inserts evidence refs only after message, quote, speaker, and role validation have succeeded.
+// `pointerRepaired` marks evidence whose observation had a deterministic messageId repair (quote
+// uniquely relocated the message); it is recorded in the source_span JSONB (not a new column and not a
+// quote_match_status enum value) so repaired evidence stays queryable (`source_span->>'pointerRepaired'`)
+// with the smallest surface change — quoteMatchStatus keeps its 'exact'/'normalized' contract.
 async function insertVerifiedEvidenceRefs(
   client: PoolClient,
   run: ProfileBuildRun,
-  evidence: CandidateEvidenceInsert[]
+  evidence: CandidateEvidenceInsert[],
+  pointerRepaired: boolean
 ): Promise<ProfileCandidateEvidenceView[]> {
   const views: ProfileCandidateEvidenceView[] = [];
   for (const item of evidence) {
     const id = deterministicEvidenceRefId(run.id, item);
-    const sourceSpan = { ...item.sourceSpan, evidenceRole: item.evidenceRole };
+    const sourceSpan = {
+      ...item.sourceSpan,
+      evidenceRole: item.evidenceRole,
+      ...(pointerRepaired ? { pointerRepaired: true } : {})
+    };
     const result = await client.query<EvidenceRefRow>(
       `INSERT INTO evidence_refs
          (id, workspace_id, source_document_id, canonical_message_id, source_message_id, speaker_role_id, quote, source_span, quote_match_status, dedupe_key, timestamp)
@@ -1571,6 +1932,7 @@ async function insertObservationRecord(
     observation: CandidateObservation;
     providerTraceId?: string;
     rejectionReason?: ProfileCandidateRejectionReason;
+    rejectedPointerMeta?: RejectedPointerMeta[];
     run: ProfileBuildRun;
     section: ProfileSection;
     targetRoleHint: string;
@@ -1579,11 +1941,17 @@ async function insertObservationRecord(
   }
 ): Promise<ObservationRecordRow> {
   const id = deterministicObservationRecordId(input.run.id, input.targetRoleId ?? input.targetRoleHint, input.section, input.observation);
+  // Rejected candidates carry redaction-safe pointer metadata (messageId + quote length/hash, never the
+  // raw quote) so offline analysis/replay of rejections has coordinates without leaking source text.
+  // Validated rows never store it (the accepted evidence rows already hold the real pointers).
   const scope = {
     targetRoleHint: input.targetRoleHint,
     ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId }),
     ...(input.observation.scopeHint === undefined ? {} : { scopeHint: input.observation.scopeHint }),
-    evidencePointerCount: input.observation.evidencePointers.length
+    evidencePointerCount: input.observation.evidencePointers.length,
+    ...(input.rejectionReason !== undefined && input.rejectedPointerMeta !== undefined
+      ? { rejectedPointerMeta: input.rejectedPointerMeta }
+      : {})
   };
   const result = await client.query<ObservationRecordRow>(
     `INSERT INTO observation_records
@@ -1928,11 +2296,6 @@ function uniqueStrings(values: string[]): string[] {
   return [...new Set(values.filter((value) => value.length > 0))];
 }
 
-// Normalizes free-form labels for deterministic matching.
-function normalizeForMatch(value: string): string {
-  return value.trim().replace(/\s+/g, " ").toLowerCase();
-}
-
 // Maps provider trace parse status to profile build step status.
 function mapProviderParseStatusToStepStatus(parseStatus: ProviderTraceParseStatus): ProfileBuildStep["status"] {
   if (parseStatus === "parsed") {
@@ -2214,6 +2577,21 @@ function assertRunCompletedForRetention(run: ProfileBuildRun): void {
   }
 }
 
+// Second line of Architecture 06 §7 double-insurance: forbids discarding raw source when any section is
+// failed_provider/failed_validation, so a run that reaches retention with a failed section (which may still
+// need re-extraction) cannot silently lose its evidence. The worker skip is the first line.
+function assertNoFailedSectionForRetention(run: ProfileBuildRun, sectionStatuses: ProfileBuildSectionStatusMap): void {
+  const failedSections = Object.entries(sectionStatuses)
+    .filter(([, status]) => status === "failed_provider" || status === "failed_validation")
+    .map(([section]) => section);
+  if (failedSections.length > 0) {
+    throw new ProfileBuildRepositoryError(
+      "PROFILE_BUILD_RUN_NOT_READY",
+      `Profile build run '${run.id}' has failed sections (${failedSections.join(", ")}); retention discard is forbidden while sections may need re-extraction.`
+    );
+  }
+}
+
 // Marks discard-after-merge sources discarded and clears their raw storage pointer.
 async function markDiscardableSources(client: PoolClient, run: ProfileBuildRun): Promise<string[]> {
   const result = await client.query<{ id: string }>(
@@ -2249,11 +2627,12 @@ async function redactCanonicalMessages(client: PoolClient, workspaceId: string, 
   return result.rowCount ?? 0;
 }
 
-// Updates the profile build run final status and summary.
+// Updates the profile build run final status and summary. B3+ widens the writable terminal set with
+// `completed_partial` (role_profile ok but a non-core section failed) and, defensively, `failed`.
 async function updateProfileBuildRunFinalStatus(
   client: PoolClient,
   run: ProfileBuildRun,
-  status: "completed" | "completed_no_delta",
+  status: "completed" | "completed_no_delta" | "completed_partial" | "failed",
   resultSummary: Record<string, unknown>
 ): Promise<ProfileBuildRun> {
   const result = await client.query<ProfileBuildRunRow>(
@@ -2281,6 +2660,28 @@ async function updateProfileBuildRunFinalStatus(
   );
 
   return mapProfileBuildRunRow(requiredFirstRow(result.rows, "profile build run final status update"));
+}
+
+// Resolves the terminal-status upgrade implied by per-section outcomes (Architecture 05 §3), or
+// undefined to leave the save-set status unchanged. role_profile failure forces `failed`; any other
+// failed_* section (with role_profile ok) forces `completed_partial` regardless of merge delta.
+function resolveFinalizeRunStatusUpgrade(
+  sectionStatuses: ProfileBuildSectionStatusMap | undefined
+): "completed_partial" | "failed" | undefined {
+  if (sectionStatuses === undefined) {
+    return undefined;
+  }
+
+  const roleProfileStatus = sectionStatuses.role_profile;
+  if (roleProfileStatus === "failed_provider" || roleProfileStatus === "failed_validation") {
+    return "failed";
+  }
+
+  const hasFailedSection = Object.values(sectionStatuses).some(
+    (status) => status === "failed_provider" || status === "failed_validation"
+  );
+
+  return hasFailedSection ? "completed_partial" : undefined;
 }
 
 // Updates the run summary without changing its final status.
@@ -2393,18 +2794,52 @@ async function nextCommitNumber(client: PoolClient, workspaceId: string, targetR
   return result.rows[0]?.nextCommitNumber ?? 1;
 }
 
-// Formats a section as a string ProfileBlock for later profile read tools.
+// Number of newest relationship entries pre-rendered into a save-time relationship block. Chat later
+// reads these pre-rendered blocks verbatim (roadmap §7: chat 读预渲染 blocks，非消费时动态选择), so the
+// per-counterpart window is fixed here rather than chosen at consumption time.
+const relationshipBlockEntryLimit = 3;
+
+// Formats a section as a string ProfileBlock for later profile read tools. relationship_memory is
+// rendered file-style: the deterministic currentSummary header plus the latest N=3 append-only entries
+// newest-first, each carrying its entryId/importOrdinal/sourceDocumentIds and its own facts/patterns/
+// boundaries so opinion evolution stays legible without re-reading older layers.
 function formatProfileBlock(document: PersonaDocument, section: string, content: unknown): string {
-  return [
+  const header = [
     "[ProfileBlock]",
     `workspace: ${document.workspaceId}`,
     `role: ${document.targetRoleId}`,
     `commit: ${document.personaCommitId}`,
-    `section: ${section}`,
-    "content:",
-    stableStringify(content),
-    "[/ProfileBlock]"
-  ].join("\n");
+    `section: ${section}`
+  ];
+  if (section === "relationship_memory") {
+    return [...header, ...formatRelationshipBlockBody(document, content as RelationshipMemory), "[/ProfileBlock]"].join("\n");
+  }
+
+  return [...header, "content:", stableStringify(content), "[/ProfileBlock]"].join("\n");
+}
+
+// Renders the file-style body lines for one counterpart relationship memory. Entries are sorted by
+// importOrdinal descending (newest layer first) and capped at relationshipBlockEntryLimit; the ordering
+// is a pure function of the stored entries, so replay and save-time renders stay byte-identical.
+function formatRelationshipBlockBody(document: PersonaDocument, memory: RelationshipMemory): string[] {
+  const latestEntries = [...memory.entries].sort((left, right) => right.importOrdinal - left.importOrdinal).slice(0, relationshipBlockEntryLimit);
+  const lines = [
+    `direction: ${document.targetRoleId} -> ${memory.counterpartRoleId}`,
+    `currentSummary: ${memory.currentSummary}`,
+    `entries (latest ${latestEntries.length} of ${memory.entries.length}, newest first):`
+  ];
+  for (const entry of latestEntries) {
+    const sources = entry.sourceDocumentIds.length === 0 ? "none" : entry.sourceDocumentIds.join(", ");
+    lines.push(
+      `- entry ${entry.entryId} · segment ${entry.importOrdinal} · sources ${sources}`,
+      `  summary: ${entry.summary}`,
+      `  knownFactsAboutCounterpart: ${stableStringify(entry.knownFactsAboutCounterpart)}`,
+      `  interactionPatterns: ${stableStringify(entry.interactionPatterns)}`,
+      `  relationshipBoundaries: ${stableStringify(entry.relationshipBoundaries)}`
+    );
+  }
+
+  return lines;
 }
 
 // Inserts or updates the worker start step using a deterministic step id.
@@ -2420,7 +2855,10 @@ async function upsertStartedStep(client: PoolClient, run: ProfileBuildRun): Prom
   });
 }
 
-// Inserts idempotent skeleton workflow tool calls for later workflow phases.
+// Inserts idempotent skeleton workflow tool calls for later workflow phases. The skeleton is
+// first-write-only: a queue redelivery re-runs markProfileBuildStarted after phases already wrote
+// terminal tool-call statuses, so overwriting here would downgrade succeeded/skipped rows back to
+// queued on trace surfaces that the short-circuit paths never rewrite (B4 review finding).
 async function upsertWorkflowToolCallSkeleton(client: PoolClient, run: ProfileBuildRun): Promise<WorkflowToolCall[]> {
   const skeleton: Array<{
     toolName: string;
@@ -2441,10 +2879,63 @@ async function upsertWorkflowToolCallSkeleton(client: PoolClient, run: ProfileBu
   const rows: WorkflowToolCall[] = [];
 
   for (const tool of skeleton) {
-    rows.push(await upsertWorkflowToolCall(client, run, tool));
+    rows.push(await insertWorkflowToolCallIfAbsent(client, run, tool));
   }
 
   return rows;
+}
+
+// Inserts one skeleton workflow tool call only when absent, preserving any status a later phase
+// already persisted (read-back keeps the return value stable on replay).
+async function insertWorkflowToolCallIfAbsent(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  input: {
+    toolName: string;
+    toolKind: WorkflowToolKind;
+    status: ProfileBuildStep["status"];
+    outputSummary: Record<string, unknown>;
+  }
+): Promise<WorkflowToolCall> {
+  const idempotencyKey = `profile-build:${run.id}:${input.toolName}`;
+  const columns = `
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       tool_name AS "toolName",
+       tool_kind AS "toolKind",
+       input_summary AS "inputSummary",
+       output_summary AS "outputSummary",
+       status,
+       idempotency_key AS "idempotencyKey",
+       created_at AS "createdAt"`;
+  const inserted = await client.query<WorkflowToolCallRow>(
+    `INSERT INTO workflow_tool_calls
+       (id, workspace_id, profile_build_run_id, tool_name, tool_kind, input_summary, output_summary, status, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)
+     ON CONFLICT (workspace_id, idempotency_key) DO NOTHING
+     RETURNING ${columns}`,
+    [
+      deterministicToolCallId(run.id, input.toolName),
+      run.workspaceId,
+      run.id,
+      input.toolName,
+      input.toolKind,
+      JSON.stringify({ profileBuildRunId: run.id }),
+      JSON.stringify(input.outputSummary),
+      input.status,
+      idempotencyKey
+    ]
+  );
+  if (inserted.rows.length > 0) {
+    return mapWorkflowToolCallRow(requiredFirstRow(inserted.rows, "workflow tool call skeleton insert"));
+  }
+  const existing = await client.query<WorkflowToolCallRow>(
+    `SELECT ${columns} FROM workflow_tool_calls WHERE workspace_id = $1 AND idempotency_key = $2`,
+    [run.workspaceId, idempotencyKey]
+  );
+
+  return mapWorkflowToolCallRow(requiredFirstRow(existing.rows, "workflow tool call skeleton read-back"));
 }
 
 // Inserts or updates one profile build step by deterministic id.
@@ -2497,6 +2988,124 @@ async function upsertProfileBuildStep(
   return mapProfileBuildStepRow(requiredFirstRow(result.rows, "profile build step upsert"));
 }
 
+// Returns whether a per-section extraction status is a success terminal (drives the section step's
+// succeeded/failed status). extracted/empty_no_evidence succeed; the two failed_* states fail.
+function isSucceededSectionStatus(status: ProfileBuildSectionStatus): boolean {
+  return status === "extracted" || status === "empty_no_evidence";
+}
+
+// Derives the partial per-section extraction status map from durable section-step rows (B4+). Single
+// source of truth shared by getProfileBuildSectionStatusMap, the rollup terminal decision, and the
+// retention discard guard, so all three read the same persisted state (recompute-from-rows keeps replay
+// convergent). Each `extract_profile_patch:{section}` step that exists and whose output_summary.sectionStatus
+// is a valid ProfileBuildSectionStatus contributes {section: status}; absent/unstarted sections are omitted
+// (partial map — role_profile fail-fast can short-circuit the rest). The map is validated before returning.
+async function deriveProfileBuildSectionStatusMap(client: PoolClient, run: ProfileBuildRun): Promise<ProfileBuildSectionStatusMap> {
+  const map: Partial<Record<ProfileSection, ProfileBuildSectionStatus>> = {};
+  for (const section of profileSectionOrder) {
+    const step = await getProfileBuildStep(client, {
+      workspaceId: run.workspaceId,
+      profileBuildRunId: run.id,
+      stepName: profileBuildSectionStepName(section)
+    });
+    if (step === undefined) {
+      continue;
+    }
+    const parsed = profileBuildSectionStatusSchema.safeParse(step.outputSummary.sectionStatus);
+    if (parsed.success) {
+      map[section] = parsed.data;
+    }
+  }
+
+  return profileBuildSectionStatusMapSchema.parse(map);
+}
+
+// Resolves the aggregate `extract_profile_patch` rollup step's terminal status from the durable section
+// status map (B4+). role_profile is the core domain: its failure — or its absence (never attempted, or
+// short-circuited before any section recorded) — fails the rollup. Any other failed_* section keeps the
+// rollup succeeded, because that gap stays visible per-section and drives completed_partial at run level.
+function resolveSectionRollupStepStatus(sectionStatuses: ProfileBuildSectionStatusMap): "succeeded" | "failed" {
+  const roleProfileStatus = sectionStatuses.role_profile;
+  if (roleProfileStatus === undefined || roleProfileStatus === "failed_provider" || roleProfileStatus === "failed_validation") {
+    return "failed";
+  }
+
+  return "succeeded";
+}
+
+// Creates one queued per-section extraction step if it does not already exist. ON CONFLICT DO NOTHING
+// (never DO UPDATE) so re-running ensure after a section has progressed is a no-op that preserves its
+// current lifecycle state; queued steps carry a started_at to match the skeleton convention.
+async function insertSectionExtractionStepIfAbsent(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  section: ProfileSection
+): Promise<ProfileBuildStep> {
+  const stepName = profileBuildSectionStepName(section);
+  await client.query(
+    `INSERT INTO profile_build_steps
+       (id, workspace_id, profile_build_run_id, step_name, status, input_ref, output_summary, started_at, finished_at)
+     VALUES ($1, $2, $3, $4, 'queued', $5::jsonb, '{}'::jsonb, now(), NULL)
+     ON CONFLICT (id) DO NOTHING`,
+    [deterministicStepId(run.id, stepName), run.workspaceId, run.id, stepName, JSON.stringify({ profileBuildRunId: run.id, section })]
+  );
+  const step = await getProfileBuildStep(client, { workspaceId: run.workspaceId, profileBuildRunId: run.id, stepName });
+  if (step === undefined) {
+    throw new Error(`Expected section extraction step '${stepName}' to exist after ensure.`);
+  }
+
+  return step;
+}
+
+// Writes one per-section extraction step to its terminal state by deterministic id (replay-safe upsert).
+// Unlike the generic step upsert this also persists error_summary for failed_* sections; started_at and
+// finished_at are COALESCE-preserved so the first honest timestamps survive replay.
+async function upsertSectionExtractionResultStep(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  section: ProfileSection,
+  status: "succeeded" | "failed",
+  outputSummary: Record<string, unknown>,
+  errorSummary: Record<string, unknown> | undefined
+): Promise<ProfileBuildStep> {
+  const stepName = profileBuildSectionStepName(section);
+  const result = await client.query<ProfileBuildStepRow>(
+    `INSERT INTO profile_build_steps
+       (id, workspace_id, profile_build_run_id, step_name, status, input_ref, output_summary, error_summary, started_at, finished_at)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, now(), now())
+     ON CONFLICT (id) DO UPDATE
+       SET status = EXCLUDED.status,
+           output_summary = EXCLUDED.output_summary,
+           error_summary = EXCLUDED.error_summary,
+           started_at = COALESCE(profile_build_steps.started_at, EXCLUDED.started_at),
+           finished_at = COALESCE(profile_build_steps.finished_at, EXCLUDED.finished_at)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       step_name AS "stepName",
+       status,
+       input_ref AS "inputRef",
+       output_summary AS "outputSummary",
+       error_summary AS "errorSummary",
+       started_at AS "startedAt",
+       finished_at AS "finishedAt",
+       created_at AS "createdAt"`,
+    [
+      deterministicStepId(run.id, stepName),
+      run.workspaceId,
+      run.id,
+      stepName,
+      status,
+      JSON.stringify({ profileBuildRunId: run.id, section }),
+      JSON.stringify(outputSummary),
+      errorSummary === undefined ? null : JSON.stringify(errorSummary)
+    ]
+  );
+
+  return mapProfileBuildStepRow(requiredFirstRow(result.rows, "section extraction step upsert"));
+}
+
 // Inserts or updates one workflow toolcall skeleton row by idempotency key.
 async function upsertWorkflowToolCall(
   client: PoolClient,
@@ -2543,6 +3152,82 @@ async function upsertWorkflowToolCall(
   return mapWorkflowToolCallRow(requiredFirstRow(result.rows, "workflow tool call upsert"));
 }
 
+// Appends one per-section extraction workflow tool-call row (B3+). Uses the append key form
+// `profile-build:{runId}:{section}:{seq}:{toolName}` with ON CONFLICT DO NOTHING (not the overwrite
+// upsert), so a loop can record multiple ordered calls of the same tool name and a replay of an
+// already-recorded call is a no-op; the existing row is read back for a stable return value.
+async function appendSectionWorkflowToolCall(
+  client: PoolClient,
+  run: ProfileBuildRun,
+  section: ProfileSection,
+  toolCall: ProfileSectionExtractionToolCallInput
+): Promise<WorkflowToolCall> {
+  const idempotencyKey = `profile-build:${run.id}:${section}:${toolCall.seq}:${toolCall.toolName}`;
+  const columns = `
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       tool_name AS "toolName",
+       tool_kind AS "toolKind",
+       input_summary AS "inputSummary",
+       output_summary AS "outputSummary",
+       status,
+       idempotency_key AS "idempotencyKey",
+       created_at AS "createdAt"`;
+  const inserted = await client.query<WorkflowToolCallRow>(
+    `INSERT INTO workflow_tool_calls
+       (id, workspace_id, profile_build_run_id, tool_name, tool_kind, input_summary, output_summary, status, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)
+     ON CONFLICT (workspace_id, idempotency_key) DO NOTHING
+     RETURNING ${columns}`,
+    [
+      `workflow_tool_${hashId(idempotencyKey)}`,
+      run.workspaceId,
+      run.id,
+      toolCall.toolName,
+      toolCall.toolKind,
+      JSON.stringify(toolCall.inputSummary ?? { profileBuildRunId: run.id, section, seq: toolCall.seq }),
+      JSON.stringify(toolCall.outputSummary),
+      toolCall.status,
+      idempotencyKey
+    ]
+  );
+  const insertedRow = inserted.rows[0];
+  if (insertedRow !== undefined) {
+    return mapWorkflowToolCallRow(insertedRow);
+  }
+
+  const existing = await client.query<WorkflowToolCallRow>(
+    `SELECT ${columns} FROM workflow_tool_calls WHERE workspace_id = $1 AND idempotency_key = $2`,
+    [run.workspaceId, idempotencyKey]
+  );
+
+  return mapWorkflowToolCallRow(requiredFirstRow(existing.rows, "append workflow tool call read"));
+}
+
+// Reads one workflow tool call by its workspace-scoped idempotency key. Used by markRetentionCleanupSkipped
+// to return the already-terminal retention tool call unchanged instead of re-writing (or downgrading) it.
+async function getWorkflowToolCallByKey(client: PoolClient, workspaceId: string, idempotencyKey: string): Promise<WorkflowToolCall> {
+  const result = await client.query<WorkflowToolCallRow>(
+    `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       profile_build_run_id AS "profileBuildRunId",
+       tool_name AS "toolName",
+       tool_kind AS "toolKind",
+       input_summary AS "inputSummary",
+       output_summary AS "outputSummary",
+       status,
+       idempotency_key AS "idempotencyKey",
+       created_at AS "createdAt"
+     FROM workflow_tool_calls
+     WHERE workspace_id = $1 AND idempotency_key = $2`,
+    [workspaceId, idempotencyKey]
+  );
+
+  return mapWorkflowToolCallRow(requiredFirstRow(result.rows, "workflow tool call read by key"));
+}
+
 // Reads one profile build step by name within a workspace-scoped run.
 async function getProfileBuildStep(client: PoolClient, input: GetProfileBuildStepInput): Promise<ProfileBuildStep | undefined> {
   const result = await client.query<ProfileBuildStepRow>(
@@ -2560,6 +3245,33 @@ async function getProfileBuildStep(client: PoolClient, input: GetProfileBuildSte
        created_at AS "createdAt"
      FROM profile_build_steps
      WHERE workspace_id = $1 AND profile_build_run_id = $2 AND step_name = $3`,
+    [input.workspaceId, input.profileBuildRunId, input.stepName]
+  );
+  const row = result.rows[0];
+  return row === undefined ? undefined : mapProfileBuildStepRow(row);
+}
+
+// Transitions one step from queued to running with a real started_at; the WHERE status = 'queued'
+// guard is the entire idempotency protection, so callers can invoke this unconditionally on every
+// delivery attempt without pre-checking current status.
+async function markStepRunningIfQueued(client: Queryable, input: GetProfileBuildStepInput): Promise<ProfileBuildStep | undefined> {
+  const result = await client.query<ProfileBuildStepRow>(
+    `UPDATE profile_build_steps
+        SET status = 'running',
+            started_at = now()
+      WHERE workspace_id = $1 AND profile_build_run_id = $2 AND step_name = $3 AND status = 'queued'
+      RETURNING
+        id,
+        workspace_id AS "workspaceId",
+        profile_build_run_id AS "profileBuildRunId",
+        step_name AS "stepName",
+        status,
+        input_ref AS "inputRef",
+        output_summary AS "outputSummary",
+        error_summary AS "errorSummary",
+        started_at AS "startedAt",
+        finished_at AS "finishedAt",
+        created_at AS "createdAt"`,
     [input.workspaceId, input.profileBuildRunId, input.stepName]
   );
   const row = result.rows[0];

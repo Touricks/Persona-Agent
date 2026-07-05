@@ -11,6 +11,31 @@ import {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+test("Responses Persona Chat reply provider records overridden v2 prompt ids in the local trace", async () => {
+  const traceRoot = await mkdtemp(join(tmpdir(), "persona-chat-reply-provider-override-"));
+  vi.stubEnv("AI_PROMPT_OVERRIDES", "persona.reply.generate.v1=prompt.persona.reply.generate.v2");
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody({ messageText: "A history-aware reply." })));
+  vi.stubGlobal("fetch", fetcher);
+
+  try {
+    const provider = new ResponsesPersonaChatReplyProvider(providerConfig(), {
+      enabled: true,
+      traceFilePath: join(traceRoot, ".persona", "traces", "model-calls.jsonl")
+    });
+    await provider.generatePersonaReply(providerRequest());
+    const requestBody = JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body)) as Record<string, unknown>;
+    const traceLine = await readSingleTraceLine(traceRoot);
+
+    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v2");
+    expect(traceLine.inputSchemaId).toBe("schema.persona.reply.generate.input.v2");
+    expect(traceLine.jsonSchemaId).toBe("schema.persona.reply.generate.output.v1");
+    expect(String(requestBody.instructions)).toContain("bounded HistoryBlock strings");
+  } finally {
+    await rm(traceRoot, { force: true, recursive: true });
+  }
 });
 
 test("Responses Persona Chat reply provider calls JSON-schema surface and writes local trace", async () => {

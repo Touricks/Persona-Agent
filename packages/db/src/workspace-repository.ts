@@ -25,6 +25,7 @@ export type WorkspaceRepositoryErrorCode = "WORKSPACE_NOT_FOUND";
 
 export interface CreateWorkspaceRepositoryInput {
   displayName: string;
+  ownerId: string;
   workspaceId?: string;
 }
 
@@ -92,26 +93,36 @@ export class WorkspaceRepository {
     this.pool = pool;
   }
 
-  // Creates a durable workspace catalog row.
+  // Creates a durable workspace catalog row owned by the authenticated user.
   async createWorkspace(input: CreateWorkspaceRepositoryInput): Promise<Workspace> {
     const id = input.workspaceId ?? prefixedId("workspace");
     const result = await this.pool.query<WorkspaceRow>(
-      `INSERT INTO workspaces (id, display_name)
-       VALUES ($1, $2)
+      `INSERT INTO workspaces (id, display_name, owner_id)
+       VALUES ($1, $2, $3)
        RETURNING
          id,
          display_name AS "displayName",
          created_at AS "createdAt",
          updated_at AS "updatedAt",
          last_activity_at AS "lastActivityAt"`,
-      [id, input.displayName]
+      [id, input.displayName, input.ownerId]
     );
 
     return mapWorkspaceRow(requiredFirstRow(result.rows, "workspace insert"));
   }
 
-  // Lists workspaces ordered by recent product activity.
-  async listWorkspaces(): Promise<WorkspaceSummary[]> {
+  // Reads the owning user id for the workspace ownership guard, or undefined when the workspace or owner does not exist.
+  async getWorkspaceOwnerId(workspaceId: string): Promise<string | undefined> {
+    const result = await this.pool.query<{ ownerId: string | null }>(`SELECT owner_id AS "ownerId" FROM workspaces WHERE id = $1`, [
+      workspaceId
+    ]);
+    const row = result.rows[0];
+
+    return row?.ownerId ?? undefined;
+  }
+
+  // Lists workspaces owned by the authenticated user, ordered by recent product activity.
+  async listWorkspaces(ownerId: string): Promise<WorkspaceSummary[]> {
     const result = await this.pool.query<WorkspaceSummaryRow>(
       `SELECT
          w.id,
@@ -150,7 +161,9 @@ export class WorkspaceRepository {
              ) active_profile
          ) AS "activeProfile"
        FROM workspaces w
-       ORDER BY w.last_activity_at DESC, w.created_at DESC, w.id ASC`
+       WHERE w.owner_id = $1
+       ORDER BY w.last_activity_at DESC, w.created_at DESC, w.id ASC`,
+      [ownerId]
     );
 
     return result.rows.map(mapWorkspaceSummaryRow);

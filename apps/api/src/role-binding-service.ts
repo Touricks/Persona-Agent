@@ -1,13 +1,15 @@
 // Role registry and speaker binding API service for user-confirmed role policy.
 import {
   confirmSpeakerBindingResponseSchema,
+  saveSpeakerBindingDraftResponseSchema,
   sourceBindingSummaryListResponseSchema,
   sourceSpeakerListResponseSchema,
   workspaceRoleListResponseSchema,
   workspaceRoleResponseSchema,
-  type ConfirmSpeakerBindingRequest,
   type ConfirmSpeakerBindingResponse,
   type CreateWorkspaceRoleRequest,
+  type SaveSpeakerBindingDraftRequest,
+  type SaveSpeakerBindingDraftResponse,
   type SourceBindingSummaryListResponse,
   type SourceSpeakerListResponse,
   type UpdateWorkspaceRoleRequest,
@@ -101,32 +103,47 @@ export class RoleBindingService {
     }
   }
 
-  // Lists source-local speakers and existing bindings for a source document.
+  // Lists source-local speakers, existing bindings, and saved binding drafts for a source document.
   async listSourceSpeakers(workspaceId: string, sourceDocumentId: string): Promise<SourceSpeakerListResponse> {
     try {
-      const [sourceSpeakers, bindings] = await Promise.all([
+      const [sourceSpeakers, bindings, bindingDrafts] = await Promise.all([
         this.roleRepository.listSourceSpeakers(workspaceId, sourceDocumentId),
-        this.roleRepository.listSourceSpeakerBindings(workspaceId, sourceDocumentId)
+        this.roleRepository.listSourceSpeakerBindings(workspaceId, sourceDocumentId),
+        this.roleRepository.listSourceSpeakerBindingDrafts(workspaceId, sourceDocumentId)
       ]);
 
-      return sourceSpeakerListResponseSchema.parse({ sourceSpeakers, bindings });
+      return sourceSpeakerListResponseSchema.parse({ sourceSpeakers, bindings, bindingDrafts });
     } catch (error) {
       throw mapRoleBindingServiceError(error);
     }
   }
 
-  // Commits all source speaker binding decisions for one source.
-  async confirmSpeakerBinding(
+  // Saves one speaker's binding draft without creating roles or effective bindings.
+  async saveSpeakerBindingDraft(
     workspaceId: string,
     sourceDocumentId: string,
-    request: ConfirmSpeakerBindingRequest
-  ): Promise<ConfirmSpeakerBindingResponse> {
+    sourceSpeakerId: string,
+    request: SaveSpeakerBindingDraftRequest
+  ): Promise<SaveSpeakerBindingDraftResponse> {
     try {
-      const result = await this.roleRepository.commitSourceSpeakerBindings({
+      const bindingDraft = await this.roleRepository.saveSpeakerBindingDraft({
         workspaceId,
         sourceDocumentId,
-        decisions: request.decisions
+        sourceSpeakerId,
+        request
       });
+      await this.workspaceService.touchActivity(workspaceId);
+
+      return saveSpeakerBindingDraftResponseSchema.parse({ bindingDraft });
+    } catch (error) {
+      throw mapRoleBindingServiceError(error);
+    }
+  }
+
+  // Commits every saved speaker binding draft for one source.
+  async confirmSpeakerBinding(workspaceId: string, sourceDocumentId: string): Promise<ConfirmSpeakerBindingResponse> {
+    try {
+      const result = await this.roleRepository.commitSourceSpeakerBindings({ workspaceId, sourceDocumentId });
       await this.discardRawArtifactIfNeeded(result.rawArtifactToDiscard);
       await this.workspaceService.touchActivity(workspaceId);
 
@@ -214,6 +231,8 @@ function mapRoleBindingServiceError(error: unknown): ApiError {
       error.code === "BINDING_EXISTING_ROLE_REQUIRED" ||
       error.code === "BINDING_ROLE_CLASS_MISMATCH" ||
       error.code === "BINDING_DISPLAY_NAME_REQUIRED" ||
+      error.code === "DRAFT_DISPLAY_NAME_TAKEN" ||
+      error.code === "DRAFT_ORIGIN_INVALID" ||
       error.code === "INVALID_BINDING_REQUEST" ||
       error.code === "ROLE_PROFILE_CLASS_NOT_ALLOWED"
     ) {

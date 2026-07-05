@@ -30,7 +30,7 @@ import type { FormEvent, MouseEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { workspaceDisplayNameMaxLength, type WorkspaceSummary } from "@persona-memory/contracts";
 
-import { AppShell, BrandMark } from "../shell/AppShell";
+import { AppShell } from "../shell/AppShell";
 import {
   bulkDeleteWorkspaces,
   createWorkspace,
@@ -280,8 +280,6 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
     <AppShell activeRoute="workbench">
       <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden", px: { xs: 2.5, sm: 4, lg: 8 }, py: { xs: 3, md: 7 } }}>
         <Stack spacing={3.4} sx={{ flex: 1, minHeight: 0 }}>
-          <BrandMark compact={false} />
-
           <Box
             sx={{
               alignItems: { xs: "flex-start", md: "flex-end" },
@@ -423,8 +421,7 @@ function renderCatalogState(input: RenderCatalogStateInput): ReactNode {
   if (input.catalogState.workspaces.length === 0) {
     return (
       <Box sx={{ maxWidth: 480, mx: "auto", py: { xs: 4, md: 7 }, textAlign: "center" }}>
-        <WorkspaceEmblem name="PersonaMemory" />
-        <Stack spacing={1.1} sx={{ mt: 1.8 }}>
+        <Stack spacing={1.1}>
           <Typography component="h2" variant="h2">
             Create your first workspace
           </Typography>
@@ -766,7 +763,7 @@ function ConstellationGuidePanel(): ReactNode {
           More constellations fit here
         </Typography>
         <Typography sx={{ color: "text.secondary", lineHeight: 1.55 }}>
-          Add another real workspace when a different group needs its own memory boundary.
+          Build another workspace when a different group needs its own memory boundary.
         </Typography>
       </Stack>
     </Box>

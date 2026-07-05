@@ -85,6 +85,15 @@ export async function submitConversationImport(
     return validationError;
   }
 
+  let rawText = form.rawText;
+  if (form.sourceFormat === "canonical_jsonl") {
+    const prepared = prepareCanonicalRawText(form.rawText);
+    if ("status" in prepared) {
+      return prepared;
+    }
+    rawText = prepared.rawText;
+  }
+
   const fetcher = options.fetcher ?? fetch;
   const apiBaseUrl = options.apiBaseUrl ?? resolvePersonaMemoryWebApiBaseUrl();
   const filename = normalizedFilename(form.filename, form.sourceFormat);
@@ -96,7 +105,7 @@ export async function submitConversationImport(
       sourceKind: "uploaded_conversation",
       sourceFormat: form.sourceFormat,
       filename,
-      rawText: form.rawText
+      rawText
     } satisfies ConversationSourceImportRequest
   );
 
@@ -127,6 +136,46 @@ export function createInitialImportFormState(): ImportFormState {
 // Infers source format from a selected filename.
 export function inferSourceFormatFromFilename(filename: string): SourceFormat {
   return filename.toLowerCase().endsWith(".jsonl") ? "canonical_jsonl" : "feishu_text";
+}
+
+// Pre-normalizes pasted canonical JSONL before submission: strips surrounding
+// markdown code fences left by AI agents and rejects top-level JSON arrays with
+// an actionable client error. Field-level validation stays server-side in
+// persona-core's normalizeCanonicalJsonl, which remains the authoritative gate.
+export function prepareCanonicalRawText(rawText: string): { rawText: string } | ImportErrorState {
+  const stripped = stripMarkdownCodeFences(rawText.trim());
+
+  if (looksLikeTopLevelJsonArray(stripped)) {
+    return {
+      status: "error",
+      errorCode: "CLIENT_VALIDATION_ERROR",
+      message:
+        "Canonical JSONL requires one JSON object per line, not a JSON array. Use the conversion prompt to reformat the file, then import again."
+    };
+  }
+
+  return { rawText: stripped };
+}
+
+// Removes a single pair of surrounding markdown code fences (``` / ```jsonl / ```json).
+function stripMarkdownCodeFences(text: string): string {
+  const fenced = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(text);
+  return fenced?.[1] === undefined ? text : fenced[1].trim();
+}
+
+// Detects pasted content that is a top-level JSON array instead of JSON Lines.
+function looksLikeTopLevelJsonArray(text: string): boolean {
+  if (!text.startsWith("[")) {
+    return false;
+  }
+
+  try {
+    return Array.isArray(JSON.parse(text));
+  } catch {
+    // Multi-line arrays fail single JSON.parse only when malformed; a leading
+    // "[" with a trailing "]" is still treated as an array paste mistake.
+    return text.endsWith("]");
+  }
 }
 
 // Validates browser-side required fields before hitting the API.

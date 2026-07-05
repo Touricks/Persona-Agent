@@ -2,15 +2,18 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import {
+  speakerBindingDraftSchema,
   speakerRoleBindingSchema,
   sourceBindingSummarySchema,
   sourceSpeakerSchema,
   workspaceRoleSchema,
+  type SaveSpeakerBindingDraftRequest,
   type SourceBindingSummary,
   type SourceRetentionPolicy,
   type SourceSpeaker,
   type SpeakerBindingDecision,
-  type SpeakerBindingDecisionRequest,
+  type SpeakerBindingDraft,
+  type SpeakerBindingDraftDecision,
   type SpeakerRoleBinding,
   type WorkspaceRole
 } from "@persona-memory/contracts";
@@ -27,6 +30,8 @@ export type RoleRepositoryErrorCode =
   | "BINDING_EXISTING_ROLE_REQUIRED"
   | "BINDING_ROLE_CLASS_MISMATCH"
   | "BINDING_DISPLAY_NAME_REQUIRED"
+  | "DRAFT_DISPLAY_NAME_TAKEN"
+  | "DRAFT_ORIGIN_INVALID"
   | "INVALID_BINDING_REQUEST";
 
 export interface CreateWorkspaceRoleInput {
@@ -48,7 +53,13 @@ export interface UpdateWorkspaceRoleInput {
 export interface CommitSourceSpeakerBindingsInput {
   workspaceId: string;
   sourceDocumentId: string;
-  decisions: SpeakerBindingDecisionRequest[];
+}
+
+export interface SaveSpeakerBindingDraftInput {
+  workspaceId: string;
+  sourceDocumentId: string;
+  sourceSpeakerId: string;
+  request: SaveSpeakerBindingDraftRequest;
 }
 
 export interface SourceRawArtifactReference {
@@ -128,6 +139,19 @@ interface SpeakerRoleBindingRow {
   action: StoredBindingAction;
   status: "suggested" | "confirmed" | "rejected";
   confirmedByUser: boolean;
+  updatedAt: Date;
+}
+
+interface SpeakerBindingDraftRow {
+  id: string;
+  workspaceId: string;
+  sourceDocumentId: string;
+  sourceSpeakerId: string;
+  decision: SpeakerBindingDraftDecision;
+  workspaceRoleId: string | null;
+  displayName: string | null;
+  note: string;
+  originSourceSpeakerId: string | null;
   updatedAt: Date;
 }
 
@@ -295,7 +319,42 @@ export class RoleRepository {
     return result.rows.map(mapSpeakerRoleBindingRow);
   }
 
-  // Commits every source speaker decision for one source document in a single transaction.
+  // Saves or replaces one speaker's binding draft without creating roles or effective bindings.
+  async saveSpeakerBindingDraft(input: SaveSpeakerBindingDraftInput): Promise<SpeakerBindingDraft> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const sourceState = await readSourceBindingState(client, input.workspaceId, input.sourceDocumentId, true);
+      if (isSourceProcessed(sourceState)) {
+        throw new RoleRepositoryError("SOURCE_ALREADY_PROCESSED", `Source '${input.sourceDocumentId}' is already processed.`);
+      }
+      await assertSourceSpeakerExists(client, input.workspaceId, input.sourceDocumentId, input.sourceSpeakerId);
+      const columns = await validateDraftRequestColumns(client, input);
+      const draft = await upsertSpeakerBindingDraft(client, input, columns);
+      await client.query("COMMIT");
+
+      return draft;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Lists saved binding drafts for one source document.
+  async listSourceSpeakerBindingDrafts(workspaceId: string, sourceDocumentId: string): Promise<SpeakerBindingDraft[]> {
+    const result = await this.pool.query<SpeakerBindingDraftRow>(
+      `${selectSpeakerBindingDraftSql}
+       WHERE workspace_id = $1 AND source_document_id = $2
+       ORDER BY updated_at ASC, id ASC`,
+      [workspaceId, sourceDocumentId]
+    );
+
+    return result.rows.map(mapSpeakerBindingDraftRow);
+  }
+
+  // Commits every saved speaker binding draft for one source document in a single transaction.
   async commitSourceSpeakerBindings(input: CommitSourceSpeakerBindingsInput): Promise<CommitSourceSpeakerBindingsResult> {
     const client = await this.pool.connect();
     try {
@@ -306,20 +365,48 @@ export class RoleRepository {
       }
 
       const sourceSpeakers = await listSourceSpeakerRowsForUpdate(client, input.workspaceId, input.sourceDocumentId);
-      validateCompleteDecisionSet(input.decisions, sourceSpeakers);
+      const drafts = await listDraftRowsForUpdate(client, input.workspaceId, input.sourceDocumentId);
+      const draftsBySpeakerId = validateCompleteDraftSet(drafts, sourceSpeakers);
+
+      const createdRoleBySpeakerId = new Map<string, WorkspaceRole>();
+      const workspaceRoles: WorkspaceRole[] = [];
+      for (const draft of drafts) {
+        if (draft.decision !== "create_new_target" && draft.decision !== "create_new_context") {
+          continue;
+        }
+        const displayName = draft.displayName ?? "";
+        assertDisplayName(displayName, "create_new drafts require displayName.");
+        const role = await insertDraftWorkspaceRole(client, {
+          workspaceId: input.workspaceId,
+          displayName,
+          note: draft.note,
+          profileClass: draft.decision === "create_new_target" ? "target" : "context"
+        });
+        createdRoleBySpeakerId.set(draft.sourceSpeakerId, role);
+        workspaceRoles.push(role);
+      }
 
       const bindings: SpeakerRoleBinding[] = [];
-      const workspaceRoles: WorkspaceRole[] = [];
-      for (const decision of input.decisions) {
-        const resolvedRole = await resolveDecisionWorkspaceRole(client, input.workspaceId, decision);
-        if (resolvedRole !== undefined) {
+      const includedRoleIds = new Set(workspaceRoles.map((role) => role.id));
+      for (const speaker of sourceSpeakers) {
+        const draft = draftsBySpeakerId.get(speaker.id);
+        if (draft === undefined) {
+          throw new RoleRepositoryError("BINDING_DECISION_INVALID", `Source speaker '${speaker.id}' is missing a saved draft.`);
+        }
+        const resolved = resolveDraftBindingRole(draft, draftsBySpeakerId, createdRoleBySpeakerId);
+        const resolvedRole =
+          resolved.kind === "existing"
+            ? await getExistingBindingRole(client, input.workspaceId, resolved.roleId, resolved.expectedClass)
+            : resolved.role;
+        if (resolvedRole !== undefined && !includedRoleIds.has(resolvedRole.id)) {
+          includedRoleIds.add(resolvedRole.id);
           workspaceRoles.push(resolvedRole);
         }
         const bindingInput: UpsertConfirmedBindingInput = {
           workspaceId: input.workspaceId,
           sourceDocumentId: input.sourceDocumentId,
-          sourceSpeakerId: decision.sourceSpeakerId,
-          action: decision.decision
+          sourceSpeakerId: speaker.id,
+          action: resolved.action
         };
         if (resolvedRole !== undefined) {
           bindingInput.workspaceRoleId = resolvedRole.id;
@@ -327,6 +414,10 @@ export class RoleRepository {
         bindings.push(await upsertConfirmedBinding(client, bindingInput));
       }
 
+      await client.query(
+        "DELETE FROM source_speaker_binding_drafts WHERE workspace_id = $1 AND source_document_id = $2",
+        [input.workspaceId, input.sourceDocumentId]
+      );
       await client.query("COMMIT");
       const rawArtifactToDiscard = sourceRawArtifactReferenceFromState(sourceState);
 
@@ -413,30 +504,288 @@ async function insertWorkspaceRole(queryable: Queryable, input: CreateWorkspaceR
   return mapWorkspaceRoleRow(requiredFirstRow(result.rows, "workspace role insert"));
 }
 
-// Resolves or creates the workspace role affected by one binding decision.
-async function resolveDecisionWorkspaceRole(
+const selectSpeakerBindingDraftSql = `SELECT
+       id,
+       workspace_id AS "workspaceId",
+       source_document_id AS "sourceDocumentId",
+       source_speaker_id AS "sourceSpeakerId",
+       decision,
+       workspace_role_id AS "workspaceRoleId",
+       display_name AS "displayName",
+       note,
+       origin_source_speaker_id AS "originSourceSpeakerId",
+       updated_at AS "updatedAt"
+     FROM source_speaker_binding_drafts`;
+
+interface DraftColumnValues {
+  decision: SpeakerBindingDraftDecision;
+  workspaceRoleId: string | null;
+  displayName: string | null;
+  note: string;
+  originSourceSpeakerId: string | null;
+}
+
+// Validates one draft request against roles, sibling drafts, and origin drafts, returning storable columns.
+async function validateDraftRequestColumns(client: PoolClient, input: SaveSpeakerBindingDraftInput): Promise<DraftColumnValues> {
+  const { request } = input;
+  const emptyColumns: DraftColumnValues = {
+    decision: request.decision,
+    workspaceRoleId: null,
+    displayName: null,
+    note: "",
+    originSourceSpeakerId: null
+  };
+
+  if (request.decision === "other") {
+    return emptyColumns;
+  }
+
+  if (request.decision === "bind_existing_target" || request.decision === "bind_existing_context") {
+    const expectedClass = request.decision === "bind_existing_target" ? "target" : "context";
+    const role = await getExistingBindingRole(client, input.workspaceId, request.roleId, expectedClass);
+    return { ...emptyColumns, workspaceRoleId: role.id };
+  }
+
+  if (request.decision === "bind_draft_person") {
+    if (request.originSourceSpeakerId === input.sourceSpeakerId) {
+      throw new RoleRepositoryError("DRAFT_ORIGIN_INVALID", "A speaker cannot bind to their own draft person.");
+    }
+    const originResult = await client.query<SpeakerBindingDraftRow>(
+      `${selectSpeakerBindingDraftSql}
+       WHERE workspace_id = $1 AND source_document_id = $2 AND source_speaker_id = $3`,
+      [input.workspaceId, input.sourceDocumentId, request.originSourceSpeakerId]
+    );
+    const originDraft = originResult.rows[0];
+    if (originDraft === undefined || (originDraft.decision !== "create_new_target" && originDraft.decision !== "create_new_context")) {
+      throw new RoleRepositoryError(
+        "DRAFT_ORIGIN_INVALID",
+        `Source speaker '${request.originSourceSpeakerId}' has no saved create_new draft to bind to.`
+      );
+    }
+    return { ...emptyColumns, originSourceSpeakerId: request.originSourceSpeakerId };
+  }
+
+  assertDisplayName(request.displayName, "create_new drafts require displayName.");
+  const displayName = request.displayName.trim();
+  await assertDraftDisplayNameAvailable(client, input, displayName);
+
+  return { ...emptyColumns, displayName, note: request.note ?? "" };
+}
+
+// Rejects a create_new draft displayName already used by a workspace role or another speaker's draft.
+async function assertDraftDisplayNameAvailable(client: PoolClient, input: SaveSpeakerBindingDraftInput, displayName: string): Promise<void> {
+  const roleResult = await client.query<{ id: string }>(
+    "SELECT id FROM workspace_roles WHERE workspace_id = $1 AND display_name = $2",
+    [input.workspaceId, displayName]
+  );
+  if (roleResult.rows[0] !== undefined) {
+    throw new RoleRepositoryError("DRAFT_DISPLAY_NAME_TAKEN", `Display name '${displayName}' is already registered in this workspace.`);
+  }
+
+  const draftResult = await client.query<{ id: string }>(
+    `SELECT id
+       FROM source_speaker_binding_drafts
+      WHERE workspace_id = $1
+        AND source_document_id = $2
+        AND source_speaker_id <> $3
+        AND decision IN ('create_new_target', 'create_new_context')
+        AND display_name = $4`,
+    [input.workspaceId, input.sourceDocumentId, input.sourceSpeakerId, displayName]
+  );
+  if (draftResult.rows[0] !== undefined) {
+    throw new RoleRepositoryError("DRAFT_DISPLAY_NAME_TAKEN", `Display name '${displayName}' is already registered by another speaker's draft.`);
+  }
+}
+
+// Inserts or replaces the draft row for one source speaker.
+async function upsertSpeakerBindingDraft(
+  client: PoolClient,
+  input: SaveSpeakerBindingDraftInput,
+  columns: DraftColumnValues
+): Promise<SpeakerBindingDraft> {
+  const updateResult = await client.query<SpeakerBindingDraftRow>(
+    `UPDATE source_speaker_binding_drafts
+        SET decision = $2,
+            workspace_role_id = $3,
+            display_name = $4,
+            note = $5,
+            origin_source_speaker_id = $6,
+            updated_at = now()
+      WHERE source_speaker_id = $1
+      RETURNING
+        id,
+        workspace_id AS "workspaceId",
+        source_document_id AS "sourceDocumentId",
+        source_speaker_id AS "sourceSpeakerId",
+        decision,
+        workspace_role_id AS "workspaceRoleId",
+        display_name AS "displayName",
+        note,
+        origin_source_speaker_id AS "originSourceSpeakerId",
+        updated_at AS "updatedAt"`,
+    [input.sourceSpeakerId, columns.decision, columns.workspaceRoleId, columns.displayName, columns.note, columns.originSourceSpeakerId]
+  );
+  const updatedRow = updateResult.rows[0];
+  if (updatedRow !== undefined) {
+    return mapSpeakerBindingDraftRow(updatedRow);
+  }
+
+  const insertResult = await client.query<SpeakerBindingDraftRow>(
+    `INSERT INTO source_speaker_binding_drafts
+       (id, workspace_id, source_document_id, source_speaker_id, decision, workspace_role_id, display_name, note, origin_source_speaker_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     RETURNING
+       id,
+       workspace_id AS "workspaceId",
+       source_document_id AS "sourceDocumentId",
+       source_speaker_id AS "sourceSpeakerId",
+       decision,
+       workspace_role_id AS "workspaceRoleId",
+       display_name AS "displayName",
+       note,
+       origin_source_speaker_id AS "originSourceSpeakerId",
+       updated_at AS "updatedAt"`,
+    [
+      prefixedId("binding_draft"),
+      input.workspaceId,
+      input.sourceDocumentId,
+      input.sourceSpeakerId,
+      columns.decision,
+      columns.workspaceRoleId,
+      columns.displayName,
+      columns.note,
+      columns.originSourceSpeakerId
+    ]
+  );
+
+  return mapSpeakerBindingDraftRow(requiredFirstRow(insertResult.rows, "speaker binding draft insert"));
+}
+
+// Lists and locks draft rows for a binding commit transaction.
+async function listDraftRowsForUpdate(client: PoolClient, workspaceId: string, sourceDocumentId: string): Promise<SpeakerBindingDraftRow[]> {
+  const result = await client.query<SpeakerBindingDraftRow>(
+    `${selectSpeakerBindingDraftSql}
+     WHERE workspace_id = $1 AND source_document_id = $2
+     ORDER BY updated_at ASC, id ASC
+     FOR UPDATE`,
+    [workspaceId, sourceDocumentId]
+  );
+
+  return result.rows;
+}
+
+// Verifies a source speaker belongs to the workspace and source document.
+async function assertSourceSpeakerExists(
   client: PoolClient,
   workspaceId: string,
-  decision: SpeakerBindingDecisionRequest
-): Promise<WorkspaceRole | undefined> {
-  if (decision.decision === "other") {
-    return undefined;
+  sourceDocumentId: string,
+  sourceSpeakerId: string
+): Promise<void> {
+  const result = await client.query<{ id: string }>(
+    "SELECT id FROM source_speakers WHERE workspace_id = $1 AND source_document_id = $2 AND id = $3",
+    [workspaceId, sourceDocumentId, sourceSpeakerId]
+  );
+  if (result.rows[0] === undefined) {
+    throw new RoleRepositoryError("SOURCE_SPEAKER_NOT_FOUND", `Source speaker '${sourceSpeakerId}' was not found.`);
+  }
+}
+
+// Inserts a role for a create_new draft, mapping concurrent display-name collisions to a typed error.
+async function insertDraftWorkspaceRole(client: PoolClient, input: CreateWorkspaceRoleInput): Promise<WorkspaceRole> {
+  try {
+    return await insertWorkspaceRole(client, input);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new RoleRepositoryError("DRAFT_DISPLAY_NAME_TAKEN", `Display name '${input.displayName.trim()}' is already registered in this workspace.`);
+    }
+    throw error;
+  }
+}
+
+type ResolvedDraftBinding =
+  | { kind: "none"; action: SpeakerBindingDecision; role: undefined }
+  | { kind: "role"; action: SpeakerBindingDecision; role: WorkspaceRole }
+  | { kind: "existing"; action: SpeakerBindingDecision; roleId: string; expectedClass: WorkspaceRole["profileClass"] };
+
+// Resolves one saved draft into the binding action and role reference to persist.
+function resolveDraftBindingRole(
+  draft: SpeakerBindingDraftRow,
+  draftsBySpeakerId: ReadonlyMap<string, SpeakerBindingDraftRow>,
+  createdRoleBySpeakerId: ReadonlyMap<string, WorkspaceRole>
+): ResolvedDraftBinding {
+  if (draft.decision === "other") {
+    return { kind: "none", action: "other", role: undefined };
   }
 
-  if (decision.decision === "bind_existing_target" || decision.decision === "bind_existing_context") {
-    const expectedClass = decision.decision === "bind_existing_target" ? "target" : "context";
-    return getExistingBindingRole(client, workspaceId, decision.roleId, expectedClass);
+  if (draft.decision === "create_new_target" || draft.decision === "create_new_context") {
+    const role = createdRoleBySpeakerId.get(draft.sourceSpeakerId);
+    if (role === undefined) {
+      throw new Error(`Expected a created role for speaker '${draft.sourceSpeakerId}'.`);
+    }
+    return { kind: "role", action: draft.decision, role };
   }
 
-  const profileClass = decision.decision === "create_new_target" ? "target" : "context";
-  assertDisplayName(decision.displayName, "create_new decisions require displayName.");
+  if (draft.decision === "bind_existing_target" || draft.decision === "bind_existing_context") {
+    if (draft.workspaceRoleId === null) {
+      throw new RoleRepositoryError(
+        "BINDING_EXISTING_ROLE_REQUIRED",
+        `Saved draft for speaker '${draft.sourceSpeakerId}' no longer references an existing role.`
+      );
+    }
+    return {
+      kind: "existing",
+      action: draft.decision,
+      roleId: draft.workspaceRoleId,
+      expectedClass: draft.decision === "bind_existing_target" ? "target" : "context"
+    };
+  }
 
-  return insertWorkspaceRole(client, {
-    workspaceId,
-    displayName: decision.displayName,
-    note: decision.note ?? "",
-    profileClass
-  });
+  const originDraft = draft.originSourceSpeakerId === null ? undefined : draftsBySpeakerId.get(draft.originSourceSpeakerId);
+  if (originDraft === undefined || (originDraft.decision !== "create_new_target" && originDraft.decision !== "create_new_context")) {
+    throw new RoleRepositoryError(
+      "DRAFT_ORIGIN_INVALID",
+      `Saved draft for speaker '${draft.sourceSpeakerId}' points at a speaker without a create_new draft.`
+    );
+  }
+  const originRole = createdRoleBySpeakerId.get(originDraft.sourceSpeakerId);
+  if (originRole === undefined) {
+    throw new Error(`Expected a created role for origin speaker '${originDraft.sourceSpeakerId}'.`);
+  }
+
+  return {
+    kind: "role",
+    action: originDraft.decision === "create_new_target" ? "bind_existing_target" : "bind_existing_context",
+    role: originRole
+  };
+}
+
+// Detects a PostgreSQL unique-constraint violation.
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "23505";
+}
+
+// Maps a PostgreSQL draft row into the public draft DTO.
+function mapSpeakerBindingDraftRow(row: SpeakerBindingDraftRow): SpeakerBindingDraft {
+  const dto: Record<string, unknown> = {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    sourceDocumentId: row.sourceDocumentId,
+    sourceSpeakerId: row.sourceSpeakerId,
+    decision: row.decision,
+    note: row.note,
+    updatedAt: row.updatedAt.toISOString()
+  };
+  if (row.workspaceRoleId !== null) {
+    dto.roleId = row.workspaceRoleId;
+  }
+  if (row.displayName !== null) {
+    dto.displayName = row.displayName;
+  }
+  if (row.originSourceSpeakerId !== null) {
+    dto.originSourceSpeakerId = row.originSourceSpeakerId;
+  }
+
+  return speakerBindingDraftSchema.parse(dto);
 }
 
 // Reads and validates an existing target or context role for binding.
@@ -597,25 +946,27 @@ async function listSourceSpeakerRowsForUpdate(
   return result.rows;
 }
 
-// Verifies the request contains exactly one decision for every source speaker.
-function validateCompleteDecisionSet(decisions: readonly SpeakerBindingDecisionRequest[], sourceSpeakers: readonly SourceSpeakerRow[]): void {
+// Verifies every source speaker has exactly one saved draft and indexes drafts by speaker.
+function validateCompleteDraftSet(
+  drafts: readonly SpeakerBindingDraftRow[],
+  sourceSpeakers: readonly SourceSpeakerRow[]
+): Map<string, SpeakerBindingDraftRow> {
   const speakerIds = new Set(sourceSpeakers.map((speaker) => speaker.id));
-  const seenDecisionSpeakerIds = new Set<string>();
-  for (const decision of decisions) {
-    if (!speakerIds.has(decision.sourceSpeakerId)) {
-      throw new RoleRepositoryError("SOURCE_SPEAKER_NOT_FOUND", `Source speaker '${decision.sourceSpeakerId}' was not found.`);
+  const draftsBySpeakerId = new Map<string, SpeakerBindingDraftRow>();
+  for (const draft of drafts) {
+    if (!speakerIds.has(draft.sourceSpeakerId)) {
+      throw new RoleRepositoryError("SOURCE_SPEAKER_NOT_FOUND", `Source speaker '${draft.sourceSpeakerId}' was not found.`);
     }
-    if (seenDecisionSpeakerIds.has(decision.sourceSpeakerId)) {
-      throw new RoleRepositoryError("BINDING_DECISION_INVALID", `Source speaker '${decision.sourceSpeakerId}' has duplicate decisions.`);
-    }
-    seenDecisionSpeakerIds.add(decision.sourceSpeakerId);
+    draftsBySpeakerId.set(draft.sourceSpeakerId, draft);
   }
 
   for (const speakerId of speakerIds) {
-    if (!seenDecisionSpeakerIds.has(speakerId)) {
-      throw new RoleRepositoryError("BINDING_DECISION_INVALID", `Source speaker '${speakerId}' is missing a decision.`);
+    if (!draftsBySpeakerId.has(speakerId)) {
+      throw new RoleRepositoryError("BINDING_DECISION_INVALID", `Source speaker '${speakerId}' is missing a saved draft.`);
     }
   }
+
+  return draftsBySpeakerId;
 }
 
 // Verifies a source is still pending and has no confirmed binding rows before deletion.

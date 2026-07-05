@@ -1,6 +1,6 @@
 # PersonaMemory Local Runtime
 
-This repository is a TypeScript monorepo for the PersonaMemory v10 web, API, worker, contracts, persistence, provider-surface, and local runtime tooling.
+This repository is a TypeScript monorepo for the PersonaMemory v10 web, API, worker, contracts, persistence, AI registry/transport (`packages/ai`), and local runtime tooling.
 
 ## Current UI State
 

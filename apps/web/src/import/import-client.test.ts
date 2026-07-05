@@ -1,7 +1,7 @@
 // Import client tests for payload construction and API state handling.
 import { expect, test, vi } from "vitest";
 import type { ConversationSourceImportResponse } from "@persona-memory/contracts";
-import { submitConversationImport, type ImportFormState } from "./import-client";
+import { prepareCanonicalRawText, submitConversationImport, type ImportFormState } from "./import-client";
 
 test("submits source import payloads through the scoped workspace contract", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(conversationImportResponse()));
@@ -84,6 +84,75 @@ test("returns client validation state before importing without workspace id", as
     message: "Select a workspace before importing a source."
   });
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+test("strips markdown code fences from pasted canonical JSONL before submission", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(conversationImportResponse()));
+  const jsonlLine = '{"sourceSpeakerLabel":"Speaker 1","text":"你好"}';
+  const result = await submitConversationImport(
+    "workspace_web_test",
+    {
+      sourceFormat: "canonical_jsonl",
+      filename: "conversation.jsonl",
+      rawText: "```jsonl\n" + jsonlLine + "\n```"
+    },
+    {
+      apiBaseUrl: "http://api.test",
+      fetcher
+    }
+  );
+  const importPayload = JSON.parse((fetcher.mock.calls[0]?.[1] as RequestInit).body as string) as Record<string, unknown>;
+
+  expect(result.status).toBe("success");
+  expect(importPayload.rawText).toBe(jsonlLine);
+  expect(importPayload.sourceFormat).toBe("canonical_jsonl");
+});
+
+test("rejects top-level JSON array pastes for canonical JSONL before hitting the API", async () => {
+  const fetcher = vi.fn();
+  const result = await submitConversationImport(
+    "workspace_web_test",
+    {
+      sourceFormat: "canonical_jsonl",
+      filename: "conversation.jsonl",
+      rawText: '[{"sourceSpeakerLabel":"Speaker 1","text":"你好"}]'
+    },
+    { fetcher }
+  );
+
+  expect(result).toMatchObject({
+    status: "error",
+    errorCode: "CLIENT_VALIDATION_ERROR"
+  });
+  expect(result.status === "error" && result.message).toContain("one JSON object per line");
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+test("prepareCanonicalRawText keeps plain JSONL untouched and strips fences", () => {
+  const jsonl = '{"speaker":"A","text":"hi"}\n{"speaker":"B","text":"yo"}';
+
+  expect(prepareCanonicalRawText(jsonl)).toEqual({ rawText: jsonl });
+  expect(prepareCanonicalRawText("```json\n" + jsonl + "\n```")).toEqual({ rawText: jsonl });
+  expect(prepareCanonicalRawText('[\n{"speaker":"A","text":"hi"}\n]')).toMatchObject({
+    status: "error",
+    errorCode: "CLIENT_VALIDATION_ERROR"
+  });
+});
+
+test("feishu submissions are not touched by canonical pre-normalization", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(conversationImportResponse()));
+  const fencedFeishuText = "```\n说话人 1 00:01\n你好\n```";
+  await submitConversationImport(
+    "workspace_web_test",
+    {
+      ...validFormState(),
+      rawText: fencedFeishuText
+    },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+  const importPayload = JSON.parse((fetcher.mock.calls[0]?.[1] as RequestInit).body as string) as Record<string, unknown>;
+
+  expect(importPayload.rawText).toBe(fencedFeishuText);
 });
 
 // Builds a valid import form fixture for client tests.

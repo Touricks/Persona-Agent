@@ -30,10 +30,31 @@ export class ProfilePreviewService {
     this.profilePreviewRepository = dependencies.profilePreviewRepository;
   }
 
-  // Reads the active or requested PersonaDocument preview state for a workspace.
+  // Reads the active or requested PersonaDocument preview state for a workspace and, when the previewed
+  // commit is tied to a build run, enriches it with that run's per-section extraction status view (B6b).
+  // The enrichment is additive and read-only: an untied commit or a run without per-section outcomes leaves
+  // sectionStatuses/noEvidenceReasons absent, so Preview badges fall back to their neutral state.
   async getProfilePreview(request: GetProfilePreviewRequest): Promise<ProfilePreviewResponse> {
     try {
-      return profilePreviewResponseSchema.parse(await this.profilePreviewRepository.getProfilePreview(request));
+      const preview = profilePreviewResponseSchema.parse(await this.profilePreviewRepository.getProfilePreview(request));
+      const profileBuildRunId = preview.activeCommit?.lastProfileBuildRunId;
+      if (profileBuildRunId === undefined) {
+        return preview;
+      }
+
+      const statusView = await this.profileBuildRepository.getProfileBuildSectionStatusView({
+        workspaceId: request.workspaceId,
+        profileBuildRunId
+      });
+      if (statusView.sectionStatuses === undefined && statusView.noEvidenceReasons === undefined) {
+        return preview;
+      }
+
+      return profilePreviewResponseSchema.parse({
+        ...preview,
+        ...(statusView.sectionStatuses === undefined ? {} : { sectionStatuses: statusView.sectionStatuses }),
+        ...(statusView.noEvidenceReasons === undefined ? {} : { noEvidenceReasons: statusView.noEvidenceReasons })
+      });
     } catch (error) {
       throw mapProfilePreviewServiceError(error);
     }

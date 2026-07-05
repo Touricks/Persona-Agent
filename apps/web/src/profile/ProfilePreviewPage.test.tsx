@@ -51,6 +51,14 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).toContain("Relationship Memory");
   expect(html).toContain("Topic Memory");
   expect(html).toContain("Alice Target -&gt; Bob Context");
+  // Relationship memory renders file-style: currentSummary header plus append-only entries newest-first
+  // (段序 #2 before 段序 #1) with per-entry source-document provenance chips.
+  expect(html).toContain("Works with Bob Context.");
+  expect(html).toContain("段序 #2");
+  expect(html).toContain("段序 #1");
+  expect(html.indexOf("段序 #2")).toBeLessThan(html.indexOf("段序 #1"));
+  expect(html).toContain("src_recent");
+  expect(html).toContain("Bob contributes context.");
   expect(html).toContain("Practical and concise.");
   expect(countOccurrences(html, "Alice owns the target profile.")).toBe(1);
   expect(html).toContain("Prefers concise planning notes.");
@@ -64,6 +72,45 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).not.toContain("RAW_SOURCE_QUOTE");
   expect(html).not.toContain("sourceSummary");
   expect(html).not.toContain("examples");
+});
+
+test("profile preview domain badges render tri-state statuses with no-evidence tooltip", () => {
+  const html = renderProfilePreviewContent({
+    ...activePreviewResponse(),
+    sectionStatuses: {
+      role_profile: "extracted",
+      dialogue_style: "empty_no_evidence",
+      decision_action: "failed_provider",
+      relationship_memory: "failed_validation"
+    },
+    noEvidenceReasons: {
+      dialogue_style: "No dialogue style evidence in build scope."
+    }
+  });
+
+  expect(html).toContain("Domain extraction status");
+  expect(html).toContain("Role &amp; Identity: 有内容");
+  expect(html).toContain("Dialogue Style: 无证据");
+  expect(html).toContain("Decision / Action: 抽取失败");
+  expect(html).toContain("Relationships: 抽取失败");
+  // topic_memory absent from the map falls back to the neutral built-not state.
+  expect(html).toContain("Topics: 未构建");
+  // Persisted no-evidence reason is rendered as a native tooltip, never a raw source quote.
+  expect(html).toContain('title="No dialogue style evidence in build scope."');
+});
+
+test("profile preview domain badges fall back to neutral built-not state without run statuses", () => {
+  const html = renderProfilePreviewContent(activePreviewResponse());
+
+  expect(html).toContain("Domain extraction status");
+  expect(html).toContain("Role &amp; Identity: 未构建");
+  expect(html).toContain("Dialogue Style: 未构建");
+  expect(html).toContain("Decision / Action: 未构建");
+  expect(html).toContain("Relationships: 未构建");
+  expect(html).toContain("Topics: 未构建");
+  expect(html).not.toContain("有内容");
+  expect(html).not.toContain("无证据");
+  expect(html).not.toContain("抽取失败");
 });
 
 test("profile preview restore dialog explains safe head movement semantics", () => {
@@ -196,10 +243,27 @@ function activePreviewResponse(): ProfilePreviewResponse {
       relationshipMemories: [
         {
           counterpartRoleId: "role_context",
-          summary: "Works with Bob Context.",
-          knownFactsAboutCounterpart: [{ factId: "fact_counterpart", statement: "Bob contributes context." }],
-          interactionPatterns: [{ patternId: "pattern_interaction", summary: "Alice Target asks Bob Context for constraints." }],
-          relationshipBoundaries: [{ patternId: "pattern_relationship_boundary", summary: "Keep decisions with Alice Target." }]
+          currentSummary: "Works with Bob Context.",
+          entries: [
+            {
+              entryId: "relationship_entry_2",
+              importOrdinal: 2,
+              sourceDocumentIds: ["src_recent"],
+              summary: "Latest layer: coordinates release planning with Bob Context.",
+              knownFactsAboutCounterpart: [{ factId: "fact_counterpart", statement: "Bob contributes context." }],
+              interactionPatterns: [{ patternId: "pattern_interaction", summary: "Alice Target asks Bob Context for constraints." }],
+              relationshipBoundaries: [{ patternId: "pattern_relationship_boundary", summary: "Keep decisions with Alice Target." }]
+            },
+            {
+              entryId: "relationship_entry_1",
+              importOrdinal: 1,
+              sourceDocumentIds: ["src_first"],
+              summary: "First layer: early alignment with Bob Context.",
+              knownFactsAboutCounterpart: [{ factId: "fact_counterpart_early", statement: "Bob owned early scoping." }],
+              interactionPatterns: [{ patternId: "pattern_interaction_early", summary: "Alice Target checked scope with Bob Context." }],
+              relationshipBoundaries: []
+            }
+          ]
         }
       ],
       topicMemories: [

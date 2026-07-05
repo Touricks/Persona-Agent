@@ -1,16 +1,17 @@
-// Custom Ark Responses chat model adapter for Persona Chat LangChain runtime.
+// Custom Ark Responses chat model adapter bridging LangChain messages onto the shared AI transport client.
 import { AIMessage, BaseMessage } from "@langchain/core/messages";
 import { BaseChatModel, type BaseChatModelCallOptions, type BindToolsInput } from "@langchain/core/language_models/chat_models";
 import type { ChatResult } from "@langchain/core/outputs";
-import type { JsonSchemaObject } from "@persona-memory/provider-surface";
+import type { JsonSchemaObject } from "@persona-memory/ai";
+import {
+  ArkResponsesClient,
+  ArkResponsesClientError,
+  type ArkFunctionToolSchema,
+  type ArkResponsesClientConfig
+} from "@persona-memory/ai/client";
 import type { PersonaChatProviderToolSchema } from "./tools";
 
-export interface ArkResponsesChatModelConfig {
-  baseUrl: string;
-  endpointId: string;
-  apiKey: string;
-  timeoutMs?: number;
-}
+export type ArkResponsesChatModelConfig = ArkResponsesClientConfig;
 
 export interface ArkResponsesChatModelCallOptions extends BaseChatModelCallOptions {
   tools?: readonly (PersonaChatProviderToolSchema | BindToolsInput)[];
@@ -25,15 +26,13 @@ export class PersonaChatLangChainCapabilityError extends Error {
   }
 }
 
-const defaultTimeoutMs = 300000;
-let functionCallingProbe: Promise<void> | undefined;
-
 export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCallOptions> {
-  private readonly config: Required<ArkResponsesChatModelConfig>;
+  private readonly client: ArkResponsesClient;
+  private readonly clientConfig: ArkResponsesChatModelConfig;
   private readonly boundTools: readonly (PersonaChatProviderToolSchema | BindToolsInput)[];
   private readonly boundOptions: Partial<ArkResponsesChatModelCallOptions>;
 
-  // Creates a LangChain chat model backed by the raw Ark Responses endpoint.
+  // Creates a LangChain chat model backed by the shared Ark Responses client.
   constructor(
     config: ArkResponsesChatModelConfig,
     bound: {
@@ -42,19 +41,15 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
     } = {}
   ) {
     super({});
-    this.config = {
-      baseUrl: normalizeResponsesBaseUrl(config.baseUrl),
-      endpointId: config.endpointId,
-      apiKey: config.apiKey,
-      timeoutMs: config.timeoutMs ?? defaultTimeoutMs
-    };
+    this.clientConfig = config;
+    this.client = new ArkResponsesClient(config);
     this.boundTools = bound.tools ?? [];
     this.boundOptions = bound.options ?? {};
   }
 
   // Binds tool definitions into the model call options used by LangGraph/LangChain.
   override bindTools(tools: BindToolsInput[], kwargs?: Partial<ArkResponsesChatModelCallOptions>) {
-    return new ArkResponsesChatModel(this.config, { tools, options: kwargs ?? {} }) as never;
+    return new ArkResponsesChatModel(this.clientConfig, { tools, options: kwargs ?? {} }) as never;
   }
 
   // Returns the LangChain model type marker.
@@ -64,33 +59,51 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
 
   // Verifies the configured endpoint can produce function_call output items.
   async ensureFunctionCallingAvailable(): Promise<void> {
-    functionCallingProbe ??= probeFunctionCalling(this.config);
-    await functionCallingProbe;
+    try {
+      await this.client.ensureFunctionCallingAvailable();
+    } catch (error) {
+      throw toCapabilityError(error);
+    }
   }
 
   // Calls the Responses endpoint and converts output items into an AIMessage.
   async _generate(messages: BaseMessage[], options: this["ParsedCallOptions"]): Promise<ChatResult> {
     await this.ensureFunctionCallingAvailable();
-    const response = await callResponses(this.config, buildResponsesRequestBody(this.config.endpointId, messages, this.mergeCallOptions(options)));
-    const outputText = extractOutputText(response);
-    const toolCalls = extractFunctionToolCalls(response);
+    const mergedOptions = this.mergeCallOptions(options);
+    let result: Awaited<ReturnType<ArkResponsesClient["generateWithTools"]>>;
+    try {
+      result = await this.client.generateWithTools({
+        inputItems: messages.flatMap(messageToResponseInputItems),
+        tools: normalizeProviderTools(mergedOptions.tools ?? []),
+        toolChoice: normalizeToolChoice(mergedOptions.tool_choice),
+        maxOutputTokens: mergedOptions.maxOutputTokens ?? 1024
+      });
+    } catch (error) {
+      throw toCapabilityError(error);
+    }
+    const toolCalls = result.functionCalls.map((toolCall) => ({
+      name: toolCall.name,
+      args: toolCall.args,
+      id: toolCall.callId,
+      type: "tool_call" as const
+    }));
     const responseMetadata = {
-      ...(typeof response.id === "string" ? { id: response.id } : {}),
-      ...(typeof response.status === "string" ? { status: response.status } : {}),
-      ...(response.usage === undefined ? {} : { usage: response.usage })
+      ...(result.responseId === null ? {} : { id: result.responseId }),
+      ...(result.providerStatus === null ? {} : { status: result.providerStatus }),
+      ...(result.tokenUsage === null ? {} : { usage: result.tokenUsage })
     };
     const message = new AIMessage({
-      content: outputText,
+      content: result.outputText,
       response_metadata: responseMetadata,
       ...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls })
     });
 
     return {
-      generations: [{ text: outputText, message }],
+      generations: [{ text: result.outputText, message }],
       llmOutput: {
-        responseId: typeof response.id === "string" ? response.id : null,
-        status: response.status ?? null,
-        usage: response.usage ?? null
+        responseId: result.responseId,
+        status: result.providerStatus,
+        usage: result.tokenUsage
       }
     };
   }
@@ -110,108 +123,16 @@ export function createArkResponsesChatModel(config: ArkResponsesChatModelConfig)
   return new ArkResponsesChatModel(config);
 }
 
-// Runs a process-level function-calling probe against the provider.
-async function probeFunctionCalling(config: Required<ArkResponsesChatModelConfig>): Promise<void> {
-  const body = await callResponses(config, {
-    model: config.endpointId,
-    store: false,
-    stream: false,
-    max_output_tokens: 256,
-    thinking: { type: "disabled" },
-    tools: [
-      {
-        type: "function",
-        name: "persona_chat_capability_probe",
-        description: "Capability probe.",
-        parameters: {
-          type: "object",
-          additionalProperties: false,
-          properties: {
-            ok: { type: "string" }
-          },
-          required: ["ok"]
-        },
-        strict: true
-      }
-    ],
-    tool_choice: "required",
-    input: [
-      {
-        role: "user",
-        content: [{ type: "input_text", text: "Call persona_chat_capability_probe with ok=ready." }]
-      }
-    ]
-  });
-
-  if (extractFunctionToolCalls(body).length === 0) {
-    throw new PersonaChatLangChainCapabilityError("Provider did not return a function_call item during Persona Chat probe.");
+// Wraps transport failures into the capability error that triggers fixed-runtime fallback.
+function toCapabilityError(error: unknown): PersonaChatLangChainCapabilityError {
+  if (error instanceof PersonaChatLangChainCapabilityError) {
+    return error;
   }
-}
-
-// Calls the raw Responses endpoint with timeout and redacted failure messages.
-async function callResponses(config: Required<ArkResponsesChatModelConfig>, requestBody: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), config.timeoutMs);
-  try {
-    const response = await fetch(`${config.baseUrl.replace(/\/$/u, "")}/responses`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(requestBody),
-      signal: controller.signal
-    });
-    const bodyText = await response.text();
-    const body = parseResponseBody(bodyText);
-    if (!response.ok) {
-      throw new PersonaChatLangChainCapabilityError(`Provider request failed with HTTP ${response.status}: ${summarizeProviderErrorBody(body)}`);
-    }
-    if (body.status !== "completed") {
-      throw new PersonaChatLangChainCapabilityError(`Provider response status was '${String(body.status ?? "unknown")}'.`);
-    }
-
-    return body;
-  } catch (error) {
-    if (error instanceof PersonaChatLangChainCapabilityError) {
-      throw error;
-    }
-
-    throw new PersonaChatLangChainCapabilityError(error instanceof Error ? error.message : "Provider request failed.");
-  } finally {
-    clearTimeout(timer);
+  if (error instanceof ArkResponsesClientError) {
+    return new PersonaChatLangChainCapabilityError(error.message);
   }
-}
 
-// Extracts a concise provider error message without including request secrets.
-function summarizeProviderErrorBody(body: Record<string, unknown>): string {
-  const error = body.error;
-  if (isRecord(error)) {
-    const message = typeof error.message === "string" ? error.message : undefined;
-    const code = typeof error.code === "string" ? error.code : undefined;
-    return [code, message].filter((value): value is string => value !== undefined && value.length > 0).join(" ").slice(0, 500);
-  }
-  const message = typeof body.message === "string" ? body.message : undefined;
-  return (message ?? "no provider error body").slice(0, 500);
-}
-
-// Builds the Responses API request body from LangChain messages and tool schemas.
-function buildResponsesRequestBody(
-  endpointId: string,
-  messages: readonly BaseMessage[],
-  options: ArkResponsesChatModelCallOptions
-): Record<string, unknown> {
-  const tools = normalizeProviderTools(options.tools ?? []);
-
-  return {
-    model: endpointId,
-    store: false,
-    stream: false,
-    max_output_tokens: options.maxOutputTokens ?? 1024,
-    thinking: { type: "disabled" },
-    ...(tools.length === 0 ? {} : { tools, tool_choice: normalizeToolChoice(options.tool_choice) }),
-    input: messages.flatMap(messageToResponseInputItems)
-  };
+  return new PersonaChatLangChainCapabilityError(error instanceof Error ? error.message : "Provider request failed.");
 }
 
 // Converts a LangChain message into one or more Responses input items.
@@ -266,7 +187,7 @@ function extractToolMessageCallId(message: BaseMessage): string {
 }
 
 // Converts bound LangChain tools or already-normalized schemas into provider function tools.
-function normalizeProviderTools(tools: readonly (PersonaChatProviderToolSchema | BindToolsInput)[]): PersonaChatProviderToolSchema[] {
+function normalizeProviderTools(tools: readonly (PersonaChatProviderToolSchema | BindToolsInput)[]): ArkFunctionToolSchema[] {
   return tools.map((entry) => {
     if (isPersonaChatProviderToolSchema(entry)) {
       return entry;
@@ -311,52 +232,6 @@ function schemaToJsonSchema(schema: unknown): JsonSchemaObject {
   return { type: "object", properties: {}, additionalProperties: false };
 }
 
-// Extracts provider output text from Responses API shapes.
-function extractOutputText(body: Record<string, unknown>): string {
-  if (typeof body.output_text === "string") {
-    return body.output_text;
-  }
-  const output = Array.isArray(body.output) ? body.output : [];
-  return output
-    .filter(isRecord)
-    .filter((item) => item.type === "message")
-    .flatMap((item) => (Array.isArray(item.content) ? item.content : []))
-    .filter(isRecord)
-    .filter((content) => content.type === "output_text")
-    .map((content) => (typeof content.text === "string" ? content.text : ""))
-    .join("");
-}
-
-// Extracts function_call output items as LangChain AIMessage tool calls.
-function extractFunctionToolCalls(body: Record<string, unknown>): Array<{ name: string; args: Record<string, unknown>; id: string; type: "tool_call" }> {
-  const output = Array.isArray(body.output) ? body.output : [];
-  return output
-    .filter(isRecord)
-    .filter((item) => item.type === "function_call" && typeof item.name === "string")
-    .map((item, index) => ({
-      name: String(item.name),
-      args: parseToolArguments(item.arguments),
-      id: typeof item.call_id === "string" ? item.call_id : typeof item.id === "string" ? item.id : `tool_call_${index}`,
-      type: "tool_call" as const
-    }));
-}
-
-// Parses provider tool arguments whether returned as JSON text or an object.
-function parseToolArguments(value: unknown): Record<string, unknown> {
-  if (isRecord(value)) {
-    return value;
-  }
-  if (typeof value !== "string") {
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(value);
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 // Converts message content into plain text for the Responses input transcript.
 function messageContentText(content: BaseMessage["content"]): string {
   if (typeof content === "string") {
@@ -369,21 +244,6 @@ function messageContentText(content: BaseMessage["content"]): string {
   return content
     .map((part) => (isRecord(part) && typeof part.text === "string" ? part.text : JSON.stringify(part)))
     .join("\n");
-}
-
-// Parses a provider JSON response body.
-function parseResponseBody(bodyText: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(bodyText);
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    throw new PersonaChatLangChainCapabilityError("Provider response was not valid JSON.");
-  }
-}
-
-// Normalizes TEXT_BASE_URL values before appending /responses.
-function normalizeResponsesBaseUrl(baseUrl: string): string {
-  return baseUrl.replace(/\/responses\/?$/u, "").replace(/\/$/u, "");
 }
 
 // Narrows unknown values to records.

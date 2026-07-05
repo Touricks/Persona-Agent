@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 import { TraceConsoleChatDetailView } from "../../../../../../../src/trace/TraceConsoleChatDetailView";
-import { resolveTraceConsoleWebBaseUrl } from "../../../../../../../src/trace/trace-page-base-url";
+import { resolveTraceConsoleRequestHeaders, resolveTraceConsoleWebBaseUrl } from "../../../../../../../src/trace/trace-page-base-url";
 import { getTraceConsoleChatMessageDetail } from "../../../../../../../src/trace/trace-console-client";
 
 interface WorkspaceChatMessageTracePageProps {
@@ -17,7 +17,8 @@ interface WorkspaceChatMessageTracePageProps {
 export default async function WorkspaceChatMessageTracePage({ params }: WorkspaceChatMessageTracePageProps): Promise<ReactNode> {
   const { sessionId, userMessageId, workspaceId } = await params;
   const state = await getTraceConsoleChatMessageDetail(workspaceId, sessionId, userMessageId, {
-    apiBaseUrl: await resolveTraceConsoleWebBaseUrl()
+    apiBaseUrl: await resolveTraceConsoleWebBaseUrl(),
+    requestHeaders: await resolveTraceConsoleRequestHeaders()
   });
 
   return (

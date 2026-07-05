@@ -2,6 +2,7 @@
 export interface EvalApiClientOptions {
   baseUrl: string;
   requestTimeoutMs?: number;
+  serviceAccountToken?: string;
 }
 
 export interface EvalApiError {
@@ -57,10 +58,12 @@ export interface ProfilePreview {
 export class EvalApiClient {
   private readonly baseUrl: string;
   private readonly requestTimeoutMs: number;
+  private readonly serviceAccountToken: string | undefined;
 
   constructor(options: EvalApiClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/u, "");
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
+    this.serviceAccountToken = options.serviceAccountToken ?? process.env.EVAL_HARNESS_SERVICE_TOKEN;
   }
 
   // Probes the public health route; used as the pre-run API availability gate.
@@ -98,9 +101,17 @@ export class EvalApiClient {
     return (await this.request("GET", `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`)) as SourceSpeakerList;
   }
 
-  // Confirms speaker binding decisions for one source document.
+  // Saves one binding draft per speaker, then commits the drafts for one source document.
   async confirmSpeakerBindings(workspaceId: string, sourceDocumentId: string, decisions: SpeakerBindingDecisionInput[]): Promise<ConfirmedBindings> {
-    return (await this.request("POST", `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`, { decisions })) as ConfirmedBindings;
+    for (const { sourceSpeakerId, ...draftRequest } of decisions) {
+      await this.request(
+        "PUT",
+        `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers/${sourceSpeakerId}/binding-draft`,
+        draftRequest
+      );
+    }
+
+    return (await this.request("POST", `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`, {})) as ConfirmedBindings;
   }
 
   // Lists the workspace role registry.
@@ -139,7 +150,10 @@ export class EvalApiClient {
   private async request(method: string, path: string, body?: unknown): Promise<unknown> {
     const response = await fetch(`${this.baseUrl}${path}`, {
       method,
-      headers: body === undefined ? {} : { "content-type": "application/json" },
+      headers: {
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+        ...(this.serviceAccountToken === undefined ? {} : { authorization: `Bearer ${this.serviceAccountToken}` })
+      },
       body: body === undefined ? null : JSON.stringify(body),
       signal: AbortSignal.timeout(this.requestTimeoutMs)
     });

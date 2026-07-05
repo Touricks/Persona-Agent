@@ -3,7 +3,7 @@ import { AIMessage, BaseMessage, HumanMessage, ToolMessage } from "@langchain/co
 import { createReactAgent } from "@langchain/langgraph/prebuilt";
 import type { PersonaReplySignals } from "@persona-memory/contracts";
 import type { PersonaChatMessage } from "@persona-memory/contracts";
-import { getProviderPromptTemplate } from "@persona-memory/provider-surface";
+import { resolveActivePrompt, type ProviderPromptTemplateEntry } from "@persona-memory/ai";
 import type { PersonaChatProfileReadToolReader, PersonaChatReplyPersistenceToolCallInput } from "../orchestrator";
 import {
   appendRejectedUnknownToolCall,
@@ -12,9 +12,8 @@ import {
   type PersonaChatLangChainTool,
   type PersonaChatProviderToolSchema
 } from "./tools";
+import { normalizeToolCalls, summarizeError, summarizeRejectedArgs } from "./shared";
 import { createAgentRunSummary, PersonaChatTraceBuffer, type PersonaChatAgentRunSummary } from "./trace-bridge";
-
-const chatAgentPromptTemplateId = "prompt.persona.chat_agent.system.v1";
 
 export interface PersonaChatLangChainModel {
   ensureFunctionCallingAvailable?: () => Promise<void>;
@@ -186,14 +185,9 @@ function buildLoopPrompt(input: RunLangChainRetrievalInput): string {
   ].join("\n");
 }
 
-// Loads the repository-owned Persona Chat agent system prompt.
-function requireChatAgentPromptTemplate(): NonNullable<ReturnType<typeof getProviderPromptTemplate>> {
-  const prompt = getProviderPromptTemplate(chatAgentPromptTemplateId);
-  if (prompt === undefined || prompt.surfaceId !== "persona.reply_signals.emit.v1") {
-    throw new Error("Persona Chat agent prompt template is not registered.");
-  }
-
-  return prompt;
+// Resolves the active Persona Chat agent system prompt, honoring AI_PROMPT_OVERRIDES.
+function requireChatAgentPromptTemplate(): ProviderPromptTemplateEntry {
+  return resolveActivePrompt("persona.reply_signals.emit.v1");
 }
 
 // Formats recent session messages for direct injection into the tool-loop prompt.
@@ -203,15 +197,6 @@ function formatRecentMessages(messages: readonly PersonaChatMessage[], userMessa
     .slice(-20)
     .map((message) => `${message.sender}: ${message.text}`)
     .join("\n");
-}
-
-// Normalizes AIMessage tool calls into a small local shape.
-function normalizeToolCalls(message: AIMessage): Array<{ name: string; args: Record<string, unknown>; id: string }> {
-  return (message.tool_calls ?? []).map((toolCall, index) => ({
-    name: toolCall.name,
-    args: isRecord(toolCall.args) ? toolCall.args : {},
-    id: toolCall.id ?? `tool_call_${index}`
-  }));
 }
 
 // Finishes a LangChain retrieval result with normalized trace metadata.
@@ -247,17 +232,4 @@ function extractProfileBlockIds(profileBlock: string): string[] {
   return [...profileBlock.matchAll(/^blockId:\s*(\S+)$/gimu)].map((match) => match[1]).filter((value): value is string => value !== undefined);
 }
 
-// Summarizes rejected model tool arguments for trace output.
-function summarizeRejectedArgs(args: unknown): Record<string, unknown> {
-  return isRecord(args) ? args : { inputType: typeof args };
-}
-
-// Summarizes an error without leaking stack traces.
-function summarizeError(error: unknown): string {
-  return error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
-}
-
-// Narrows unknown values to records.
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+// normalizeToolCalls/summarize helpers moved to ./shared (B5: shared with the ProfileBuild loop).

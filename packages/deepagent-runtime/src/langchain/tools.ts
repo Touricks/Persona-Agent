@@ -18,7 +18,7 @@ import {
   type JsonSchemaObject,
   type SurfaceId,
   type ToolSurfaceEntry
-} from "@persona-memory/provider-surface";
+} from "@persona-memory/ai";
 import type { PersonaChatProfileReadToolReader, PersonaChatReplyPersistenceToolCallInput } from "../orchestrator";
 import { PersonaChatTraceBuffer } from "./trace-bridge";
 
@@ -55,7 +55,7 @@ export interface PersonaChatProviderToolSchema {
 
 const configId = "deepagent.persona_chat_orchestrator.v1";
 
-// Creates Persona Chat LangChain tools from the provider-surface allowlist.
+// Creates Persona Chat LangChain tools from the AI-registry allowlist.
 export function createPersonaChatLangChainTools(input: {
   reader: PersonaChatProfileReadToolReader;
   traceBuffer: PersonaChatTraceBuffer;

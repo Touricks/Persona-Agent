@@ -1,12 +1,18 @@
 // Role Registry render and helper tests for source speaker binding UI states.
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import type { SourceBindingSummary, SourceSpeaker } from "@persona-memory/contracts";
+import type { SourceBindingSummary, SourceSpeaker, SpeakerBindingDraft } from "@persona-memory/contracts";
 import {
-  buildConfirmSpeakerBindingRequest,
-  canCommitDraftDecisions,
-  countValidDraftDecisions,
+  buildDraftPersonOptions,
+  canCommitSavedDrafts,
+  countSavedDrafts,
+  draftDecisionToSaveRequest,
+  duplicateDisplayNameError,
+  knownPersonDecision,
+  knownPersonValue,
   RoleRegistryContent,
+  SourceListItem,
+  speakerDraftStatus,
   splitSourcesByBindingStatus,
   validateRoleDisplayName,
   type SpeakerDraftDecisionMap
@@ -46,7 +52,7 @@ test("role registry splits pending sources from processed source history", () =>
   expect(html).toContain("data-testid=\"source-list-item-source_pending\"");
   expect(html).toContain("data-testid=\"processed-source-card-source_processed\"");
   expect(html).toContain("pending_feishu.txt");
-  expect(html).toContain("Delete pending source");
+  expect(html).not.toContain("Delete pending source");
   expect(html).toContain("Processed source history");
   expect(html).toContain("processed_feishu.txt");
   expect(countOccurrences(html, "Processed source history")).toBe(1);
@@ -56,12 +62,41 @@ test("role registry splits pending sources from processed source history", () =>
   expect(split.processedSources.map((source) => source.sourceDocumentId)).toEqual(["source_processed"]);
 });
 
+test("pending source item renders only filename until expanded", () => {
+  const html = renderToStaticMarkup(
+    <SourceListItem expanded={false} onRequestDeleteSource={vi.fn()} onSelectSource={vi.fn()} selected={false} source={pendingSource()} />
+  );
+
+  expect(html).toContain("pending_feishu.txt");
+  expect(html).not.toContain("Imported 2026-06-30T08:00:00.000Z");
+  expect(html).not.toContain("parsed");
+  expect(html).not.toContain("1/2 bound");
+  expect(html).not.toContain("12 messages");
+  expect(html).not.toContain("Select source");
+  expect(html).not.toContain("Delete pending source");
+});
+
+test("expanded pending source item renders binding metadata and actions", () => {
+  const html = renderToStaticMarkup(
+    <SourceListItem expanded onRequestDeleteSource={vi.fn()} onSelectSource={vi.fn()} selected source={pendingSource()} />
+  );
+
+  expect(html).toContain("pending_feishu.txt");
+  expect(html).toContain("Imported 2026-06-30T08:00:00.000Z");
+  expect(html).toContain("parsed");
+  expect(html).toContain("1/2 bound");
+  expect(html).toContain("12 messages");
+  expect(html).toContain("Select source");
+  expect(html).toContain("Delete pending source");
+});
+
 test("processed source panel shows source history metadata without raw text", () => {
   const processedState = {
     ...readyState(),
     selectedSourceDocumentId: "source_processed",
     sourceSpeakers: [],
-    bindings: []
+    bindings: [],
+    bindingDrafts: []
   };
   const html = renderRoleRegistry({ draftDecisions: {}, state: processedState });
 
@@ -70,22 +105,71 @@ test("processed source panel shows source history metadata without raw text", ()
   expect(html).toContain("processed_feishu.txt");
   expect(html).toContain("Processed source metadata remains in history");
   expect(html).toContain("Binding locked");
+  expect(html).toContain("No source speakers recorded for this source.");
   expect(html).not.toContain("sample 1");
   expect(html).not.toContain("sample 2");
 });
 
-test("speaker panel renders five decisions and removes legacy action buttons", () => {
+test("processed source panel lists committed binding history per speaker", () => {
+  const processedState = {
+    ...readyState(),
+    selectedSourceDocumentId: "source_processed",
+    sourceSpeakers: bindingSourceSpeakers().slice(0, 2),
+    bindings: [
+      {
+        id: "binding_history_target",
+        workspaceId: "workspace_web_test",
+        sourceDocumentId: "source_processed",
+        sourceSpeakerId: "speaker_one",
+        workspaceRoleId: "role_target",
+        action: "bind_existing_target" as const,
+        status: "confirmed" as const,
+        confirmedByUser: true,
+        updatedAt: "2026-06-30T08:10:00.000Z"
+      },
+      {
+        id: "binding_history_other",
+        workspaceId: "workspace_web_test",
+        sourceDocumentId: "source_processed",
+        sourceSpeakerId: "speaker_two",
+        action: "other" as const,
+        status: "confirmed" as const,
+        confirmedByUser: true,
+        updatedAt: "2026-06-30T08:11:00.000Z"
+      }
+    ],
+    bindingDrafts: []
+  };
+  const html = renderRoleRegistry({ draftDecisions: {}, state: processedState });
+
+  expect(html).toContain("data-testid=\"binding-history-list\"");
+  expect(html).toContain("data-testid=\"binding-history-row-speaker_one\"");
+  expect(html).toContain("data-testid=\"binding-history-row-speaker_two\"");
+  expect(html).toContain("Alice Persona");
+  expect(html).toContain("Other · excluded");
+  expect(html).not.toContain("sample 1");
+  expect(html).not.toContain("Save draft");
+  expect(html).not.toContain("Commit bindings");
+});
+
+test("speaker accordion summary shows name, message count, and draft state without legacy actions", () => {
   const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
 
   expect(html).toContain("data-testid=\"binding-decision-control-speaker_one\"");
+  expect(html).toContain("Speaker 1");
+  expect(html).toContain("1 messages");
   expect(html).toContain("Existing target");
   expect(html).toContain("New target");
   expect(html).toContain("Existing context");
   expect(html).toContain("New context");
   expect(html).toContain("Other");
+  expect(html).toContain("Save draft");
+  expect(html).toContain("data-testid=\"save-binding-draft-speaker_one\"");
   expect(html).toContain("Target = gets a full Persona profile and can chat.");
   expect(html).toContain("Context = appears only inside a target");
   expect(html).toContain("Other = excluded from profile building.");
+  expect(html).toContain("Save each speaker to keep drafts across refresh");
+  expect(html).not.toContain("Draft person</button>");
   expect(html).not.toContain("Unknown");
   expect(html).not.toContain("Ignore");
   expect(html).not.toContain("Create other");
@@ -93,7 +177,57 @@ test("speaker panel renders five decisions and removes legacy action buttons", (
   expect(html).not.toContain("Bind Existing Role");
 });
 
-test("ready content keeps draft decisions visible after a failed commit can preserve local draft state", () => {
+test("existing target stays enabled and lists draft people when only draft persons exist", () => {
+  const state = {
+    ...readyState(),
+    roles: [],
+    bindingDrafts: [createNewDraft("speaker_one", "Draft Person"), otherDraft("speaker_two")]
+  };
+  const html = renderRoleRegistry({
+    draftDecisions: {
+      speaker_one: { kind: "create_new_target", displayName: "Draft Person", note: "" },
+      speaker_two: { kind: "bind_draft_person", originSourceSpeakerId: "speaker_one" }
+    },
+    state
+  });
+  // Scope to speaker_two: speaker_one's own draft is excluded from its own options, so its button stays disabled.
+  const speakerTwoSection = html.slice(html.indexOf("binding-decision-control-speaker_two"));
+  const targetButtonChunk = speakerTwoSection.split("<button").find((chunk) => chunk.includes(">Existing target<"));
+  const contextButtonChunk = speakerTwoSection.split("<button").find((chunk) => chunk.includes(">Existing context<"));
+
+  expect(targetButtonChunk).toBeDefined();
+  expect(targetButtonChunk).not.toContain("Mui-disabled");
+  expect(contextButtonChunk).toBeDefined();
+  expect(contextButtonChunk).toContain("Mui-disabled");
+  expect(html).toContain("Existing target person");
+  expect(html).toContain("Draft Person · draft · from Speaker 1");
+});
+
+test("speaker accordion shows saved and unsaved draft chips against server drafts", () => {
+  const savedHtml = renderRoleRegistry({
+    draftDecisions: {
+      speaker_one: { kind: "create_new_target", displayName: "Draft Person", note: "" },
+      speaker_two: { kind: "other" }
+    },
+    state: { ...readyState(), bindingDrafts: [createNewDraft("speaker_one", "Draft Person"), otherDraft("speaker_two")] }
+  });
+
+  expect(savedHtml).toContain("Draft saved");
+  expect(savedHtml).toContain("2/2 speakers saved");
+
+  const unsavedHtml = renderRoleRegistry({
+    draftDecisions: {
+      speaker_one: { kind: "create_new_target", displayName: "Renamed Person", note: "" },
+      speaker_two: { kind: "other" }
+    },
+    state: { ...readyState(), bindingDrafts: [createNewDraft("speaker_one", "Draft Person"), otherDraft("speaker_two")] }
+  });
+
+  expect(unsavedHtml).toContain("Unsaved changes");
+  expect(unsavedHtml).toContain("1/2 speakers saved");
+});
+
+test("ready content keeps local draft field values visible inside the accordion body", () => {
   const html = renderRoleRegistry({
     draftDecisions: {
       speaker_one: { kind: "create_new_context", displayName: "Draft Context", note: "Draft note" },
@@ -106,6 +240,74 @@ test("ready content keeps draft decisions visible after a failed commit can pres
   expect(html).toContain("Commit bindings");
 });
 
+test("duplicate create_new names render the registered-name error against roles and sibling drafts", () => {
+  const html = renderRoleRegistry({
+    draftDecisions: {
+      speaker_one: { kind: "create_new_target", displayName: "Alice Persona", note: "" },
+      speaker_two: { kind: "other" }
+    }
+  });
+
+  expect(html).toContain("This name is already registered.");
+
+  const roles = readyState().roles;
+  expect(
+    duplicateDisplayNameError("speaker_one", { kind: "create_new_target", displayName: "Alice Persona", note: "" }, roles, {})
+  ).toBe("This name is already registered.");
+  expect(
+    duplicateDisplayNameError(
+      "speaker_two",
+      { kind: "create_new_target", displayName: "Fresh Person", note: "" },
+      roles,
+      { speaker_one: { kind: "create_new_context", displayName: "Fresh Person", note: "" } }
+    )
+  ).toBe("This name is already registered.");
+  expect(
+    duplicateDisplayNameError("speaker_one", { kind: "create_new_target", displayName: "Fresh Person", note: "" }, roles, {
+      speaker_one: { kind: "create_new_target", displayName: "Fresh Person", note: "" }
+    })
+  ).toBeUndefined();
+});
+
+test("saved create_new drafts appear inside the existing-person select for other speakers", () => {
+  const drafts = [createNewDraft("speaker_one", "Draft Person")];
+  const options = buildDraftPersonOptions(bindingSourceSpeakers(), drafts, "speaker_two");
+
+  expect(options).toEqual([
+    {
+      originSourceSpeakerId: "speaker_one",
+      originSpeakerLabel: "Speaker 1",
+      displayName: "Draft Person",
+      profileClass: "target"
+    }
+  ]);
+  expect(buildDraftPersonOptions(bindingSourceSpeakers(), drafts, "speaker_one")).toEqual([]);
+
+  const html = renderRoleRegistry({
+    draftDecisions: {
+      speaker_one: { kind: "create_new_target", displayName: "Draft Person", note: "" },
+      speaker_two: { kind: "bind_draft_person", originSourceSpeakerId: "speaker_one" }
+    },
+    state: { ...readyState(), bindingDrafts: [createNewDraft("speaker_one", "Draft Person")] }
+  });
+  expect(html).toContain("Existing target person");
+  expect(html).toContain("Draft Person · draft · from Speaker 1");
+});
+
+test("known-person select values round-trip between decisions and encoded options", () => {
+  const draftPersons = [
+    { originSourceSpeakerId: "speaker_one", originSpeakerLabel: "Speaker 1", displayName: "Draft Person", profileClass: "target" as const }
+  ];
+
+  expect(knownPersonDecision("target", "role:role_target")).toEqual({ kind: "bind_existing_target", roleId: "role_target" });
+  expect(knownPersonDecision("context", "role:role_context")).toEqual({ kind: "bind_existing_context", roleId: "role_context" });
+  expect(knownPersonDecision("target", "draft:speaker_one")).toEqual({ kind: "bind_draft_person", originSourceSpeakerId: "speaker_one" });
+  expect(knownPersonValue({ kind: "bind_existing_target", roleId: "role_target" }, draftPersons)).toBe("role:role_target");
+  expect(knownPersonValue({ kind: "bind_draft_person", originSourceSpeakerId: "speaker_one" }, draftPersons)).toBe("draft:speaker_one");
+  expect(knownPersonValue({ kind: "bind_draft_person", originSourceSpeakerId: "speaker_gone" }, draftPersons)).toBe("");
+  expect(knownPersonValue({ kind: "bind_existing_target", roleId: "" }, draftPersons)).toBe("");
+});
+
 test("role registry renders empty source and API error states", () => {
   const emptyHtml = renderToStaticMarkup(
     <RoleRegistryContent
@@ -115,9 +317,11 @@ test("role registry renders empty source and API error states", () => {
       onCommitBindings={vi.fn()}
       onDraftDecisionChange={vi.fn()}
       onRequestDeleteSource={vi.fn()}
+      onSaveSpeakerDraft={vi.fn()}
       onSelectSource={vi.fn()}
       onStartRoleEdit={vi.fn()}
-      state={{ status: "ready", sources: [], roles: [], sourceSpeakers: [], bindings: [] }}
+      speakerDraftErrors={{}}
+      state={{ status: "ready", sources: [], roles: [], sourceSpeakers: [], bindings: [], bindingDrafts: [] }}
     />
   );
   const errorHtml = renderToStaticMarkup(
@@ -128,8 +332,10 @@ test("role registry renders empty source and API error states", () => {
       onCommitBindings={vi.fn()}
       onDraftDecisionChange={vi.fn()}
       onRequestDeleteSource={vi.fn()}
+      onSaveSpeakerDraft={vi.fn()}
       onSelectSource={vi.fn()}
       onStartRoleEdit={vi.fn()}
+      speakerDraftErrors={{}}
       state={{
         status: "error",
         errorCode: "API_DEPENDENCY_MISSING",
@@ -146,33 +352,47 @@ test("role registry renders empty source and API error states", () => {
   expect(errorHtml).toContain("Role binding service is not configured.");
 });
 
-test("speaker draft helpers require every speaker to have one valid decision", () => {
-  const sourceSpeakers = bindingSourceSpeakers();
-  const invalidDrafts: SpeakerDraftDecisionMap = {
-    speaker_one: { kind: "bind_existing_target", roleId: "role_target" },
-    speaker_two: { kind: "create_new_target", displayName: "  ", note: "" }
+test("commit gating requires every speaker to have a saved server draft with no unsaved edits", () => {
+  const sourceSpeakers = bindingSourceSpeakers().slice(0, 2);
+  const serverDrafts = [createNewDraft("speaker_one", "Draft Person"), otherDraft("speaker_two")];
+  const savedDecisions: SpeakerDraftDecisionMap = {
+    speaker_one: { kind: "create_new_target", displayName: "Draft Person", note: "" },
+    speaker_two: { kind: "other" }
   };
-  const completeDrafts: SpeakerDraftDecisionMap = {
-    speaker_one: { kind: "bind_existing_target", roleId: "role_target" },
-    speaker_two: { kind: "create_new_target", displayName: "Created Target", note: "" },
-    speaker_three: { kind: "bind_existing_context", roleId: "role_context" },
-    speaker_four: { kind: "create_new_context", displayName: "Created Context", note: "Context note" },
-    speaker_five: { kind: "other" }
+  const editedDecisions: SpeakerDraftDecisionMap = {
+    ...savedDecisions,
+    speaker_one: { kind: "create_new_target", displayName: "Renamed Person", note: "" }
   };
 
   expect(validateRoleDisplayName(" ")).toBe("displayName is required.");
-  expect(countValidDraftDecisions(sourceSpeakers, invalidDrafts)).toBe(1);
-  expect(canCommitDraftDecisions(sourceSpeakers, invalidDrafts)).toBe(false);
-  expect(canCommitDraftDecisions(sourceSpeakers, completeDrafts)).toBe(true);
-  expect(buildConfirmSpeakerBindingRequest(sourceSpeakers, completeDrafts)).toEqual({
-    decisions: [
-      { sourceSpeakerId: "speaker_one", decision: "bind_existing_target", roleId: "role_target" },
-      { sourceSpeakerId: "speaker_two", decision: "create_new_target", displayName: "Created Target" },
-      { sourceSpeakerId: "speaker_three", decision: "bind_existing_context", roleId: "role_context" },
-      { sourceSpeakerId: "speaker_four", decision: "create_new_context", displayName: "Created Context", note: "Context note" },
-      { sourceSpeakerId: "speaker_five", decision: "other" }
-    ]
+  expect(speakerDraftStatus(savedDecisions.speaker_one, serverDrafts[0])).toBe("saved");
+  expect(speakerDraftStatus(editedDecisions.speaker_one, serverDrafts[0])).toBe("unsaved");
+  expect(speakerDraftStatus(undefined, undefined)).toBe("missing");
+  expect(countSavedDrafts(sourceSpeakers, savedDecisions, serverDrafts)).toBe(2);
+  expect(canCommitSavedDrafts(sourceSpeakers, savedDecisions, serverDrafts)).toBe(true);
+  expect(canCommitSavedDrafts(sourceSpeakers, editedDecisions, serverDrafts)).toBe(false);
+  expect(canCommitSavedDrafts(sourceSpeakers, savedDecisions, [serverDrafts[0] as SpeakerBindingDraft])).toBe(false);
+});
+
+test("draft decisions convert into the draft save request payload", () => {
+  expect(draftDecisionToSaveRequest({ kind: "bind_existing_target", roleId: "role_target" })).toEqual({
+    decision: "bind_existing_target",
+    roleId: "role_target"
   });
+  expect(draftDecisionToSaveRequest({ kind: "create_new_target", displayName: " Created Target ", note: "" })).toEqual({
+    decision: "create_new_target",
+    displayName: "Created Target"
+  });
+  expect(draftDecisionToSaveRequest({ kind: "create_new_context", displayName: "Created Context", note: "Context note" })).toEqual({
+    decision: "create_new_context",
+    displayName: "Created Context",
+    note: "Context note"
+  });
+  expect(draftDecisionToSaveRequest({ kind: "bind_draft_person", originSourceSpeakerId: "speaker_one" })).toEqual({
+    decision: "bind_draft_person",
+    originSourceSpeakerId: "speaker_one"
+  });
+  expect(draftDecisionToSaveRequest({ kind: "other" })).toEqual({ decision: "other" });
 });
 
 // Renders Role Registry ready state with default no-op callbacks.
@@ -191,8 +411,10 @@ function renderRoleRegistry({
       onCommitBindings={vi.fn()}
       onDraftDecisionChange={vi.fn()}
       onRequestDeleteSource={vi.fn()}
+      onSaveSpeakerDraft={vi.fn()}
       onSelectSource={vi.fn()}
       onStartRoleEdit={vi.fn()}
+      speakerDraftErrors={{}}
       state={state}
     />
   );
@@ -244,7 +466,8 @@ function readyState(): RoleBindingReadyState {
         confirmedByUser: true,
         updatedAt: "2026-06-30T08:10:00.000Z"
       }
-    ]
+    ],
+    bindingDrafts: []
   };
 }
 
@@ -253,6 +476,33 @@ function completeDraftDecisions(): SpeakerDraftDecisionMap {
   return {
     speaker_one: { kind: "bind_existing_target", roleId: "role_target" },
     speaker_two: { kind: "other" }
+  };
+}
+
+// Builds one saved create_new_target server draft fixture.
+function createNewDraft(sourceSpeakerId: string, displayName: string): SpeakerBindingDraft {
+  return {
+    id: `draft_${sourceSpeakerId}`,
+    workspaceId: "workspace_web_test",
+    sourceDocumentId: "source_pending",
+    sourceSpeakerId,
+    decision: "create_new_target",
+    displayName,
+    note: "",
+    updatedAt: "2026-06-30T08:20:00.000Z"
+  };
+}
+
+// Builds one saved other-decision server draft fixture.
+function otherDraft(sourceSpeakerId: string): SpeakerBindingDraft {
+  return {
+    id: `draft_${sourceSpeakerId}`,
+    workspaceId: "workspace_web_test",
+    sourceDocumentId: "source_pending",
+    sourceSpeakerId,
+    decision: "other",
+    note: "",
+    updatedAt: "2026-06-30T08:21:00.000Z"
   };
 }
 

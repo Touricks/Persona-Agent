@@ -24,6 +24,9 @@ import type {
 } from "@persona-memory/contracts";
 
 import { AppShell } from "../shell/AppShell";
+import { BoundedScrollPane } from "../shell/BoundedScrollPane";
+import { PageScrollShell } from "../shell/PageScrollShell";
+import { ScrollFillPane } from "../shell/ScrollFillPane";
 import type { TraceConsoleChatDetailState, TraceConsoleUnavailableState } from "./trace-console-client";
 
 interface TraceConsoleChatDetailViewProps {
@@ -54,48 +57,39 @@ export function TraceConsoleChatDetailView({
 }: TraceConsoleChatDetailViewProps): ReactNode {
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
-      <Box
-        data-screen-label={detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"}
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          height: { xs: "auto", lg: "100%" },
-          maxWidth: 1180,
-          minHeight: 0,
-          overflow: { xs: "visible", lg: "hidden" }
-        }}
+      <PageScrollShell
+        header={
+          <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+            <Stack spacing={0.75}>
+              <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
+                {detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"}
+              </Typography>
+              <Typography sx={{ color: "text.secondary", lineHeight: 1.65, maxWidth: 820 }}>
+                Read-only audit of role resolution, profile retrieval, reply-status assessment, final response, and saved chat state.
+              </Typography>
+            </Stack>
+            <Button
+              LinkComponent={Link}
+              href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
+              startIcon={<ArrowBackIcon />}
+              sx={{ alignSelf: "flex-start" }}
+              variant="outlined"
+            >
+              Back to Trace
+            </Button>
+          </Box>
+        }
+        screenLabel={detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"}
       >
-        <Box sx={{ display: "flex", flexDirection: "row", flexShrink: 0, flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-          <Stack spacing={0.75}>
-            <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-              {detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"}
-            </Typography>
-            <Typography sx={{ color: "text.secondary", lineHeight: 1.65, maxWidth: 820 }}>
-              Read-only audit of role resolution, profile retrieval, reply-status assessment, final response, and saved chat state.
-            </Typography>
-          </Stack>
-          <Button
-            LinkComponent={Link}
-            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
-            startIcon={<ArrowBackIcon />}
-            sx={{ alignSelf: "flex-start" }}
-            variant="outlined"
-          >
-            Back to Trace
-          </Button>
-        </Box>
-
-        <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
-          {state.status === "ready"
-            ? renderReadyDetail(state.data, {
-                detailLevel,
-                sessionId,
-                workspaceId,
-                ...(userMessageId === undefined ? {} : { userMessageId })
-              })
-            : renderUnavailableDetail(state)}
-        </Box>
-      </Box>
+        {state.status === "ready"
+          ? renderReadyDetail(state.data, {
+              detailLevel,
+              sessionId,
+              workspaceId,
+              ...(userMessageId === undefined ? {} : { userMessageId })
+            })
+          : renderUnavailableDetail(state)}
+      </PageScrollShell>
     </AppShell>
   );
 }
@@ -122,7 +116,7 @@ function renderReadyDetail(
         overflow: { xs: "visible", lg: "hidden" }
       }}
     >
-      <Stack spacing={2} sx={{ maxHeight: { lg: "100%" }, minHeight: 0, overflowY: { lg: "auto" }, pr: 0.5 }}>
+      <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sx={{ pr: 0.5 }}>
         <Grid container spacing={2}>
           <Grid size={{ xs: 12, lg: 6 }}>
             {renderMessagePanel("User message", userMessage)}
@@ -132,13 +126,13 @@ function renderReadyDetail(
           </Grid>
         </Grid>
         {renderToolCalls(data.toolCalls)}
-      </Stack>
-      <Stack spacing={2} sx={{ alignSelf: "start", maxHeight: "100%", minHeight: 0, overflowY: "auto", position: { lg: "sticky" }, pr: 0.5, top: 0 }}>
+      </ScrollFillPane>
+      <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sticky sx={{ maxHeight: "100%", overflowY: "auto", pr: 0.5 }}>
         {renderSessionSummary(data, context.detailLevel)}
         {renderProofPanel(proof, data.replyStatusAudit)}
         {renderTraceFacts(selectedTrace)}
         {renderIssues(data.issues)}
-      </Stack>
+      </ScrollFillPane>
     </Box>
   );
 }
@@ -324,9 +318,9 @@ function renderToolCalls(toolCalls: PersonaChatToolCall[]): ReactNode {
         {toolCalls.length === 0 ? (
           <Box sx={emptyPanelSx}>No tool calls recorded.</Box>
         ) : (
-          <Box data-testid="trace-chat-tool-call-list" sx={{ maxHeight: 480, overflowY: "auto", pr: 0.5 }}>
+          <BoundedScrollPane dataTestId="trace-chat-tool-call-list" maxHeight={480}>
             <Stack spacing={1.25}>{toolCalls.map((toolCall, index) => renderToolCall(toolCall, index))}</Stack>
-          </Box>
+          </BoundedScrollPane>
         )}
       </Stack>
     </Box>

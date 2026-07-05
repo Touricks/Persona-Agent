@@ -111,6 +111,41 @@ async function expectRelationshipAndTopicReadToolsUseProfileBlocks(): Promise<vo
   ).rejects.toMatchObject({ code: "PROFILE_BLOCK_NOT_FOUND" } satisfies Partial<PersonaChatReadRepositoryError>);
 }
 
+// Verifies role sections and topic searches with no rows raise the typed PROFILE_SECTION_EMPTY
+// empty read, while a genuinely missing relationship block keeps PROFILE_BLOCK_NOT_FOUND. This is
+// the typed distinction the B2 chat fail-soft narrowing relies on (empty domain vs read failure).
+async function expectEmptySectionsRaiseTypedEmptyReads(): Promise<void> {
+  const fixture = await createProfileReadFixture();
+
+  // The previous commit only stored role_profile, so its dialogue_style section has no rows.
+  await expect(
+    repository.getRoleProfileBlock({
+      workspaceId: fixture.workspaceId,
+      roleId: fixture.targetRoleId,
+      personaCommitId: fixture.previousCommitId,
+      section: "dialogue_style"
+    })
+  ).rejects.toMatchObject({ code: "PROFILE_SECTION_EMPTY" } satisfies Partial<PersonaChatReadRepositoryError>);
+
+  // A topic hint with no matching topic_memory rows is a common empty read, not a failure.
+  await expect(
+    repository.searchTopicProfileBlock({
+      workspaceId: fixture.workspaceId,
+      roleId: fixture.targetRoleId,
+      topicHint: "no_such_topic_zzz"
+    })
+  ).rejects.toMatchObject({ code: "PROFILE_SECTION_EMPTY" } satisfies Partial<PersonaChatReadRepositoryError>);
+
+  // A missing relationship block remains a distinct PROFILE_BLOCK_NOT_FOUND result.
+  await expect(
+    repository.getRelationshipProfileBlock({
+      workspaceId: fixture.workspaceId,
+      ownerRoleId: fixture.targetRoleId,
+      counterpartRoleId: fixture.otherRoleId
+    })
+  ).rejects.toMatchObject({ code: "PROFILE_BLOCK_NOT_FOUND" } satisfies Partial<PersonaChatReadRepositoryError>);
+}
+
 // Verifies history reads page older messages before the direct-window boundary without mutating chat state.
 async function expectChatHistoryReadToolPagesOlderMessagesReadOnly(): Promise<void> {
   const fixture = await createChatHistoryFixture();
@@ -369,5 +404,6 @@ function formatProfileBlock(
 
 test("profile read tools return role and section string blocks", expectRoleAndSectionReadToolsReturnStringBlocks);
 test("profile read tools return relationship and topic string blocks", expectRelationshipAndTopicReadToolsUseProfileBlocks);
+test("profile read tools raise typed empty-section reads for empty role and topic sections", expectEmptySectionsRaiseTypedEmptyReads);
 test("chat history read tool pages older messages without writing", expectChatHistoryReadToolPagesOlderMessagesReadOnly);
 test("chat history read tool rejects cross-scope reads", expectChatHistoryReadToolRejectsScopeViolations);

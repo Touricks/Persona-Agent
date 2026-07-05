@@ -75,7 +75,7 @@ test("persona chat content renders active contact, empty thread, composer, and m
   expect(html).toContain("Persona contacts");
   expect(html).toContain("Alice Target");
   expect(html).toContain("Ready");
-  expect(html).toContain("开始和 TA 聊天");
+  expect(html).toContain("Start chatting with this persona");
   expect(html).toContain("Message");
   expect(html).toContain("Send");
   expect(html).toContain("Reply status");
@@ -84,7 +84,7 @@ test("persona chat content renders active contact, empty thread, composer, and m
   expect(html).toContain("No memory sections used yet");
   expect(html).toContain("Version #2");
   expect(html).toContain("Import chat into memory");
-  expect(html).toContain("Send at least one message before importing.");
+  expect(html).toContain("At least one message before importing.");
   expect(html).not.toContain("Start session");
   expect(html).not.toContain("Session history");
   expect(html).not.toContain("Product API");
@@ -231,7 +231,7 @@ test("persona chat content renders contact search empty state", () => {
     state: { status: "ready", preview: activePreview() }
   });
 
-  expect(html).toContain("未找到匹配的联系人");
+  expect(html).toContain("No matching contacts found");
 });
 
 test("persona chat content renders API error state", () => {

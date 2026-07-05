@@ -6,7 +6,8 @@ import RootPage from "../../app/page";
 import TracePage from "../../app/trace/page";
 import WorkbenchPage from "../../app/workbench/page";
 import type { Workspace, WorkspaceHomeSummary, WorkspaceSummary } from "@persona-memory/contracts";
-import { ImportConversationPage, ImportResultPanel } from "./ImportConversationPage";
+import { CanonicalConversionGuide, ImportConversationPage, ImportResultPanel } from "./ImportConversationPage";
+import { buildCanonicalFixItPrompt, CANONICAL_CONVERSION_PROMPT } from "./canonical-conversion-prompt";
 import type { ImportSubmissionResult } from "./import-client";
 import {
   BulkDeleteConfirmationContent,
@@ -18,12 +19,10 @@ import {
 } from "../workspaces/WorkbenchLandingPage";
 import { WorkspaceControlPage } from "../workspaces/WorkspaceControlPage";
 
-test("root renders unresolved routing state instead of Workbench Landing", () => {
+test("root renders a redirect fallback instead of Workbench Landing", () => {
   const html = renderToStaticMarkup(<RootPage />);
 
-  expect(html).toContain("Routing state unresolved");
-  expect(html).toContain("/workbench");
-  expect(html).toContain("/landing");
+  expect(html).toContain("Redirecting");
   expect(html).not.toContain("Your workspaces");
 });
 
@@ -36,11 +35,12 @@ test("workbench route renders Workbench Landing instead of Workspace Control", (
   expect(html).not.toContain("Workspace Control");
 });
 
-test("empty workbench state shows Create Workspace CTA", () => {
+test("empty workbench state shows Create Workspace CTA without the decorative PE avatar", () => {
   const html = renderToStaticMarkup(<WorkbenchLandingPage initialState={{ status: "ready", workspaces: [] }} />);
 
   expect(html).toContain("New workspace");
   expect(html).toContain("Create your first workspace");
+  expect(html).not.toContain(">PE<");
 });
 
 test("workspace catalog displays workspace identity and timestamps", () => {
@@ -203,6 +203,64 @@ test("import result panel renders dependency errors clearly", () => {
   expect(html).toContain("API dependency missing");
   expect(html).toContain("API_DEPENDENCY_MISSING");
   expect(html).toContain("Source import service is not configured.");
+});
+
+test("import page defaults to Feishu text without the canonical conversion guide", () => {
+  const html = renderToStaticMarkup(<ImportConversationPage workspaceId="workspace_web_test" />);
+
+  expect(html).not.toContain("canonical-conversion-guide");
+  expect(html).not.toContain("Convert any file with your AI agent");
+});
+
+test("canonical conversion guide renders copy action, field reference, and example line", () => {
+  const html = renderToStaticMarkup(<CanonicalConversionGuide />);
+
+  expect(html).toContain('data-testid="canonical-conversion-guide"');
+  expect(html).toContain("Convert any file with your AI agent");
+  expect(html).toContain("Copy conversion prompt");
+  expect(html).toContain("sourceSpeakerLabel");
+  expect(html).toContain("messageType");
+  expect(html).toContain("Example line");
+  expect(html).toContain("Let&#x27;s review the launch plan.");
+});
+
+test("conversion prompt encodes the parser contract and anti-fence rules", () => {
+  expect(CANONICAL_CONVERSION_PROMPT).toContain('"sourceSpeakerLabel" (REQUIRED)');
+  expect(CANONICAL_CONVERSION_PROMPT).toContain('"text" (REQUIRED)');
+  expect(CANONICAL_CONVERSION_PROMPT).toContain("No markdown code fences");
+  expect(CANONICAL_CONVERSION_PROMPT).toContain("Do NOT wrap the lines in a JSON array");
+  expect(CANONICAL_CONVERSION_PROMPT).toContain("ISO 8601");
+  expect(CANONICAL_CONVERSION_PROMPT).toContain("attachment_marker");
+});
+
+test("import result panel offers fix-it prompt for canonical JSONL parse errors only", () => {
+  const parseError: ImportSubmissionResult = {
+    status: "error",
+    errorCode: "SOURCE_IMPORT_PARSE_ERROR",
+    message: "Line 3 is not valid JSON.",
+    statusCode: 400
+  };
+  const canonicalHtml = renderToStaticMarkup(<ImportResultPanel result={parseError} sourceFormat="canonical_jsonl" />);
+  const feishuHtml = renderToStaticMarkup(<ImportResultPanel result={parseError} sourceFormat="feishu_text" />);
+  const unknownFormatHtml = renderToStaticMarkup(<ImportResultPanel result={parseError} />);
+
+  expect(canonicalHtml).toContain('data-testid="canonical-fixit-prompt"');
+  expect(canonicalHtml).toContain("Copy fix-it prompt");
+  expect(canonicalHtml).toContain("Line 3 is not valid JSON.");
+  expect(feishuHtml).not.toContain("canonical-fixit-prompt");
+  expect(unknownFormatHtml).not.toContain("canonical-fixit-prompt");
+});
+
+test("fix-it prompt embeds importer errors, issues, and output rules", () => {
+  const prompt = buildCanonicalFixItPrompt({
+    message: "Duplicate sourceMessageId 'msg-002' on line 4.",
+    issues: [{ path: "rawText", message: "Invalid timestamp '2026-13-40'." }]
+  });
+
+  expect(prompt).toContain("Duplicate sourceMessageId 'msg-002' on line 4.");
+  expect(prompt).toContain("rawText: Invalid timestamp '2026-13-40'.");
+  expect(prompt).toContain("Output ONLY the corrected JSONL lines");
+  expect(prompt).toContain('"sourceSpeakerLabel" (REQUIRED)');
 });
 
 test("trace page does not expose the import form", () => {

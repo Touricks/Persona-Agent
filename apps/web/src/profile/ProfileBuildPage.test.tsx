@@ -6,9 +6,23 @@ import type {
   TraceConsoleProfileBuildExplainabilityResponse,
   WorkspaceRole
 } from "@persona-memory/contracts";
-import { ProfileBuildContent } from "./ProfileBuildPage";
+import { formatElapsedSeconds, ProfileBuildContent } from "./ProfileBuildPage";
 import type { ProfileBuildReadyState } from "./profile-build-client";
 import { ProfileRouteIndexPage } from "./ProfileRouteIndexPage";
+
+test("formats elapsed time under a minute in seconds", () => {
+  const startedAt = "2026-07-04T03:19:05.000Z";
+  const nowMs = new Date("2026-07-04T03:19:50.000Z").getTime();
+
+  expect(formatElapsedSeconds(startedAt, nowMs)).toBe("45s");
+});
+
+test("formats elapsed time at or above a minute in minutes and seconds", () => {
+  const startedAt = "2026-07-04T03:19:05.000Z";
+  const nowMs = new Date("2026-07-04T03:20:10.000Z").getTime();
+
+  expect(formatElapsedSeconds(startedAt, nowMs)).toBe("1m 5s");
+});
 
 test("profile build content renders processed sources target roles and start action", () => {
   const html = renderProfileBuildContent({ state: readyState() });
@@ -16,7 +30,8 @@ test("profile build content renders processed sources target roles and start act
   expect(html).toContain("Build readiness");
   expect(html).toContain("Source readiness");
   expect(html).toContain("Binding readiness");
-  expect(html).toContain("People included in this build.");
+  expect(html).toContain("People included in this build");
+  expect(html).not.toContain("retained only as history after cleanup");
   expect(html).not.toContain("Target owns PersonaDocument and Persona Agent.");
   expect(html).not.toContain("RelationshipMemory counterpart");
   expect(html).toContain("Build scope");
@@ -35,7 +50,7 @@ test("mission control timeline collapses to the current step with an expand acti
 
   expect(html).toContain("Prepare build");
   expect(html).not.toContain("Extract five-domain profile candidates");
-  expect(html).toContain("7 total");
+  expect(html).toContain("12 total");
   expect(html).toContain("Expand all steps");
 });
 
@@ -73,6 +88,7 @@ test("profile build content treats discarded processed sources as unavailable", 
 
   expect(html).toContain("Process a source in Role Registry before starting Profile Build.");
   expect(html).toContain("processed source has already been discarded after Profile Build retention");
+  expect(html).not.toContain("retained only as history after cleanup");
   expect(html).not.toContain("discarded_processed.txt");
 });
 
@@ -90,15 +106,10 @@ test("profile build content renders persisted run explainability", () => {
   expect(html).toContain("Extract five-domain profile candidates");
   expect(html).toContain("Redacted provider traces");
   expect(html).toContain("Role &amp; Identity");
-  expect(html).toContain("RoleProfile");
   expect(html).toContain("Dialogue Style");
-  expect(html).toContain("DialogueStyleProfile");
   expect(html).toContain("Decision / Action");
-  expect(html).toContain("DecisionActionProfile");
   expect(html).toContain("Relationships");
-  expect(html).toContain("RelationshipMemory");
   expect(html).toContain("Topics");
-  expect(html).toContain("TopicMemory");
   expect(html).toContain("Candidate and rejection summary");
   expect(html).toContain("quote_mismatch");
   expect(html).toContain("Merge, version, and retention summary");
@@ -107,6 +118,93 @@ test("profile build content renders persisted run explainability", () => {
   expect(html).toContain("7 canonical messages redacted");
   expect(html).toContain("/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web");
   expect(html).not.toContain("Alice prefers concise replies");
+});
+
+test("provider trace summary renders rejection reason for failed and rejected traces", () => {
+  const detail = completedRunDetailResponse();
+  detail.providerTraces = [
+    ...detail.providerTraces,
+    {
+      id: "provider_trace_failed",
+      workspaceId: "workspace_profile_test",
+      profileBuildRunId: "profile_build_run_web",
+      providerSurfaceId: "profile.extract.signal.v1",
+      promptTemplateId: "profile-build",
+      jsonSchemaId: "profile-signals",
+      policyVersion: "policy.v1",
+      requestHash: "sha256:redacted-failed",
+      redactedRequest: { prompt: "redacted" },
+      parseStatus: "failed",
+      rejectionReason: "fetch failed",
+      createdAt: "2026-06-30T09:02:00.000Z"
+    }
+  ];
+
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail }
+  });
+
+  expect(html).toContain("fetch failed");
+});
+
+test("mission control timeline shows elapsed time and domain copy for a running extraction step", () => {
+  const detail = completedRunDetailResponse();
+  const extractStep = detail.stepViews[1];
+  if (extractStep === undefined) {
+    throw new Error("Expected extraction step in Profile Build fixture.");
+  }
+  detail.stepViews[1] = {
+    ...extractStep,
+    status: "running",
+    startedAt: "2026-06-30T09:00:00.000Z",
+    finishedAt: undefined
+  };
+
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail }
+  });
+
+  expect(html).toContain("running for");
+  expect(html).toContain("Extracting candidates across all five profile domains in one model call");
+});
+
+test("mission control timeline renders per-section agent run fields for a persisted section step", () => {
+  const detail = completedRunDetailResponse();
+  detail.stepViews = [
+    ...detail.stepViews,
+    {
+      stepName: "extract_profile_patch:role_profile",
+      label: "Extract Role & Identity candidates",
+      description: "Collect Role & Identity candidate observations for the target role in an isolated per-domain extraction channel.",
+      status: "succeeded",
+      hasPersistedRow: true,
+      outputSummary: {
+        sectionStatus: "extracted",
+        agentRunSummary: { strategy: "langchain", section: "role_profile", rounds: 2, stopReason: "completed" }
+      },
+      finishedAt: "2026-06-30T09:05:00.000Z"
+    }
+  ];
+
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail }
+  });
+
+  expect(html).toContain("langchain");
+  expect(html).toContain("stop: completed");
+  expect(html).toContain("extracted");
+});
+
+test("provider trace summary does not render a rejection reason for parsed traces", () => {
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: completedRunDetailResponse() }
+  });
+
+  expect(html).not.toContain("undefined");
 });
 
 test("profile build content explains no-delta and failed run states", () => {
@@ -142,6 +240,19 @@ test("profile build content explains no-delta and failed run states", () => {
   expect(failedHtml).toContain("Redacted error");
   expect(failedHtml).toContain("PROVIDER_TIMEOUT");
   expect(failedHtml).toContain("Provider timeout was redacted before display.");
+});
+
+test("profile build content explains a completed_partial run state", () => {
+  const partialDetail = completedRunDetailResponse();
+  partialDetail.run.status = "completed_partial";
+
+  const partialHtml = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: partialDetail }
+  });
+
+  expect(partialHtml).toContain("Build completed with gaps");
+  expect(partialHtml).toContain("one or more profile domains failed and were left unchanged");
 });
 
 test("profile build content renders API error state", () => {

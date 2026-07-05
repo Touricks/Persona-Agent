@@ -32,7 +32,7 @@ test("profile build trace proxy calls existing Fastify route and adds step views
   expect(body.versionCommits).toEqual([]);
   expect(body.headMovements).toEqual([]);
   expect(body.issues).toEqual([]);
-  expect(body.stepViews).toHaveLength(7);
+  expect(body.stepViews).toHaveLength(12);
   expect(body.stepViews[0]).toMatchObject({ label: "Prepare build", status: "succeeded" });
   expect(body.stepViews[1]).toMatchObject({ label: "Extract five-domain profile candidates", status: "not_started" });
   expect(body.domainProgress.map((domain: { label: string }) => domain.label)).toEqual([

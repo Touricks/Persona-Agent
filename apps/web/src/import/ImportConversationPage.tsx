@@ -3,12 +3,15 @@
 "use client";
 
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import {
   Alert,
   Box,
   Button,
   Chip,
+  Collapse,
   Grid,
   Stack,
   TextField,
@@ -19,8 +22,15 @@ import {
 import Link from "next/link";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { useState } from "react";
+import type { SourceFormat } from "@persona-memory/contracts";
 
 import { AppShell } from "../shell/AppShell";
+import {
+  buildCanonicalFixItPrompt,
+  CANONICAL_CONVERSION_PROMPT,
+  CANONICAL_EXAMPLE_LINE,
+  CANONICAL_FIELD_REFERENCE
+} from "./canonical-conversion-prompt";
 import {
   createInitialImportFormState,
   inferSourceFormatFromFilename,
@@ -41,6 +51,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
   const [form, setForm] = useState<ImportFormState>(() => createInitialImportFormState());
   const [requestState, setRequestState] = useState<ImportRequestState>("idle");
   const [result, setResult] = useState<ImportSubmissionResult | undefined>(undefined);
+  const [submittedFormat, setSubmittedFormat] = useState<SourceFormat | undefined>(undefined);
   const selectedFormat = sourceFormatOptions.find((option) => option.value === form.sourceFormat) ?? sourceFormatOptions[0];
 
   // Updates the selected parser format.
@@ -87,6 +98,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setRequestState("submitting");
+    setSubmittedFormat(form.sourceFormat);
     const submissionResult = await submitConversationImport(workspaceId, form);
     setResult(submissionResult);
     setRequestState("idle");
@@ -95,14 +107,9 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
   return (
     <AppShell activeRoute="import" workspaceId={workspaceId}>
       <Box data-screen-label="Import" sx={{ maxWidth: 1180 }}>
-        <Stack spacing={0.75}>
-          <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-            Import Conversation
-          </Typography>
-          <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 680 }}>
-            Add Feishu transcript text or canonical JSONL as a source for this workspace. Raw text appears only here as import input.
-          </Typography>
-        </Stack>
+        <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
+          Import Conversation
+        </Typography>
 
         <Grid container spacing={2.75} sx={{ mt: 3.5 }}>
           <Grid size={{ xs: 12, lg: 7 }}>
@@ -134,6 +141,8 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                 </Grid>
 
                 <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{selectedFormat?.helperText}</Typography>
+
+                {form.sourceFormat === "canonical_jsonl" ? <CanonicalConversionGuide /> : null}
 
                 <Box
                   sx={{
@@ -187,6 +196,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                 <TextField
                   fullWidth
                   label="Paste transcript text"
+                  maxRows={16}
                   minRows={11}
                   multiline
                   onChange={handleRawTextChange}
@@ -210,7 +220,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
           </Grid>
 
           <Grid size={{ xs: 12, lg: 5 }}>
-            <ImportResultPanel result={result} />
+            <ImportResultPanel result={result} sourceFormat={submittedFormat} />
           </Grid>
         </Grid>
       </Box>
@@ -218,12 +228,97 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
   );
 }
 
+interface CopyPromptButtonProps {
+  label: string;
+  copiedLabel: string;
+  promptText: string;
+  variant?: "contained" | "outlined";
+}
+
+// Renders a button that copies a prompt into the clipboard with short-lived feedback.
+function CopyPromptButton({ label, copiedLabel, promptText, variant = "contained" }: CopyPromptButtonProps): ReactNode {
+  const [copied, setCopied] = useState(false);
+
+  // Writes the prompt to the clipboard and flashes the copied state.
+  async function handleCopy(): Promise<void> {
+    await navigator.clipboard.writeText(promptText);
+    setCopied(true);
+    setTimeout(() => {
+      setCopied(false);
+    }, 2000);
+  }
+
+  return (
+    <Button
+      onClick={() => {
+        void handleCopy();
+      }}
+      size="small"
+      startIcon={<ContentCopyIcon />}
+      sx={{ flexShrink: 0, width: "fit-content" }}
+      variant={variant}
+    >
+      {copied ? copiedLabel : label}
+    </Button>
+  );
+}
+
+// Renders the canonical JSONL conversion guide with the copyable prompt for
+// converting arbitrary material with the user's own AI agent, plus a
+// collapsible field reference.
+export function CanonicalConversionGuide(): ReactNode {
+  const [referenceOpen, setReferenceOpen] = useState(false);
+
+  return (
+    <Box data-testid="canonical-conversion-guide" sx={conversionGuideSx}>
+      <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1.25 }}>
+        <Box sx={{ flex: 1, minWidth: 200 }}>
+          <Typography sx={{ fontWeight: 800 }}>Convert any file with your AI agent</Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: "0.78rem", mt: 0.25 }}>
+            Copy this prompt into Claude, ChatGPT, or any agent together with your material, then upload the JSONL it returns.
+          </Typography>
+        </Box>
+        <CopyPromptButton copiedLabel="Copied" label="Copy conversion prompt" promptText={CANONICAL_CONVERSION_PROMPT} />
+      </Box>
+      <Button
+        endIcon={<ExpandMoreIcon sx={{ transform: referenceOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />}
+        onClick={() => {
+          setReferenceOpen((open) => !open);
+        }}
+        size="small"
+        sx={{ color: "#8a93a8", mt: 0.75, width: "fit-content" }}
+      >
+        Field reference
+      </Button>
+      <Collapse in={referenceOpen}>
+        <Stack spacing={1.25} sx={{ pt: 1 }}>
+          <Typography sx={fieldLabelSx}>One JSON object per line</Typography>
+          {CANONICAL_FIELD_REFERENCE.map((row) => (
+            <Box key={row.field} sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: "168px minmax(0, 1fr)" } }}>
+              <Typography sx={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.78rem" }}>
+                {row.field}
+                {row.required ? " *" : ""}
+              </Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>{row.rule}</Typography>
+            </Box>
+          ))}
+          <Typography sx={{ ...fieldLabelSx, mt: 0.5 }}>Example line</Typography>
+          <Box component="pre" sx={exampleLineSx}>
+            {CANONICAL_EXAMPLE_LINE}
+          </Box>
+        </Stack>
+      </Collapse>
+    </Box>
+  );
+}
+
 interface ImportResultPanelProps {
   result: ImportSubmissionResult | undefined;
+  sourceFormat?: SourceFormat | undefined;
 }
 
 // Renders success, error, and empty import result states.
-export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode {
+export function ImportResultPanel({ result, sourceFormat }: ImportResultPanelProps): ReactNode {
   if (result === undefined) {
     return (
       <Box data-testid="import-result-panel" sx={glassPanelSx}>
@@ -240,7 +335,7 @@ export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode
   }
 
   if (result.status === "error") {
-    return <ImportErrorPanel result={result} />;
+    return <ImportErrorPanel result={result} sourceFormat={sourceFormat} />;
   }
 
   const sourceDocument = result.importResponse.sourceDocument;
@@ -304,11 +399,13 @@ export function ImportResultPanel({ result }: ImportResultPanelProps): ReactNode
 
 interface ImportErrorPanelProps {
   result: Extract<ImportSubmissionResult, { status: "error" }>;
+  sourceFormat?: SourceFormat | undefined;
 }
 
 // Renders API dependency, validation, and import failure states.
-function ImportErrorPanel({ result }: ImportErrorPanelProps): ReactNode {
+function ImportErrorPanel({ result, sourceFormat }: ImportErrorPanelProps): ReactNode {
   const title = result.errorCode === "API_DEPENDENCY_MISSING" ? "API dependency missing" : "Import failed";
+  const showFixItPrompt = result.errorCode === "SOURCE_IMPORT_PARSE_ERROR" && sourceFormat === "canonical_jsonl";
 
   return (
     <Box data-testid="import-result-panel" sx={glassPanelSx}>
@@ -325,6 +422,19 @@ function ImportErrorPanel({ result }: ImportErrorPanelProps): ReactNode {
         <ResultRow label="code" value={result.errorCode} />
         {result.statusCode !== undefined ? <ResultRow label="status" value={String(result.statusCode)} /> : null}
         {result.issues?.map((issue) => <ResultRow key={`${issue.path}:${issue.message}`} label={issue.path} value={issue.message} />)}
+        {showFixItPrompt ? (
+          <Stack data-testid="canonical-fixit-prompt" spacing={0.75} sx={{ pt: 0.5 }}>
+            <CopyPromptButton
+              copiedLabel="Copied"
+              label="Copy fix-it prompt"
+              promptText={buildCanonicalFixItPrompt({ message: result.message, issues: result.issues })}
+              variant="outlined"
+            />
+            <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
+              Paste this into your AI agent to fix the JSONL, then re-import.
+            </Typography>
+          </Stack>
+        ) : null}
       </Stack>
     </Box>
   );
@@ -413,6 +523,27 @@ const formatToggleSx = {
     background: "linear-gradient(135deg, #10b981, #3b82f6)",
     color: "#05070f"
   }
+} as const;
+
+const conversionGuideSx = {
+  background: "rgba(255, 255, 255, 0.025)",
+  border: "1px solid rgba(59, 130, 246, 0.28)",
+  borderRadius: 3,
+  p: 1.75
+} as const;
+
+const exampleLineSx = {
+  background: "rgba(255, 255, 255, 0.04)",
+  border: "1px solid rgba(255, 255, 255, 0.08)",
+  borderRadius: 2,
+  color: "#c9d2e4",
+  fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+  fontSize: "0.74rem",
+  lineHeight: 1.5,
+  m: 0,
+  overflowX: "auto",
+  p: 1.25,
+  whiteSpace: "pre"
 } as const;
 
 const successChipSx = {

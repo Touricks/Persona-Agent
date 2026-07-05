@@ -174,7 +174,7 @@ function resolveMigrationPath(): string {
 // Creates source, profile build, provider trace, issue, chat, and queue rows for read tests.
 async function createTraceConsoleFixture(): Promise<TraceConsoleFixture> {
   const suffix = randomUUID().slice(0, 8);
-  const workspace = await workspaceRepository.createWorkspace({ displayName: `Trace Console ${suffix}` });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: `Trace Console ${suffix}`, ownerId: "user_service_eval" });
   const source = await sourceRepository.persistImportedSource({
     workspaceId: workspace.id,
     sourceKind: "uploaded_conversation",
@@ -230,13 +230,20 @@ async function createTraceConsoleFixture(): Promise<TraceConsoleFixture> {
     displayName: `Context Role ${suffix}`,
     profileClass: "context"
   });
+  for (const draft of [
+    { sourceSpeakerId: findSpeakerId(speakers, `Target ${suffix}`), request: { decision: "bind_existing_target", roleId: targetRole.id } as const },
+    { sourceSpeakerId: findSpeakerId(speakers, `Context ${suffix}`), request: { decision: "bind_existing_context", roleId: contextRole.id } as const }
+  ]) {
+    await roleRepository.saveSpeakerBindingDraft({
+      workspaceId: workspace.id,
+      sourceDocumentId: source.sourceDocument.id,
+      sourceSpeakerId: draft.sourceSpeakerId,
+      request: draft.request
+    });
+  }
   await roleRepository.commitSourceSpeakerBindings({
     workspaceId: workspace.id,
-    sourceDocumentId: source.sourceDocument.id,
-    decisions: [
-      { sourceSpeakerId: findSpeakerId(speakers, `Target ${suffix}`), decision: "bind_existing_target", roleId: targetRole.id },
-      { sourceSpeakerId: findSpeakerId(speakers, `Context ${suffix}`), decision: "bind_existing_context", roleId: contextRole.id }
-    ]
+    sourceDocumentId: source.sourceDocument.id
   });
   const queued = await profileBuildRepository.startProfileBuild({
     workspaceId: workspace.id,

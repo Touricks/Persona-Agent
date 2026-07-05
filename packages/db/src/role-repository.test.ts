@@ -45,7 +45,7 @@ function resolveMigrationPath(): string {
 
 // Verifies workspace role creation, listing, note updates, and legacy other exclusion.
 async function expectWorkspaceRoleManagement(): Promise<void> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Role Registry Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Role Registry Workspace", ownerId: "user_service_eval" });
   const role = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
     displayName: "Candidate",
@@ -79,7 +79,7 @@ async function expectWorkspaceRoleManagement(): Promise<void> {
 
 // Verifies full-source speaker decisions create roles and processed source summaries.
 async function expectSourceSpeakerBindingDecisions(): Promise<void> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Speaker Binding Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Speaker Binding Workspace", ownerId: "user_service_eval" });
   const source = await persistBindingSource(workspace.id, "binding.jsonl", ["Speaker A", "Speaker B", "Speaker C"]);
   const sourceSpeakers = await roleRepository.listSourceSpeakers(workspace.id, source.sourceDocument.id);
   const existingTarget = await roleRepository.createWorkspaceRole({
@@ -91,18 +91,35 @@ async function expectSourceSpeakerBindingDecisions(): Promise<void> {
   const speakerB = findSpeaker(sourceSpeakers, "Speaker B");
   const speakerC = findSpeaker(sourceSpeakers, "Speaker C");
 
-  const result = await roleRepository.commitSourceSpeakerBindings({
+  await roleRepository.saveSpeakerBindingDraft({
     workspaceId: workspace.id,
     sourceDocumentId: source.sourceDocument.id,
-    decisions: [
-      { sourceSpeakerId: speakerA.id, decision: "bind_existing_target", roleId: existingTarget.id },
-      { sourceSpeakerId: speakerB.id, decision: "create_new_context", displayName: "Created Context", note: "Created note" },
-      { sourceSpeakerId: speakerC.id, decision: "other" }
-    ]
+    sourceSpeakerId: speakerA.id,
+    request: { decision: "bind_existing_target", roleId: existingTarget.id }
+  });
+  await roleRepository.saveSpeakerBindingDraft({
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: speakerB.id,
+    request: { decision: "create_new_context", displayName: "Created Context", note: "Created note" }
+  });
+  await roleRepository.saveSpeakerBindingDraft({
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: speakerC.id,
+    request: { decision: "other" }
+  });
+  const savedDrafts = await roleRepository.listSourceSpeakerBindingDrafts(workspace.id, source.sourceDocument.id);
+  const result = await roleRepository.commitSourceSpeakerBindings({
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id
   });
   const bindings = await roleRepository.listSourceSpeakerBindings(workspace.id, source.sourceDocument.id);
   const summaries = await roleRepository.listSourceBindingSummaries(workspace.id);
+  const draftsAfterCommit = await roleRepository.listSourceSpeakerBindingDrafts(workspace.id, source.sourceDocument.id);
 
+  expect(savedDrafts).toHaveLength(3);
+  expect(draftsAfterCommit).toHaveLength(0);
   expect(result.bindings).toHaveLength(3);
   expect(result.workspaceRoles).toContainEqual(expect.objectContaining({ displayName: "Created Context", note: "Created note", profileClass: "context" }));
   expect(result.rawArtifactToDiscard).toMatchObject({
@@ -134,10 +151,10 @@ async function expectSourceSpeakerBindingDecisions(): Promise<void> {
   expect(rawPointer.rows[0]).toMatchObject({ storageUri: null, hasStorageKey: false });
 }
 
-// Verifies decision validation rejects incomplete, duplicate, wrong-class, and cross-workspace bindings transactionally.
+// Verifies draft validation, incomplete-commit rejection, alias merge, and transactional rollback.
 async function expectBindingValidation(): Promise<void> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Binding Validation Workspace" });
-  const otherWorkspace = await workspaceRepository.createWorkspace({ displayName: "Other Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Binding Validation Workspace", ownerId: "user_service_eval" });
+  const otherWorkspace = await workspaceRepository.createWorkspace({ displayName: "Other Workspace", ownerId: "user_service_eval" });
   const source = await persistBindingSource(workspace.id, "validation.jsonl", ["Speaker A", "Speaker B"]);
   const sourceSpeakers = await roleRepository.listSourceSpeakers(workspace.id, source.sourceDocument.id);
   const speakerA = findSpeaker(sourceSpeakers, "Speaker A");
@@ -153,56 +170,126 @@ async function expectBindingValidation(): Promise<void> {
     profileClass: "target"
   });
 
+  // Draft-save validation: wrong class, cross-workspace role, duplicate names, invalid origin.
   await expect(
-    roleRepository.commitSourceSpeakerBindings({
+    roleRepository.saveSpeakerBindingDraft({
       workspaceId: workspace.id,
       sourceDocumentId: source.sourceDocument.id,
-      decisions: [{ sourceSpeakerId: speakerA.id, decision: "other" }]
-    })
-  ).rejects.toMatchObject({ code: "BINDING_DECISION_INVALID" });
-  await expect(
-    roleRepository.commitSourceSpeakerBindings({
-      workspaceId: workspace.id,
-      sourceDocumentId: source.sourceDocument.id,
-      decisions: [
-        { sourceSpeakerId: speakerA.id, decision: "other" },
-        { sourceSpeakerId: speakerA.id, decision: "other" }
-      ]
-    })
-  ).rejects.toMatchObject({ code: "BINDING_DECISION_INVALID" });
-  await expect(
-    roleRepository.commitSourceSpeakerBindings({
-      workspaceId: workspace.id,
-      sourceDocumentId: source.sourceDocument.id,
-      decisions: [
-        { sourceSpeakerId: speakerA.id, decision: "bind_existing_target", roleId: contextRole.id },
-        { sourceSpeakerId: speakerB.id, decision: "other" }
-      ]
+      sourceSpeakerId: speakerA.id,
+      request: { decision: "bind_existing_target", roleId: contextRole.id }
     })
   ).rejects.toMatchObject({ code: "BINDING_ROLE_CLASS_MISMATCH" });
   await expect(
-    roleRepository.commitSourceSpeakerBindings({
+    roleRepository.saveSpeakerBindingDraft({
       workspaceId: workspace.id,
       sourceDocumentId: source.sourceDocument.id,
-      decisions: [
-        { sourceSpeakerId: speakerA.id, decision: "bind_existing_target", roleId: outsideRole.id },
-        { sourceSpeakerId: speakerB.id, decision: "create_new_target", displayName: "Should Roll Back" }
-      ]
+      sourceSpeakerId: speakerA.id,
+      request: { decision: "bind_existing_target", roleId: outsideRole.id }
     })
   ).rejects.toMatchObject({ code: "WORKSPACE_ROLE_NOT_FOUND" });
+  await expect(
+    roleRepository.saveSpeakerBindingDraft({
+      workspaceId: workspace.id,
+      sourceDocumentId: source.sourceDocument.id,
+      sourceSpeakerId: speakerA.id,
+      request: { decision: "create_new_target", displayName: "Context Role" }
+    })
+  ).rejects.toMatchObject({ code: "DRAFT_DISPLAY_NAME_TAKEN" });
+  await expect(
+    roleRepository.saveSpeakerBindingDraft({
+      workspaceId: workspace.id,
+      sourceDocumentId: source.sourceDocument.id,
+      sourceSpeakerId: speakerB.id,
+      request: { decision: "bind_draft_person", originSourceSpeakerId: speakerA.id }
+    })
+  ).rejects.toMatchObject({ code: "DRAFT_ORIGIN_INVALID" });
 
-  const bindings = await roleRepository.listSourceSpeakerBindings(workspace.id, source.sourceDocument.id);
+  // Incomplete drafts block the commit.
+  await roleRepository.saveSpeakerBindingDraft({
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: speakerA.id,
+    request: { decision: "create_new_target", displayName: "Alias Person" }
+  });
+  await expect(
+    roleRepository.commitSourceSpeakerBindings({ workspaceId: workspace.id, sourceDocumentId: source.sourceDocument.id })
+  ).rejects.toMatchObject({ code: "BINDING_DECISION_INVALID" });
+
+  // A second create_new draft may not reuse a sibling draft's name; binding to the draft person is the supported path.
+  await expect(
+    roleRepository.saveSpeakerBindingDraft({
+      workspaceId: workspace.id,
+      sourceDocumentId: source.sourceDocument.id,
+      sourceSpeakerId: speakerB.id,
+      request: { decision: "create_new_target", displayName: "Alias Person" }
+    })
+  ).rejects.toMatchObject({ code: "DRAFT_DISPLAY_NAME_TAKEN" });
+  await roleRepository.saveSpeakerBindingDraft({
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id,
+    sourceSpeakerId: speakerB.id,
+    request: { decision: "bind_draft_person", originSourceSpeakerId: speakerA.id }
+  });
+
+  // Alias merge: one created role, both speakers bound to it.
+  const result = await roleRepository.commitSourceSpeakerBindings({
+    workspaceId: workspace.id,
+    sourceDocumentId: source.sourceDocument.id
+  });
+  const aliasRoles = result.workspaceRoles.filter((role) => role.displayName === "Alias Person");
+  const aliasRoleId = aliasRoles[0]?.id;
+  expect(aliasRoleId).toBeDefined();
+  expect(result.bindings).toContainEqual(
+    expect.objectContaining({ sourceSpeakerId: speakerA.id, action: "create_new_target", workspaceRoleId: aliasRoleId })
+  );
+  expect(result.bindings).toContainEqual(
+    expect.objectContaining({ sourceSpeakerId: speakerB.id, action: "bind_existing_target", workspaceRoleId: aliasRoleId })
+  );
+  const aliasRoleCount = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM workspace_roles WHERE workspace_id = $1 AND display_name = $2",
+    [workspace.id, "Alias Person"]
+  );
+  expect(aliasRoleCount.rows[0]?.count).toBe(1);
+
+  // Transactional rollback: a commit failing on a dangling existing-role draft leaks no created roles.
+  const rollbackSource = await persistBindingSource(workspace.id, "rollback.jsonl", ["Speaker C", "Speaker D"]);
+  const rollbackSpeakers = await roleRepository.listSourceSpeakers(workspace.id, rollbackSource.sourceDocument.id);
+  const speakerC = findSpeaker(rollbackSpeakers, "Speaker C");
+  const speakerD = findSpeaker(rollbackSpeakers, "Speaker D");
+  const doomedRole = await roleRepository.createWorkspaceRole({
+    workspaceId: workspace.id,
+    displayName: "Doomed Target",
+    profileClass: "target"
+  });
+  await roleRepository.saveSpeakerBindingDraft({
+    workspaceId: workspace.id,
+    sourceDocumentId: rollbackSource.sourceDocument.id,
+    sourceSpeakerId: speakerC.id,
+    request: { decision: "bind_existing_target", roleId: doomedRole.id }
+  });
+  await roleRepository.saveSpeakerBindingDraft({
+    workspaceId: workspace.id,
+    sourceDocumentId: rollbackSource.sourceDocument.id,
+    sourceSpeakerId: speakerD.id,
+    request: { decision: "create_new_target", displayName: "Should Roll Back" }
+  });
+  await pool.query("DELETE FROM workspace_roles WHERE id = $1", [doomedRole.id]);
+  await expect(
+    roleRepository.commitSourceSpeakerBindings({ workspaceId: workspace.id, sourceDocumentId: rollbackSource.sourceDocument.id })
+  ).rejects.toMatchObject({ code: "BINDING_EXISTING_ROLE_REQUIRED" });
+
+  const rollbackBindings = await roleRepository.listSourceSpeakerBindings(workspace.id, rollbackSource.sourceDocument.id);
   const leakedRole = await pool.query<{ count: number }>("SELECT count(*)::int AS count FROM workspace_roles WHERE display_name = $1", [
     "Should Roll Back"
   ]);
 
-  expect(bindings).toHaveLength(0);
+  expect(rollbackBindings).toHaveLength(0);
   expect(leakedRole.rows[0]?.count).toBe(0);
 }
 
 // Verifies pending unbound sources can be deleted while processed sources remain as history.
 async function expectPendingSourceDelete(): Promise<void> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Source Delete Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Source Delete Workspace", ownerId: "user_service_eval" });
   const pendingSource = await persistBindingSource(workspace.id, "pending-delete.jsonl", ["Speaker A"]);
   const pendingTarget = await roleRepository.getPendingSourceDeletionTarget(workspace.id, pendingSource.sourceDocument.id);
 
@@ -224,10 +311,15 @@ async function expectPendingSourceDelete(): Promise<void> {
   if (speaker === undefined) {
     throw new Error("Missing processed test speaker.");
   }
-  await roleRepository.commitSourceSpeakerBindings({
+  await roleRepository.saveSpeakerBindingDraft({
     workspaceId: workspace.id,
     sourceDocumentId: processedSource.sourceDocument.id,
-    decisions: [{ sourceSpeakerId: speaker.id, decision: "other" }]
+    sourceSpeakerId: speaker.id,
+    request: { decision: "other" }
+  });
+  await roleRepository.commitSourceSpeakerBindings({
+    workspaceId: workspace.id,
+    sourceDocumentId: processedSource.sourceDocument.id
   });
 
   await expect(roleRepository.getPendingSourceDeletionTarget(workspace.id, processedSource.sourceDocument.id)).rejects.toMatchObject({

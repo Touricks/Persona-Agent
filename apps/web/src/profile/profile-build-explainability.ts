@@ -9,7 +9,9 @@ import {
   type TraceConsoleProfileBuildDetailResponse,
   type TraceConsoleProfileBuildDomainProgress,
   type TraceConsoleProfileBuildExplainabilityResponse,
-  type TraceConsoleProfileBuildStepView
+  type TraceConsoleProfileBuildStepView,
+  type TraceProfileBuildSummary,
+  type WorkflowToolCall
 } from "@persona-memory/contracts";
 
 const profileBuildDomainSections: readonly ProfileSection[] = [
@@ -19,6 +21,34 @@ const profileBuildDomainSections: readonly ProfileSection[] = [
   "relationship_memory",
   "topic_memory"
 ];
+
+const profileBuildDomainSectionSet: ReadonlySet<string> = new Set(profileBuildDomainSections);
+
+// Typed view of the per-section agent-run summary the worker persists inside a section step's
+// `outputSummary.agentRunSummary` (B4/B5). The persisted `outputSummary` is a `z.record` passthrough,
+// so this narrow shape is the only typed contract the Trace UI has for the agent runtime fields.
+export interface ProfileBuildAgentRunSummaryView {
+  strategy: "fixed" | "langchain";
+  rounds: number;
+  stopReason: string;
+  fallbackReason?: string;
+  section?: string;
+  noEvidenceReasonRedactions?: number;
+}
+
+// One section-grouped bundle of per-section extraction toolcalls, ordered by observed loop seq.
+export interface ProfileBuildToolCallSectionGroup {
+  section: ProfileSection;
+  label: string;
+  toolCalls: WorkflowToolCall[];
+}
+
+// Result of splitting the flat workflow tool-call list into five per-section groups plus the
+// non-section (skeleton) rows that keep the existing flat presentation.
+export interface GroupedProfileBuildToolCalls {
+  sectionGroups: ProfileBuildToolCallSectionGroup[];
+  ungrouped: WorkflowToolCall[];
+}
 
 // Builds a UI-facing explainability response while preserving the persisted trace detail payload.
 export function buildProfileBuildExplainabilityResponse(
@@ -31,7 +61,8 @@ export function buildProfileBuildExplainabilityResponse(
   });
 }
 
-// Expands persisted step rows into the seven logical Profile Build steps.
+// Expands persisted step rows into the logical Profile Build steps, including the per-section
+// extraction rollup and its five per-domain steps (surfaced as not_started until B4 produces them).
 export function buildProfileBuildStepViews(detail: TraceConsoleProfileBuildDetailResponse): TraceConsoleProfileBuildStepView[] {
   const persistedStepsByName = new Map(detail.steps.map((step) => [step.stepName, step]));
 
@@ -86,4 +117,126 @@ export function buildProfileBuildDomainProgress(
 // Returns whether a build run should continue polling persisted state.
 export function shouldPollProfileBuildRun(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]): boolean {
   return status === "queued" || status === "running";
+}
+
+// Selects the profileBuildRunId to resume polling for after a fresh mount/reload, when the latest
+// run for this workspace is still queued or running; undefined otherwise. Assumes profileBuilds is
+// already sorted newest-first (the Trace Console overview API orders by createdAt DESC).
+export function selectResumableProfileBuildRunId(profileBuilds: readonly TraceProfileBuildSummary[]): string | undefined {
+  const latest = profileBuilds[0];
+  if (latest === undefined || !shouldPollProfileBuildRun(latest.status)) {
+    return undefined;
+  }
+
+  return latest.profileBuildRunId;
+}
+
+// Narrows the untyped `outputSummary.agentRunSummary` record into a typed runtime view, or undefined
+// when the step has no agent-run summary or the required strategy/rounds/stopReason fields are absent
+// or the wrong type. Keeps every UI caller free of `any`-casts against the passthrough outputSummary.
+export function selectAgentRunSummary(outputSummary: Record<string, unknown>): ProfileBuildAgentRunSummaryView | undefined {
+  const raw = outputSummary.agentRunSummary;
+  if (raw === null || typeof raw !== "object") {
+    return undefined;
+  }
+
+  const record = raw as Record<string, unknown>;
+  const { strategy, rounds, stopReason } = record;
+  if ((strategy !== "fixed" && strategy !== "langchain") || typeof rounds !== "number" || typeof stopReason !== "string") {
+    return undefined;
+  }
+
+  return {
+    strategy,
+    rounds,
+    stopReason,
+    ...(typeof record.fallbackReason === "string" ? { fallbackReason: record.fallbackReason } : {}),
+    ...(typeof record.section === "string" ? { section: record.section } : {}),
+    ...(typeof record.noEvidenceReasonRedactions === "number" ? { noEvidenceReasonRedactions: record.noEvidenceReasonRedactions } : {})
+  };
+}
+
+// Reads the top-level per-section extraction status (`extracted`/`empty_no_evidence`/`failed_*`) that
+// the worker writes alongside the agent-run summary, or undefined when it is absent/non-string.
+export function selectSectionStatus(outputSummary: Record<string, unknown>): string | undefined {
+  const sectionStatus = outputSummary.sectionStatus;
+  return typeof sectionStatus === "string" ? sectionStatus : undefined;
+}
+
+// Splits the flat workflow tool-call list into five per-section groups (observed order by loop seq)
+// plus the non-section skeleton rows. A row is grouped when its idempotency key matches the append
+// form `profile-build:{runId}:{section}:{seq}:{toolName}`, or (fallback) when its outputSummary.section
+// names a valid profile domain. Section groups follow the canonical five-domain order.
+export function groupProfileBuildToolCallsBySection(
+  runId: string,
+  toolCalls: readonly WorkflowToolCall[]
+): GroupedProfileBuildToolCalls {
+  const bySection = new Map<ProfileSection, { toolCall: WorkflowToolCall; seq: number }[]>();
+  const ungrouped: WorkflowToolCall[] = [];
+
+  toolCalls.forEach((toolCall, index) => {
+    const coordinate = resolveToolCallSectionCoordinate(runId, toolCall, index);
+    if (coordinate === undefined) {
+      ungrouped.push(toolCall);
+      return;
+    }
+
+    const entries = bySection.get(coordinate.section) ?? [];
+    entries.push({ toolCall, seq: coordinate.seq });
+    bySection.set(coordinate.section, entries);
+  });
+
+  const sectionGroups = profileBuildDomainSections
+    .filter((section) => bySection.has(section))
+    .map((section) => ({
+      section,
+      label: profileBuildDomainMetadataMap[section].label,
+      toolCalls: [...(bySection.get(section) ?? [])].sort((left, right) => left.seq - right.seq).map((entry) => entry.toolCall)
+    }));
+
+  return { sectionGroups, ungrouped };
+}
+
+// Resolves the (section, seq) coordinate for one workflow tool call. Prefers the idempotency key
+// (the authoritative source of the observed loop seq); falls back to outputSummary.section with the
+// original array index as a deterministic ordering key when the key does not parse.
+function resolveToolCallSectionCoordinate(
+  runId: string,
+  toolCall: WorkflowToolCall,
+  fallbackSeq: number
+): { section: ProfileSection; seq: number } | undefined {
+  const keyCoordinate = parseSectionToolCallKey(runId, toolCall.idempotencyKey);
+  if (keyCoordinate !== undefined) {
+    return keyCoordinate;
+  }
+
+  const summarySection = readProfileSection(toolCall.outputSummary.section);
+  return summarySection === undefined ? undefined : { section: summarySection, seq: fallbackSeq };
+}
+
+// Parses the append-form section toolcall key `profile-build:{runId}:{section}:{seq}:{toolName}` into
+// its section and numeric seq, or undefined for the skeleton upsert form `profile-build:{runId}:{toolName}`.
+function parseSectionToolCallKey(runId: string, idempotencyKey: string): { section: ProfileSection; seq: number } | undefined {
+  const prefix = `profile-build:${runId}:`;
+  if (!idempotencyKey.startsWith(prefix)) {
+    return undefined;
+  }
+
+  const parts = idempotencyKey.slice(prefix.length).split(":");
+  if (parts.length < 3) {
+    return undefined;
+  }
+
+  const section = readProfileSection(parts[0]);
+  const seqToken = parts[1];
+  if (section === undefined || seqToken === undefined || !/^\d+$/u.test(seqToken)) {
+    return undefined;
+  }
+
+  return { section, seq: Number(seqToken) };
+}
+
+// Type-guards an unknown value into a known profile domain section.
+function readProfileSection(value: unknown): ProfileSection | undefined {
+  return typeof value === "string" && profileBuildDomainSectionSet.has(value) ? (value as ProfileSection) : undefined;
 }

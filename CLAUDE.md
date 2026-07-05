@@ -6,6 +6,10 @@
 5. 产品设计技术栈选型:docs/persona_memory_v10/architecture
 6. 部分历史任务实现文档：docs/logs/task_summary/
 
+## 测试用户
+Username: f36meng@gmail.com
+Password: hm06050821
+
 ## Source Of Truth
 
 Feishu input examples and external API calling examples live under `docs/reference/`. Read the relevant reference files before editing ingestion, parser, provider, or API-call behavior.
@@ -62,10 +66,6 @@ Use `docs/logs/postman/root.json` only as the baseline template. Do not edit `ro
 5. When the implemented feature is Persona Chat, include Postman cases for every implemented chat API path, including success paths and expected typed error envelopes.
 
 Postman checks complement, but do not replace, automated tests, browser validation, OpenAPI/curl checks, or provider readiness checks.
-
-## UI Migration Risk Policy
-
-UI迁移防漂移：UI状态绑定API/DTO并维护Screen-to-Contract Matrix进文档docs/persona_memory_v10/ui/；Chat功能中普通聊天不写长期记忆；Trace只读；Preview不含原始文档；日期/ID保持SSR稳定；
 
 ## Other User Preference
 

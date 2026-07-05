@@ -50,6 +50,24 @@ describe("PersonaChatOrchestrator", () => {
       toolName: "assess_persona_reply_status",
       outputSummary: { status: "answered", reasonCode: "ok_profile_context" }
     });
+    expect(persisted?.promptVersion).toBe("persona-reply-generate-v1");
+  });
+
+  it("persists the overridden v2 prompt version when AI_PROMPT_OVERRIDES switches the reply prompt", async () => {
+    vi.stubEnv("AI_PROMPT_OVERRIDES", "persona.reply.generate.v1=prompt.persona.reply.generate.v2");
+    try {
+      const repository = createRepository();
+      const orchestrator = new PersonaChatOrchestrator({
+        profileReader: createProfileReader(),
+        provider: createProvider("History-aware reply."),
+        repository
+      });
+      await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
+
+      expect(repository.persisted[0]?.promptVersion).toBe("persona-reply-generate-v2");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("returns already completed without another provider call", async () => {
@@ -80,11 +98,14 @@ describe("PersonaChatOrchestrator", () => {
     expect(repository.persisted).toEqual([]);
   });
 
-  it("locks insufficient_profile when required profile sections are missing", async () => {
+  it("locks insufficient_profile when the required role_profile section is missing", async () => {
+    // B2 narrowing: only the role_profile core section (or zero retrieval / a policy block) forces
+    // insufficient_profile. This case previously marked decision_action missing; that domain now
+    // degrades to answered, so the test targets the section that still refuses.
     const repository = createRepository();
     const provider = createProvider("I do not have enough profile memory to answer.", "suggest_more_conversation_import");
     const orchestrator = new PersonaChatOrchestrator({
-      profileReader: createProfileReader({ missingSections: ["decision_action"] }),
+      profileReader: createProfileReader({ missingSections: ["role_profile"] }),
       provider,
       repository
     });

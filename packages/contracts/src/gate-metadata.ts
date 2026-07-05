@@ -62,6 +62,18 @@ export const llmFacingDtoContracts = [
     topLevelFields: ["messageText", "optionalActionHint"],
     modelAuthoredStringFields: ["messageText"],
     forbiddenFields: forbiddenModelAuthoredFields
+  },
+  {
+    dtoName: "ProfileMergeModelOutput",
+    topLevelFields: ["decisions", "sectionSummaries", "warnings"],
+    modelAuthoredStringFields: ["decisions.revisedSummary", "decisions.topicKeyHint", "sectionSummaries.summary"],
+    forbiddenFields: forbiddenModelAuthoredFields
+  },
+  {
+    dtoName: "ProfileSectionExtractionEmit",
+    topLevelFields: ["signals", "noEvidence", "noEvidenceReason", "warnings"],
+    modelAuthoredStringFields: ["noEvidenceReason", "warnings"],
+    forbiddenFields: forbiddenModelAuthoredFields
   }
 ] as const satisfies readonly LlmFacingDtoContract[];
 

@@ -42,7 +42,7 @@ function resolveMigrationPath(): string {
 
 // Verifies source import rows are persisted in a single durable transaction.
 async function expectSourceImportTransactionToPersistRows(): Promise<void> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Task 8 Source Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Task 8 Source Workspace", ownerId: "user_service_eval" });
   const result = await repository.persistImportedSource({
     workspaceId: workspace.id,
     sourceKind: "uploaded_conversation",

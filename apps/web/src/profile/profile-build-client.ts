@@ -13,7 +13,7 @@ import {
 import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
 
 export const defaultProfileBuildPolicyVersion = "persona-memory-v10-p0";
-export const defaultProfileBuildPromptVersion = "prompt.profile-build.p0";
+export const defaultProfileBuildPromptVersion = "profile-extract-section-v1";
 
 export interface ProfileBuildApiErrorState {
   status: "error";

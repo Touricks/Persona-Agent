@@ -28,7 +28,8 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { WorkspaceActiveProfileSummary, WorkspaceHomeModule } from "@persona-memory/contracts";
+import type { User, WorkspaceActiveProfileSummary, WorkspaceHomeModule } from "@persona-memory/contracts";
+import { loadSession, logoutAccount } from "../auth/auth-client";
 import { loadWorkspace } from "../workspaces/workspace-client";
 
 import {
@@ -41,12 +42,6 @@ import {
 } from "./read-model";
 
 const drawerWidth = 260;
-
-const shellAccount = {
-  displayName: "Alex Rivera",
-  email: "alex.rivera@gmail.com",
-  initials: "AR"
-} as const;
 
 const routeIcons: Record<ShellRouteKey, ReactNode> = {
   workbench: <DashboardOutlinedIcon fontSize="small" />,
@@ -101,6 +96,21 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
   const [loadedWorkspaceDisplayName, setLoadedWorkspaceDisplayName] = useState<string | undefined>(undefined);
   const [loadedActiveProfile, setLoadedActiveProfile] = useState<WorkspaceActiveProfileSummary | undefined>(undefined);
   const [workspaceNameLoadFailed, setWorkspaceNameLoadFailed] = useState(false);
+  const [sessionUser, setSessionUser] = useState<User | undefined>(undefined);
+
+  // Reads the signed-in user once so the sidebar footer can show real account state instead of placeholder copy.
+  useEffect(() => {
+    let cancelled = false;
+    void loadSession().then((state) => {
+      if (!cancelled && state.status === "signed-in") {
+        setSessionUser(state.user);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Always reads the workspace detail once so the sidebar can show the newest profile commit.
   useEffect(() => {
@@ -145,12 +155,15 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
     return (
       <Box sx={observatoryRootSx}>
         <ObservatoryBackdrop />
-        <Box
-          component="main"
-          data-testid="app-shell-scroll-root"
-          sx={{ height: "100%", minHeight: 0, overflowX: "hidden", overflowY: "auto", position: "relative", zIndex: 1 }}
-        >
-          {children}
+        <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, position: "relative", zIndex: 1 }}>
+          <CatalogHeaderBar sessionUser={sessionUser} />
+          <Box
+            component="main"
+            data-testid="app-shell-scroll-root"
+            sx={{ flex: 1, minHeight: 0, overflowX: "hidden", overflowY: "auto", position: "relative" }}
+          >
+            {children}
+          </Box>
         </Box>
       </Box>
     );
@@ -160,7 +173,7 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
     <Box sx={{ ...observatoryRootSx, display: "flex" }}>
       <ObservatoryBackdrop />
       <MobileWorkspaceNav activeRoute={activeRouteItem} readModel={readModel} />
-      <DesktopWorkspaceSidebar activeRoute={activeRouteItem} readModel={readModel} />
+      <DesktopWorkspaceSidebar activeRoute={activeRouteItem} readModel={readModel} sessionUser={sessionUser} />
       <Box
         component="main"
         data-testid="app-shell-scroll-root"
@@ -251,7 +264,15 @@ function ObservatoryBackdrop(): ReactNode {
 }
 
 // Renders the desktop workspace navigation rail.
-function DesktopWorkspaceSidebar({ activeRoute, readModel }: { activeRoute: WorkspaceShellRoute; readModel: ShellReadModel }): ReactNode {
+function DesktopWorkspaceSidebar({
+  activeRoute,
+  readModel,
+  sessionUser
+}: {
+  activeRoute: WorkspaceShellRoute;
+  readModel: ShellReadModel;
+  sessionUser: User | undefined;
+}): ReactNode {
   return (
     <Drawer
       slotProps={{
@@ -328,7 +349,7 @@ function DesktopWorkspaceSidebar({ activeRoute, readModel }: { activeRoute: Work
         <Typography sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", color: "#6f788b", fontSize: "0.72rem", lineHeight: 1.6, pt: 1.6 }}>
           Persona Agents are source-grounded representations, not the real person.
         </Typography>
-        <ShellAccountFooter />
+        <ShellAccountFooter sessionUser={sessionUser} />
       </Box>
     </Drawer>
   );
@@ -376,6 +397,31 @@ function MobileWorkspaceNav({ activeRoute, readModel }: { activeRoute: Workspace
   );
 }
 
+// Renders the catalog-scope header (brand mark + account control) shown before any workspace is selected.
+function CatalogHeaderBar({ sessionUser }: { sessionUser: User | undefined }): ReactNode {
+  return (
+    <Box
+      sx={{
+        alignItems: "center",
+        display: "flex",
+        flexShrink: 0,
+        gap: 1.5,
+        justifyContent: "space-between",
+        px: { xs: 2.5, sm: 3, lg: 5.5 },
+        py: 2.5
+      }}
+    >
+      <BrandMark compact={false} />
+      <Box sx={{ alignItems: "center", display: "flex", gap: 1.1 }}>
+        <Typography noWrap sx={{ color: "#8a93a8", display: { xs: "none", sm: "block" }, fontSize: "0.78rem" }}>
+          {sessionUser?.email}
+        </Typography>
+        <LogoutIconButton />
+      </Box>
+    </Box>
+  );
+}
+
 // Renders a route status only when it came from a loaded workspace module read model.
 function StatusChip({ status }: { status: ShellSurfaceStatus | undefined }): ReactNode {
   if (status === undefined) {
@@ -415,11 +461,8 @@ export function BrandMark({ compact }: { compact: boolean }): ReactNode {
             lineHeight: 1.1
           }}
         >
-          PersonaMemory
+          PersonaHub
         </Typography>
-        {!compact ? (
-          <Chip label="Observatory" size="small" sx={{ bgcolor: "transparent", border: "1px solid rgba(255, 255, 255, 0.14)", color: "text.secondary", height: 22, mt: 0.7 }} />
-        ) : null}
       </Box>
     </Box>
   );
@@ -450,8 +493,11 @@ function WorkspaceIdentityCard({ readModel }: { readModel: ShellReadModel }): Re
   );
 }
 
-// Renders the target account footer in normal sidebar flow.
-function ShellAccountFooter(): ReactNode {
+// Renders the signed-in account footer with a real session-revoking logout action.
+function ShellAccountFooter({ sessionUser }: { sessionUser: User | undefined }): ReactNode {
+  const email = sessionUser?.email;
+  const initials = email === undefined ? "?" : email.slice(0, 2).toUpperCase();
+
   return (
     <Box
       sx={{
@@ -476,34 +522,44 @@ function ShellAccountFooter(): ReactNode {
           width: 32
         }}
       >
-        {shellAccount.initials}
+        {initials}
       </Avatar>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography noWrap sx={{ fontSize: "0.75rem", fontWeight: 800, lineHeight: 1.2 }}>
-          {shellAccount.displayName}
-        </Typography>
-        <Typography noWrap sx={{ color: "#8a93a8", fontSize: "0.66rem", lineHeight: 1.35 }}>
-          {shellAccount.email}
+        <Typography noWrap sx={{ color: "#8a93a8", fontSize: "0.72rem", lineHeight: 1.35 }}>
+          {email ?? "Signed out"}
         </Typography>
       </Box>
-      <IconButton
-        aria-label="Log out"
-        component={Link}
-        href="/landing"
-        size="small"
-        sx={{
-          border: "1px solid rgba(255, 255, 255, 0.10)",
-          borderRadius: 1.2,
-          color: "#AAB2C3",
-          flexShrink: 0,
-          height: 28,
-          width: 28
-        }}
-        title="Log out"
-      >
-        <LogoutOutlinedIcon sx={{ fontSize: 15 }} />
-      </IconButton>
+      <LogoutIconButton />
     </Box>
+  );
+}
+
+// Renders the shared logout action, revoking the session and returning to the signed-out entry point.
+function LogoutIconButton(): ReactNode {
+  async function handleLogout(): Promise<void> {
+    await logoutAccount();
+    window.location.assign("/landing");
+  }
+
+  return (
+    <IconButton
+      aria-label="Log out"
+      onClick={() => {
+        void handleLogout();
+      }}
+      size="small"
+      sx={{
+        border: "1px solid rgba(255, 255, 255, 0.10)",
+        borderRadius: 1.2,
+        color: "#AAB2C3",
+        flexShrink: 0,
+        height: 28,
+        width: 28
+      }}
+      title="Log out"
+    >
+      <LogoutOutlinedIcon sx={{ fontSize: 15 }} />
+    </IconButton>
   );
 }
 

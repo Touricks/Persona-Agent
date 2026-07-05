@@ -5,15 +5,18 @@ Status: UI Migration Phase 4 Profile Preview version and restore API.
 ## Code Files
 
 - `src/agent-chat-transcript-import-service.ts`: Agent Chat transcript import orchestration over `AgentChatTranscriptImportRepository`.
-- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace catalog/home summary, source import, role registry, speaker binding, profile build, profile preview read/restore, trace candidate detail, and Agent Chat transcript import routes.
-- `src/app.ts`: Fastify app factory that registers error handling, system routes, workspace/source routes, role/binding routes, profile build routes, Agent Chat import routes, and OpenAPI export without binding a port.
+- `src/api.test.ts`: Fastify injection tests for system routes, Zod validation errors, redaction, OpenAPI export, workspace catalog/home summary, source import, role registry, speaker binding, profile build, profile preview read/restore, trace candidate detail, Agent Chat transcript import routes, and auth register/login/logout/session and workspace-ownership routes.
+- `src/app.ts`: Fastify app factory that registers `@fastify/cookie`, error handling, system routes, auth routes, workspace/source routes, role/binding routes, profile build routes, Agent Chat import routes, and OpenAPI export without binding a port.
+- `src/auth-service.ts`: `AuthService` for register/login/logout/session — Argon2 password hashing (`@node-rs/argon2`), durable `sessions` rows keyed by a random session id, and a `jose`-signed compact JWT cookie (`pm_session`) carrying `{sub: userId, sid: sessionId, exp}`.
+- `src/auth-guard.ts`: `resolveAuthenticatedUserId` (session cookie via `AuthService`, or an `Authorization: Bearer` token matching `EVAL_HARNESS_SERVICE_TOKEN` for machine clients) and `requireWorkspaceOwnedByUser` (shared per-route ownership assertion), used by every route file that resolves a `:workspaceId` param.
+- `src/routes/auth.ts`: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/session`.
 - `src/errors.ts`: typed API error classes, validation mapping, redaction, and Fastify error handler registration.
 - `src/index.ts`: public re-export entrypoint for API foundation modules.
 - `src/openapi.ts`: OpenAPI 3.1 document builder from route metadata.
 - `src/persona-chat-service.ts`: Persona Chat orchestration for target-ready session start, session list/detail reads, message list reads, user-message send command, and response-status reads over `PersonaChatTraceRepository`.
 - `src/profile-build-service.ts`: profile build orchestration over `ProfileBuildRepository`.
-- `src/profile-preview-service.ts`: Profile Preview read orchestration over `ProfilePreviewRepository` and restore-head orchestration over `ProfileBuildRepository`.
-- `src/role-binding-service.ts`: role registry, speaker binding, pending source deletion, and raw artifact discard orchestration over `RoleRepository`.
+- `src/profile-preview-service.ts`: Profile Preview read orchestration over `ProfilePreviewRepository` and restore-head orchestration over `ProfileBuildRepository`. B6b: when the previewed commit is tied to a build run (`activeCommit.lastProfileBuildRunId`), `getProfilePreview` additively enriches the response with that run's `sectionStatuses` + `noEvidenceReasons` via `ProfileBuildRepository.getProfileBuildSectionStatusView` (read-only; absent for untied commits or runs without per-section outcomes).
+- `src/role-binding-service.ts`: role registry, per-speaker binding draft saves, draft-based speaker binding commit, pending source deletion, and raw artifact discard orchestration over `RoleRepository`.
 - `src/routes/agent-chat-imports.ts`: Agent Chat transcript import route for explicit user-owned memory update starts.
 - `src/routes/persona-chat.ts`: Persona Chat session list, session creation, session detail, message list, user-message send, and response-status routes.
 - `src/routes/profile-builds.ts`: profile build start route for queued workflow skeleton runs.
@@ -21,8 +24,8 @@ Status: UI Migration Phase 4 Profile Preview version and restore API.
 - `src/routes/roles.ts`: workspace role create/list/update routes plus source binding summary, source speaker list, binding confirmation, and pending source deletion routes.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
-- `src/routes/workspaces.ts`: workspace catalog, Workspace Home summary, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing.
-- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed workspace/source/role/profile-build/profile-preview/persona-chat/agent-chat-import/trace repositories, injecting runtime services, and selecting the configured `ArtifactStore`.
+- `src/routes/workspaces.ts`: workspace catalog, Workspace Home summary, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing, each requiring authentication and (for `:workspaceId` routes) ownership.
+- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed user/session/workspace/source/role/profile-build/profile-preview/persona-chat/agent-chat-import/trace repositories, constructing `AuthService` from `AUTH_SESSION_JWT_SECRET`, reading `EVAL_HARNESS_SERVICE_TOKEN`, injecting runtime services, and selecting the configured `ArtifactStore`.
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
 - `src/trace-console-service.ts`: Trace Console read orchestration over `TraceConsoleRepository` with typed API error mapping.
@@ -44,11 +47,12 @@ Status: UI Migration Phase 4 Profile Preview version and restore API.
 - Parser failures return `SOURCE_IMPORT_PARSE_ERROR` without writing source document rows.
 - `POST /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/roles`, and `PATCH /api/workspaces/:workspaceId/roles/:roleId` manage the target/context Role Registry with user-owned `displayName` and `note`; `other` is excluded from registry responses.
 - `GET /api/workspaces/:workspaceId/sources` returns imported source binding summaries with source speaker, confirmed binding, canonical message counts, `bindingStatus`, and `canDelete`.
-- `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers` returns source-local speakers and current binding rows.
-- `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` transactionally confirms one decision for every source speaker using `bind_existing_target`, `create_new_target`, `bind_existing_context`, `create_new_context`, or `other`.
+- `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers` returns source-local speakers, current binding rows, and saved per-speaker binding drafts.
+- `PUT /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers/:sourceSpeakerId/binding-draft` upserts one speaker's saved draft (`bind_existing_target|create_new_target|bind_existing_context|create_new_context|bind_draft_person|other`) without creating roles or effective bindings; it rejects display names already registered by a workspace role or another speaker's create_new draft with `DRAFT_DISPLAY_NAME_TAKEN`, invalid draft-person origins with `DRAFT_ORIGIN_INVALID`, and processed sources with `SOURCE_ALREADY_PROCESSED`.
+- `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` accepts an empty body and transactionally commits the saved drafts: exactly one draft per source speaker is required, `create_new_*` drafts each create one role, `bind_draft_person` drafts bind to the role created for their origin speaker's draft (so multiple aliases merge onto one person), and all drafts for the source are deleted on success.
 - `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` deletes only pending unbound sources and rejects processed source history deletion.
 - `POST /api/workspaces/:workspaceId/profile-builds` validates source readiness, extractable canonical message availability, confirmed speaker bindings, and role class buckets before creating a queued build run and durable queue outbox row.
-- `GET /api/workspaces/:workspaceId/profile-preview` returns target roles, active commit metadata, sanitized active or historical PersonaDocument domains, version timeline metadata, role display names, and empty-state reasons for Profile Preview.
+- `GET /api/workspaces/:workspaceId/profile-preview` returns target roles, active commit metadata, sanitized active or historical PersonaDocument domains, version timeline metadata, role display names, empty-state reasons, and (B6b, when the previewed commit is tied to a run) additive `sectionStatuses` + `noEvidenceReasons` for the five-domain tri-state badge.
 - Profile Preview only lists target roles as PersonaDocument owners, treats context role requests as `target_not_found`, supports optional `targetRoleId` and `commitId`, and never exposes provider traces or raw source text fields.
 - `POST /api/workspaces/:workspaceId/profile-preview/restore-head` moves the selected target role head to an existing Persona version through `ProfileBuildRepository.restorePersonaHead`, validates route/body workspace agreement, writes a restore audit row, and does not create a new commit or PersonaDocument.
 - `POST /api/workspaces/:workspaceId/persona-chat/sessions` starts durable Persona Chat session metadata only after Profile Preview proves the target role has an active PersonaDocument.
@@ -67,11 +71,13 @@ Status: UI Migration Phase 4 Profile Preview version and restore API.
 - Profile Build trace detail includes accepted/rejected candidate summaries from backend-owned `observation_records`, `evidence_refs`, and `trace_issues`; empty runs return an empty candidate detail object instead of placeholder claims.
 - `GET /api/workspaces/:workspaceId/trace/chat/:sessionId` and `GET /api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` return read-only Persona Chat messages, tool calls, saved traces, reply-status audit state, and trace issues.
 - Trace Console routes map missing workspaces, runs, sessions, and user messages to typed 404 API envelopes.
-- The API foundation does not implement auth/session guards yet because local `AUTH_SECRET` is not configured.
+- Every workspace-scoped route (`workspaces.ts`, `roles.ts`, `profile-builds.ts`, `profile-preview.ts`, `persona-chat.ts`, `trace-console.ts`, `agent-chat-imports.ts`) requires an authenticated user, resolved by `resolveAuthenticatedUserId` from either the `pm_session` cookie or a matching `EVAL_HARNESS_SERVICE_TOKEN` bearer token, and asserts that user owns the target `:workspaceId` via `requireWorkspaceOwnedByUser` before invoking its service.
+- Workspaces gained a nullable `owner_id`; `POST /api/workspaces` assigns it to the authenticated user, `GET /api/workspaces` filters the catalog to it, and a foreign or missing workspace id returns the same generic `WORKSPACE_NOT_FOUND` 404 either way (no existence leak). Missing/invalid auth returns `401 AUTH_SESSION_REQUIRED`/`AUTH_SESSION_INVALID`.
+- A fixed seeded `user_service_eval` account (see `packages/db` migration `0004_auth_users_sessions_workspace_owner.sql`) owns every pre-existing/eval-harness-created workspace; `packages/eval-harness`'s `EvalApiClient` sends `Authorization: Bearer $EVAL_HARNESS_SERVICE_TOKEN` when that env var is set, resolving to this same identity, so scripted eval runs keep working without a browser session.
 
 ## Dependencies
 
-- Runtime: `@persona-memory/contracts`, `@persona-memory/db`, `@persona-memory/object-store`, `@persona-memory/persona-core`, `fastify`, `pg`, `pino`, `zod`.
+- Runtime: `@persona-memory/contracts`, `@persona-memory/db`, `@persona-memory/object-store`, `@persona-memory/persona-core`, `@fastify/cookie`, `@node-rs/argon2`, `jose`, `fastify`, `pg`, `pino`, `zod`.
 - Test/dev inherited from the root workspace: TypeScript, Vitest, ESLint, and TypeScript ESLint.
 
 ## Consumers
@@ -98,16 +104,24 @@ Manual equivalent:
 
 1. Start durable dependencies: `docker compose up -d postgres redis minio` and initialize the bucket with `docker compose --profile setup up minio-init`.
 2. Apply DB migrations: `npx -y pnpm@9.15.4 db:migrate`.
-3. Start the API: `npx -y pnpm@9.15.4 --filter @persona-memory/api dev`.
-4. Create a workspace:
+3. Start the API with the eval-harness bearer bypass enabled: `EVAL_HARNESS_SERVICE_TOKEN=local-smoke-token npx -y pnpm@9.15.4 --filter @persona-memory/api dev`.
+4. Every route below requires auth; either register a real account and reuse its `Set-Cookie` value, or use the bearer token configured above:
+   ```sh
+   curl -sS -X POST http://127.0.0.1:8787/api/auth/register \
+     -H 'content-type: application/json' \
+     -d '{"email":"smoke@example.com","password":"local-smoke-password"}'
+   ```
+5. Create a workspace (using the bearer token; substitute a `Cookie: pm_session=...` header instead to test the real browser flow):
    ```sh
    curl -sS -X POST http://127.0.0.1:8787/api/workspaces \
      -H 'content-type: application/json' \
+     -H 'authorization: Bearer local-smoke-token' \
      -d '{"displayName":"Local Import Smoke"}'
    ```
-5. Import a Feishu text source with the returned workspace id:
+6. Import a Feishu text source with the returned workspace id:
    ```sh
    curl -sS -X POST http://127.0.0.1:8787/api/workspaces/<workspaceId>/sources \
      -H 'content-type: application/json' \
+     -H 'authorization: Bearer local-smoke-token' \
      -d '{"sourceKind":"uploaded_conversation","sourceFormat":"feishu_text","filename":"feishu_input.txt","rawText":"说话人 1 00:01\n你好"}'
    ```

@@ -10,7 +10,9 @@ import {
 import { ApiError } from "../errors";
 import type { OpenApiRoute } from "../openapi";
 import type { ProfilePreviewService } from "../profile-preview-service";
+import type { WorkspaceService } from "../workspace-service";
 import { registerZodRoute } from "../zod-route";
+import { resolveAuthenticatedUserId, requireWorkspaceOwnedByUser, type ApiAuthContext } from "../auth-guard";
 
 const workspaceParamsSchema = z
   .object({
@@ -32,6 +34,8 @@ type ProfilePreviewQuery = z.infer<typeof profilePreviewQuerySchema>;
 export function registerProfilePreviewRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
   profilePreviewService: ProfilePreviewService | undefined
 ): void {
   registerZodRoute<ProfilePreviewQuery, Record<string, never>, ProfilePreviewResponse, WorkspaceParams>(
@@ -46,12 +50,14 @@ export function registerProfilePreviewRoutes(
       paramsSchema: workspaceParamsSchema,
       querySchema: profilePreviewQuerySchema,
       // Reads the workspace-scoped active or historical PersonaDocument preview.
-      handler: ({ params, query }) =>
-        requireProfilePreviewService(profilePreviewService).getProfilePreview({
+      handler: async ({ params, query, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireProfilePreviewService(profilePreviewService).getProfilePreview({
           workspaceId: params.workspaceId,
           ...(query.targetRoleId === undefined ? {} : { targetRoleId: query.targetRoleId }),
           ...(query.commitId === undefined ? {} : { commitId: query.commitId })
-        })
+        });
+      }
     },
     routes
   );
@@ -68,7 +74,10 @@ export function registerProfilePreviewRoutes(
       paramsSchema: workspaceParamsSchema,
       bodySchema: restorePersonaHeadRequestSchema,
       // Moves the active head to an existing commit without creating a PersonaDocument version.
-      handler: ({ params, body }) => requireProfilePreviewService(profilePreviewService).restorePersonaHead(params.workspaceId, body)
+      handler: async ({ params, body, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireProfilePreviewService(profilePreviewService).restorePersonaHead(params.workspaceId, body);
+      }
     },
     routes
   );
@@ -81,4 +90,24 @@ function requireProfilePreviewService(profilePreviewService: ProfilePreviewServi
   }
 
   return profilePreviewService;
+}
+
+// Resolves the configured workspace service or returns a typed readiness error.
+function requireWorkspaceServiceForAccessCheck(workspaceService: WorkspaceService | undefined): WorkspaceService {
+  if (workspaceService === undefined) {
+    throw new ApiError(503, "API_DEPENDENCY_MISSING", "Workspace service is not configured.");
+  }
+
+  return workspaceService;
+}
+
+// Resolves the authenticated user and asserts they own the workspace before any Profile Preview handler runs.
+async function requireWorkspaceAccess(
+  request: Parameters<typeof resolveAuthenticatedUserId>[0],
+  authContext: ApiAuthContext,
+  workspaceService: WorkspaceService | undefined,
+  workspaceId: string
+): Promise<void> {
+  const userId = await resolveAuthenticatedUserId(request, authContext);
+  await requireWorkspaceOwnedByUser(requireWorkspaceServiceForAccessCheck(workspaceService), workspaceId, userId);
 }

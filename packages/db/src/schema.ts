@@ -5,16 +5,43 @@ import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, u
 const emptyArrayJson = sql`'[]'::jsonb`;
 const emptyObjectJson = sql`'{}'::jsonb`;
 
+export const users = pgTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [uniqueIndex("users_email_idx").on(table.email)]
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index("sessions_user_idx").on(table.userId)]
+);
+
 export const workspaces = pgTable(
   "workspaces",
   {
     id: text("id").primaryKey(),
     displayName: text("display_name").notNull(),
+    ownerId: text("owner_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow()
   },
-  (table) => [index("workspaces_last_activity_idx").on(table.lastActivityAt, table.createdAt)]
+  (table) => [
+    index("workspaces_last_activity_idx").on(table.lastActivityAt, table.createdAt),
+    index("workspaces_owner_idx").on(table.ownerId)
+  ]
 );
 
 export const workspaceRoles = pgTable(
@@ -94,6 +121,27 @@ export const speakerRoleBindings = pgTable(
     uniqueIndex("speaker_bindings_source_speaker_status_idx").on(table.sourceDocumentId, table.sourceSpeakerId, table.status),
     index("speaker_bindings_workspace_source_idx").on(table.workspaceId, table.sourceDocumentId),
     index("speaker_bindings_role_idx").on(table.workspaceId, table.workspaceRoleId)
+  ]
+);
+
+export const sourceSpeakerBindingDrafts = pgTable(
+  "source_speaker_binding_drafts",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceDocumentId: text("source_document_id").notNull().references(() => sourceDocuments.id, { onDelete: "cascade" }),
+    sourceSpeakerId: text("source_speaker_id").notNull().references(() => sourceSpeakers.id, { onDelete: "cascade" }),
+    decision: text("decision").notNull(),
+    workspaceRoleId: text("workspace_role_id").references(() => workspaceRoles.id, { onDelete: "set null" }),
+    displayName: text("display_name"),
+    note: text("note").notNull().default(""),
+    originSourceSpeakerId: text("origin_source_speaker_id").references(() => sourceSpeakers.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("speaker_binding_drafts_speaker_idx").on(table.sourceSpeakerId),
+    index("speaker_binding_drafts_source_idx").on(table.workspaceId, table.sourceDocumentId)
   ]
 );
 
@@ -530,11 +578,14 @@ export const proactiveMessageOutbox = pgTable("proactive_message_outbox", {
 });
 
 export const schemaTableNames = [
+  "users",
+  "sessions",
   "workspaces",
   "workspace_roles",
   "source_documents",
   "source_speakers",
   "speaker_role_bindings",
+  "source_speaker_binding_drafts",
   "canonical_conversation_messages",
   "import_quality_reports",
   "profile_build_runs",

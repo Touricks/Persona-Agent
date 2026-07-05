@@ -3,25 +3,36 @@
 "use client";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import {
   Alert,
   Box,
   Button,
   Chip,
+  Collapse,
   Grid,
   Stack,
   Typography
 } from "@mui/material";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type {
   TraceConsoleProfileBuildDomainProgress,
   TraceConsoleProfileBuildExplainabilityResponse,
   TraceConsoleProfileBuildStepView
 } from "@persona-memory/contracts";
 
+import {
+  groupProfileBuildToolCallsBySection,
+  selectAgentRunSummary,
+  selectSectionStatus,
+  type ProfileBuildToolCallSectionGroup
+} from "../profile/profile-build-explainability";
 import { AppShell } from "../shell/AppShell";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
+import { PageScrollShell } from "../shell/PageScrollShell";
+import { ScrollFillPane } from "../shell/ScrollFillPane";
 import type { TraceConsoleProfileBuildDetailState, TraceConsoleUnavailableState } from "./trace-console-client";
 
 interface TraceConsoleProfileBuildDetailViewProps {
@@ -38,43 +49,34 @@ export function TraceConsoleProfileBuildDetailView({
 }: TraceConsoleProfileBuildDetailViewProps): ReactNode {
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
-      <Box
-        data-screen-label="Profile Build Trace"
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          height: { xs: "auto", lg: "100%" },
-          maxWidth: 1180,
-          minHeight: 0,
-          overflow: { xs: "visible", lg: "hidden" }
-        }}
+      <PageScrollShell
+        header={
+          <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+            <Stack spacing={0.75}>
+              <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
+                Profile Build Trace
+              </Typography>
+              <Typography sx={{ color: "text.secondary", lineHeight: 1.65, maxWidth: 820 }}>
+                Read-only workflow audit for extraction, verification, merge, version save, retention, and head movement.
+              </Typography>
+            </Stack>
+            <Button
+              LinkComponent={Link}
+              href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
+              startIcon={<ArrowBackIcon />}
+              sx={{ alignSelf: "flex-start" }}
+              variant="outlined"
+            >
+              Back to Trace
+            </Button>
+          </Box>
+        }
+        screenLabel="Profile Build Trace"
       >
-        <Box sx={{ display: "flex", flexDirection: "row", flexShrink: 0, flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-          <Stack spacing={0.75}>
-            <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-              Profile Build Trace
-            </Typography>
-            <Typography sx={{ color: "text.secondary", lineHeight: 1.65, maxWidth: 820 }}>
-              Read-only workflow audit for extraction, verification, merge, version save, retention, and head movement.
-            </Typography>
-          </Stack>
-          <Button
-            LinkComponent={Link}
-            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`}
-            startIcon={<ArrowBackIcon />}
-            sx={{ alignSelf: "flex-start" }}
-            variant="outlined"
-          >
-            Back to Trace
-          </Button>
-        </Box>
-
-        <Box sx={{ flex: { lg: 1 }, minHeight: 0, mt: 2, overflow: { xs: "visible", lg: "hidden" } }}>
-          {state.status === "ready"
-            ? renderReadyProfileBuildTrace(state.data)
-            : renderUnavailableProfileBuildTrace(state, profileBuildRunId)}
-        </Box>
-      </Box>
+        {state.status === "ready"
+          ? renderReadyProfileBuildTrace(state.data)
+          : renderUnavailableProfileBuildTrace(state, profileBuildRunId)}
+      </PageScrollShell>
     </AppShell>
   );
 }
@@ -107,17 +109,17 @@ function renderReadyProfileBuildTrace(detail: TraceConsoleProfileBuildExplainabi
         overflow: { xs: "visible", lg: "hidden" }
       }}
     >
-      <Stack spacing={2} sx={{ maxHeight: { lg: "100%" }, minHeight: 0, overflowY: { lg: "auto" }, pr: 0.5 }}>
+      <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sx={{ pr: 0.5 }}>
         {renderStepTimeline(detail.stepViews)}
         {renderDomainProgress(detail.domainProgress)}
         {renderCandidateSummary(detail)}
-      </Stack>
-      <Stack spacing={2} sx={{ alignSelf: "start", maxHeight: "100%", minHeight: 0, overflowY: "auto", position: { lg: "sticky" }, pr: 0.5, top: 0 }}>
+      </ScrollFillPane>
+      <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sticky sx={{ maxHeight: "100%", overflowY: "auto", pr: 0.5 }}>
         {renderRunSummary(detail)}
         {renderProviderToolSummary(detail)}
         {renderMergeVersionHead(detail)}
         {renderIssuesAndWarnings(detail)}
-      </Stack>
+      </ScrollFillPane>
     </Box>
   );
 }
@@ -172,11 +174,37 @@ function renderStepTimeline(steps: TraceConsoleProfileBuildStepView[]): ReactNod
                 {step.finishedAt === undefined ? null : <Chip label={`finished ${formatDate(step.finishedAt)}`} size="small" sx={neutralChipSx} />}
                 <Chip label={`${Object.keys(step.outputSummary).length} output fields`} size="small" sx={infoChipSx} />
               </Box>
+              {renderAgentRunSummaryLine(step.outputSummary)}
               {step.errorSummary === undefined ? null : <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>Redacted error: {summaryFieldCount(step.errorSummary)} fields recorded.</Alert>}
             </Stack>
           ))}
         </Stack>
       </Stack>
+    </Box>
+  );
+}
+
+// Renders the per-section extraction agent-runtime line (strategy, rounds, stop reason, and the
+// distinct-tone fallback/section-status fields) when the step persisted an agentRunSummary. Steps
+// without one (skeleton steps, pre-B4 rows) render nothing so the timeline stays unchanged for them.
+function renderAgentRunSummaryLine(outputSummary: Record<string, unknown>): ReactNode {
+  const summary = selectAgentRunSummary(outputSummary);
+  if (summary === undefined) {
+    return null;
+  }
+
+  const sectionStatus = selectSectionStatus(outputSummary);
+
+  return (
+    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+      <Chip label={summary.strategy} size="small" sx={summary.strategy === "langchain" ? infoChipSx : neutralChipSx} />
+      <Chip label={`${summary.rounds} round${summary.rounds === 1 ? "" : "s"}`} size="small" sx={neutralChipSx} />
+      <Chip label={`stop: ${summary.stopReason}`} size="small" sx={neutralChipSx} />
+      {sectionStatus === undefined ? null : <Chip label={sectionStatus} size="small" sx={sectionStatusChipSx(sectionStatus)} />}
+      {summary.fallbackReason === undefined ? null : <Chip label={`fallback: ${summary.fallbackReason}`} size="small" sx={warningChipSx} />}
+      {summary.noEvidenceReasonRedactions === undefined ? null : (
+        <Chip label={`${summary.noEvidenceReasonRedactions} redactions`} size="small" sx={warningChipSx} />
+      )}
     </Box>
   );
 }
@@ -293,18 +321,78 @@ function renderProviderToolSummary(detail: TraceConsoleProfileBuildExplainabilit
           <Chip label={`${providerCounts.rejected} rejected`} size="small" sx={providerCounts.rejected > 0 ? warningChipSx : neutralChipSx} />
           <Chip label={`${providerCounts.failed} failed`} size="small" sx={providerCounts.failed > 0 ? errorChipSx : neutralChipSx} />
         </Box>
-        {detail.workflowToolCalls.length === 0 ? (
-          <Box sx={emptyPanelSx}>No workflow tool calls have been recorded.</Box>
+        {detail.providerTraces.length === 0 ? (
+          <Box sx={emptyPanelSx}>No provider traces have been recorded.</Box>
         ) : (
           <ExpandableListSection
-            count={detail.workflowToolCalls.length}
-            dialogTitle="Workflow tool calls"
-            latest={renderWorkflowToolCallRow(detail.workflowToolCalls[detail.workflowToolCalls.length - 1])}
+            count={detail.providerTraces.length}
+            dialogTitle="Provider traces"
+            latest={renderProviderTraceRow(detail.providerTraces[detail.providerTraces.length - 1])}
           >
-            <Stack spacing={1}>{detail.workflowToolCalls.map((toolCall) => renderWorkflowToolCallRow(toolCall))}</Stack>
+            <Stack spacing={1}>{detail.providerTraces.map((trace) => renderProviderTraceRow(trace))}</Stack>
           </ExpandableListSection>
         )}
+        {renderWorkflowToolCalls(detail)}
       </Stack>
+    </Box>
+  );
+}
+
+// Renders the workflow tool-call list split into five per-section groups (folded to observed loop
+// order) plus a flat list for the non-section skeleton rows, preserving the read-only presentation.
+function renderWorkflowToolCalls(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+  if (detail.workflowToolCalls.length === 0) {
+    return <Box sx={emptyPanelSx}>No workflow tool calls have been recorded.</Box>;
+  }
+
+  const grouped = groupProfileBuildToolCallsBySection(detail.run.id, detail.workflowToolCalls);
+
+  return (
+    <Stack spacing={1}>
+      {grouped.sectionGroups.map((group) => (
+        <SectionToolCallGroup group={group} key={group.section} />
+      ))}
+      {grouped.ungrouped.length === 0 ? null : (
+        <ExpandableListSection
+          count={grouped.ungrouped.length}
+          dialogTitle="Workflow tool calls"
+          latest={renderWorkflowToolCallRow(grouped.ungrouped[grouped.ungrouped.length - 1])}
+        >
+          <Stack spacing={1}>{grouped.ungrouped.map((toolCall) => renderWorkflowToolCallRow(toolCall))}</Stack>
+        </ExpandableListSection>
+      )}
+    </Stack>
+  );
+}
+
+// Renders one collapsible per-section group of extraction toolcalls; folding is view-only state and
+// adds no write control, keeping the Trace Console read-only. Defaults to expanded for audit reading.
+function SectionToolCallGroup({ group }: { group: ProfileBuildToolCallSectionGroup }): ReactNode {
+  const [expanded, setExpanded] = useState(true);
+  const toolCallCount = group.toolCalls.length;
+
+  return (
+    <Box sx={sectionGroupPanelSx}>
+      <Box
+        aria-expanded={expanded}
+        component="button"
+        onClick={() => {
+          setExpanded((previous) => !previous);
+        }}
+        sx={sectionGroupHeaderSx}
+        type="button"
+      >
+        <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+          <Typography sx={{ color: "#F5F7FB", fontWeight: 900 }}>{group.label}</Typography>
+          <Chip label={`${toolCallCount} tool call${toolCallCount === 1 ? "" : "s"}`} size="small" sx={neutralChipSx} />
+        </Stack>
+        {expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+      </Box>
+      <Collapse in={expanded}>
+        <Stack spacing={1} sx={{ mt: 1 }}>
+          {group.toolCalls.map((toolCall) => renderWorkflowToolCallRow(toolCall))}
+        </Stack>
+      </Collapse>
     </Box>
   );
 }
@@ -316,6 +404,21 @@ function renderWorkflowToolCallRow(toolCall: TraceConsoleProfileBuildExplainabil
   }
 
   return <TraceRow key={toolCall.id} label={toolCall.toolName} value={`${toolCall.toolKind} / ${toolCall.status} / idempotency ${shortId(toolCall.idempotencyKey)}`} />;
+}
+
+// Renders one provider trace row, surfacing the redacted rejection reason when not parsed.
+function renderProviderTraceRow(trace: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"][number] | undefined): ReactNode {
+  if (trace === undefined) {
+    return null;
+  }
+
+  return (
+    <TraceRow
+      key={trace.id}
+      label={trace.providerSurfaceId}
+      value={trace.parseStatus === "parsed" || trace.rejectionReason === undefined ? trace.parseStatus : `${trace.parseStatus}: ${trace.rejectionReason}`}
+    />
+  );
 }
 
 // Renders merge, version save, head movement, and retention outcomes.
@@ -469,6 +572,27 @@ const nestedPanelSx = {
   p: 1.25
 };
 
+const sectionGroupPanelSx = {
+  background: "rgba(255, 255, 255, 0.025)",
+  border: "1px solid rgba(255, 255, 255, 0.07)",
+  borderRadius: "10px",
+  p: 1.25
+};
+
+const sectionGroupHeaderSx = {
+  alignItems: "center",
+  background: "transparent",
+  border: 0,
+  color: "inherit",
+  cursor: "pointer",
+  display: "flex",
+  gap: 1,
+  justifyContent: "space-between",
+  p: 0,
+  textAlign: "left",
+  width: "100%"
+};
+
 const panelEyebrowSx = {
   color: "#fbbf24",
   fontSize: "0.72rem",
@@ -540,6 +664,21 @@ function stepChipSx(status: TraceConsoleProfileBuildStepView["status"]) {
     return errorChipSx;
   }
   if (status === "running" || status === "queued") {
+    return warningChipSx;
+  }
+
+  return neutralChipSx;
+}
+
+// Maps a persisted per-section extraction status to chip colors (failed_* reads as an error tone).
+function sectionStatusChipSx(sectionStatus: string) {
+  if (sectionStatus === "extracted") {
+    return successChipSx;
+  }
+  if (sectionStatus.startsWith("failed")) {
+    return errorChipSx;
+  }
+  if (sectionStatus === "empty_no_evidence") {
     return warningChipSx;
   }
 

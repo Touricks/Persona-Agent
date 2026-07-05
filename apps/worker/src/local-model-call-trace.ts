@@ -16,6 +16,7 @@ export interface LocalModelCallTraceEntry {
     name: string;
   };
   httpStatus?: number;
+  inputSchemaId?: string;
   jsonSchemaId?: string;
   modelRef: string;
   policyVersion?: string;

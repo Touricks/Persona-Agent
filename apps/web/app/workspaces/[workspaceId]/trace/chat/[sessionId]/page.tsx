@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 import { TraceConsoleChatDetailView } from "../../../../../../src/trace/TraceConsoleChatDetailView";
-import { resolveTraceConsoleWebBaseUrl } from "../../../../../../src/trace/trace-page-base-url";
+import { resolveTraceConsoleRequestHeaders, resolveTraceConsoleWebBaseUrl } from "../../../../../../src/trace/trace-page-base-url";
 import { getTraceConsoleChatSessionDetail } from "../../../../../../src/trace/trace-console-client";
 
 interface WorkspaceChatSessionTracePageProps {
@@ -15,7 +15,8 @@ interface WorkspaceChatSessionTracePageProps {
 // Renders the read-only Persona Chat session trace detail route.
 export default async function WorkspaceChatSessionTracePage({ params }: WorkspaceChatSessionTracePageProps): Promise<ReactNode> {
   const { sessionId, workspaceId } = await params;
-  const state = await getTraceConsoleChatSessionDetail(workspaceId, sessionId, { apiBaseUrl: await resolveTraceConsoleWebBaseUrl() });
+  const state = await getTraceConsoleChatSessionDetail(workspaceId, sessionId, { apiBaseUrl: await resolveTraceConsoleWebBaseUrl(),
+    requestHeaders: await resolveTraceConsoleRequestHeaders() });
 
   return <TraceConsoleChatDetailView detailLevel="session" sessionId={sessionId} state={state} workspaceId={workspaceId} />;
 }

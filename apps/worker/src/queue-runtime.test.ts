@@ -26,7 +26,7 @@ import {
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { BullMqTaskClient } from "./bullmq-task-client";
 import { handleChatResponseTask } from "./chat-response-handler";
-import { assertLangChainTracingDisabled, loadPersonaChatRuntime } from "./dev-worker";
+import { assertLangChainTracingDisabled, loadPersonaChatRuntime, loadProfileBuildRuntime } from "./dev-worker";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { buildDeterministicJobId, buildQueueTaskIdempotencyKey } from "./queue-registry";
 import { QueueOutboxRepository } from "./outbox-repository";
@@ -35,8 +35,8 @@ import { collectWorkerReadiness } from "./readiness";
 import { WorkerRunRepository, runWithWorkerRunLog } from "./worker-run-repository";
 import { createQueueWorker, exhaustionFailureCode, handleWorkerJobFailure, wrapWorkerErrorForRetry, type JobExhaustionInput } from "./worker-runtime";
 import { handleProfileBuildTask } from "./profile-build-handler";
-import { runProfileExtraction } from "./profile-extraction-service";
-import { loadTextProviderConfig, type ProfileExtractionProvider } from "./profile-extraction-provider";
+import { runProfileSectionExtraction } from "./profile-section-extraction-service";
+import { loadTextProviderConfig, type ProfileExtractionProvider, type ProfileExtractionProviderResponse } from "./profile-extraction-provider";
 import { WorkerFinalValidationError, WorkerProviderError } from "./errors";
 import { PersonaChatReplyProviderError } from "./persona-chat-reply-provider";
 
@@ -107,6 +107,13 @@ test("persona chat worker runtime defaults to langchain and keeps fixed kill swi
   expect(loadPersonaChatRuntime({ PERSONA_CHAT_RUNTIME: "langchain" })).toBe("langchain");
   expect(() => loadPersonaChatRuntime({ PERSONA_CHAT_RUNTIME: "other" })).toThrow(/Invalid PERSONA_CHAT_RUNTIME/);
   expect(() => assertLangChainTracingDisabled({ LANGCHAIN_TRACING_V2: "true" })).toThrow(/must be unset/);
+});
+
+test("profile build runtime defaults to fixed until the B5 kill criterion passes", () => {
+  expect(loadProfileBuildRuntime({})).toBe("fixed");
+  expect(loadProfileBuildRuntime({ PROFILE_BUILD_RUNTIME: "fixed" })).toBe("fixed");
+  expect(loadProfileBuildRuntime({ PROFILE_BUILD_RUNTIME: "langchain" })).toBe("langchain");
+  expect(() => loadProfileBuildRuntime({ PROFILE_BUILD_RUNTIME: "agentic" })).toThrow(/Invalid PROFILE_BUILD_RUNTIME/);
 });
 
 // Resolves the Task 3 migration SQL from repo root or package-local test cwd.
@@ -377,15 +384,54 @@ test("profile build handler orchestrates extraction verification merge version r
     [started.run.sourceDocumentIds[0]]
   );
 
+  const sectionSteps = await pool.query<{ step_name: string; status: string }>(
+    `SELECT step_name, status
+       FROM profile_build_steps
+      WHERE profile_build_run_id = $1
+        AND step_name LIKE 'extract_profile_patch:%'
+      ORDER BY step_name ASC`,
+    [started.run.id]
+  );
+  const runSummary = await pool.query<{ result_summary: Record<string, unknown> }>(
+    "SELECT result_summary FROM profile_build_runs WHERE id = $1",
+    [started.run.id]
+  );
+
   expect(first.started.run.status).toBe("running");
-  expect(first.extraction?.step).toMatchObject({ stepName: "extract_profile_patch", status: "succeeded" });
-  expect(first.verification?.step).toMatchObject({ stepName: "verify_candidate_signals", status: "succeeded" });
+  expect(first.extraction?.sectionStatuses).toEqual({
+    role_profile: "empty_no_evidence",
+    dialogue_style: "extracted",
+    decision_action: "empty_no_evidence",
+    relationship_memory: "empty_no_evidence",
+    topic_memory: "empty_no_evidence"
+  });
   expect(first.merge?.mergeResults[0]).toMatchObject({ changedSections: ["dialogue_style"], completedNoDelta: false });
   expect(second.started.run.status).toBe("completed");
   expect(second.skippedReason).toBe("trace_already_finalized");
-  expect(provider.callCount()).toBe(1);
-  expect(toolCallCount.rows[0]?.count).toBe(9);
+  // One structured call per section; the second delivery replays with zero provider calls.
+  expect(provider.callCount()).toBe(5);
+  // 9 skeleton toolcalls + 5 appended per-section emit toolcalls.
+  expect(toolCallCount.rows[0]?.count).toBe(14);
+  expect(sectionSteps.rows).toHaveLength(5);
+  expect(sectionSteps.rows.every((row) => row.status === "succeeded")).toBe(true);
+  expect(runSummary.rows[0]?.result_summary).toMatchObject({
+    sectionStatuses: expect.objectContaining({ dialogue_style: "extracted" })
+  });
   expect(runStatus.rows[0]?.status).toBe("completed");
+  // Redelivery must not downgrade terminal skeleton toolcalls back to queued (B4 review finding):
+  // the second delivery re-ran markProfileBuildStarted after write_trace succeeded.
+  const skeletonToolCalls = await pool.query<{ tool_name: string; status: string }>(
+    `SELECT tool_name, status FROM workflow_tool_calls
+      WHERE profile_build_run_id = $1 AND tool_name = ANY($2::text[])
+      ORDER BY tool_name ASC`,
+    [started.run.id, ["merge_profile_patch", "retention_cleanup", "save_persona_version", "write_trace"]]
+  );
+  expect(skeletonToolCalls.rows).toEqual([
+    { tool_name: "merge_profile_patch", status: "succeeded" },
+    { tool_name: "retention_cleanup", status: "succeeded" },
+    { tool_name: "save_persona_version", status: "succeeded" },
+    { tool_name: "write_trace", status: "succeeded" }
+  ]);
   expect(mergeStep.rows[0]).toMatchObject({
     status: "succeeded",
     output_summary: expect.objectContaining({ changedSections: ["dialogue_style"] })
@@ -432,7 +478,7 @@ test("profile build handler completes no delta without saving a persona version 
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
   expect(result.merge?.mergeResults[0]).toMatchObject({ completedNoDelta: true, changedSections: [] });
-  expect(provider.callCount()).toBe(1);
+  expect(provider.callCount()).toBe(5);
   expect(runStatus.rows[0]?.status).toBe("completed_no_delta");
   expect(saveStep.rows[0]).toMatchObject({
     status: "skipped",
@@ -454,9 +500,9 @@ test("multi-source extraction qualifies message ids and verification accepts ech
     workspaceId: "workspace_test",
     profileBuildRunId: started.run.id
   });
-  const provider: ProfileExtractionProvider = {
+  const provider = sectionProviderFake(started.run.id, {
     // External provider boundary fake asserting qualified ids and echoing one second-source reference.
-    generateProfileExtraction: async (request) => {
+    role_profile: (request) => {
       const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
       const messages = request.providerInput.messages as Array<{ messageId: string; text: string }>;
       expect(messages.length).toBe(6);
@@ -470,101 +516,85 @@ test("multi-source extraction qualifies message ids and verification accepts ech
         throw new Error("Expected a src2-qualified message and a target role in extraction input.");
       }
 
-      return {
-        responseId: "resp_multisource",
-        modelRef: "model.test",
-        parsedJson: {
-          signals: [
-            {
-              targetRoleHint: targetRoleId,
-              section: "role_profile",
-              observations: [
-                {
-                  claim: "Target states a second-source fact.",
-                  evidencePointers: [{ messageId: secondSourceMessage.messageId, quote: secondSourceMessage.text }]
-                }
-              ]
-            }
-          ]
-        },
-        outputTextLength: 140,
-        redactedResponse: { responseId: "resp_multisource", outputTextLength: 140 },
-        tokenUsage: { total_tokens: 60 },
-        latencyMs: 20
-      };
+      return sectionEmitResponse("role_profile", {
+        signals: [
+          {
+            targetRoleHint: targetRoleId,
+            observations: [
+              {
+                claim: "Target states a second-source fact.",
+                evidencePointers: [{ messageId: secondSourceMessage.messageId, quote: secondSourceMessage.text }]
+              }
+            ]
+          }
+        ]
+      });
     }
-  };
-  const extraction = await runProfileExtraction({
+  });
+  const extraction = await runProfileSectionExtraction({
     repository: profileBuildRepository,
     provider,
     workspaceId: "workspace_test",
     profileBuildRunId: started.run.id
   });
-  const verification = await profileBuildRepository.verifyProfileExtractionCandidates({
-    workspaceId: "workspace_test",
-    profileBuildRunId: started.run.id,
-    signalSet: extraction.signalSet
-  });
 
-  expect(verification.candidateDetail.summaries).toContainEqual(
-    expect.objectContaining({ section: "role_profile", totalCount: 1, acceptedCount: 1, rejectedCount: 0 })
+  const roleOutcome = extraction.outcomes.find((outcome) => outcome.section === "role_profile");
+  expect(roleOutcome).toMatchObject({ sectionStatus: "extracted", acceptedCount: 1, rejectedCount: 0 });
+  const acceptedRows = await pool.query<{ validation_status: string }>(
+    "SELECT validation_status FROM observation_records WHERE profile_build_run_id = $1",
+    [started.run.id]
   );
+  // The raw column stores 'validated'; the contracts read model maps it to validationStatus 'accepted'.
+  expect(acceptedRows.rows.map((row) => row.validation_status)).toEqual(["validated"]);
 });
 
-test("profile extraction service records parsed provider trace without memory writes", async () => {
+test("per-section extraction records five parsed section traces and no-evidence emits write no memory", async () => {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const started = await createReadyProfileBuildRun();
   await profileBuildRepository.markProfileBuildStarted({
     workspaceId: "workspace_test",
     profileBuildRunId: started.run.id
   });
-  const provider: ProfileExtractionProvider = {
-    // External provider boundary fake for integration tests.
-    generateProfileExtraction: async (request) => {
-      expect(request.jsonSchemaId).toBe("schema.profile.extract.signal.output.v1");
-      expect(request.providerInput.profileBuildRunId).toBe(started.run.id);
-      expect(request.maxOutputTokens).toBe(32768);
-
-      return {
-        responseId: "resp_test",
-        modelRef: "model.test",
-        parsedJson: {
-          signals: [
-            {
-              targetRoleHint: "Target",
-              section: "dialogue_style",
-              observations: [
-                {
-                  claim: "Target prefers concise replies.",
-                  evidencePointers: [{ messageId: "m1", quote: "A sample" }]
-                }
-              ]
-            }
-          ]
-        },
-        outputTextLength: 120,
-        redactedResponse: { responseId: "resp_test", outputTextLength: 120 },
-        tokenUsage: { total_tokens: 42 },
-        latencyMs: 25
-      };
-    }
-  };
-  const result = await runProfileExtraction({
+  // Every section takes the empty exit: extraction stays trace-only (no product memory rows).
+  const provider = sectionProviderFake(started.run.id, {});
+  const result = await runProfileSectionExtraction({
     repository: profileBuildRepository,
     provider,
     workspaceId: "workspace_test",
     profileBuildRunId: started.run.id
   });
-  const traceRows = await pool.query<{ parse_status: string }>(
-    "SELECT parse_status FROM provider_traces WHERE profile_build_run_id = $1",
+  const traceRows = await pool.query<{ parse_status: string; redacted_request: Record<string, unknown> }>(
+    "SELECT parse_status, redacted_request FROM provider_traces WHERE profile_build_run_id = $1",
+    [started.run.id]
+  );
+  const sectionSteps = await pool.query<{ step_name: string; status: string; output_summary: Record<string, unknown> }>(
+    `SELECT step_name, status, output_summary
+       FROM profile_build_steps
+      WHERE profile_build_run_id = $1
+        AND step_name LIKE 'extract_profile_patch:%'
+      ORDER BY step_name ASC`,
     [started.run.id]
   );
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
-  expect(result.signalSet.signals).toHaveLength(1);
-  expect(result.step).toMatchObject({ stepName: "extract_profile_patch", status: "succeeded" });
-  expect(result.workflowToolCall).toMatchObject({ toolName: "extract_profile_patch", status: "succeeded" });
-  expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["parsed"]);
+  expect(Object.values(result.sectionStatuses)).toEqual([
+    "empty_no_evidence",
+    "empty_no_evidence",
+    "empty_no_evidence",
+    "empty_no_evidence",
+    "empty_no_evidence"
+  ]);
+  expect(traceRows.rows).toHaveLength(5);
+  expect(traceRows.rows.every((row) => row.parse_status === "parsed")).toBe(true);
+  expect(new Set(traceRows.rows.map((row) => String(row.redacted_request.section)))).toEqual(
+    new Set(["role_profile", "dialogue_style", "decision_action", "relationship_memory", "topic_memory"])
+  );
+  expect(sectionSteps.rows).toHaveLength(5);
+  for (const row of sectionSteps.rows) {
+    expect(row.status).toBe("succeeded");
+    // The explicit no-evidence reasoning is logged into the step summary (Preview tooltip data基础).
+    expect(String(row.output_summary.noEvidenceReason ?? "")).not.toHaveLength(0);
+  }
   expect(memoryCounts).toEqual({
     evidenceRefs: 0,
     observationRecords: 0,
@@ -574,30 +604,24 @@ test("profile extraction service records parsed provider trace without memory wr
   });
 });
 
-test("profile extraction service rejects invalid provider output and records trace", async () => {
+test("core section schema failure retries once in-delivery then fails the run terminally", async () => {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const started = await createReadyProfileBuildRun();
   await profileBuildRepository.markProfileBuildStarted({
     workspaceId: "workspace_test",
     profileBuildRunId: started.run.id
   });
-  const provider: ProfileExtractionProvider = {
-    // External provider boundary fake for schema rejection coverage.
-    generateProfileExtraction: async () => ({
-      responseId: "resp_rejected",
-      modelRef: "model.test",
-      parsedJson: {
-        workspaceId: "workspace_test",
-        signals: []
-      },
-      outputTextLength: 20,
-      redactedResponse: { responseId: "resp_rejected", outputTextLength: 20 },
-      latencyMs: 10
-    })
-  };
+  const provider = sectionProviderFake(started.run.id, {
+    // role_profile keeps emitting a contract-invalid body across both bounded attempts.
+    role_profile: (request, attempt) => {
+      void request;
+      void attempt;
+      return sectionEmitResponse("role_profile", { workspaceId: "workspace_test", signals: [] });
+    }
+  });
 
   await expect(
-    runProfileExtraction({
+    runProfileSectionExtraction({
       repository: profileBuildRepository,
       provider,
       workspaceId: "workspace_test",
@@ -611,28 +635,21 @@ test("profile extraction service rejects invalid provider output and records tra
   );
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
+  // Fail-fast: the four non-core domains were never attempted (no spend after the core failure).
+  expect(provider.callCount()).toBe(2);
+  expect(provider.sectionCallCount("role_profile")).toBe(2);
   expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["rejected"]);
   expect(memoryCounts.observationRecords).toBe(0);
   expect(memoryCounts.evidenceRefs).toBe(0);
 });
 
-test("profile build handler rejects provider schema output without product memory writes", async () => {
+test("profile build handler rejects core-section schema output without product memory writes", async () => {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const started = await createReadyProfileBuildRun();
-  const provider: ProfileExtractionProvider = {
+  const provider = sectionProviderFake(started.run.id, {
     // External provider boundary fake for handler-level schema rejection coverage.
-    generateProfileExtraction: async () => ({
-      responseId: "resp_handler_rejected",
-      modelRef: "model.test",
-      parsedJson: {
-        workspaceId: "workspace_test",
-        signals: []
-      },
-      outputTextLength: 20,
-      redactedResponse: { responseId: "resp_handler_rejected", outputTextLength: 20 },
-      latencyMs: 10
-    })
-  };
+    role_profile: () => sectionEmitResponse("role_profile", { workspaceId: "workspace_test", signals: [] })
+  });
   const task = queueTaskSchema.parse({
     queueName: "profile-build",
     jobName: "start_profile_build",
@@ -660,6 +677,458 @@ test("profile build handler rejects provider schema output without product memor
     personaVersionCommits: 0,
     personaHeads: 0
   });
+});
+
+test("non-core section failure on the final attempt completes partial, skips retention, and keeps sources", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  const provider = sectionProviderFake(started.run.id, {
+    dialogue_style: (request) => {
+      const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
+      const messages = request.providerInput.messages as Array<{ messageId: string; text: string }>;
+      const targetRoleId = targetRoles[0]?.id;
+      const message = messages[0];
+      if (targetRoleId === undefined || message === undefined) {
+        throw new Error("Expected extraction request to include target role and message scope.");
+      }
+
+      return sectionEmitResponse("dialogue_style", {
+        signals: [
+          {
+            targetRoleHint: targetRoleId,
+            observations: [
+              { claim: "Target prefers concise replies.", evidencePointers: [{ messageId: message.messageId, quote: message.text }] }
+            ]
+          }
+        ]
+      });
+    },
+    // topic_memory keeps emitting contract-invalid output → failed_validation after the bounded retry.
+    topic_memory: () => sectionEmitResponse("topic_memory", { signals: [] })
+  });
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: {
+      workspaceId: "workspace_test",
+      profileBuildRunId: started.run.id
+    }
+  });
+
+  const result = await handleProfileBuildTask({
+    repository: profileBuildRepository,
+    provider,
+    task,
+    attemptContext: { attemptsMade: 2, maxAttempts: 3 }
+  });
+
+  const runRow = await pool.query<{ status: string; result_summary: Record<string, unknown> }>(
+    "SELECT status, result_summary FROM profile_build_runs WHERE id = $1",
+    [started.run.id]
+  );
+  const retentionStep = await pool.query<{ status: string; output_summary: Record<string, unknown> }>(
+    "SELECT status, output_summary FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'retention_cleanup'",
+    [started.run.id]
+  );
+  const sourceRows = await pool.query<{ lifecycle_status: string; storage_uri: string | null }>(
+    "SELECT lifecycle_status, storage_uri FROM source_documents WHERE id = $1",
+    [started.run.sourceDocumentIds[0] ?? ""]
+  );
+  const retainedMessages = await pool.query<{ text: string }>(
+    "SELECT text FROM canonical_conversation_messages WHERE source_document_id = $1 ORDER BY order_index ASC",
+    [started.run.sourceDocumentIds[0] ?? ""]
+  );
+
+  expect(result.extraction?.sectionStatuses.topic_memory).toBe("failed_validation");
+  expect(provider.sectionCallCount("topic_memory")).toBe(2);
+  // Partial completion is user-visible run truth, and the failed domain forbids source discard.
+  expect(runRow.rows[0]?.status).toBe("completed_partial");
+  expect(runRow.rows[0]?.result_summary).toMatchObject({
+    sectionStatuses: expect.objectContaining({ topic_memory: "failed_validation", dialogue_style: "extracted" })
+  });
+  expect(retentionStep.rows[0]).toMatchObject({
+    status: "skipped",
+    output_summary: expect.objectContaining({ skipped: true, reason: "failed_sections_present" })
+  });
+  expect(sourceRows.rows[0]?.lifecycle_status).not.toBe("discarded");
+  expect(sourceRows.rows[0]?.storage_uri).not.toBeNull();
+  expect(retainedMessages.rows.every((row) => row.text !== "[discarded after successful merge]")).toBe(true);
+});
+
+test("redelivery after a non-core failure retries only the failed domain with zero re-billing", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  let topicHealthy = false;
+  const behavior = {
+    topic_memory: (request: { providerInput: Record<string, unknown> }, attempt: number): ProfileExtractionProviderResponse => {
+      void request;
+      void attempt;
+      if (!topicHealthy) {
+        throw new Error("topic provider temporarily unavailable");
+      }
+
+      return sectionEmitResponse("topic_memory", {
+        noEvidence: true,
+        noEvidenceReason: "No topic stance evidence in the fixture conversation."
+      });
+    }
+  };
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: {
+      workspaceId: "workspace_test",
+      profileBuildRunId: started.run.id
+    }
+  });
+
+  const firstDeliveryProvider = sectionProviderFake(started.run.id, behavior);
+  await expect(
+    handleProfileBuildTask({
+      repository: profileBuildRepository,
+      provider: firstDeliveryProvider,
+      task,
+      attemptContext: { attemptsMade: 0, maxAttempts: 3 }
+    })
+  ).rejects.toMatchObject({ classification: "retryable_provider" });
+  expect(firstDeliveryProvider.callCount()).toBe(6);
+
+  topicHealthy = true;
+  const secondDeliveryProvider = sectionProviderFake(started.run.id, behavior);
+  const second = await handleProfileBuildTask({
+    repository: profileBuildRepository,
+    provider: secondDeliveryProvider,
+    task,
+    attemptContext: { attemptsMade: 1, maxAttempts: 3 }
+  });
+
+  const runStatus = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+
+  // The four succeeded sections replay as durable no-ops: only topic_memory is re-billed.
+  expect(secondDeliveryProvider.callCount()).toBe(1);
+  expect(secondDeliveryProvider.sectionCallCount("topic_memory")).toBe(1);
+  expect(second.extraction?.outcomes.filter((outcome) => outcome.replayed)).toHaveLength(4);
+  expect(second.extraction?.sectionStatuses.topic_memory).toBe("empty_no_evidence");
+  expect(runStatus.rows[0]?.status).toBe("completed_no_delta");
+});
+
+test("second build over an existing document carries failed and untouched domains byte-identically", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const firstStarted = await createReadyProfileBuildRun();
+  const targetRoleId = firstStarted.run.targetRoleIds[0] ?? "";
+  const contextRoleId = firstStarted.run.contextRoleIds[0] ?? "";
+
+  // Build 1: real content in relationship (counterpart evidence), topic, and dialogue domains.
+  const firstProvider = sectionProviderFake(firstStarted.run.id, {
+    dialogue_style: (request) => {
+      const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
+      const messages = request.providerInput.messages as Array<{ messageId: string; text: string }>;
+      return sectionEmitResponse("dialogue_style", {
+        signals: [
+          {
+            targetRoleHint: targetRoles[0]?.id,
+            observations: [{ claim: "Target prefers concise replies.", evidencePointers: [{ messageId: messages[0]!.messageId, quote: messages[0]!.text }] }]
+          }
+        ]
+      });
+    },
+    topic_memory: (request) => {
+      const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
+      const messages = request.providerInput.messages as Array<{ messageId: string; text: string }>;
+      return sectionEmitResponse("topic_memory", {
+        signals: [
+          {
+            targetRoleHint: targetRoles[0]?.id,
+            observations: [
+              {
+                claim: "Target favors a steady release cadence.",
+                evidencePointers: [{ messageId: messages[0]!.messageId, quote: messages[0]!.text }],
+                scopeHint: { topicLabel: "release cadence" }
+              }
+            ]
+          }
+        ]
+      });
+    },
+    relationship_memory: (request) => {
+      const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
+      const messages = request.providerInput.messages as Array<{ messageId: string; text: string; speaker: string }>;
+      return sectionEmitResponse("relationship_memory", {
+        signals: [
+          {
+            targetRoleHint: targetRoles[0]?.id,
+            observations: [
+              {
+                claim: "Target coordinates plans with the context speaker.",
+                evidencePointers: [{ messageId: messages[0]!.messageId, quote: messages[0]!.text }],
+                scopeHint: { counterpartSpeakerLabel: messages[1]!.speaker }
+              }
+            ]
+          }
+        ]
+      });
+    }
+  });
+  const firstResult = await handleProfileBuildTask({
+    repository: profileBuildRepository,
+    provider: firstProvider,
+    task: queueTaskSchema.parse({ queueName: "profile-build", jobName: "start_profile_build", payload: { workspaceId: "workspace_test", profileBuildRunId: firstStarted.run.id } })
+  });
+  expect(firstResult.extraction?.sectionStatuses).toMatchObject({ topic_memory: "extracted", relationship_memory: "extracted", dialogue_style: "extracted" });
+  const firstHead = await readHeadDocumentSections(targetRoleId);
+  const firstTopicMemories = firstHead.topicMemories as unknown[];
+  const firstRelationshipMemories = firstHead.relationshipMemories as unknown[];
+  expect(firstTopicMemories.length).toBeGreaterThan(0);
+  expect(firstRelationshipMemories.length).toBeGreaterThan(0);
+
+  // Build 2: a fresh dialogue delta lands, but topic_memory stays contract-invalid and fails on the
+  // final attempt, so the run completes partial and topic is carried forward from build 1 untouched.
+  const secondStarted = await createProfileBuildForExistingRoles(targetRoleId, contextRoleId);
+  const secondProvider = sectionProviderFake(secondStarted.run.id, {
+    dialogue_style: (request) => {
+      const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
+      const messages = request.providerInput.messages as Array<{ messageId: string; text: string }>;
+      return sectionEmitResponse("dialogue_style", {
+        signals: [
+          {
+            targetRoleHint: targetRoles[0]?.id,
+            observations: [{ claim: "Target now asks clarifying questions first.", evidencePointers: [{ messageId: messages[0]!.messageId, quote: messages[0]!.text }] }]
+          }
+        ]
+      });
+    },
+    topic_memory: () => sectionEmitResponse("topic_memory", { signals: [] })
+  });
+  const secondResult = await handleProfileBuildTask({
+    repository: profileBuildRepository,
+    provider: secondProvider,
+    task: queueTaskSchema.parse({ queueName: "profile-build", jobName: "start_profile_build", payload: { workspaceId: "workspace_test", profileBuildRunId: secondStarted.run.id } }),
+    attemptContext: { attemptsMade: 2, maxAttempts: 3 }
+  });
+
+  const runStatus = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [secondStarted.run.id]);
+  const secondHead = await readHeadDocumentSections(targetRoleId);
+
+  expect(secondResult.extraction?.sectionStatuses.topic_memory).toBe("failed_validation");
+  expect(runStatus.rows[0]?.status).toBe("completed_partial");
+  // The head moved to build 2's commit, and its dialogue delta landed.
+  expect(secondHead.personaCommitId).not.toBe(firstHead.personaCommitId);
+  // The failed domain and the untouched relationship domain are byte-identical to build 1's document.
+  expect(JSON.stringify(secondHead.topicMemories)).toBe(JSON.stringify(firstHead.topicMemories));
+  expect(JSON.stringify(secondHead.relationshipMemories)).toBe(JSON.stringify(firstHead.relationshipMemories));
+});
+
+type FakeBuildAiMessage = Awaited<ReturnType<import("@persona-memory/deepagent-runtime").ProfileBuildLangChainModel["invoke"]>>;
+
+// Builds a fake AIMessage-shaped object with one tool call for the build agent loop.
+function buildAgentToolCallMessage(name: string, args: Record<string, unknown>): FakeBuildAiMessage {
+  return {
+    content: "",
+    tool_calls: [{ name, args, id: `call_${name}_${randomUUID().slice(0, 8)}`, type: "tool_call" }],
+    response_metadata: { usage: { input_tokens: 50, output_tokens: 10, total_tokens: 60, input_tokens_details: { cached_tokens: 0 } } }
+  } as unknown as FakeBuildAiMessage;
+}
+
+// Creates a scripted fake build LangChain model keyed by the loop-pinned section, counting invokes.
+function createScriptedBuildLangChainModel(
+  script: Record<string, FakeBuildAiMessage[]>
+): import("@persona-memory/deepagent-runtime").ProfileBuildLangChainModel & { invokeCount(): number } {
+  const cursors = new Map<string, number>();
+  let invokes = 0;
+  return {
+    invokeCount: () => invokes,
+    ensureFunctionCallingAvailable: async () => {},
+    invoke: async (messages) => {
+      invokes += 1;
+      const humanText = String((messages[1] as { content?: unknown })?.content ?? "");
+      const section = /Section = (\w+)/.exec(humanText)?.[1] ?? "unknown";
+      const cursor = cursors.get(section) ?? 0;
+      cursors.set(section, cursor + 1);
+      return script[section]?.[cursor] ?? ({ content: "continue", tool_calls: [] } as unknown as FakeBuildAiMessage);
+    }
+  };
+}
+
+// Builds a per-section noEvidence emit script entry.
+function buildAgentNoEvidenceScript(section: string): FakeBuildAiMessage[] {
+  return [
+    buildAgentToolCallMessage("emit_profile_section_signals", {
+      section,
+      noEvidence: true,
+      noEvidenceReason: "No evidence for this domain in the fixture conversation."
+    })
+  ];
+}
+
+test("langchain build loop rejects workflow-control tools with trace rows and zero persona table writes", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: "workspace_test", profileBuildRunId: started.run.id });
+  const forbidden = () => buildAgentToolCallMessage("save_persona_version", { workspaceId: "workspace_test" });
+  const model = createScriptedBuildLangChainModel({ role_profile: [forbidden(), forbidden(), forbidden()] });
+  const provider: ProfileExtractionProvider = {
+    generateProfileExtraction: async () => {
+      throw new Error("fixed provider must not be called on the langchain path");
+    }
+  };
+
+  await expect(
+    runProfileSectionExtraction({
+      repository: profileBuildRepository,
+      provider,
+      workspaceId: "workspace_test",
+      profileBuildRunId: started.run.id,
+      runtime: "langchain",
+      langchainModel: model
+    })
+  ).rejects.toMatchObject({ classification: "final_validation" });
+
+  const rejectedRows = await pool.query<{ tool_name: string; status: string; output_summary: Record<string, unknown> }>(
+    `SELECT tool_name, status, output_summary FROM workflow_tool_calls
+      WHERE profile_build_run_id = $1 AND tool_name = 'save_persona_version'
+        AND idempotency_key LIKE '%:role_profile:%'`,
+    [started.run.id]
+  );
+  const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
+
+  expect(rejectedRows.rows.length).toBeGreaterThanOrEqual(3);
+  expect(rejectedRows.rows.every((row) => row.status === "rejected")).toBe(true);
+  expect(rejectedRows.rows.every((row) => row.output_summary.agentToolKind === "workflow_control")).toBe(true);
+  // DB consequence assertion: the loop wrote no persona product memory at all.
+  expect(memoryCounts).toEqual({
+    evidenceRefs: 0,
+    observationRecords: 0,
+    personaDocuments: 0,
+    personaVersionCommits: 0,
+    personaHeads: 0
+  });
+});
+
+test("langchain dry-run rejection feedback closes the repair loop against real Postgres", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: "workspace_test", profileBuildRunId: started.run.id });
+  const canonical = await pool.query<{ source_message_id: string; text: string }>(
+    "SELECT source_message_id, text FROM canonical_conversation_messages WHERE source_document_id = $1 ORDER BY order_index ASC",
+    [started.run.sourceDocumentIds[0] ?? ""]
+  );
+  const firstMessage = canonical.rows[0];
+  if (firstMessage === undefined) {
+    throw new Error("Fixture run has no canonical messages.");
+  }
+  const prepared = await profileBuildRepository.prepareProfileExtractionInput({
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id
+  });
+  const targetRoleHint = prepared.targetRoles[0]?.id ?? "target_unknown";
+  const goodPointer = { messageId: `src1:${firstMessage.source_message_id}`, quote: firstMessage.text };
+  const script: Record<string, FakeBuildAiMessage[]> = {
+    role_profile: [
+      // Round 1: dry-run with a quote that fails verification → rejection + remediation feedback.
+      buildAgentToolCallMessage("verify_section_candidates_dryrun", {
+        section: "role_profile",
+        candidates: [{ targetRoleHint, claim: "Target states a fixture fact.", evidencePointers: [{ messageId: goodPointer.messageId, quote: "not in canonical text" }] }]
+      }),
+      // Round 2: corrected candidate passes the dry run.
+      buildAgentToolCallMessage("verify_section_candidates_dryrun", {
+        section: "role_profile",
+        candidates: [{ targetRoleHint, claim: "Target states a fixture fact.", evidencePointers: [goodPointer] }]
+      }),
+      // Round 3: emit the corrected candidate for authoritative verification.
+      buildAgentToolCallMessage("emit_profile_section_signals", {
+        section: "role_profile",
+        signals: [{ targetRoleHint, observations: [{ claim: "Target states a fixture fact.", evidencePointers: [goodPointer] }] }]
+      })
+    ],
+    dialogue_style: buildAgentNoEvidenceScript("dialogue_style"),
+    decision_action: buildAgentNoEvidenceScript("decision_action"),
+    relationship_memory: buildAgentNoEvidenceScript("relationship_memory"),
+    topic_memory: buildAgentNoEvidenceScript("topic_memory")
+  };
+  const model = createScriptedBuildLangChainModel(script);
+  const provider: ProfileExtractionProvider = {
+    generateProfileExtraction: async () => {
+      throw new Error("fixed provider must not be called on the langchain path");
+    }
+  };
+
+  const result = await runProfileSectionExtraction({
+    repository: profileBuildRepository,
+    provider,
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id,
+    runtime: "langchain",
+    langchainModel: model
+  });
+
+  const roleOutcome = result.outcomes.find((outcome) => outcome.section === "role_profile");
+  expect(roleOutcome).toMatchObject({ sectionStatus: "extracted", acceptedCount: 1, rejectedCount: 0 });
+  const dryRunRows = await pool.query<{ output_summary: Record<string, unknown> }>(
+    `SELECT output_summary FROM workflow_tool_calls
+      WHERE profile_build_run_id = $1 AND tool_name = 'verify_section_candidates_dryrun'
+      ORDER BY idempotency_key ASC`,
+    [started.run.id]
+  );
+  expect(dryRunRows.rows).toHaveLength(2);
+  const rejectedCounts = dryRunRows.rows.map((row) => row.output_summary.rejectedCount).sort();
+  // One dry-run round rejected the bad quote, the corrected round passed — the in-loop feedback
+  // closure的结构性证明: the second-round candidate is then authoritatively accepted.
+  expect(rejectedCounts).toEqual([0, 1]);
+  const accepted = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM observation_records WHERE profile_build_run_id = $1 AND validation_status = 'validated'",
+    [started.run.id]
+  );
+  expect(accepted.rows[0]?.count).toBe(1);
+  // Per-section agent summary is persisted with strategy langchain and no fallback.
+  const roleStep = await pool.query<{ output_summary: Record<string, unknown> }>(
+    "SELECT output_summary FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'extract_profile_patch:role_profile'",
+    [started.run.id]
+  );
+  expect(roleStep.rows[0]?.output_summary.agentRunSummary).toMatchObject({ strategy: "langchain", stopReason: "completed", rounds: 3 });
+});
+
+test("langchain build handler completes end-to-end and replays with zero model invokes", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  const script = Object.fromEntries(
+    ["role_profile", "dialogue_style", "decision_action", "relationship_memory", "topic_memory"].map((section) => [
+      section,
+      buildAgentNoEvidenceScript(section)
+    ])
+  );
+  const model = createScriptedBuildLangChainModel(script);
+  const provider: ProfileExtractionProvider = {
+    generateProfileExtraction: async () => {
+      throw new Error("fixed provider must not be called on the langchain path");
+    }
+  };
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: { workspaceId: "workspace_test", profileBuildRunId: started.run.id }
+  });
+
+  const first = await handleProfileBuildTask({
+    repository: profileBuildRepository,
+    provider,
+    task,
+    buildRuntime: "langchain",
+    buildLangchainModel: model
+  });
+  const invokesAfterFirst = model.invokeCount();
+  const second = await handleProfileBuildTask({
+    repository: profileBuildRepository,
+    provider,
+    task,
+    buildRuntime: "langchain",
+    buildLangchainModel: model
+  });
+
+  expect(first.extraction?.sectionStatuses).toMatchObject({ role_profile: "empty_no_evidence" });
+  expect(invokesAfterFirst).toBe(5);
+  expect(second.skippedReason).toBe("trace_already_finalized");
+  // Replay performed zero additional model invokes.
+  expect(model.invokeCount()).toBe(invokesAfterFirst);
 });
 
 test("profile build worker run classifies provider failures as retryable", async () => {
@@ -1057,9 +1526,12 @@ test("langchain runtime rejects workflow-control tool calls without profile-bloc
   await expect(countTargetProfileBlocks(scope.targetRoleId)).resolves.toBe(beforeProfileBlocks);
 });
 
-test("langchain runtime records zod tool argument rejection before signals/status evaluation", async () => {
+test("langchain runtime records zod tool argument rejection then recovers via fixed fallback", async () => {
+  // B2 narrowing: a malformed model read (zod rejection) that leaves zero retrieved blocks and no
+  // ambiguity now falls back to the deterministic fixed plan instead of refusing. The rejected tool
+  // call is still recorded for audit; the fixed fallback recovers the real profile and answers.
   const chatRepository = new PersonaChatTraceRepository(pool);
-  const provider = createPersonaChatReplyProvider("I need more profile memory before answering.");
+  const provider = createPersonaChatReplyProvider("Fixed fallback recovered the profile and answered.");
   const scope = await createLangChainChatRuntimeScope("Answer after a malformed tool request.");
   const model = createScriptedPersonaChatModel([
     personaChatToolCall("get_role_profile_block", {
@@ -1081,19 +1553,19 @@ test("langchain runtime records zod tool argument rejection before signals/statu
   });
   const trace = await getChatTraceById(requireTraceId(result.traceId));
   const toolCalls = await listChatTraceToolCalls(requireTraceId(result.traceId));
+  const toolPairs = toolCalls.map((toolCall) => [toolCall.toolName, toolCall.status]);
 
   expect(trace).toMatchObject({
-    strategy: "langchain",
-    fallbackReason: null,
-    stopReason: "completed",
-    replyStatus: "insufficient_profile"
+    strategy: "fixed",
+    fallbackReason: "langchain_zero_blocks",
+    stopReason: "fallback",
+    replyStatus: "answered"
   });
-  expect(toolCalls.map((toolCall) => [toolCall.toolName, toolCall.status])).toEqual([
-    ["get_role_profile_block", "rejected"],
-    ["emit_persona_reply_signals", "succeeded"],
-    ["assess_persona_reply_status", "succeeded"],
-    ["generate_persona_reply", "succeeded"]
-  ]);
+  // The malformed model read is still recorded as a rejected tool call before the fixed plan runs.
+  expect(toolPairs).toContainEqual(["get_role_profile_block", "rejected"]);
+  expect(toolPairs).toContainEqual(["list_workspace_roles", "succeeded"]);
+  const toolNames = toolCalls.map((toolCall) => toolCall.toolName);
+  expect(toolNames.indexOf("assess_persona_reply_status")).toBeLessThan(toolNames.indexOf("generate_persona_reply"));
 });
 
 test("langchain capability failure falls back to fixed retrieval and writes one reply", async () => {
@@ -1126,6 +1598,40 @@ test("langchain capability failure falls back to fixed retrieval and writes one 
     "assess_persona_reply_status",
     "generate_persona_reply"
   ]);
+  await expect(countPersonaReplies(scope.sessionId)).resolves.toBe(1);
+});
+
+test("langchain runtime with zero retrieved blocks falls back to fixed retrieval and answers", async () => {
+  const chatRepository = new PersonaChatTraceRepository(pool);
+  const provider = createPersonaChatReplyProvider("Fixed fallback recovered the profile and answered.");
+  const scope = await createLangChainChatRuntimeScope("How should the target answer about planning?");
+  // Model emits signals but reads no profile blocks: a retrieval-strategy fluctuation, not an
+  // empty persona. B2 falls back to the deterministic fixed plan before status assessment.
+  const model = createScriptedPersonaChatModel([
+    personaChatToolCall("emit_persona_reply_signals", {
+      ambiguitySignals: [],
+      missingProfileSignals: [],
+      topicHint: null
+    })
+  ]);
+  const orchestrator = createLangChainPersonaChatOrchestrator({ chatRepository, provider, model });
+
+  const result = await orchestrator.generateReply({
+    workspaceId: "workspace_test",
+    sessionId: scope.sessionId,
+    userMessageId: scope.userMessageId
+  });
+  const trace = await getChatTraceById(requireTraceId(result.traceId));
+  const toolNames = (await listChatTraceToolCalls(requireTraceId(result.traceId))).map((toolCall) => toolCall.toolName);
+
+  expect(trace).toMatchObject({
+    strategy: "fixed",
+    fallbackReason: "langchain_zero_blocks",
+    stopReason: "fallback",
+    replyStatus: "answered"
+  });
+  expect(toolNames).toContain("list_workspace_roles");
+  expect(toolNames.indexOf("assess_persona_reply_status")).toBeLessThan(toolNames.indexOf("generate_persona_reply"));
   await expect(countPersonaReplies(scope.sessionId)).resolves.toBe(1);
 });
 
@@ -1532,15 +2038,71 @@ async function waitForCondition(condition: () => boolean, timeoutMs: number): Pr
 }
 
 // Creates an external provider boundary fake that returns one scope-backed accepted signal.
-function providerReturningAcceptedSignal(expectedRunId: string): ProfileExtractionProvider & { callCount(): number } {
+interface SectionProviderFake extends ProfileExtractionProvider {
+  callCount(): number;
+  sectionCallCount(section: string): number;
+}
+
+// Reads the loop-pinned section back out of the appended per-section guidance text.
+function sectionFromRequestGuidance(providerInput: Record<string, unknown>): string {
+  const guidance = String(providerInput.sectionGuidance ?? "");
+  const match = /Section = (\w+)/.exec(guidance);
+  if (match?.[1] === undefined) {
+    throw new Error("Extraction request is missing the appended per-section guidance.");
+  }
+
+  return match[1];
+}
+
+// Builds a per-section emit response echoing the pinned section (the B4 provider output shape).
+function sectionEmitResponse(section: string, body: Record<string, unknown>): ProfileExtractionProviderResponse {
+  return {
+    responseId: `resp_${section}`,
+    modelRef: "model.test",
+    parsedJson: { section, ...body },
+    outputTextLength: 120,
+    redactedResponse: { responseId: `resp_${section}`, outputTextLength: 120 },
+    tokenUsage: { total_tokens: 42 },
+    latencyMs: 25
+  };
+}
+
+// Creates an external provider boundary fake answering all five section calls; behavior is a map of
+// section → responder, defaulting to a well-formed noEvidence emit for unlisted sections.
+function sectionProviderFake(
+  expectedRunId: string,
+  behavior: Record<string, (request: { providerInput: Record<string, unknown> }, attempt: number) => ProfileExtractionProviderResponse>
+): SectionProviderFake {
   let calls = 0;
+  const perSection = new Map<string, number>();
 
   return {
     callCount: () => calls,
+    sectionCallCount: (section: string) => perSection.get(section) ?? 0,
     generateProfileExtraction: async (request) => {
       calls += 1;
-      expect(request.jsonSchemaId).toBe("schema.profile.extract.signal.output.v1");
+      expect(request.jsonSchemaId).toBe("schema.profile.extract.section_signals.emit.input.v1");
       expect(request.providerInput.profileBuildRunId).toBe(expectedRunId);
+      const section = sectionFromRequestGuidance(request.providerInput);
+      const attempt = (perSection.get(section) ?? 0) + 1;
+      perSection.set(section, attempt);
+      const responder = behavior[section];
+      if (responder !== undefined) {
+        return responder({ providerInput: request.providerInput }, attempt);
+      }
+
+      return sectionEmitResponse(section, {
+        noEvidence: true,
+        noEvidenceReason: "No evidence for this domain in the fixture conversation."
+      });
+    }
+  };
+}
+
+// Creates the accepted-signal fake: dialogue_style emits one verifiable signal, other domains empty.
+function providerReturningAcceptedSignal(expectedRunId: string): SectionProviderFake {
+  return sectionProviderFake(expectedRunId, {
+    dialogue_style: (request) => {
       const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
       const messages = request.providerInput.messages as Array<{ messageId: string; text: string }>;
       const targetRoleId = targetRoles[0]?.id;
@@ -1549,41 +2111,27 @@ function providerReturningAcceptedSignal(expectedRunId: string): ProfileExtracti
         throw new Error("Expected extraction request to include target role and message scope.");
       }
 
-      return {
-        responseId: "resp_orchestrated",
-        modelRef: "model.test",
-        parsedJson: {
-          signals: [
-            {
-              targetRoleHint: targetRoleId,
-              section: "dialogue_style",
-              observations: [
-                {
-                  claim: "Target prefers concise replies.",
-                  evidencePointers: [{ messageId: message.messageId, quote: message.text }]
-                }
-              ]
-            }
-          ]
-        },
-        outputTextLength: 120,
-        redactedResponse: { responseId: "resp_orchestrated", outputTextLength: 120 },
-        tokenUsage: { total_tokens: 42 },
-        latencyMs: 25
-      };
+      return sectionEmitResponse("dialogue_style", {
+        signals: [
+          {
+            targetRoleHint: targetRoleId,
+            observations: [
+              {
+                claim: "Target prefers concise replies.",
+                evidencePointers: [{ messageId: message.messageId, quote: message.text }]
+              }
+            ]
+          }
+        ]
+      });
     }
-  };
+  });
 }
 
-// Creates an external provider boundary fake whose candidate fails backend quote verification.
-function providerReturningRejectedSignal(expectedRunId: string): ProfileExtractionProvider & { callCount(): number } {
-  let calls = 0;
-
-  return {
-    callCount: () => calls,
-    generateProfileExtraction: async (request) => {
-      calls += 1;
-      expect(request.providerInput.profileBuildRunId).toBe(expectedRunId);
+// Creates the rejected-signal fake: dialogue_style's only candidate fails backend quote verification.
+function providerReturningRejectedSignal(expectedRunId: string): SectionProviderFake {
+  return sectionProviderFake(expectedRunId, {
+    dialogue_style: (request) => {
       const targetRoles = request.providerInput.targetRoles as Array<{ id: string }>;
       const messages = request.providerInput.messages as Array<{ messageId: string }>;
       const targetRoleId = targetRoles[0]?.id;
@@ -1592,30 +2140,21 @@ function providerReturningRejectedSignal(expectedRunId: string): ProfileExtracti
         throw new Error("Expected rejected extraction request to include target role and message scope.");
       }
 
-      return {
-        responseId: "resp_orchestrated_rejected",
-        modelRef: "model.test",
-        parsedJson: {
-          signals: [
-            {
-              targetRoleHint: targetRoleId,
-              section: "dialogue_style",
-              observations: [
-                {
-                  claim: "Target prefers unsupported replies.",
-                  evidencePointers: [{ messageId: message.messageId, quote: "not in canonical text" }]
-                }
-              ]
-            }
-          ]
-        },
-        outputTextLength: 120,
-        redactedResponse: { responseId: "resp_orchestrated_rejected", outputTextLength: 120 },
-        tokenUsage: { total_tokens: 42 },
-        latencyMs: 25
-      };
+      return sectionEmitResponse("dialogue_style", {
+        signals: [
+          {
+            targetRoleHint: targetRoleId,
+            observations: [
+              {
+                claim: "Target prefers unsupported replies.",
+                evidencePointers: [{ messageId: message.messageId, quote: "not in canonical text" }]
+              }
+            ]
+          }
+        ]
+      });
     }
-  };
+  });
 }
 
 // Creates a ready profile build run using source import and role binding repositories.
@@ -1690,14 +2229,21 @@ async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["
     displayName: `Context ${suffix}`,
     profileClass: "context"
   });
+  for (const draft of [
+    { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`), request: { decision: "bind_existing_target", roleId: targetRole.id } as const },
+    { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`), request: { decision: "bind_existing_context", roleId: contextRole.id } as const },
+    { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`), request: { decision: "other" } as const }
+  ]) {
+    await roleRepository.saveSpeakerBindingDraft({
+      workspaceId: "workspace_test",
+      sourceDocumentId: source.sourceDocument.id,
+      sourceSpeakerId: draft.sourceSpeakerId,
+      request: draft.request
+    });
+  }
   await roleRepository.commitSourceSpeakerBindings({
     workspaceId: "workspace_test",
-    sourceDocumentId: source.sourceDocument.id,
-    decisions: [
-      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`), decision: "bind_existing_target", roleId: targetRole.id },
-      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`), decision: "bind_existing_context", roleId: contextRole.id },
-      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`), decision: "other" }
-    ]
+    sourceDocumentId: source.sourceDocument.id
   });
 
   return profileBuildRepository.startProfileBuild({
@@ -1788,15 +2334,19 @@ async function createReadyTwoSourceProfileBuildRun(): ReturnType<ProfileBuildRep
   });
   for (const sourceDocumentId of sourceDocumentIds) {
     const speakers = await roleRepository.listSourceSpeakers("workspace_test", sourceDocumentId);
-    await roleRepository.commitSourceSpeakerBindings({
-      workspaceId: "workspace_test",
-      sourceDocumentId,
-      decisions: [
-        { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`), decision: "bind_existing_target", roleId: targetRole.id },
-        { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`), decision: "bind_existing_context", roleId: contextRole.id },
-        { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`), decision: "other" }
-      ]
-    });
+    for (const draft of [
+      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`), request: { decision: "bind_existing_target", roleId: targetRole.id } as const },
+      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`), request: { decision: "bind_existing_context", roleId: contextRole.id } as const },
+      { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`), request: { decision: "other" } as const }
+    ]) {
+      await roleRepository.saveSpeakerBindingDraft({
+        workspaceId: "workspace_test",
+        sourceDocumentId,
+        sourceSpeakerId: draft.sourceSpeakerId,
+        request: draft.request
+      });
+    }
+    await roleRepository.commitSourceSpeakerBindings({ workspaceId: "workspace_test", sourceDocumentId });
   }
 
   return profileBuildRepository.startProfileBuild({
@@ -1808,6 +2358,86 @@ async function createReadyTwoSourceProfileBuildRun(): ReturnType<ProfileBuildRep
     policyVersion: "policy.v1",
     promptVersion: "prompt.v1"
   });
+}
+
+// Creates a second source in the same workspace bound to existing target/context roles and starts a
+// second build over them, so a carry-forward build can layer onto the first build's persona document.
+async function createProfileBuildForExistingRoles(targetRoleId: string, contextRoleId: string): ReturnType<ProfileBuildRepository["startProfileBuild"]> {
+  const suffix = randomUUID().slice(0, 8);
+  const sourceRepository = new SourceImportRepository(pool);
+  const roleRepository = new RoleRepository(pool);
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const source = await sourceRepository.persistImportedSource({
+    workspaceId: "workspace_test",
+    sourceKind: "uploaded_conversation",
+    filename: `worker-carry-${suffix}.jsonl`,
+    rawTextHash: `sha256:worker-carry-${suffix}`,
+    storageUri: `artifact://local/workspaces/workspace_test/sources/worker-carry-${suffix}.jsonl`,
+    retentionPolicy: "discard_after_successful_merge",
+    parseStatus: "parsed",
+    lifecycleStatus: "staged",
+    sourceManifest: { format: "canonical_jsonl" },
+    speakers: [
+      { sourceSpeakerLabel: `Speaker A ${suffix}`, sampleText: "A carry sample", messageCount: 1 },
+      { sourceSpeakerLabel: `Speaker B ${suffix}`, sampleText: "B carry sample", messageCount: 1 },
+      { sourceSpeakerLabel: `Speaker C ${suffix}`, sampleText: "C carry sample", messageCount: 1 }
+    ],
+    messages: [
+      { sourceMessageId: `m1-${suffix}`, orderIndex: 0, sourceSpeakerLabel: `Speaker A ${suffix}`, text: "A carry sample", replyTo: [], sourceSpan: { lineNumber: 1 }, parserQuality: "normalized", messageType: "human_message" },
+      { sourceMessageId: `m2-${suffix}`, orderIndex: 1, sourceSpeakerLabel: `Speaker B ${suffix}`, text: "B carry sample", replyTo: [], sourceSpan: { lineNumber: 2 }, parserQuality: "normalized", messageType: "human_message" },
+      { sourceMessageId: `m3-${suffix}`, orderIndex: 2, sourceSpeakerLabel: `Speaker C ${suffix}`, text: "C carry sample", replyTo: [], sourceSpan: { lineNumber: 3 }, parserQuality: "normalized", messageType: "human_message" }
+    ],
+    importQualityReport: { format: "canonical_jsonl", status: "parsed", messageCount: 3, speakerCount: 3, warnings: [] }
+  });
+  const speakers = await roleRepository.listSourceSpeakers("workspace_test", source.sourceDocument.id);
+  for (const draft of [
+    { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker A ${suffix}`), request: { decision: "bind_existing_target", roleId: targetRoleId } as const },
+    { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker B ${suffix}`), request: { decision: "bind_existing_context", roleId: contextRoleId } as const },
+    { sourceSpeakerId: findWorkerSpeakerId(speakers, `Speaker C ${suffix}`), request: { decision: "other" } as const }
+  ]) {
+    await roleRepository.saveSpeakerBindingDraft({
+      workspaceId: "workspace_test",
+      sourceDocumentId: source.sourceDocument.id,
+      sourceSpeakerId: draft.sourceSpeakerId,
+      request: draft.request
+    });
+  }
+  await roleRepository.commitSourceSpeakerBindings({ workspaceId: "workspace_test", sourceDocumentId: source.sourceDocument.id });
+
+  return profileBuildRepository.startProfileBuild({
+    workspaceId: "workspace_test",
+    sourceDocumentIds: [source.sourceDocument.id],
+    targetRoleIds: [targetRoleId],
+    contextRoleIds: [contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+}
+
+// Reads the head persona document's carried sections for a target role for byte-identical carry assertions.
+async function readHeadDocumentSections(targetRoleId: string): Promise<{
+  personaCommitId: string;
+  topicMemories: unknown;
+  relationshipMemories: unknown;
+}> {
+  const result = await pool.query<{ personaCommitId: string; topicMemories: unknown; relationshipMemories: unknown }>(
+    `SELECT pd.persona_commit_id AS "personaCommitId",
+            pd.topic_memories AS "topicMemories",
+            pd.relationship_memories AS "relationshipMemories"
+       FROM persona_documents pd
+       JOIN persona_heads ph
+         ON ph.workspace_id = pd.workspace_id
+        AND ph.target_role_id = pd.target_role_id
+        AND ph.active_commit_id = pd.persona_commit_id
+      WHERE pd.workspace_id = 'workspace_test' AND pd.target_role_id = $1`,
+    [targetRoleId]
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new Error(`Missing head persona document for role '${targetRoleId}'.`);
+  }
+  return { personaCommitId: row.personaCommitId, topicMemories: row.topicMemories, relationshipMemories: row.relationshipMemories };
 }
 
 interface ReadyAgentChatImportScope {

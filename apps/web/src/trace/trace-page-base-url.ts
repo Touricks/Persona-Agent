@@ -1,5 +1,13 @@
-// Server-side Trace Console helper for resolving the current Next web origin.
+// Resolves the current request origin so server components can call same-origin Next proxy routes.
 import { headers } from "next/headers";
+
+// Forwards the incoming session cookie so server components stay authenticated on same-origin proxy calls.
+export async function resolveTraceConsoleRequestHeaders(): Promise<Record<string, string>> {
+  const headerList = await headers();
+  const cookie = headerList.get("cookie");
+
+  return cookie === null || cookie.length === 0 ? {} : { cookie };
+}
 
 // Resolves the current request origin so server components can call same-origin Next proxy routes.
 export async function resolveTraceConsoleWebBaseUrl(): Promise<string> {

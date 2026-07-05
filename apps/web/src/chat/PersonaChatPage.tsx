@@ -557,14 +557,9 @@ export function PersonaChatContent({
 
   return (
     <Box data-screen-label="Chat" sx={{ maxWidth: 1240 }}>
-      <Stack spacing={0.75}>
-        <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-          Chat
-        </Typography>
-        <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 760 }}>
-          Talk with a Persona Agent grounded in that character's saved memory.
-        </Typography>
-      </Stack>
+      <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
+        Chat
+      </Typography>
 
       <Box
         sx={{
@@ -720,7 +715,7 @@ function renderReadyContactsPanel({
           value={contactSearch}
         />
         {filteredTargets.length === 0 ? (
-          <Box sx={noticePanelSx}>未找到匹配的联系人</Box>
+          <Box sx={noticePanelSx}>No matching contacts found</Box>
         ) : (
           <Box data-testid="chat-contact-scroll" sx={{ flex: 1, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
             <Stack spacing={1}>
@@ -933,7 +928,6 @@ function MessageTimeline({
             </Typography>
             <Typography sx={{ color: "#8a93a8", fontSize: "0.76rem" }}>Conversation</Typography>
           </Box>
-          <Chip label="Memory-grounded" size="small" sx={neutralChipSx} />
         </Stack>
       </Box>
       <Box
@@ -944,7 +938,7 @@ function MessageTimeline({
       >
         {messages.length === 0 ? (
           <Box sx={{ alignItems: "center", color: "text.secondary", display: "flex", flex: 1, fontSize: "0.95rem", justifyContent: "center", textAlign: "center" }}>
-            开始和 TA 聊天
+            Start chatting with this persona
           </Box>
         ) : (
           messages.map((message) => renderMessage(message, responseStatuses[message.id], workspaceId, sessionId))
@@ -1045,7 +1039,6 @@ function renderComposer({
         <TextField
           disabled={requestState.status === "submitting"}
           fullWidth
-          helperText="Ordinary chat does not update long-term memory."
           id="persona-chat-message"
           label="Message"
           minRows={2}
@@ -1192,9 +1185,6 @@ function renderImportMemoryAccordion({
   return (
     <MemoryContextAccordion defaultExpanded id="import-memory" title="Import chat into memory">
       <Stack spacing={1}>
-        <Typography sx={{ color: "text.secondary", fontSize: "0.84rem", lineHeight: 1.55 }}>
-          这会把你这边的对话导入为新的记忆来源，对方的回复不会影响其画像。
-        </Typography>
         {!canImport ? (
           <Button disabled startIcon={<LibraryAddOutlinedIcon />} size="small" variant="contained">
             Import chat into memory
@@ -1208,7 +1198,7 @@ function renderImportMemoryAccordion({
           selectedImportOwnerRoleId,
           selectedOwnerRole
         })}
-        {!canImport ? <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>Send at least one message before importing.</Typography> : null}
+        {!canImport ? <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>At least one message before importing.</Typography> : null}
         {importState.status === "submitting" ? <Alert severity="info" sx={inlineAlertSx}>Importing this chat into memory.</Alert> : null}
         {importState.status === "error" ? renderRequestError(importState) : null}
         {importState.status === "succeeded" ? renderImportSuccess(importState.result, workspaceId) : null}

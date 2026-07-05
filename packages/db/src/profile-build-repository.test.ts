@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { personaDocumentVersion, type ProfileSection } from "@persona-memory/contracts";
 import { ProfileBuildRepository, ProfileBuildRepositoryError } from "./profile-build-repository";
 import { RoleRepository } from "./role-repository";
 import { SourceImportRepository } from "./source-import-repository";
@@ -95,7 +96,7 @@ async function expectStartBuildCreatesRunStepsAndOutbox(): Promise<void> {
 
 // Verifies missing speaker bindings block build start before outbox creation.
 async function expectStartBuildRejectsIncompleteBindings(): Promise<void> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Incomplete Build Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Incomplete Build Workspace", ownerId: "user_service_eval" });
   const source = await createImportedSource(workspace.id);
   const role = await roleRepository.createWorkspaceRole({
     workspaceId: workspace.id,
@@ -151,6 +152,134 @@ async function expectMarkStartedIsIdempotent(): Promise<void> {
   expect(second.workflowToolCalls).toHaveLength(9);
   expect(toolCallCount.rows[0]?.count).toBe(9);
   expect(startStepCount.rows[0]?.count).toBe(1);
+}
+
+// Verifies the queued-to-running transition writes an honest startedAt distinct from the skeleton.
+async function expectMarkStepRunningSetsHonestStartedAt(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const skeleton = await profileBuildRepository.getProfileBuildStep({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    stepName: "extract_profile_patch"
+  });
+
+  const running = await profileBuildRepository.markProfileBuildStepRunning({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    stepName: "extract_profile_patch"
+  });
+
+  expect(skeleton?.status).toBe("queued");
+  expect(running?.status).toBe("running");
+  expect(running?.startedAt).toBeDefined();
+  expect(new Date(running?.startedAt ?? 0).getTime()).toBeGreaterThan(new Date(skeleton?.startedAt ?? 0).getTime());
+}
+
+// Verifies a second running-mark call is a no-op once the step is already running.
+async function expectMarkStepRunningIsNoOpOnceRunning(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+
+  const first = await profileBuildRepository.markProfileBuildStepRunning({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    stepName: "extract_profile_patch"
+  });
+  const second = await profileBuildRepository.markProfileBuildStepRunning({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    stepName: "extract_profile_patch"
+  });
+  const persisted = await profileBuildRepository.getProfileBuildStep({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    stepName: "extract_profile_patch"
+  });
+
+  expect(first?.status).toBe("running");
+  expect(second).toBeUndefined();
+  expect(persisted?.startedAt).toBe(first?.startedAt);
+}
+
+// Verifies a running-mark call never resets a step that already reached a terminal status.
+async function expectMarkStepRunningIsNoOpOnceTerminal(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const prepared = await profileBuildRepository.prepareProfileExtractionInput({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  await profileBuildRepository.recordProfileExtractionTrace({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    providerSurfaceId: "profile.extract.signal.v1",
+    promptTemplateId: "prompt.profile.extract.signal.v1",
+    jsonSchemaId: "schema.profile.extract.signal.output.v1",
+    policyVersion: "policy.v1",
+    requestHash: prepared.requestHash,
+    redactedRequest: { messageCount: prepared.messages.length },
+    redactedResponse: { signalCount: 1 },
+    parseStatus: "parsed",
+    signalCount: 1,
+    warningCount: 0
+  });
+  const beforeRunningMark = await profileBuildRepository.getProfileBuildStep({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    stepName: "extract_profile_patch"
+  });
+
+  const runningMarkResult = await profileBuildRepository.markProfileBuildStepRunning({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    stepName: "extract_profile_patch"
+  });
+  const afterRunningMark = await profileBuildRepository.getProfileBuildStep({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    stepName: "extract_profile_patch"
+  });
+
+  expect(beforeRunningMark?.status).toBe("succeeded");
+  expect(runningMarkResult).toBeUndefined();
+  expect(afterRunningMark).toEqual(beforeRunningMark);
 }
 
 // Verifies extraction input is prepared only after the build run is running.
@@ -330,6 +459,8 @@ async function expectVerifierRejectsQuoteMismatch(): Promise<void> {
 }
 
 // Verifies messages outside the selected build scope are rejected.
+// The quote must not be a verbatim substring of any build-scope message; otherwise B3 deterministic
+// pointer repair would relocate the mis-transcribed messageId (see expectVerifierRepairsUniquelyLocatableMessageId).
 async function expectVerifierRejectsMessageOutsideBuildScope(): Promise<void> {
   const scope = await createRunningBuildScope();
   await profileBuildRepository.verifyProfileExtractionCandidates({
@@ -340,12 +471,34 @@ async function expectVerifierRejectsMessageOutsideBuildScope(): Promise<void> {
       section: "role_profile",
       claim: "Target has an out-of-scope claim.",
       messageId: "missing_message",
-      quote: "A sample"
+      quote: "phrase absent from every build-scope message"
     })
   });
   const row = await readSingleObservation(scope.profileBuildRunId);
 
   expect(row).toMatchObject({ validation_status: "rejected", rejection_reason: "message_outside_build_scope" });
+}
+
+// Verifies B3 deterministic pointer repair: a candidate whose messageId misses build scope but whose
+// quote uniquely and exactly locates one message is repaired and accepted at zero model cost (ADR-013).
+async function expectVerifierRepairsUniquelyLocatableMessageId(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "role_profile",
+      claim: "Target states a locatable fact with a mis-transcribed message id.",
+      messageId: "missing_message",
+      quote: "A sample"
+    })
+  });
+  const row = await readSingleObservation(scope.profileBuildRunId);
+  const counts = await countCandidateRows(scope.profileBuildRunId);
+
+  expect(row).toMatchObject({ validation_status: "validated", rejection_reason: null });
+  expect(counts).toMatchObject({ evidenceRefs: 1, observationRecords: 1, personEvidenceIndex: 1, rejectedObservations: 0 });
 }
 
 // Verifies other-role evidence cannot become profile memory.
@@ -418,6 +571,42 @@ async function expectVerifierAcceptsContextCounterpartOnlyForRelationshipMemory(
   expect(counts).toMatchObject({ observationRecords: 1, rejectedObservations: 0, evidenceRefs: 1, personEvidenceIndex: 1 });
 }
 
+// Verifies merge input exposes context role aliases for accepted relationship scope resolution.
+async function expectMergeInputIncludesContextCounterpartCandidates(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.verifyProfileExtractionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    signalSet: {
+      signals: [
+        {
+          targetRoleHint: "Target",
+          section: "relationship_memory",
+          observations: [
+            {
+              claim: "Target asks Context for help.",
+              evidencePointers: [{ messageId: "m1", quote: "A sample", role: "support" }],
+              scopeHint: { counterpartSpeakerLabel: "Speaker B" }
+            }
+          ]
+        }
+      ]
+    }
+  });
+
+  const mergeInput = await profileBuildRepository.getProfileMergeInput({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    targetRoleId: scope.targetRoleId
+  });
+
+  expect(mergeInput.acceptedObservations).toHaveLength(1);
+  expect(mergeInput.counterpartCandidates).toContainEqual({
+    roleId: scope.contextRoleId,
+    labels: ["Context", "Speaker B"]
+  });
+}
+
 // Verifies unsupported quantitative claims are rejected with a backend reason.
 async function expectVerifierRejectsUnsupportedNumericClaim(): Promise<void> {
   const scope = await createRunningBuildScope();
@@ -486,7 +675,7 @@ async function expectSavePersonaVersionCreatesCommitDocumentAndHead(): Promise<v
     workspaceId: scope.workspaceId,
     profileBuildRunId: started.run.id,
     targetRoleId: scope.targetRoleId,
-    documentVersion: "persona-document.v1",
+    documentVersion: personaDocumentVersion,
     personaDocument: document,
     sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
     profileChangeSummary: { changedSections: ["role_profile"] }
@@ -519,7 +708,7 @@ async function expectSavePersonaVersionDuplicateHashCompletesNoDelta(): Promise<
     workspaceId: scope.workspaceId,
     profileBuildRunId: firstRun.run.id,
     targetRoleId: scope.targetRoleId,
-    documentVersion: "persona-document.v1",
+    documentVersion: personaDocumentVersion,
     personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_duplicate_1", scope.contextRoleId),
     sourceManifest: { profileBuildRunId: firstRun.run.id },
     profileChangeSummary: { changedSections: ["role_profile"] }
@@ -539,7 +728,7 @@ async function expectSavePersonaVersionDuplicateHashCompletesNoDelta(): Promise<
     workspaceId: scope.workspaceId,
     profileBuildRunId: secondRun.run.id,
     targetRoleId: scope.targetRoleId,
-    documentVersion: "persona-document.v1",
+    documentVersion: personaDocumentVersion,
     personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_duplicate_2", scope.contextRoleId),
     sourceManifest: { profileBuildRunId: secondRun.run.id },
     profileChangeSummary: { changedSections: [] }
@@ -575,7 +764,7 @@ async function expectSavePersonaVersionRejectsContextRoleWithoutPartialRows(): P
       workspaceId: scope.workspaceId,
       profileBuildRunId: started.run.id,
       targetRoleId: scope.contextRoleId,
-      documentVersion: "persona-document.v1",
+      documentVersion: personaDocumentVersion,
       personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.contextRoleId, "commit_invalid_1", scope.targetRoleId),
       sourceManifest: { profileBuildRunId: started.run.id },
       profileChangeSummary: { changedSections: ["role_profile"] }
@@ -603,7 +792,7 @@ async function expectRestorePersonaHeadMovesHeadWithoutNewCommit(): Promise<void
     workspaceId: scope.workspaceId,
     profileBuildRunId: firstRun.run.id,
     targetRoleId: scope.targetRoleId,
-    documentVersion: "persona-document.v1",
+    documentVersion: personaDocumentVersion,
     personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_restore_1", scope.contextRoleId),
     sourceManifest: { profileBuildRunId: firstRun.run.id },
     profileChangeSummary: { changedSections: ["role_profile"] }
@@ -625,7 +814,7 @@ async function expectRestorePersonaHeadMovesHeadWithoutNewCommit(): Promise<void
     workspaceId: scope.workspaceId,
     profileBuildRunId: secondRun.run.id,
     targetRoleId: scope.targetRoleId,
-    documentVersion: "persona-document.v1",
+    documentVersion: personaDocumentVersion,
     personaDocument: changedDocument,
     sourceManifest: { profileBuildRunId: secondRun.run.id },
     profileChangeSummary: { changedSections: ["role_profile"] }
@@ -671,7 +860,7 @@ async function expectRetentionCleanupDiscardsSourceWithoutDeletingDocuments(): P
     workspaceId: scope.workspaceId,
     profileBuildRunId: started.run.id,
     targetRoleId: scope.targetRoleId,
-    documentVersion: "persona-document.v1",
+    documentVersion: personaDocumentVersion,
     personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_retention_1", scope.contextRoleId),
     sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
     profileChangeSummary: { changedSections: ["role_profile"] }
@@ -732,7 +921,7 @@ async function expectStartBuildRejectsDiscardedSource(): Promise<void> {
     workspaceId: scope.workspaceId,
     profileBuildRunId: started.run.id,
     targetRoleId: scope.targetRoleId,
-    documentVersion: "persona-document.v1",
+    documentVersion: personaDocumentVersion,
     personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_discarded_rebuild_1", scope.contextRoleId),
     sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
     profileChangeSummary: { changedSections: ["role_profile"] }
@@ -934,7 +1123,7 @@ interface RunningTwoSourceBuildScope {
 
 // Creates two sources with colliding source-local message ids and a running two-source build.
 async function createRunningTwoSourceBuildScope(): Promise<RunningTwoSourceBuildScope> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Two Source WS" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Two Source WS", ownerId: "user_service_eval" });
   const source1 = await createImportedSource(workspace.id);
   const source2 = await createSecondImportedSource(workspace.id);
   const targetRole = await roleRepository.createWorkspaceRole({
@@ -949,15 +1138,19 @@ async function createRunningTwoSourceBuildScope(): Promise<RunningTwoSourceBuild
   });
   for (const sourceDocumentId of [source1.sourceDocument.id, source2.sourceDocument.id]) {
     const speakers = await roleRepository.listSourceSpeakers(workspace.id, sourceDocumentId);
-    await roleRepository.commitSourceSpeakerBindings({
-      workspaceId: workspace.id,
-      sourceDocumentId,
-      decisions: [
-        { sourceSpeakerId: findSpeakerId(speakers, "Speaker A"), decision: "bind_existing_target", roleId: targetRole.id },
-        { sourceSpeakerId: findSpeakerId(speakers, "Speaker B"), decision: "bind_existing_context", roleId: contextRole.id },
-        { sourceSpeakerId: findSpeakerId(speakers, "Speaker C"), decision: "other" }
-      ]
-    });
+    for (const draft of [
+      { sourceSpeakerId: findSpeakerId(speakers, "Speaker A"), request: { decision: "bind_existing_target", roleId: targetRole.id } as const },
+      { sourceSpeakerId: findSpeakerId(speakers, "Speaker B"), request: { decision: "bind_existing_context", roleId: contextRole.id } as const },
+      { sourceSpeakerId: findSpeakerId(speakers, "Speaker C"), request: { decision: "other" } as const }
+    ]) {
+      await roleRepository.saveSpeakerBindingDraft({
+        workspaceId: workspace.id,
+        sourceDocumentId,
+        sourceSpeakerId: draft.sourceSpeakerId,
+        request: draft.request
+      });
+    }
+    await roleRepository.commitSourceSpeakerBindings({ workspaceId: workspace.id, sourceDocumentId });
   }
   const started = await profileBuildRepository.startProfileBuild({
     workspaceId: workspace.id,
@@ -1025,7 +1218,7 @@ async function expectVerifierRejectsAmbiguousBareMessageIdAcrossSources(): Promi
 
 // Creates a source, roles, and confirmed bindings ready for profile build.
 async function createReadyBuildScope(): Promise<ReadyBuildScope> {
-  const workspace = await workspaceRepository.createWorkspace({ displayName: "Ready Build Workspace" });
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Ready Build Workspace", ownerId: "user_service_eval" });
   const source = await createImportedSource(workspace.id);
   const sourceSpeakers = await roleRepository.listSourceSpeakers(workspace.id, source.sourceDocument.id);
   const targetRole = await roleRepository.createWorkspaceRole({
@@ -1038,14 +1231,21 @@ async function createReadyBuildScope(): Promise<ReadyBuildScope> {
     displayName: "Context",
     profileClass: "context"
   });
+  for (const draft of [
+    { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker A"), request: { decision: "bind_existing_target", roleId: targetRole.id } as const },
+    { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker B"), request: { decision: "bind_existing_context", roleId: contextRole.id } as const },
+    { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker C"), request: { decision: "other" } as const }
+  ]) {
+    await roleRepository.saveSpeakerBindingDraft({
+      workspaceId: workspace.id,
+      sourceDocumentId: source.sourceDocument.id,
+      sourceSpeakerId: draft.sourceSpeakerId,
+      request: draft.request
+    });
+  }
   await roleRepository.commitSourceSpeakerBindings({
     workspaceId: workspace.id,
-    sourceDocumentId: source.sourceDocument.id,
-    decisions: [
-      { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker A"), decision: "bind_existing_target", roleId: targetRole.id },
-      { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker B"), decision: "bind_existing_context", roleId: contextRole.id },
-      { sourceSpeakerId: findSpeakerId(sourceSpeakers, "Speaker C"), decision: "other" }
-    ]
+    sourceDocumentId: source.sourceDocument.id
   });
 
   return {
@@ -1204,10 +1404,18 @@ function validPersonaDocumentFor(workspaceId: string, targetRoleId: string, comm
     relationshipMemories: [
       {
         counterpartRoleId: contextRoleId,
-        summary: "Coordinates with context role.",
-        knownFactsAboutCounterpart: [fact],
-        interactionPatterns: [pattern],
-        relationshipBoundaries: [pattern]
+        currentSummary: "Coordinates with context role.",
+        entries: [
+          {
+            entryId: `relationship_entry_${contextRoleId}`,
+            importOrdinal: 1,
+            sourceDocumentIds: ["source_doc_1"],
+            summary: "Coordinates with context role.",
+            knownFactsAboutCounterpart: [fact],
+            interactionPatterns: [pattern],
+            relationshipBoundaries: [pattern]
+          }
+        ]
       }
     ],
     topicMemories: [
@@ -1306,20 +1514,599 @@ async function expectMarkRunFailedSkipsFinishedRuns(): Promise<void> {
   expect(persisted.rows[0]?.status).toBe("completed");
 }
 
+// B3: ensureSectionExtractionSteps creates exactly the five per-section steps in order and is idempotent
+// (a second call adds no rows and never resets existing state).
+async function expectEnsureSectionExtractionStepsIsIdempotent(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  const first = await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  const second = await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  const persisted = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name LIKE 'extract_profile_patch:%'",
+    [scope.profileBuildRunId]
+  );
+
+  expect(first.map((step) => step.stepName)).toEqual([
+    "extract_profile_patch:role_profile",
+    "extract_profile_patch:dialogue_style",
+    "extract_profile_patch:decision_action",
+    "extract_profile_patch:relationship_memory",
+    "extract_profile_patch:topic_memory"
+  ]);
+  expect(first.every((step) => step.status === "queued")).toBe(true);
+  expect(second).toHaveLength(5);
+  expect(persisted.rows[0]?.count).toBe(5);
+}
+
+// B3: a per-section step transitions queued -> running through the shared markProfileBuildStepRunning.
+async function expectSectionExtractionStepMarksRunning(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  const running = await profileBuildRepository.markProfileBuildStepRunning({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    stepName: "extract_profile_patch:role_profile"
+  });
+
+  expect(running?.status).toBe("running");
+  expect(running?.startedAt).toBeDefined();
+}
+
+// B3: recording a section result twice with the same seq keys is a replay no-op — one terminal step row
+// (deterministic-id upsert) and no duplicate append-only tool-call rows (ON CONFLICT DO NOTHING).
+async function expectRecordSectionResultReplayIsIdempotent(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  const sectionResultInput = {
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "dialogue_style" as const,
+    sectionStatus: "extracted" as const,
+    observationCount: 2,
+    warningCount: 0,
+    toolCalls: [
+      { seq: 1, toolName: "verify_section_candidates_dryrun", toolKind: "trace" as const, status: "succeeded" as const, outputSummary: { acceptedCount: 2 } },
+      { seq: 2, toolName: "emit_profile_section_signals", toolKind: "extract" as const, status: "succeeded" as const, outputSummary: { signalCount: 2 } }
+    ]
+  };
+  const first = await profileBuildRepository.recordProfileSectionExtractionResult(sectionResultInput);
+  const second = await profileBuildRepository.recordProfileSectionExtractionResult(sectionResultInput);
+  const stepRows = await pool.query<{ count: number; status: string }>(
+    "SELECT count(*)::int AS count, max(status) AS status FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'extract_profile_patch:dialogue_style'",
+    [scope.profileBuildRunId]
+  );
+  const toolCallRows = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM workflow_tool_calls WHERE profile_build_run_id = $1 AND idempotency_key LIKE 'profile-build:%:dialogue_style:%'",
+    [scope.profileBuildRunId]
+  );
+
+  expect(first.step.status).toBe("succeeded");
+  expect(second.step.status).toBe("succeeded");
+  expect(first.workflowToolCalls).toHaveLength(2);
+  expect(stepRows.rows[0]?.count).toBe(1);
+  expect(stepRows.rows[0]?.status).toBe("succeeded");
+  expect(toolCallRows.rows[0]?.count).toBe(2);
+}
+
+// B3: an optional per-section provider trace is tagged with the section and its step name inside the
+// redacted request JSONB (no new column) so multi-call per-section traces stay attributable.
+async function expectRecordSectionResultTagsProviderTrace(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  const result = await profileBuildRepository.recordProfileSectionExtractionResult({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "role_profile",
+    sectionStatus: "extracted",
+    observationCount: 1,
+    providerTrace: {
+      providerSurfaceId: "profile.extract.section_signals.emit.v1",
+      promptTemplateId: "prompt.profile.extract.section.v1",
+      jsonSchemaId: "profileSectionExtractionEmit.v1",
+      policyVersion: "policy.v1",
+      requestHash: "hash_role_profile",
+      redactedRequest: { messageCount: 3 },
+      parseStatus: "parsed",
+      redactedResponse: { signalCount: 1 }
+    }
+  });
+  const traceRow = await pool.query<{ section: string; stepName: string }>(
+    "SELECT redacted_request->>'section' AS section, redacted_request->>'stepName' AS \"stepName\" FROM provider_traces WHERE id = $1",
+    [result.providerTrace?.id ?? ""]
+  );
+
+  expect(result.providerTrace).toBeDefined();
+  expect(traceRow.rows[0]).toMatchObject({ section: "role_profile", stepName: "extract_profile_patch:role_profile" });
+}
+
+// B3: per-section verify persists candidate rows but does NOT write the aggregate verify step, and stores
+// only redaction-safe rejected-pointer metadata (messageId + quote length/hash, never the raw quote).
+async function expectVerifySectionCandidatesRejectionMetaIsRedacted(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  const rejectedQuote = "phrase absent from every build-scope message";
+  const result = await profileBuildRepository.verifyProfileSectionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "role_profile",
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "role_profile",
+      claim: "Target has an out-of-scope claim.",
+      messageId: "missing_message",
+      quote: rejectedQuote
+    })
+  });
+  const observation = await pool.query<{ scope: Record<string, unknown>; rejection_reason: string | null }>(
+    "SELECT scope, rejection_reason FROM observation_records WHERE profile_build_run_id = $1",
+    [scope.profileBuildRunId]
+  );
+  const aggregateStep = await profileBuildRepository.getProfileBuildStep({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    stepName: "verify_candidate_signals"
+  });
+  const observationScope = observation.rows[0]?.scope ?? {};
+  const meta = (observationScope.rejectedPointerMeta ?? []) as Array<{ messageId: string; quoteLength: number; quoteHash: string }>;
+
+  expect(result.rejectedCount).toBe(1);
+  expect(observation.rows[0]?.rejection_reason).toBe("message_outside_build_scope");
+  expect(meta).toHaveLength(1);
+  expect(meta[0]).toMatchObject({ messageId: "missing_message", quoteLength: rejectedQuote.length });
+  expect(meta[0]?.quoteHash).toMatch(/^[0-9a-f]{16}$/);
+  expect(JSON.stringify(observationScope)).not.toContain(rejectedQuote);
+  // The aggregate verify_candidate_signals step is written later, not by the per-section path.
+  expect(aggregateStep?.status).toBe("queued");
+}
+
+// B3: a deterministically repaired pointer stamps pointerRepaired into the accepted evidence source_span.
+async function expectVerifySectionCandidatesRecordsPointerRepaired(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  const result = await profileBuildRepository.verifyProfileSectionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "role_profile",
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "role_profile",
+      claim: "Target states a locatable fact with a mis-transcribed message id.",
+      messageId: "missing_message",
+      quote: "A sample"
+    })
+  });
+  const evidence = await pool.query<{ repaired: boolean | null }>(
+    `SELECT (er.source_span->>'pointerRepaired')::boolean AS repaired
+       FROM evidence_refs er
+       JOIN observation_records obs ON obs.evidence_ref_ids ? er.id
+      WHERE obs.profile_build_run_id = $1`,
+    [scope.profileBuildRunId]
+  );
+
+  expect(result.acceptedCount).toBe(1);
+  expect(evidence.rows).toHaveLength(1);
+  expect(evidence.rows[0]?.repaired).toBe(true);
+}
+
+// B3: the aggregate verify step is written once after sections are terminal, from durable DB stats.
+async function expectMarkVerifyCandidateSignalsSucceededWritesAggregate(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.verifyProfileSectionCandidates({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "dialogue_style",
+    signalSet: signalSetWithObservation({
+      targetRoleHint: "Target",
+      section: "dialogue_style",
+      claim: "Target prefers concise samples.",
+      messageId: "m1",
+      quote: "A sample"
+    })
+  });
+  const result = await profileBuildRepository.markVerifyCandidateSignalsSucceeded({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    summary: { sectionStatuses: { dialogue_style: "extracted" } }
+  });
+  const step = await profileBuildRepository.getProfileBuildStep({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    stepName: "verify_candidate_signals"
+  });
+
+  expect(result.step).toMatchObject({ stepName: "verify_candidate_signals", status: "succeeded" });
+  expect(result.workflowToolCall).toMatchObject({ toolName: "verify_candidate_signals", status: "succeeded" });
+  expect(result.step.outputSummary).toMatchObject({ acceptedCount: 1, totalCount: 1, rejectedCount: 0 });
+  expect(step?.status).toBe("succeeded");
+}
+
+// B3 decision table: role_profile ok + a failed non-core section -> completed_partial regardless of delta
+// (also proves the migrated CHECK admits completed_partial), with sectionStatuses persisted.
+async function expectFinalizeUpgradesToCompletedPartial(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  const finalized = await profileBuildRepository.finalizeProfileBuildTrace({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    summary: { verifiedObservationCount: 1 },
+    sectionStatuses: {
+      role_profile: "extracted",
+      dialogue_style: "failed_provider",
+      decision_action: "empty_no_evidence"
+    }
+  });
+  const persisted = await pool.query<{ status: string; result_summary: Record<string, unknown> }>(
+    "SELECT status, result_summary FROM profile_build_runs WHERE id = $1",
+    [scope.profileBuildRunId]
+  );
+
+  expect(finalized.run.status).toBe("completed_partial");
+  expect(persisted.rows[0]?.status).toBe("completed_partial");
+  expect(persisted.rows[0]?.result_summary.sectionStatuses).toMatchObject({ dialogue_style: "failed_provider" });
+}
+
+// B3 decision table: all sections extracted/empty -> keep the save-set status (completed_no_delta here).
+async function expectFinalizeKeepsCompletedNoDeltaWhenNoFailure(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.completeProfileBuildNoDelta({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    targetRoleId: scope.targetRoleId,
+    reason: "no_delta_test",
+    resultSummary: { reason: "no_delta_test" }
+  });
+  const finalized = await profileBuildRepository.finalizeProfileBuildTrace({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    summary: { verifiedObservationCount: 0 },
+    sectionStatuses: { role_profile: "extracted", dialogue_style: "empty_no_evidence" }
+  });
+  const persisted = await pool.query<{ status: string; result_summary: Record<string, unknown> }>(
+    "SELECT status, result_summary FROM profile_build_runs WHERE id = $1",
+    [scope.profileBuildRunId]
+  );
+
+  expect(finalized.run.status).toBe("completed_no_delta");
+  expect(persisted.rows[0]?.status).toBe("completed_no_delta");
+  expect(persisted.rows[0]?.result_summary.sectionStatuses).toMatchObject({ role_profile: "extracted" });
+}
+
+// B3 decision table: role_profile itself failed -> finalize defensively forces the run to failed.
+async function expectFinalizeForcesFailedWhenRoleProfileFailed(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  const finalized = await profileBuildRepository.finalizeProfileBuildTrace({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    summary: {},
+    sectionStatuses: { role_profile: "failed_provider", dialogue_style: "extracted" }
+  });
+  const persisted = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [scope.profileBuildRunId]);
+
+  expect(finalized.run.status).toBe("failed");
+  expect(persisted.rows[0]?.status).toBe("failed");
+}
+
+// B4: the aggregate `extract_profile_patch` rollup step + tool call go terminal from durable section rows.
+// role_profile succeeded -> succeeded; sectionStatuses mirror the recorded per-section rows; the summary is
+// merged in; and a second call converges to the same terminal state (recompute-from-rows is idempotent).
+async function expectSectionRollupCompletesFromDurableRows(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  const recorded: Array<{ section: ProfileSection; status: "extracted" | "empty_no_evidence" }> = [
+    { section: "role_profile", status: "extracted" },
+    { section: "dialogue_style", status: "extracted" },
+    { section: "decision_action", status: "empty_no_evidence" },
+    { section: "relationship_memory", status: "empty_no_evidence" },
+    { section: "topic_memory", status: "extracted" }
+  ];
+  for (const entry of recorded) {
+    await profileBuildRepository.recordProfileSectionExtractionResult({
+      workspaceId: scope.workspaceId,
+      profileBuildRunId: scope.profileBuildRunId,
+      section: entry.section,
+      sectionStatus: entry.status,
+      ...(entry.status === "empty_no_evidence" ? { noEvidenceReason: "No supporting evidence in build scope." } : { observationCount: 1 })
+    });
+  }
+  const sectionStatuses = {
+    role_profile: "extracted",
+    dialogue_style: "extracted",
+    decision_action: "empty_no_evidence",
+    relationship_memory: "empty_no_evidence",
+    topic_memory: "extracted"
+  };
+  const first = await profileBuildRepository.markSectionExtractionRollupCompleted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    summary: { rollupSource: "fixed" }
+  });
+  const second = await profileBuildRepository.markSectionExtractionRollupCompleted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    summary: { rollupSource: "fixed" }
+  });
+  const stepRows = await pool.query<{ count: number; status: string }>(
+    "SELECT count(*)::int AS count, max(status) AS status FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'extract_profile_patch'",
+    [scope.profileBuildRunId]
+  );
+  const toolCallRows = await pool.query<{ count: number; status: string }>(
+    "SELECT count(*)::int AS count, max(status) AS status FROM workflow_tool_calls WHERE profile_build_run_id = $1 AND tool_name = 'extract_profile_patch'",
+    [scope.profileBuildRunId]
+  );
+
+  expect(first.step).toMatchObject({ stepName: "extract_profile_patch", status: "succeeded" });
+  expect(first.step.outputSummary).toMatchObject({ sectionStatuses, rollupSource: "fixed" });
+  expect(first.workflowToolCall).toMatchObject({ toolName: "extract_profile_patch", status: "succeeded" });
+  expect(first.workflowToolCall.outputSummary).toMatchObject({ sectionStatuses });
+  expect(second.step.status).toBe("succeeded");
+  expect(second.step.outputSummary).toMatchObject({ sectionStatuses });
+  expect(stepRows.rows[0]).toMatchObject({ count: 1, status: "succeeded" });
+  expect(toolCallRows.rows[0]).toMatchObject({ count: 1, status: "succeeded" });
+}
+
+// B4: the rollup fails when role_profile is failed_* even though a non-core section succeeded (role_profile
+// is the core domain; its failure fails the whole run rollup).
+async function expectSectionRollupFailsWhenRoleProfileFailed(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  await profileBuildRepository.recordProfileSectionExtractionResult({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "role_profile",
+    sectionStatus: "failed_provider",
+    errorSummary: { failureCode: "provider_unavailable" }
+  });
+  await profileBuildRepository.recordProfileSectionExtractionResult({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "dialogue_style",
+    sectionStatus: "extracted",
+    observationCount: 1
+  });
+  const result = await profileBuildRepository.markSectionExtractionRollupCompleted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+
+  expect(result.step.status).toBe("failed");
+  expect(result.step.outputSummary).toMatchObject({ sectionStatuses: { role_profile: "failed_provider", dialogue_style: "extracted" } });
+  expect(result.workflowToolCall.status).toBe("failed");
+}
+
+// B4: the section status map is partial — only recorded sections appear. Queued (unstarted) section steps
+// have empty output_summary and are omitted, so a role_profile fail-fast returns a valid single-entry map.
+async function expectSectionStatusMapIsPartialWhenOnlyRoleProfileRecorded(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  await profileBuildRepository.recordProfileSectionExtractionResult({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "role_profile",
+    sectionStatus: "failed_validation",
+    errorSummary: { failureCode: "schema_invalid" }
+  });
+  const map = await profileBuildRepository.getProfileBuildSectionStatusMap({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+
+  expect(map).toEqual({ role_profile: "failed_validation" });
+}
+
+// B6b: the Profile Preview status view reads the finalized result_summary.sectionStatuses snapshot plus each
+// empty_no_evidence section step's worker-redacted noEvidenceReason. A run without finalized outcomes yields an
+// empty view (no sectionStatuses/noEvidenceReasons) and an unknown run id yields an empty view without throwing.
+async function expectSectionStatusViewReadsFinalizedStatusesAndReasons(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await profileBuildRepository.ensureSectionExtractionSteps({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  await profileBuildRepository.recordProfileSectionExtractionResult({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "role_profile",
+    sectionStatus: "extracted",
+    observationCount: 1
+  });
+  await profileBuildRepository.recordProfileSectionExtractionResult({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    section: "dialogue_style",
+    sectionStatus: "empty_no_evidence",
+    noEvidenceReason: "No dialogue style evidence in build scope."
+  });
+
+  const beforeFinalize = await profileBuildRepository.getProfileBuildSectionStatusView({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+
+  await profileBuildRepository.finalizeProfileBuildTrace({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    summary: {},
+    sectionStatuses: {
+      role_profile: "extracted",
+      dialogue_style: "empty_no_evidence",
+      decision_action: "failed_provider"
+    }
+  });
+
+  const afterFinalize = await profileBuildRepository.getProfileBuildSectionStatusView({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId
+  });
+  const unknownRun = await profileBuildRepository.getProfileBuildSectionStatusView({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: "profile_build_run_missing"
+  });
+
+  // Before finalize, result_summary carries no sectionStatuses, so only the per-section reason is available.
+  expect(beforeFinalize.sectionStatuses).toBeUndefined();
+  expect(beforeFinalize.noEvidenceReasons).toEqual({ dialogue_style: "No dialogue style evidence in build scope." });
+  expect(afterFinalize.sectionStatuses).toEqual({
+    role_profile: "extracted",
+    dialogue_style: "empty_no_evidence",
+    decision_action: "failed_provider"
+  });
+  expect(afterFinalize.noEvidenceReasons).toEqual({ dialogue_style: "No dialogue style evidence in build scope." });
+  expect(unknownRun).toEqual({});
+}
+
+// B4: retention cleanup skip writes a skipped step + tool call, is replay-safe (a second call returns the
+// first skip unchanged, ignoring the new reason), and never downgrades a real successful cleanup to skipped.
+async function expectMarkRetentionCleanupSkippedIsReplaySafeAndNeverDowngrades(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  const first = await profileBuildRepository.markRetentionCleanupSkipped({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    reason: "failed_section_present"
+  });
+  const second = await profileBuildRepository.markRetentionCleanupSkipped({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    reason: "different_reason_should_be_ignored"
+  });
+  const skippedRows = await pool.query<{ count: number; status: string }>(
+    "SELECT count(*)::int AS count, max(status) AS status FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'retention_cleanup'",
+    [scope.profileBuildRunId]
+  );
+
+  expect(first.step).toMatchObject({ stepName: "retention_cleanup", status: "skipped" });
+  expect(first.step.outputSummary).toMatchObject({ skipped: true, reason: "failed_section_present" });
+  expect(first.workflowToolCall).toMatchObject({ toolName: "retention_cleanup", status: "skipped" });
+  expect(second.step.status).toBe("skipped");
+  expect(second.step.outputSummary).toMatchObject({ reason: "failed_section_present" });
+  expect(skippedRows.rows[0]).toMatchObject({ count: 1, status: "skipped" });
+
+  // A real successful cleanup on a completed run must not be downgraded by a later skip call.
+  const readyScope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: readyScope.workspaceId,
+    sourceDocumentIds: [readyScope.sourceDocumentId],
+    targetRoleIds: [readyScope.targetRoleId],
+    contextRoleIds: [readyScope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: readyScope.workspaceId, profileBuildRunId: started.run.id });
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: readyScope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: readyScope.targetRoleId,
+    documentVersion: personaDocumentVersion,
+    personaDocument: validPersonaDocumentFor(readyScope.workspaceId, readyScope.targetRoleId, "commit_no_downgrade_1", readyScope.contextRoleId),
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [readyScope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+  await profileBuildRepository.cleanupSourceRetentionAfterMerge({
+    workspaceId: readyScope.workspaceId,
+    profileBuildRunId: started.run.id
+  });
+  const afterCleanup = await profileBuildRepository.markRetentionCleanupSkipped({
+    workspaceId: readyScope.workspaceId,
+    profileBuildRunId: started.run.id,
+    reason: "should_not_downgrade"
+  });
+
+  expect(afterCleanup.step.status).toBe("succeeded");
+  expect(afterCleanup.workflowToolCall.status).toBe("succeeded");
+  expect(afterCleanup.step.outputSummary).not.toMatchObject({ skipped: true });
+}
+
+// B4: Architecture 06 §7 double-insurance reverse case — a completed run with a durable failed_* section
+// cannot discard raw source; cleanupSourceRetentionAfterMerge throws PROFILE_BUILD_RUN_NOT_READY and the
+// source document stays non-discarded with its storage pointer intact.
+async function expectRetentionGuardBlocksDiscardWhenSectionFailed(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: started.run.id });
+  await profileBuildRepository.ensureSectionExtractionSteps({ workspaceId: scope.workspaceId, profileBuildRunId: started.run.id });
+  // A non-core section failed validation while role_profile still lets the run reach a completed state.
+  await profileBuildRepository.recordProfileSectionExtractionResult({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    section: "topic_memory",
+    sectionStatus: "failed_validation",
+    errorSummary: { failureCode: "schema_invalid" }
+  });
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: personaDocumentVersion,
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_retention_guard_1", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+
+  await expect(
+    profileBuildRepository.cleanupSourceRetentionAfterMerge({
+      workspaceId: scope.workspaceId,
+      profileBuildRunId: started.run.id
+    })
+  ).rejects.toMatchObject({ code: "PROFILE_BUILD_RUN_NOT_READY" } satisfies Partial<ProfileBuildRepositoryError>);
+
+  const source = await pool.query<{ lifecycleStatus: string; storageUri: string | null }>(
+    `SELECT lifecycle_status AS "lifecycleStatus", storage_uri AS "storageUri"
+     FROM source_documents
+     WHERE workspace_id = $1 AND id = $2`,
+    [scope.workspaceId, scope.sourceDocumentId]
+  );
+
+  expect(source.rows[0]?.lifecycleStatus).not.toBe("discarded");
+  expect(source.rows[0]?.storageUri).not.toBeNull();
+}
+
 test("starts queued build runs with initial steps and outbox intent", expectStartBuildCreatesRunStepsAndOutbox);
 test("rejects build start when speaker bindings are incomplete", expectStartBuildRejectsIncompleteBindings);
 test("marks profile build started idempotently", expectMarkStartedIsIdempotent);
+test("marks a queued step running with an honest startedAt", expectMarkStepRunningSetsHonestStartedAt);
+test("running-mark is a no-op once a step is already running", expectMarkStepRunningIsNoOpOnceRunning);
+test("running-mark never resets a step that already finished", expectMarkStepRunningIsNoOpOnceTerminal);
 test("prepares extraction input from running build context", expectPrepareExtractionInputReadsCanonicalContext);
 test("records parsed extraction provider trace without product memory writes", expectRecordExtractionTraceWritesTraceOnly);
 test("records rejected extraction provider trace without product memory writes", expectRejectedExtractionTraceWritesNoMemory);
 test("verifier accepts exact quote and writes candidate rows", expectVerifierAcceptsExactQuote);
 test("verifier rejects quote mismatch", expectVerifierRejectsQuoteMismatch);
 test("verifier rejects message outside build scope", expectVerifierRejectsMessageOutsideBuildScope);
+test("verifier repairs uniquely locatable message id", expectVerifierRepairsUniquelyLocatableMessageId);
 test("verifier accepts qualified message ids across colliding multi-source ids", expectVerifierAcceptsQualifiedMessageIdAcrossSources);
 test("verifier rejects ambiguous bare message ids in multi-source builds", expectVerifierRejectsAmbiguousBareMessageIdAcrossSources);
 test("verifier rejects other role evidence", expectVerifierRejectsOtherRoleEvidence);
 test("verifier rejects unbound speaker", expectVerifierRejectsUnboundSpeaker);
 test("verifier accepts context only as relationship counterpart", expectVerifierAcceptsContextCounterpartOnlyForRelationshipMemory);
+test("merge input includes context counterpart candidates", expectMergeInputIncludesContextCounterpartCandidates);
 test("verifier rejects unsupported numeric claims", expectVerifierRejectsUnsupportedNumericClaim);
 test("verifier dedupes duplicate candidates", expectVerifierDedupesDuplicateCandidates);
 test("saves changed PersonaDocument version transactionally", expectSavePersonaVersionCreatesCommitDocumentAndHead);
@@ -1330,3 +2117,19 @@ test("cleans up discard retention without deleting PersonaDocuments", expectRete
 test("rejects build start for source discarded by retention cleanup", expectStartBuildRejectsDiscardedSource);
 test("marks running build run failed once with redacted failure summary", expectMarkRunFailedTransitionsRunningRunAndSteps);
 test("mark run failed never touches runs that already finished", expectMarkRunFailedSkipsFinishedRuns);
+test("ensures per-section extraction steps idempotently", expectEnsureSectionExtractionStepsIsIdempotent);
+test("marks a per-section extraction step running", expectSectionExtractionStepMarksRunning);
+test("records a per-section extraction result idempotently on replay", expectRecordSectionResultReplayIsIdempotent);
+test("tags a per-section provider trace with its section", expectRecordSectionResultTagsProviderTrace);
+test("per-section verify records redaction-safe rejected-pointer metadata without the aggregate step", expectVerifySectionCandidatesRejectionMetaIsRedacted);
+test("per-section verify stamps pointerRepaired into repaired evidence source_span", expectVerifySectionCandidatesRecordsPointerRepaired);
+test("marks the aggregate verify step succeeded from durable stats", expectMarkVerifyCandidateSignalsSucceededWritesAggregate);
+test("finalize upgrades to completed_partial for a failed non-core section", expectFinalizeUpgradesToCompletedPartial);
+test("finalize keeps completed_no_delta when every section succeeded", expectFinalizeKeepsCompletedNoDeltaWhenNoFailure);
+test("finalize forces failed when role_profile failed", expectFinalizeForcesFailedWhenRoleProfileFailed);
+test("marks the aggregate extraction rollup terminal from durable section rows and converges on replay", expectSectionRollupCompletesFromDurableRows);
+test("fails the aggregate extraction rollup when role_profile failed", expectSectionRollupFailsWhenRoleProfileFailed);
+test("returns a partial section status map when only role_profile is recorded", expectSectionStatusMapIsPartialWhenOnlyRoleProfileRecorded);
+test("reads the preview section status view from finalized statuses and per-section reasons", expectSectionStatusViewReadsFinalizedStatusesAndReasons);
+test("marks retention cleanup skipped replay-safely and never downgrades a successful cleanup", expectMarkRetentionCleanupSkippedIsReplaySafeAndNeverDowngrades);
+test("blocks retention discard when a section failed even for a completed run", expectRetentionGuardBlocksDiscardWhenSectionFailed);

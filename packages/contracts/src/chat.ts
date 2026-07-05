@@ -76,7 +76,8 @@ export const replyStatusDecisionSchema = strictContractObject({
   signalSource: z.enum(["model", "regex_fallback"]),
   profileBlockIds: z.array(idStringSchema),
   clarificationSlot: z.enum(["target_role", "counterpart_role", "topic"]).optional(),
-  shortBoundaryNote: z.string().min(1).optional()
+  shortBoundaryNote: z.string().min(1).optional(),
+  emptySections: z.array(profileSectionSchema).optional()
 });
 
 export const personaReplySignalsSchema = strictContractObject({
@@ -93,7 +94,8 @@ export const assessPersonaReplyStatusInputSchema = strictContractObject({
   retrievedProfileBlockIds: z.array(idStringSchema),
   questionOrMessage: z.string().min(1),
   ambiguitySignals: z.array(z.string().min(1)),
-  missingProfileSignals: z.array(z.string().min(1))
+  missingProfileSignals: z.array(z.string().min(1)),
+  emptySections: z.array(profileSectionSchema).optional()
 });
 
 export const personaReplyGenerateInputSchema = strictContractObject({

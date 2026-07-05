@@ -16,9 +16,7 @@ export async function proxyPersonaMemoryApiRequest(path: string, request: Reques
 
   return new Response(responseBody, {
     status: response.status,
-    headers: {
-      "content-type": response.headers.get("content-type") ?? "application/json"
-    }
+    headers: buildProxyResponseHeaders(response)
   });
 }
 
@@ -46,16 +44,14 @@ export async function proxyPersonaMemoryApiJsonTransform(
   if (!response.ok) {
     return new Response(responseBody, {
       status: response.status,
-      headers: {
-        "content-type": response.headers.get("content-type") ?? "application/json"
-      }
+      headers: buildProxyResponseHeaders(response)
     });
   }
 
   try {
     const transformedBody = transform(parseProxyJson(responseBody));
 
-    return Response.json(transformedBody, { status: response.status });
+    return Response.json(transformedBody, { status: response.status, headers: buildProxyResponseHeaders(response) });
   } catch (error) {
     return buildProxyResponseTransformError(error);
   }
@@ -70,11 +66,27 @@ function resolveServerPersonaMemoryApiBaseUrl(): string {
   );
 }
 
-// Builds upstream request headers without declaring JSON for empty bodies.
+// Builds upstream request headers without declaring JSON for empty bodies, forwarding the session cookie for auth.
 function buildProxyRequestHeaders(request: Request, requestBody: string | undefined): Headers {
   const headers = new Headers();
   if (requestBody !== undefined) {
     headers.set("content-type", request.headers.get("content-type") ?? "application/json");
+  }
+
+  const cookie = request.headers.get("cookie");
+  if (cookie !== null) {
+    headers.set("cookie", cookie);
+  }
+
+  return headers;
+}
+
+// Builds proxied response headers, passing through every Set-Cookie header from the upstream Fastify response.
+function buildProxyResponseHeaders(upstreamResponse: Response): Headers {
+  const headers = new Headers();
+  headers.set("content-type", upstreamResponse.headers.get("content-type") ?? "application/json");
+  for (const setCookieValue of upstreamResponse.headers.getSetCookie()) {
+    headers.append("set-cookie", setCookieValue);
   }
 
   return headers;

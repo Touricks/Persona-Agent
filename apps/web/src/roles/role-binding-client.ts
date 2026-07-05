@@ -1,14 +1,17 @@
 // Browser-side Role Registry API client for source speaker binding.
 import {
   confirmSpeakerBindingResponseSchema,
+  saveSpeakerBindingDraftResponseSchema,
   sourceBindingSummaryListResponseSchema,
   sourceSpeakerListResponseSchema,
   workspaceRoleListResponseSchema,
   workspaceRoleResponseSchema,
-  type ConfirmSpeakerBindingRequest,
   type ConfirmSpeakerBindingResponse,
+  type SaveSpeakerBindingDraftRequest,
+  type SaveSpeakerBindingDraftResponse,
   type SourceBindingSummary,
   type SourceSpeaker,
+  type SpeakerBindingDraft,
   type SpeakerRoleBinding,
   type UpdateWorkspaceRoleRequest,
   type WorkspaceRoleResponse,
@@ -31,11 +34,13 @@ export interface RoleBindingReadyState {
   roles: WorkspaceRole[];
   sourceSpeakers: SourceSpeaker[];
   bindings: SpeakerRoleBinding[];
+  bindingDrafts: SpeakerBindingDraft[];
 }
 
 export type RoleBindingViewState = { status: "loading" } | RoleBindingReadyState | RoleBindingApiErrorState;
 
 export type ConfirmSpeakerBindingResult = ConfirmSpeakerBindingResponse | RoleBindingApiErrorState;
+export type SaveSpeakerBindingDraftResult = SaveSpeakerBindingDraftResponse | RoleBindingApiErrorState;
 export type UpdateWorkspaceRoleResult = WorkspaceRoleResponse | RoleBindingApiErrorState;
 export type DeletePendingSourceResult = DeletePendingSourceResponse | RoleBindingApiErrorState;
 
@@ -100,7 +105,7 @@ export async function loadRoleBindingView(
     const roles = workspaceRoleListResponseSchema.parse(rolesResult.body).roles;
     const selectedSourceDocumentId = selectSourceDocumentId(sources, requestedSourceDocumentId);
     if (selectedSourceDocumentId === undefined) {
-      return { status: "ready", sources, roles, sourceSpeakers: [], bindings: [] };
+      return { status: "ready", sources, roles, sourceSpeakers: [], bindings: [], bindingDrafts: [] };
     }
 
     return loadActiveSourceBindingView(normalizedWorkspaceId, selectedSourceDocumentId, sources, roles, options);
@@ -151,17 +156,41 @@ export async function deletePendingSource(
   }
 }
 
-// Commits every source speaker binding decision for one source through the Product API.
+// Saves one speaker's binding draft through the Product API without creating effective bindings.
+export async function saveSpeakerBindingDraft(
+  workspaceId: string,
+  sourceDocumentId: string,
+  sourceSpeakerId: string,
+  request: SaveSpeakerBindingDraftRequest,
+  options: RoleBindingApiClientOptions = {}
+): Promise<SaveSpeakerBindingDraftResult> {
+  const result = await requestJson(
+    "PUT",
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/sources/${encodeURIComponent(sourceDocumentId)}/speakers/${encodeURIComponent(sourceSpeakerId)}/binding-draft`,
+    request,
+    options
+  );
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return saveSpeakerBindingDraftResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Commits every saved speaker binding draft for one source through the Product API.
 export async function confirmSpeakerBinding(
   workspaceId: string,
   sourceDocumentId: string,
-  request: ConfirmSpeakerBindingRequest,
   options: RoleBindingApiClientOptions = {}
 ): Promise<ConfirmSpeakerBindingResult> {
   const result = await requestJson(
     "POST",
     `/api/workspaces/${encodeURIComponent(workspaceId)}/sources/${encodeURIComponent(sourceDocumentId)}/speaker-bindings`,
-    request,
+    {},
     options
   );
   if (!result.ok) {
@@ -232,7 +261,8 @@ async function loadActiveSourceBindingView(
       sources,
       roles,
       sourceSpeakers: speakerResponse.sourceSpeakers,
-      bindings: speakerResponse.bindings
+      bindings: speakerResponse.bindings,
+      bindingDrafts: speakerResponse.bindingDrafts
     };
   } catch (error) {
     return responseParseError(error);
@@ -241,7 +271,7 @@ async function loadActiveSourceBindingView(
 
 // Sends one JSON request to the configured API surface.
 async function requestJson(
-  method: "DELETE" | "GET" | "PATCH" | "POST",
+  method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT",
   path: string,
   payload: unknown,
   options: RoleBindingApiClientOptions
