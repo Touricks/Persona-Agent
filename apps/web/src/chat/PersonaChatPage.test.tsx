@@ -9,7 +9,7 @@ import type {
   ProfilePreviewResponse,
   WorkspaceRole
 } from "@persona-memory/contracts";
-import { PersonaChatContent, derivePendingPoll } from "./PersonaChatPage";
+import { PersonaChatContent, derivePendingPoll, getEligibleImportOwnerRoles, resolveImportOwnerRoleSelection } from "./PersonaChatPage";
 
 test("derives pending poll target from the newest pending user message", () => {
   const pendingState = {
@@ -115,6 +115,8 @@ test("persona chat content renders current thread and trace-backed memory sectio
   expect(html).toContain("Persona reply completed");
   expect(html).toContain("answered");
   expect(html).toContain("Role &amp; Identity");
+  expect(html).toContain("Dialogue Style");
+  expect(html).toContain("Decision-Action");
   expect(html).toContain("Relationships");
   expect(html).toContain("Memory owner: User Owner");
   expect(html).toContain("Import chat into memory");
@@ -201,6 +203,189 @@ test("persona chat content renders import success as product state", () => {
   expect(html).not.toContain("user_messages_only_with_agent_context");
 });
 
+test("eligible import owners sort the self persona first and default to it", () => {
+  const roles: WorkspaceRole[] = [
+    ownerRole("role_import_owner", "Imported Owner", "imported"),
+    ownerRole("role_self", "My Self", "user_self"),
+    ownerRole("role_target", "Alice Target", "imported")
+  ];
+  const eligible = getEligibleImportOwnerRoles("role_target", roles);
+
+  expect(eligible.map((role) => role.id)).toEqual(["role_self", "role_import_owner"]);
+  expect(resolveImportOwnerRoleSelection(eligible, "")).toBe("role_self");
+  expect(resolveImportOwnerRoleSelection(eligible, "role_import_owner")).toBe("role_import_owner");
+  expect(resolveImportOwnerRoleSelection([], "role_self")).toBe("");
+});
+
+test("import panel offers a create-my-person entry when no separate owner exists", () => {
+  const html = renderPersonaChatContent({
+    conversationState: importReadyConversation(),
+    importOwnerRolesState: { status: "ready", roles: [ownerRole("role_target", "Alice Target", "imported")] },
+    onCreatePerson: vi.fn(),
+    selectedImportOwnerRoleId: "",
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("Select a separate user-owned profile before importing this chat.");
+  expect(html).toContain("data-testid=\"chat-create-owner-person\"");
+  expect(html).toContain("创建我的人物");
+});
+
+test("import panel keeps a secondary create entry when memory owners already exist", () => {
+  const html = renderPersonaChatContent({
+    conversationState: importReadyConversation(),
+    importOwnerRolesState: { status: "ready", roles: [ownerRole("role_self", "My Self", "user_self"), ownerRole("role_owner", "Other Owner", "imported")] },
+    onCreatePerson: vi.fn(),
+    selectedImportOwnerRoleId: "role_self",
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("Import chat into memory");
+  expect(html).toContain("data-testid=\"chat-create-owner-person\"");
+  expect(html).toContain("新建我的人物");
+});
+
+test("import success renders the session summary the import will remember", () => {
+  const html = renderPersonaChatContent({
+    conversationState: importReadyConversation(),
+    importState: { status: "succeeded", result: { ...chatTranscriptImportResult(), sessionSummary: "用户在此对话中确认了周末的搬家计划。" } },
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("将被记住的内容概要");
+  expect(html).toContain("用户在此对话中确认了周末的搬家计划。");
+});
+
+test("conversation header renders the new-session button and a self identity badge for self sessions", () => {
+  const html = renderPersonaChatContent({
+    conversationState: {
+      status: "ready",
+      detail: sessionDetail({ interlocutorMode: "self" }),
+      messages: [chatMessage({ sender: "user", text: "Hello" })],
+      responseStatuses: {},
+      session: chatSession({ interlocutorMode: "self" }),
+      targetRole: targetRole({ hasActivePersonaDocument: true }),
+      traceState: unavailableTraceState()
+    },
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain('data-testid="chat-new-session"');
+  expect(html).toContain("新会话");
+  expect(html).toContain('data-testid="chat-session-identity-badge"');
+  expect(html).toContain("本人");
+  expect(html).toContain("Import chat into memory");
+  expect(html).not.toContain("角色扮演会话不会写入记忆库");
+});
+
+test("self identity badge shows the resolved counterpart name when the backend bound one", () => {
+  const html = renderPersonaChatContent({
+    conversationState: {
+      status: "ready",
+      detail: sessionDetail({ interlocutorMode: "self", counterpartRole: { id: "role_self", displayName: "My Self" } }),
+      messages: [chatMessage({ sender: "user", text: "Hello" })],
+      responseStatuses: {},
+      session: chatSession({ interlocutorMode: "self", counterpartRoleId: "role_self" }),
+      targetRole: targetRole({ hasActivePersonaDocument: true }),
+      traceState: unavailableTraceState()
+    },
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("本人");
+  expect(html).toContain("My Self");
+});
+
+test("roleplay session hides the import entry, shows the disabled notice, and renders the roleplay badge", () => {
+  const html = renderPersonaChatContent({
+    conversationState: {
+      status: "ready",
+      detail: sessionDetail({ interlocutorMode: "roleplay", counterpartRole: { id: "role_boss", displayName: "Boss Bob" } }),
+      messages: [chatMessage({ sender: "user", text: "Hello" })],
+      responseStatuses: {},
+      session: chatSession({ interlocutorMode: "roleplay", counterpartRoleId: "role_boss" }),
+      targetRole: targetRole({ hasActivePersonaDocument: true }),
+      traceState: unavailableTraceState()
+    },
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("扮演：Boss Bob");
+  expect(html).toContain('data-testid="chat-roleplay-import-disabled"');
+  expect(html).toContain("角色扮演会话不会写入记忆库");
+  expect(html).not.toContain("Import chat into memory");
+});
+
+test("identity dialog renders self and roleplay choices and blocks confirm until a role is picked", () => {
+  const html = renderPersonaChatContent({
+    disablePortalForServerRender: true,
+    conversationState: {
+      status: "ready",
+      messages: [],
+      responseStatuses: {},
+      targetRole: targetRole({ hasActivePersonaDocument: true }),
+      traceState: unavailableTraceState()
+    },
+    identity: { dialogOpen: true, mode: "roleplay", counterpartRoleId: "" },
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("开启新会话");
+  expect(html).toContain("以我自己的身份聊");
+  expect(html).toContain("扮演一个角色聊");
+  expect(html).toContain("扮演角色");
+  expect(html).toContain('data-testid="chat-identity-counterpart-select"');
+  const confirmButton = html.match(/<button[^>]*chat-identity-confirm[^>]*>/)?.[0] ?? "";
+  expect(confirmButton).toContain("disabled");
+});
+
+test("identity dialog enables confirm for the default self identity and shows the user_self hint", () => {
+  const html = renderPersonaChatContent({
+    disablePortalForServerRender: true,
+    conversationState: {
+      status: "ready",
+      messages: [],
+      responseStatuses: {},
+      targetRole: targetRole({ hasActivePersonaDocument: true }),
+      traceState: unavailableTraceState()
+    },
+    identity: {
+      dialogOpen: true,
+      mode: "self",
+      rolesState: { status: "ready", roles: [ownerRole("role_self", "My Self", "user_self"), ownerRole("role_target", "Alice Target", "imported")] }
+    },
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("将以「My Self」身份");
+  const confirmButton = html.match(/<button[^>]*chat-identity-confirm[^>]*>/)?.[0] ?? "";
+  expect(confirmButton).not.toContain("disabled");
+});
+
+test("identity dialog shows an empty-roles notice when no counterpart role exists for roleplay", () => {
+  const html = renderPersonaChatContent({
+    disablePortalForServerRender: true,
+    conversationState: {
+      status: "ready",
+      messages: [],
+      responseStatuses: {},
+      targetRole: targetRole({ hasActivePersonaDocument: true }),
+      traceState: unavailableTraceState()
+    },
+    identity: {
+      dialogOpen: true,
+      mode: "roleplay",
+      counterpartRoleId: "",
+      rolesState: { status: "ready", roles: [ownerRole("role_target", "Alice Target", "imported")] }
+    },
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain('data-testid="chat-identity-no-roles"');
+  expect(html).toContain("没有可扮演的其他角色");
+  expect(html).not.toContain('data-testid="chat-identity-counterpart-select"');
+});
+
 test("persona chat content renders no-active-document contact without chat availability", () => {
   const html = renderPersonaChatContent({
     selectedTargetRoleId: "role_target",
@@ -254,9 +439,11 @@ function renderPersonaChatContent({
   contactSearch = "",
   conversationState = { status: "idle" },
   disablePortalForServerRender = false,
+  identity,
   importOwnerRolesState = { status: "ready", roles: workspaceRoles() },
   importState = { status: "idle" },
   messageText = "",
+  onCreatePerson,
   requestState = { status: "idle" },
   selectedImportOwnerRoleId = "role_user_owner",
   selectedTargetRoleId = "role_target",
@@ -266,9 +453,11 @@ function renderPersonaChatContent({
   contactSearch?: string;
   conversationState?: Parameters<typeof PersonaChatContent>[0]["conversationState"];
   disablePortalForServerRender?: boolean;
+  identity?: Partial<Parameters<typeof PersonaChatContent>[0]["identity"]>;
   importOwnerRolesState?: Parameters<typeof PersonaChatContent>[0]["importOwnerRolesState"];
   importState?: Parameters<typeof PersonaChatContent>[0]["importState"];
   messageText?: string;
+  onCreatePerson?: () => void;
   requestState?: Parameters<typeof PersonaChatContent>[0]["requestState"];
   selectedImportOwnerRoleId?: string;
   selectedTargetRoleId?: string;
@@ -280,12 +469,14 @@ function renderPersonaChatContent({
       contactSearch={contactSearch}
       conversationState={conversationState}
       disablePortalForServerRender={disablePortalForServerRender}
+      identity={identityControls(identity)}
       importOwnerRolesState={importOwnerRolesState}
       importState={importState}
       messageText={messageText}
       onCancelImport={vi.fn()}
       onContactSearchChange={vi.fn()}
       onConfirmImport={vi.fn()}
+      onCreatePerson={onCreatePerson}
       onImportOwnerRoleIdChange={vi.fn()}
       onMessageTextChange={vi.fn()}
       onOpenImport={vi.fn()}
@@ -299,6 +490,23 @@ function renderPersonaChatContent({
       workspaceId="workspace_chat_test"
     />
   );
+}
+
+// Builds identity-selection controls with default no-op callbacks and a closed dialog.
+function identityControls(overrides?: Partial<Parameters<typeof PersonaChatContent>[0]["identity"]>): Parameters<typeof PersonaChatContent>[0]["identity"] {
+  return {
+    counterpartRoleId: "",
+    dialogOpen: false,
+    mode: "self",
+    onClose: vi.fn(),
+    onConfirm: vi.fn(),
+    onCounterpartChange: vi.fn(),
+    onModeChange: vi.fn(),
+    onOpenNewSession: vi.fn(),
+    requestState: { status: "idle" },
+    rolesState: { status: "ready", roles: workspaceRoles() },
+    ...overrides
+  };
 }
 
 // Builds a Profile Preview response with one active target.
@@ -333,8 +541,8 @@ function targetRole({ hasActivePersonaDocument }: { hasActivePersonaDocument: bo
   };
 }
 
-// Builds one persisted chat session fixture.
-function chatSession(): PersonaChatSession {
+// Builds one persisted chat session fixture, optionally carrying E6 session identity fields.
+function chatSession(identity?: { counterpartRoleId?: string; interlocutorMode?: PersonaChatSession["interlocutorMode"] }): PersonaChatSession {
   const now = "2026-07-01T00:00:00.000Z";
 
   return {
@@ -345,6 +553,8 @@ function chatSession(): PersonaChatSession {
     defaultCommitId: "commit_active_2",
     status: "active",
     title: "Planning check-in",
+    ...(identity?.interlocutorMode === undefined ? {} : { interlocutorMode: identity.interlocutorMode }),
+    ...(identity?.counterpartRoleId === undefined ? {} : { counterpartRoleId: identity.counterpartRoleId }),
     createdAt: now,
     updatedAt: now
   };
@@ -376,6 +586,36 @@ function workspaceRoles(): WorkspaceRole[] {
       updatedAt: now
     }
   ];
+}
+
+// Builds one target-class memory-owner role fixture with an explicit identity kind.
+function ownerRole(id: string, displayName: string, identityKind: WorkspaceRole["identityKind"]): WorkspaceRole {
+  const now = "2026-07-01T00:00:00.000Z";
+
+  return {
+    id,
+    workspaceId: "workspace_chat_test",
+    displayName,
+    aliases: [],
+    profileClass: "target",
+    identityKind,
+    note: "",
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+// Builds a ready conversation with one user message so the import owner control is available.
+function importReadyConversation(): Parameters<typeof PersonaChatContent>[0]["conversationState"] {
+  return {
+    status: "ready",
+    detail: sessionDetail(),
+    messages: [chatMessage({ sender: "user", text: "Hello" })],
+    responseStatuses: {},
+    session: chatSession(),
+    targetRole: targetRole({ hasActivePersonaDocument: true }),
+    traceState: unavailableTraceState()
+  };
 }
 
 // Builds one successful chat transcript import result fixture.
@@ -432,12 +672,19 @@ function chatTranscriptImportResult(): AgentChatTranscriptImportResult {
   };
 }
 
-// Builds one conversation detail fixture.
-function sessionDetail(): NonNullable<Extract<Parameters<typeof PersonaChatContent>[0]["conversationState"], { status: "ready" }>["detail"]> {
+// Builds one conversation detail fixture, optionally carrying an E6 session identity and counterpart role.
+function sessionDetail(identity?: {
+  counterpartRole?: { id: string; displayName: string };
+  interlocutorMode?: PersonaChatSession["interlocutorMode"];
+}): NonNullable<Extract<Parameters<typeof PersonaChatContent>[0]["conversationState"], { status: "ready" }>["detail"]> {
   const now = "2026-07-01T00:00:00.000Z";
 
   return {
-    session: chatSession(),
+    session: chatSession({
+      ...(identity?.interlocutorMode === undefined ? {} : { interlocutorMode: identity.interlocutorMode }),
+      ...(identity?.counterpartRole === undefined ? {} : { counterpartRoleId: identity.counterpartRole.id })
+    }),
+    ...(identity?.counterpartRole === undefined ? {} : { counterpartRole: identity.counterpartRole }),
     targetRole: targetRole({ hasActivePersonaDocument: true }),
     defaultCommitId: "commit_active_2",
     activeCommitNumber: 2,
@@ -487,14 +734,14 @@ function readyTraceState(): Extract<Parameters<typeof PersonaChatContent>[0]["co
       messages: [chatMessage({ sender: "user", text: "Hello" }), chatMessage({ sender: "persona_agent", text: "Persona reply.", replyStatus: "answered" })],
       toolCalls: [
         {
-          id: "tool_role",
+          id: "tool_identity",
           workspaceId: "workspace_chat_test",
           sessionId: "chat_session_1",
           userMessageId: "chat_message_user",
-          toolName: "get_role_profile_block",
+          toolName: "fetch_persona_identity",
           toolKind: "profile_read",
-          inputSummary: { section: "role_profile" },
-          outputSummary: { profileBlockIds: ["profile_block_role"] },
+          inputSummary: { sections: ["role_profile", "dialogue_style"] },
+          outputSummary: { profileBlockIds: ["profile_block_role", "profile_block_dialogue"] },
           status: "succeeded",
           createdAt: now
         },
@@ -503,10 +750,22 @@ function readyTraceState(): Extract<Parameters<typeof PersonaChatContent>[0]["co
           workspaceId: "workspace_chat_test",
           sessionId: "chat_session_1",
           userMessageId: "chat_message_user",
-          toolName: "get_relationship_profile_block",
+          toolName: "search_relationship_memory",
           toolKind: "profile_read",
-          inputSummary: {},
+          inputSummary: { query: "How would Alice respond?" },
           outputSummary: { profileBlockIds: ["profile_block_relationship"] },
+          status: "succeeded",
+          createdAt: now
+        },
+        {
+          id: "tool_decision",
+          workspaceId: "workspace_chat_test",
+          sessionId: "chat_session_1",
+          userMessageId: "chat_message_user",
+          toolName: "search_decision_memory",
+          toolKind: "profile_read",
+          inputSummary: { query: "How would Alice respond?" },
+          outputSummary: { profileBlockIds: ["profile_block_decision"] },
           status: "succeeded",
           createdAt: now
         }
@@ -519,8 +778,8 @@ function readyTraceState(): Extract<Parameters<typeof PersonaChatContent>[0]["co
           userMessageId: "chat_message_user",
           targetRoleIds: ["role_target"],
           usedPersonaCommitIds: ["commit_active_2"],
-          usedProfileBlockIds: ["profile_block_role", "profile_block_relationship"],
-          toolCallTraceIds: ["tool_role", "tool_relationship"],
+          usedProfileBlockIds: ["profile_block_role", "profile_block_dialogue", "profile_block_relationship", "profile_block_decision"],
+          toolCallTraceIds: ["tool_identity", "tool_relationship", "tool_decision"],
           replyStatus: "answered",
           createdAt: now
         }

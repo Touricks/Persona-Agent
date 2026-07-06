@@ -53,6 +53,14 @@ function mapAgentChatTranscriptImportServiceError(error: unknown): ApiError {
     if (error.code === "CHAT_SESSION_NOT_FOUND" || error.code === "ALLOWED_OWNER_ROLE_NOT_FOUND") {
       return new ApiError(404, error.code, error.message);
     }
+    // E5: summary generation/guard failures are upstream-provider conditions — 502, retryable.
+    if (error.code === "CHAT_SUMMARY_GENERATION_FAILED" || error.code === "CHAT_SUMMARY_COPY_REJECTED") {
+      return new ApiError(502, error.code, error.message);
+    }
+    // E6 (ADR-003 A2): roleplay deposition is forbidden at the data layer — 403, not retryable.
+    if (error.code === "ROLEPLAY_SESSION_IMPORT_FORBIDDEN") {
+      return new ApiError(403, error.code, error.message);
+    }
 
     return new ApiError(400, error.code, error.message);
   }

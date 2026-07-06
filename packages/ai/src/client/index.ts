@@ -20,3 +20,10 @@ export {
   summarizeProviderErrorBody
 } from "./responses-shapes";
 export type { ArkCallTraceEvent, ArkCallTraceHook } from "./trace";
+export {
+  ArkChatSessionSummarizeProvider,
+  ChatSessionSummarizeProviderError,
+  type ChatSessionSummarizeInput,
+  type ChatSessionSummarizeMessage,
+  type ChatSessionSummarizeResult
+} from "./chat-session-summarize-provider";

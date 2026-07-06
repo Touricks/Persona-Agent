@@ -7,6 +7,7 @@ import type {
 } from "@persona-memory/contracts";
 import {
   confirmSpeakerBinding,
+  createWorkspaceRole,
   deletePendingSource,
   loadRoleBindingView,
   saveSpeakerBindingDraft,
@@ -154,6 +155,55 @@ test("commits saved drafts through one empty-body POST", async () => {
       { action: "other" }
     ]
   });
+});
+
+test("creates a user_self person through POST /roles", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse(
+      {
+        role: {
+          ...roleListResponse().roles[0],
+          id: "role_self",
+          displayName: "Me",
+          identityKind: "user_self"
+        }
+      },
+      201
+    )
+  );
+  const result = await createWorkspaceRole(
+    "workspace_web_test",
+    { displayName: "Me", profileClass: "target", identityKind: "user_self" },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+  const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe("http://api.test/api/workspaces/workspace_web_test/roles");
+  expect(requestInit.method).toBe("POST");
+  expect(JSON.parse(requestInit.body as string)).toEqual({ displayName: "Me", profileClass: "target", identityKind: "user_self" });
+  expect(result).toMatchObject({ role: { displayName: "Me", identityKind: "user_self" } });
+});
+
+test("maps a duplicate user_self create to the typed 409 error envelope", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse(
+      {
+        error: {
+          code: "USER_SELF_ROLE_ALREADY_EXISTS",
+          message: "This workspace already has a self persona (user_self).",
+          requestId: "req-test"
+        }
+      },
+      409
+    )
+  );
+  const result = await createWorkspaceRole(
+    "workspace_web_test",
+    { displayName: "Me Again", profileClass: "target", identityKind: "user_self" },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+
+  expect(result).toMatchObject({ status: "error", errorCode: "USER_SELF_ROLE_ALREADY_EXISTS", statusCode: 409 });
 });
 
 test("updates workspace role display fields through PATCH", async () => {

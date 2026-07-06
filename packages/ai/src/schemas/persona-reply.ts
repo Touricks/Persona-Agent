@@ -31,6 +31,14 @@ export const personaReplySchemas = [
   ),
   schemaEntry(
     "persona.reply.generate.v1",
+    "schema.persona.reply.generate.input.v3",
+    "input",
+    "@persona-memory/contracts.personaReplyGenerateInputSchema",
+    personaReplyGenerateInputV3JsonSchema(),
+    true
+  ),
+  schemaEntry(
+    "persona.reply.generate.v1",
     "schema.persona.reply.generate.output.v1",
     "provider_response",
     "@persona-memory/contracts.personaChatFinalOutputSchema",
@@ -49,6 +57,24 @@ function personaReplyGenerateInputV2JsonSchema(): JsonSchemaObject {
       profileBlocks: arraySchema(stringSchema()),
       historyBlocks: { type: "array", items: stringSchema(), maxItems: 20 },
       userMessage: stringSchema()
+    },
+    additionalProperties: false
+  };
+}
+
+// Builds the v3 final-reply input schema (ADR-017 Voice-Core): the optional personaIdentity string
+// is the always-on identity supply; the provider moves it into the system position, so the
+// model-visible user payload stays v2-shaped while the request contract carries the field.
+function personaReplyGenerateInputV3JsonSchema(): JsonSchemaObject {
+  return {
+    type: "object",
+    required: ["lockedReplyStatus", "profileBlocks", "historyBlocks", "userMessage"],
+    properties: {
+      lockedReplyStatus: enumSchema(replyStatusValues),
+      profileBlocks: arraySchema(stringSchema()),
+      historyBlocks: { type: "array", items: stringSchema(), maxItems: 20 },
+      userMessage: stringSchema(),
+      personaIdentity: stringSchema()
     },
     additionalProperties: false
   };

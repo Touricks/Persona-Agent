@@ -1,29 +1,29 @@
-// Tests for B2 chat consumption narrowing: partial persona versions stay conversational,
-// insufficient_profile is reserved for a missing/empty role_profile core section or zero
-// retrieval, empty sections never enter missingProfileSignals, Chinese ambiguity is detected on
-// the regex_fallback path, and a LangChain zero-block run falls back to the fixed plan.
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+// Tests for B2 chat consumption narrowing under tool surface v2: partial persona versions stay
+// conversational, insufficient_profile is reserved for a missing/empty role_profile core section
+// (decided by the pre-loop Voice-Core identity fetch), empty search domains never enter
+// missingProfileSignals, a greeting turn with zero retrieval hits locks a voice-only answered
+// state, and Chinese ambiguity is detected on the regex_fallback path.
 import { describe, expect, it } from "vitest";
 import {
   PersonaChatOrchestrator,
   type PersonaChatFinalReplyProvider,
-  type PersonaChatLangChainModel,
   type PersonaChatOrchestratorRepository,
   type PersonaChatProfileReadToolReader,
   type PersonaChatReplyPersistenceInput
 } from "./index";
-import type { PersonaChatProviderToolSchema } from "./langchain/tools";
 
-type RoleSection = "role_profile" | "dialogue_style" | "decision_action";
+type IdentitySection = "role_profile" | "dialogue_style";
+type SearchDomain = "relationship_memory" | "topic_memory" | "decision_action";
 
 describe("chat consumption narrowing", () => {
-  it("answers with a degradation note when non-core sections are empty (image2 scenario)", async () => {
+  it("answers with a degradation note when a non-core search domain is empty (image2 scenario)", async () => {
     const repository = createRepository("你好，好久不见");
     const provider = createProvider();
     const orchestrator = new PersonaChatOrchestrator({
-      profileReader: createProfileReader({ emptySections: ["decision_action"] }),
+      profileReader: createProfileReader({ emptySearchDomains: ["decision_action"] }),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
 
     await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
@@ -36,32 +36,39 @@ describe("chat consumption narrowing", () => {
       emptySections: ["decision_action"]
     });
     expect(statusCall.outputSummary.shortBoundaryNote).toContain("decision_action");
-    // The empty section still records a succeeded read row, not a failure.
+    // The empty search domain still records a succeeded read row, not a failure.
     const emptyRead = persisted.toolCalls.find(
-      (call) => call.toolName === "get_role_profile_block" && call.inputSummary.section === "decision_action"
+      (call) => call.toolName === "search_decision_memory" && call.outputSummary.emptySection === true
     );
     expect(emptyRead?.status).toBe("succeeded");
-    expect(emptyRead?.outputSummary).toMatchObject({ emptySection: true });
-    // Only present sections reach the final provider input.
+    // Only present search domains reach the final provider input (identity travels separately).
     expect(provider.inputs[0]?.profileBlocks.map((block) => /section: (\S+)/u.exec(block)?.[1])).toEqual([
-      "role_profile",
-      "dialogue_style"
+      "relationship_memory",
+      "topic_memory"
     ]);
   });
 
-  it("keeps insufficient_profile when the role_profile section is empty", async () => {
+  it("locks insufficient_profile before the loop when the role_profile section is empty", async () => {
+    // ADR-017 revision (a): an empty role_profile fails the Voice-Core direct fetch, so the core
+    // miss is decided BEFORE the loop. No loop tool rows are recorded.
     const repository = createRepository("你好，好久不见");
     const provider = createProvider();
     const orchestrator = new PersonaChatOrchestrator({
-      profileReader: createProfileReader({ emptySections: ["role_profile"] }),
+      profileReader: createProfileReader({ emptyIdentitySections: ["role_profile"] }),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
 
     await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
 
     const persisted = requirePersisted(repository);
     expect(persisted.replyStatus).toBe("insufficient_profile");
+    expect(persisted.toolCalls.map((call) => `${call.toolName}:${call.status}`)).toEqual([
+      "fetch_persona_identity:failed",
+      "assess_persona_reply_status:succeeded",
+      "generate_persona_reply:succeeded"
+    ]);
     expect(requireToolCall(persisted, "assess_persona_reply_status").outputSummary).toMatchObject({
       status: "insufficient_profile",
       reasonCode: "missing_role_profile",
@@ -69,13 +76,14 @@ describe("chat consumption narrowing", () => {
     });
   });
 
-  it("does not push empty sections into missing-profile signals", async () => {
+  it("does not push empty search domains into missing-profile signals", async () => {
     const repository = createRepository("你好，好久不见");
     const provider = createProvider();
     const orchestrator = new PersonaChatOrchestrator({
-      profileReader: createProfileReader({ emptySections: ["dialogue_style", "decision_action"] }),
+      profileReader: createProfileReader({ emptySearchDomains: ["topic_memory", "decision_action"] }),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
 
     await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
@@ -87,15 +95,41 @@ describe("chat consumption narrowing", () => {
     expect(persisted.toolCalls.filter((call) => call.status === "failed")).toEqual([]);
   });
 
-  it("degrades a non-core section read failure to answered instead of refusing", async () => {
-    // decision_action read failure (generic error) with role_profile present and non-empty retrieval
-    // no longer forces a refusal after B2 narrowing.
+  it("locks answered/ok_profile_context for a greeting turn with zero retrieval hits", async () => {
+    // Negative-space (ADR-017 revision b): all three memory domains are empty but role_profile is
+    // present. A 寒暄轮 with zero retrieval hits is voice-only answered, never insufficient.
+    const repository = createRepository("你好，好久不见");
+    const provider = createProvider();
+    const orchestrator = new PersonaChatOrchestrator({
+      profileReader: createProfileReader({ emptySearchDomains: ["relationship_memory", "topic_memory", "decision_action"] }),
+      provider,
+      repository,
+      now: FIXED_NOW
+    });
+
+    await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
+
+    const persisted = requirePersisted(repository);
+    expect(persisted.replyStatus).toBe("answered");
+    expect(requireToolCall(persisted, "assess_persona_reply_status").outputSummary).toMatchObject({
+      status: "answered",
+      reasonCode: "ok_profile_context",
+      emptySections: ["relationship_memory", "topic_memory", "decision_action"]
+    });
+    // Zero retrieval hits: the provider still generates from identity alone (no evidence blocks).
+    expect(provider.inputs[0]?.profileBlocks).toEqual([]);
+  });
+
+  it("degrades a non-core search domain read failure to answered instead of refusing", async () => {
+    // A decision_action search failure (generic error) with role_profile present no longer forces a
+    // refusal after B2 narrowing.
     const repository = createRepository("How would Alice respond about planning?");
     const provider = createProvider();
     const orchestrator = new PersonaChatOrchestrator({
-      profileReader: createProfileReader({ missingSections: ["decision_action"] }),
+      profileReader: createProfileReader({ missingSearchDomains: ["decision_action"] }),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
 
     await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
@@ -110,7 +144,8 @@ describe("chat consumption narrowing", () => {
     const orchestrator = new PersonaChatOrchestrator({
       profileReader: createProfileReader(),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
 
     await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
@@ -124,35 +159,16 @@ describe("chat consumption narrowing", () => {
       signalSource: "regex_fallback"
     });
   });
-
-  it("falls back to the fixed plan when a LangChain run retrieves zero blocks", async () => {
-    const repository = createRepository("How would Alice respond about planning?");
-    const provider = createProvider();
-    const orchestrator = new PersonaChatOrchestrator({
-      profileReader: createProfileReader(),
-      provider,
-      repository,
-      runtime: "langchain",
-      langchainModel: createZeroBlockModel()
-    });
-
-    await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
-
-    const persisted = requirePersisted(repository);
-    expect(persisted.strategy).toBe("fixed");
-    expect(persisted.stopReason).toBe("fallback");
-    expect(persisted.fallbackReason).toBe("langchain_zero_blocks");
-    // The fixed fallback recovered real blocks, so the reply is not a refusal.
-    expect(persisted.replyStatus).toBe("answered");
-    expect(persisted.usedProfileBlockIds).toEqual(expect.arrayContaining(["block_role", "block_topic"]));
-  });
 });
+
+// Deterministic clock so the worldview card's session-time line is reproducible.
+const FIXED_NOW = () => new Date("2026-07-05T00:00:00.000Z");
 
 // Typed empty-section error mirroring the repository's PROFILE_SECTION_EMPTY duck-typed contract.
 class FakeSectionEmptyError extends Error {
   readonly code = "PROFILE_SECTION_EMPTY";
 
-  // Creates a fake empty-section error for a named role section.
+  // Creates a fake empty-section error for a named section or search domain.
   constructor(section: string) {
     super(`${section} has no profile blocks`);
     this.name = "FakeSectionEmptyError";
@@ -247,36 +263,66 @@ function createRepository(userMessageText: string): PersonaChatOrchestratorRepos
   };
 }
 
-// Creates a fake profile reader that can simulate empty sections and hard read failures.
-function createProfileReader(input: { emptySections?: RoleSection[]; missingSections?: RoleSection[] } = {}): PersonaChatProfileReadToolReader {
-  const emptySections = new Set(input.emptySections ?? []);
-  const missingSections = new Set(input.missingSections ?? []);
+const searchBlockIdByDomain: Record<SearchDomain, string> = {
+  relationship_memory: "block_relationship",
+  topic_memory: "block_topic",
+  decision_action: "block_decision"
+};
+
+// Creates a fake v2 profile reader that can withhold or empty identity sections and search domains.
+function createProfileReader(
+  input: {
+    emptyIdentitySections?: IdentitySection[];
+    missingIdentitySections?: IdentitySection[];
+    emptySearchDomains?: SearchDomain[];
+    missingSearchDomains?: SearchDomain[];
+  } = {}
+): PersonaChatProfileReadToolReader {
+  const emptyIdentity = new Set(input.emptyIdentitySections ?? []);
+  const missingIdentity = new Set(input.missingIdentitySections ?? []);
+  const emptySearch = new Set(input.emptySearchDomains ?? []);
+  const missingSearch = new Set(input.missingSearchDomains ?? []);
+  const search = async (domain: SearchDomain) => {
+    if (emptySearch.has(domain)) {
+      throw new FakeSectionEmptyError(domain);
+    }
+    if (missingSearch.has(domain)) {
+      throw new Error(`${domain} missing`);
+    }
+    return { profileBlock: profileBlock(searchBlockIdByDomain[domain], domain) };
+  };
   return {
     async listWorkspaceRoles() {
       return { profileBlock: "[WorkspaceRoles]\nroles:\n- roleId: role_target; displayName: Alice; profileClass: target\n[/WorkspaceRoles]" };
     },
     async getRoleProfileBlock(request) {
-      if (emptySections.has(request.section)) {
-        throw new FakeSectionEmptyError(request.section);
+      const section = request.section as IdentitySection;
+      if (emptyIdentity.has(section)) {
+        throw new FakeSectionEmptyError(section);
       }
-      if (missingSections.has(request.section)) {
-        throw new Error(`${request.section} missing`);
+      if (missingIdentity.has(section)) {
+        throw new Error(`${section} missing`);
       }
-      const blockIdBySection = {
-        role_profile: "block_role",
-        dialogue_style: "block_dialogue",
-        decision_action: "block_decision"
-      } as const;
-      return { profileBlock: profileBlock(blockIdBySection[request.section], request.section) };
+      const blockId = section === "role_profile" ? "block_role" : "block_dialogue";
+      return { profileBlock: profileBlock(blockId, section) };
     },
-    async getRelationshipProfileBlock() {
-      return { profileBlock: profileBlock("block_relationship", "relationship_memory") };
+    async searchRelationshipMemory() {
+      return search("relationship_memory");
     },
-    async searchTopicProfileBlock() {
-      return { profileBlock: profileBlock("block_topic", "topic_memory") };
+    async searchTopicMemory() {
+      return search("topic_memory");
     },
-    async getChatHistoryBlock() {
+    async searchDecisionMemory() {
+      return search("decision_action");
+    },
+    async listHistorySessions() {
+      return { profileBlock: "[HistorySessions]\nsessions:\n- sessionId: session_prev\n[/HistorySessions]" };
+    },
+    async getHistoryMessages() {
       return { profileBlock: "[HistoryBlock]\nblockId: history_1\n[/HistoryBlock]" };
+    },
+    async readMemoryIndex() {
+      return { relationships: [], topics: [], decisions: [] };
     }
   };
 }
@@ -296,28 +342,6 @@ function createProvider(): PersonaChatFinalReplyProvider & { inputs: Array<{ pro
         redactedResponse: { outputTextLength: 20 },
         latencyMs: 12
       };
-    }
-  };
-}
-
-// Creates a scripted LangChain model that emits empty signals without reading any blocks.
-function createZeroBlockModel(): PersonaChatLangChainModel {
-  return {
-    async ensureFunctionCallingAvailable() {
-      return;
-    },
-    async invoke(_messages: BaseMessage[], _options: { tools: readonly PersonaChatProviderToolSchema[] }) {
-      return new AIMessage({
-        content: "",
-        tool_calls: [
-          {
-            name: "emit_persona_reply_signals",
-            args: { ambiguitySignals: [], missingProfileSignals: [], topicHint: null },
-            id: "emit_call",
-            type: "tool_call"
-          }
-        ]
-      });
     }
   };
 }

@@ -48,6 +48,7 @@ import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { PageScrollShell } from "../shell/PageScrollShell";
+import { CreatePersonDialog } from "./CreatePersonDialog";
 import {
   confirmSpeakerBinding,
   deletePendingSource,
@@ -74,6 +75,7 @@ interface RoleRegistryContentProps {
   savingSpeakerId?: string | undefined;
   speakerDraftErrors: SpeakerDraftErrorMap;
   onCommitBindings(): void;
+  onCreatePerson?: (() => void) | undefined;
   onDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void;
   onRequestDeleteSource(source: SourceBindingSummary): void;
   onSaveSpeakerDraft(sourceSpeakerId: string): void;
@@ -139,6 +141,7 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
   const [roleEditValidationError, setRoleEditValidationError] = useState<string>();
   const [deleteSourceTarget, setDeleteSourceTarget] = useState<SourceBindingSummary>();
   const [expandedPendingSourceDocumentId, setExpandedPendingSourceDocumentId] = useState<string>();
+  const [isCreatePersonOpen, setIsCreatePersonOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -325,6 +328,23 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
     setMutationKind("idle");
   }
 
+  // Opens the shared create-person dialog from the People section header.
+  function handleOpenCreatePerson(): void {
+    setActionError(undefined);
+    setIsCreatePersonOpen(true);
+  }
+
+  // Closes the create-person dialog without mutating server state.
+  function handleCloseCreatePerson(): void {
+    setIsCreatePersonOpen(false);
+  }
+
+  // Refreshes the registry read model after a new person is created so the panels show it immediately.
+  async function handlePersonCreated(): Promise<void> {
+    setIsCreatePersonOpen(false);
+    await reloadViewState(viewState.status === "ready" ? viewState.selectedSourceDocumentId : requestedSourceDocumentId);
+  }
+
   // Reloads the current Role Registry API read model and rehydrates draft decisions from saved state.
   async function reloadViewState(sourceDocumentId: string | undefined): Promise<void> {
     const nextState = await loadRoleBindingView(workspaceId, sourceDocumentId);
@@ -362,6 +382,7 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
           onCommitBindings={() => {
             void handleCommitBindings();
           }}
+          onCreatePerson={handleOpenCreatePerson}
           onDraftDecisionChange={handleDraftDecisionChange}
           onRequestDeleteSource={handleRequestDeleteSource}
           onSaveSpeakerDraft={(sourceSpeakerId) => {
@@ -400,6 +421,15 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
           }}
           source={deleteSourceTarget}
         />
+
+        <CreatePersonDialog
+          onClose={handleCloseCreatePerson}
+          onCreated={() => {
+            void handlePersonCreated();
+          }}
+          open={isCreatePersonOpen}
+          workspaceId={workspaceId}
+        />
       </PageScrollShell>
     </AppShell>
   );
@@ -414,6 +444,7 @@ export function RoleRegistryContent({
   savingSpeakerId,
   speakerDraftErrors,
   onSelectSource,
+  onCreatePerson,
   onDraftDecisionChange,
   onCommitBindings,
   onSaveSpeakerDraft,
@@ -450,6 +481,7 @@ export function RoleRegistryContent({
       expandedPendingSourceDocumentId={expandedPendingSourceDocumentId}
       mutationKind={mutationKind}
       onCommitBindings={onCommitBindings}
+      onCreatePerson={onCreatePerson}
       onDraftDecisionChange={onDraftDecisionChange}
       onRequestDeleteSource={onRequestDeleteSource}
       onSaveSpeakerDraft={onSaveSpeakerDraft}
@@ -471,6 +503,7 @@ function RoleRegistryReadyContent({
   savingSpeakerId,
   speakerDraftErrors,
   onSelectSource,
+  onCreatePerson,
   onDraftDecisionChange,
   onCommitBindings,
   onSaveSpeakerDraft,
@@ -486,6 +519,7 @@ function RoleRegistryReadyContent({
   savingSpeakerId?: string | undefined;
   speakerDraftErrors: SpeakerDraftErrorMap;
   onSelectSource(sourceDocumentId: string): void;
+  onCreatePerson?: (() => void) | undefined;
   onDraftDecisionChange(sourceSpeakerId: string, decision: SpeakerDraftDecision): void;
   onCommitBindings(): void;
   onSaveSpeakerDraft(sourceSpeakerId: string): void;
@@ -503,7 +537,7 @@ function RoleRegistryReadyContent({
   return (
     <Stack spacing={2.25} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0, overflow: { xs: "visible", lg: "hidden" } }}>
       <Box sx={{ flexShrink: 0 }}>
-        <RolePeopleSection onStartRoleEdit={onStartRoleEdit} roles={state.roles} />
+        <RolePeopleSection onCreatePerson={onCreatePerson} onStartRoleEdit={onStartRoleEdit} roles={state.roles} />
       </Box>
       <Grid container spacing={2.25} sx={{ flex: { lg: 1 }, minHeight: 0 }}>
         <Grid size={{ xs: 12, lg: 8 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
@@ -542,26 +576,40 @@ function RoleRegistryReadyContent({
   );
 }
 
-// Renders target and context people in the workspace role registry.
+// Renders target and context people in the workspace role registry with a create-person entry point.
 function RolePeopleSection({
   roles,
+  onCreatePerson,
   onStartRoleEdit
 }: {
   roles: WorkspaceRole[];
+  onCreatePerson?: (() => void) | undefined;
   onStartRoleEdit(role: WorkspaceRole): void;
 }): ReactNode {
   const targetRoles = rolesByProfileClass(roles, "target");
   const contextRoles = rolesByProfileClass(roles, "context");
 
   return (
-    <Grid container spacing={2.25}>
-      <Grid size={{ xs: 12, md: 6 }}>
-        <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="target" roles={targetRoles} title="Target people" />
+    <Stack spacing={1.5}>
+      <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between" }}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          People
+        </Typography>
+        {onCreatePerson === undefined ? null : (
+          <Button data-testid="create-person-button" onClick={onCreatePerson} size="small" variant="contained">
+            创建人物
+          </Button>
+        )}
+      </Box>
+      <Grid container spacing={2.25}>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="target" roles={targetRoles} title="Target people" />
+        </Grid>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="context" roles={contextRoles} title="Context people" />
+        </Grid>
       </Grid>
-      <Grid size={{ xs: 12, md: 6 }}>
-        <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="context" roles={contextRoles} title="Context people" />
-      </Grid>
-    </Grid>
+    </Stack>
   );
 }
 

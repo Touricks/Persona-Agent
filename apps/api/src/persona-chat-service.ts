@@ -38,6 +38,11 @@ export class PersonaChatService {
   // Starts a durable Persona Chat session for a target role with an active PersonaDocument.
   async startSession(workspaceId: string, request: StartPersonaChatSessionRequest): Promise<StartPersonaChatSessionResponse> {
     try {
+      // E6 (ADR-003 A1): request-shape validation precedes resource-state checks — roleplay
+      // requires the played role id (zero free text; registry-selected).
+      if (request.interlocutorMode === "roleplay" && request.counterpartRoleId === undefined) {
+        throw new ApiError(400, "ROLEPLAY_COUNTERPART_REQUIRED", "Roleplay sessions require the played counterpartRoleId.");
+      }
       const preview = await this.profilePreviewService.getProfilePreview({
         workspaceId,
         targetRoleId: request.targetRoleId
@@ -57,7 +62,9 @@ export class PersonaChatService {
         workspaceId,
         targetRoleId: request.targetRoleId,
         defaultCommitId: targetRole.activeCommitId,
-        ...(request.title === undefined ? {} : { title: request.title })
+        ...(request.title === undefined ? {} : { title: request.title }),
+        ...(request.interlocutorMode === undefined ? {} : { interlocutorMode: request.interlocutorMode }),
+        ...(request.counterpartRoleId === undefined ? {} : { counterpartRoleId: request.counterpartRoleId })
       });
 
       return startPersonaChatSessionResponseSchema.parse({

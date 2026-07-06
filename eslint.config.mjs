@@ -13,7 +13,8 @@ export default tseslint.config(
       "**/.next/**",
       ".turbo/**",
       "**/.turbo/**",
-      "docs/reference/UI_design/**",
+      "docs/**",
+      "docs_archived/**",
       "**/*.d.ts"
     ]
   },

@@ -1,6 +1,6 @@
 # @persona-memory/eval-harness
 
-评估执行器：把受锁数据集（根目录 `data/`）批量喂给产品链路（import → speaker binding → role class → profile build → preview），产出带版本指纹的 `eval-report.json`。对应 `docs/persona_memory_v10/architecture/evaluation_module/evaluation_e1_e4_implementation_plan_v1.md` 的 E1 交付。
+评估执行器：把 checksum 绑定的数据集（`eval/data/`）批量喂给产品链路（import → speaker binding → role class → profile build → preview），产出带版本指纹的 `eval-report.json`。对应 `docs/core/architecture/modules/evaluation/evaluation_e1_e4_implementation_plan_v1.md` 的 E1 交付（该文档为本地 docs，不随 git 分发）。
 
 ## 代码文件
 
@@ -12,7 +12,7 @@
 | `src/pipeline-driver.ts` | 单角色管线编排：建 workspace → 逐源导入 → 按 manifest 别名确认 binding → 发起 build → 轮询至终态 → 拉取 preview。阶段粒度断点续跑。 |
 | `src/run-store.ts` | `eval/runs/<runId>/` 落盘：run-record.json（含阶段时间线）+ 命名 JSON 工件（导入响应、build trace、PersonaDocument preview）。 |
 | `src/report.ts` | 汇总 run records 与本地 `profile-build-trace.json` 为 `eval-report.json` + `summary.md`，含 build completion、candidateQuality、tokenUsage 指标与 provider/policy/prompt/git 指纹。 |
-| `src/embedding-client.ts` | 外部 embedding 端点客户端（请求形态见 `docs/reference/embedding/example.md`）：批量 embed + 内容寻址磁盘缓存（`sha256(endpointId+text)` → 向量，落 `eval/cache/embeddings/`，gitignore），重跑零重复计费；含 `EMBEDDING_*` 环境解析（process.env → 仓库根 `.env.local`）与余弦相似度。 |
+| `src/embedding-client.ts` | embedding 适配层（ADR-018 Addendum 提炼后）：实现移入共享包 `@persona-memory/embedding`，此处保留历史导出面（`EmbeddingClient`+`cacheDir` 选项 / `resolveEmbeddingEnv` / `requireEmbeddingEnv` / `cosineSimilarity`）并在构造时注入 `eval/cache/embeddings/` 磁盘缓存（缓存键 `sha256(endpointId+text)` 与提炼前逐字节兼容，重跑零重复计费；产品运行时默认内存缓存、不写 eval/ 目录）。 |
 | `src/evaluators/drift.ts` | E2 漂移评估器：按角色/五域两两比较 PersonaDocument block，输出结构/内容/证据三层漂移。内容层主判据为 embedding 余弦相似度（对齐下限 0.5，内容阈值初值 0.85，以人工校准为准）；char n-gram Jaccard 仅作显式 fallback，其产出的报告标注"不得对外引用"。校准块只透传人工结果，绝不自动生成 manual 标签。 |
 | `src/evaluators/extraction-quality.ts` | B3 抽取质量评估器（纯本地报告分析，零 provider/API/DB/embedding 调用）：输入 = 已装配 `eval-report.json` 的 `metrics.buildCompletion.attempted` 与 `metrics.candidateQuality.runs[]`。输出 `buildTotalLossRate`（候选数 0 的 run / attempted）、`chatReadiness`（role_profile accepted>0 的 run / attempted）、`sectionCoverage`（五域各一行 accepted>0 的 run 占比）、`perSectionAcceptedCount`（每域接受观察数数据集聚合 sum + per-run 明细 + 95% recall gate 阈值），并提供 `evaluateRecallGate` 做候选 vs 基线的 B5 kill criterion 判定。报告标签用 `extraction-fixed-baseline`/`extraction-agentic`（刻意命名而非编号，不占用 E3 忠实度 / E4 A/B 盲测编号）。 |
 | `src/calibration.ts` | 人工校准协议（T2）：分层抽样对齐块生成盲评包（隐藏相似度与自动判定）、解析人工标注、按固定阈值计算一致率、搜索满足 ≥80% 一致率门槛的阈值、装配可持久化的校准结果。 |
@@ -23,8 +23,8 @@
 
 - **只走公开 API**：不 import `packages/db`、`apps/worker` 内部模块；唯一产品依赖是 HTTP 路由 + `@persona-memory/contracts`。
 - **鉴权旁路**：Product API 的 workspace 路由现在按登录用户所有权隔离；本工具作为无浏览器会话的脚本客户端，需要在环境中设置 `EVAL_HARNESS_SERVICE_TOKEN`（与 `apps/api` 侧同名环境变量一致）才能创建/读取 workspace，否则调用会收到 `401 AUTH_SESSION_REQUIRED`。该 token 解析为固定服务账号 `user_service_eval`，不是真实用户会话。
-- **数据集受锁**：数据集根目录默认 `data/genshin-multisource`（仓库根 `data/` 为受锁目录，见根 CLAUDE.md/AGENTS.md）。运行前强制校验 manifest checksum，字节漂移即拒跑。
-- **B3 去重验收**：`dedup-check` 把同一 source 导入同一 workspace 两次并各跑一次 build，第二次 build 必须 `completed_no_delta`。结果依赖抽取稳定性：小数据集 `data/dedup-smoke`（新增受锁数据集，manifest checksum 绑定）是验收数据集；更大数据集可能因抽取采样方差合法地产生 delta。
+- **数据集 checksum 绑定**：数据集根目录默认 `eval/data/genshin-multisource`。运行前强制校验 manifest checksum，字节漂移即拒跑；数据集内容变更后必须重新生成 `dataset.manifest.json`（checksum 失配的评估运行结果一律无效）。
+- **B3 去重验收**：`dedup-check` 把同一 source 导入同一 workspace 两次并各跑一次 build，第二次 build 必须 `completed_no_delta`。结果依赖抽取稳定性：小数据集 `eval/data/dedup-smoke`（manifest checksum 绑定）是验收数据集；更大数据集可能因抽取采样方差合法地产生 delta。
 - **Provider 门禁**：`build --provider real` 前置执行 `pnpm local:provider:check`，失败即中止；`--provider fixture` 当前直接报错（deterministic fixture provider 尚未实现，见 quality_test_roadmap Phase 1）。
 - **失败是合法终态**：build `failed`/`cancelled` 记入 run record 与报告，不中断整个 suite。
 - **候选质量与成本可本地重放**：报告读取每个 run 目录的 `profile-build-trace.json`，汇总 per-section 接受/拒绝计数与 rejection reason 分布到 `metrics.candidateQuality`，并从 provider traces 汇总 token 成本到 `metrics.tokenUsage`，不重新调用 Product API 或 provider。
@@ -37,19 +37,19 @@
 
 ```bash
 # 刷新数据集 manifest（在仓库根目录执行）
-pnpm eval -- manifest:generate --dataset data/genshin-multisource
+pnpm eval -- manifest:generate --dataset eval/data/genshin-multisource
 
 # 单角色单次构建冒烟（真 provider）
-pnpm eval -- build --dataset data/genshin-multisource --roles laoma --repeat 1 --provider real
+pnpm eval -- build --dataset eval/data/genshin-multisource --roles laoma --repeat 1 --provider real
 
 # E2 漂移基准形态
-pnpm eval -- build --dataset data/genshin-multisource --roles laoma,nefer --repeat 5 --provider real
+pnpm eval -- build --dataset eval/data/genshin-multisource --roles laoma,nefer --repeat 5 --provider real
 
 # B3 去重验收：同源二次导入必须 completed_no_delta
-pnpm eval -- dedup-check --dataset data/dedup-smoke --role laowang
+pnpm eval -- dedup-check --dataset eval/data/dedup-smoke --role laowang
 
 # E2 漂移分析（embedding 主判据，默认 on；--baseline 附并列对照段，--calibration 附人工校准）
-pnpm eval -- drift-analyze --dataset data/genshin-multisource --roles laoma,nefer --tag e2baseline \
+pnpm eval -- drift-analyze --dataset eval/data/genshin-multisource --roles laoma,nefer --tag e2baseline \
   --calibration eval/calibration/<ts>/calibration-result.json --baseline eval/reports/202607031350-e2baseline-drift
 
 # n-gram fallback（产出数字不得对外引用，summary 顶部有警告）
@@ -84,9 +84,9 @@ Two locked datasets now serve two purposes:
 
 | Tier | Dataset | Recipe | Runs | Approx cost | Use for |
 | --- | --- | --- | --- | --- | --- |
-| stability-smoke | `data/genshin-smoke` (per-role smallest chapter, byte-copies of the full set's files; checksum-locked own manifest) | `pnpm eval -- build --dataset data/genshin-smoke --roles laoma,nefer --repeat 2 --provider real --tag <tag>` | 4 | ~0.2–0.4M tokens (~3% of a full baseline) | routine repeated-import/build stability regression, provider-recovery checks |
-| full-baseline | `data/genshin-multisource` (locked, checksum a220981e…) | `--repeat 5`, both roles | 10 | ~3.6–11M tokens (fixed/agentic) | formal phase acceptance, kill-criterion comparisons, drift baselines |
+| stability-smoke | `eval/data/genshin-smoke` (per-role smallest chapter, byte-copies of the full set's files; checksum-locked own manifest) | `pnpm eval -- build --dataset eval/data/genshin-smoke --roles laoma,nefer --repeat 2 --provider real --tag <tag>` | 4 | ~0.2–0.4M tokens (~3% of a full baseline) | routine repeated-import/build stability regression, provider-recovery checks |
+| full-baseline | `eval/data/genshin-multisource` (checksum a220981e…) | `--repeat 5`, both roles | 10 | ~3.6–11M tokens (fixed/agentic) | formal phase acceptance, kill-criterion comparisons, drift baselines |
 
 Rules: cross-report comparisons (extraction-quality `--baseline`, drift PRE/POST) must stay within
 ONE dataset tier — smoke runs are never compared against full-baseline reports. The smoke dataset is
-additive; `data/genshin-multisource` content and checksum are untouched.
+additive; `eval/data/genshin-multisource` content and checksum are untouched.

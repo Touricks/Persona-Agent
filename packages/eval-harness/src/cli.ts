@@ -114,7 +114,7 @@ function timestampToken(date: Date): string {
 
 // manifest:generate — rescan sources, refresh hashes, preserve hand-edited manifest sections.
 function commandManifestGenerate(flags: Map<string, string>): void {
-  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "data/genshin-multisource");
+  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "eval/data/genshin-multisource");
   const datasetId = flags.get("dataset-id") ?? "genshin-multisource";
   const manifest = generateDatasetManifest({ datasetRoot, datasetId, generatedAt: new Date().toISOString() });
   console.log(`manifest written: ${join(datasetRoot, "dataset.manifest.json")}`);
@@ -124,7 +124,7 @@ function commandManifestGenerate(flags: Map<string, string>): void {
 // build — run the import→binding→build→preview pipeline for selected roles, then assemble a report.
 async function commandBuild(flags: Map<string, string>): Promise<void> {
   const repoRoot = findRepoRoot();
-  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "data/genshin-multisource");
+  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "eval/data/genshin-multisource");
   const provider = (flags.get("provider") ?? "real") as EvalProviderMode;
   const roles = (flags.get("roles") ?? "").split(",").map((value) => value.trim()).filter((value) => value.length > 0);
   const repeat = Number.parseInt(flags.get("repeat") ?? "1", 10);
@@ -245,7 +245,7 @@ function loadCalibrationResult(path: string): CalibrationResult {
 // endpoint is called (cached), never the text provider or Product API.
 async function commandDriftAnalyze(flags: Map<string, string>): Promise<void> {
   const repoRoot = findRepoRoot();
-  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "data/genshin-multisource");
+  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "eval/data/genshin-multisource");
   const runsRoot = resolveFromInvocation(flags.get("runs-root") ?? "eval/runs");
   const reportsRoot = resolveFromInvocation(flags.get("reports-root") ?? "eval/reports");
   const tag = flags.get("tag");
@@ -365,7 +365,7 @@ function commandExtractionQuality(flags: Map<string, string>): void {
 // calibration:pack — sample aligned block pairs into a blind human-annotation pack (T2 step 1).
 async function commandCalibrationPack(flags: Map<string, string>): Promise<void> {
   const repoRoot = findRepoRoot();
-  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "data/genshin-multisource");
+  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "eval/data/genshin-multisource");
   const runsRoot = resolveFromInvocation(flags.get("runs-root") ?? "eval/runs");
   const packsRoot = resolveFromInvocation(flags.get("packs-root") ?? "eval/calibration");
   const tag = flags.get("tag");
@@ -535,7 +535,7 @@ function renderDriftSummaryMarkdown(report: EvalReport, baseline?: EvalReport): 
     ...(isFallback
       ? [
           "> **警告：本报告由本地 char n-gram fallback 产出，内容漂移数字不得对外引用。**",
-          "> char n-gram 对中文语义改写系统性失效（见 evaluation_module plan § 2.4）；请配置 EMBEDDING_* 后用 `--embedding on` 重跑。",
+          "> char n-gram 对中文语义改写系统性失效（见 evaluation e1_e4 plan § 2.4）；请配置 EMBEDDING_* 后用 `--embedding on` 重跑。",
           ""
         ]
       : []),
@@ -603,7 +603,7 @@ function renderBaselineComparison(report: EvalReport, baseline: EvalReport): str
 // dedup-check — B3 acceptance scenario: same source imported twice must end completed_no_delta.
 async function commandDedupCheck(flags: Map<string, string>): Promise<void> {
   const repoRoot = findRepoRoot();
-  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "data/genshin-multisource");
+  const datasetRoot = resolveFromInvocation(flags.get("dataset") ?? "eval/data/genshin-multisource");
   const roleKey = flags.get("role") ?? "";
   const apiBaseUrl = flags.get("api") ?? defaultApiBaseUrl;
   const policyVersion = flags.get("policy-version") ?? defaultPolicyVersion;

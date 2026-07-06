@@ -221,10 +221,10 @@ async function resetAndStartRuntime(cwd: string, args: readonly string[]): Promi
   await verifyResetState(cwd, env);
 }
 
-// Starts Docker dependencies and initializes the MinIO bucket.
+// Starts Docker dependencies. The MinIO bucket is provisioned by the API at startup via
+// ArtifactStore.ensureBucket(), so no separate init container/step is required here.
 function startDockerDependencies(cwd: string): void {
-  runCommand("docker", ["compose", "up", "-d", "postgres", "redis", "minio"], cwd);
-  runCommand("docker", ["compose", "--profile", "setup", "up", "minio-init"], cwd);
+  runCommand("docker", ["compose", "up", "-d", "postgres", "redis", "minio", "qdrant"], cwd);
   runCommand("docker", ["compose", "ps"], cwd);
 }
 

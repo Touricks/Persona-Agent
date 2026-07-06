@@ -70,7 +70,11 @@ export function createPersonaChatReactAgentHarness(input: {
 export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): Promise<PersonaChatLangChainRetrievalResult> {
   await input.model.ensureFunctionCallingAvailable?.();
   const traceBuffer = new PersonaChatTraceBuffer();
-  const tools = createPersonaChatLangChainTools({ reader: input.reader, traceBuffer });
+  const tools = createPersonaChatLangChainTools({
+    reader: input.reader,
+    traceBuffer,
+    context: { sessionId: input.sessionId, targetRoleId: input.targetRoleId }
+  });
   const providerTools = createPersonaChatProviderToolSchemas(tools);
   const messages: BaseMessage[] = [new HumanMessage(buildLoopPrompt(input))];
   const profileBlocks: string[] = [];
@@ -110,7 +114,7 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
       try {
         const output = await tool.call(toolCall.args);
         messages.push(new ToolMessage({ content: output.content, name: tool.name, tool_call_id: toolCall.id }));
-        if (output.profileBlock !== undefined && tool.name === "get_chat_history_block") {
+        if (output.profileBlock !== undefined && tool.name === "get_history_messages") {
           historyBlocks.push(output.profileBlock);
         } else if (output.profileBlock !== undefined && output.profileBlock.includes("[ProfileBlock]")) {
           profileBlocks.push(output.profileBlock);

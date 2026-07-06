@@ -3,6 +3,8 @@ import type { JsonSchemaObject, ProviderResponseSchemaEntry } from "../types";
 import { profileSectionValues } from "../types";
 import { arraySchema, enumSchema, schemaEntry, stringSchema } from "./json-schema-builders";
 
+// ADR-019 v12: the three flat decision buckets are replaced by the single append-only
+// decisionRecords subsection, and relationship gains the perceivedCounterpartView subsection.
 const profileMergeSubsectionValues = [
   "identityFacts",
   "valuesAndMotivations",
@@ -10,12 +12,11 @@ const profileMergeSubsectionValues = [
   "tonePatterns",
   "expressionPatterns",
   "repairAndBoundaryPatterns",
-  "goalPatterns",
-  "tradeoffPatterns",
-  "riskAndEvidencePatterns",
+  "decisionRecords",
   "knownFactsAboutCounterpart",
   "interactionPatterns",
   "relationshipBoundaries",
+  "perceivedCounterpartView",
   "stanceOrPreference",
   "ongoingThreads"
 ] as const;
@@ -56,7 +57,7 @@ export const profileMergeSchemas = [
   }),
   schemaEntry(
     "profile.merge.patch.v1",
-    "schema.profile.merge.decision.output.v1",
+    "schema.profile.merge.decision.output.v2",
     "provider_response",
     "@persona-memory/contracts.profileMergeModelOutputSchema",
     profileMergeModelOutputJsonSchema(),

@@ -23,14 +23,16 @@ runtime/dev-state/
 .playwright-mcp/
 .claude/worktrees/
 
-# Too much expiration content, need summarization before push
-docs/
+# Local-only docs area; only docs/customers/ ships with the repo
+docs/*
+!docs/customers/
+docs_archived/
 specs/
 .specify/
 
-# Too large
-data/
-eval/
+# Eval assets: dataset is tracked, run outputs are not
+eval/*
+!eval/data/
 
 # May contains secret:
 AGENTS.md

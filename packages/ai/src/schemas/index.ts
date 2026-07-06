@@ -2,6 +2,7 @@
 import type { ProviderResponseSchemaEntry } from "../types";
 import { agentChatImportSchemas } from "./agent-chat-import";
 import { chatHistorySchemas } from "./chat-history";
+import { chatSessionSummarizeSchemas } from "./chat-session-summarize";
 import { personaHeadUpdateSchemas, personaVersionSaveSchemas } from "./persona-version";
 import { personaReplySchemas } from "./persona-reply";
 import { profileExtractSectionSchemas } from "./profile-extract-section";
@@ -23,5 +24,6 @@ export const providerResponseSchemas = [
   ...sourceWorkflowSchemas,
   ...personaHeadUpdateSchemas,
   ...workflowTraceWriteSchemas,
-  ...agentChatImportSchemas
+  ...agentChatImportSchemas,
+  ...chatSessionSummarizeSchemas
 ] as const satisfies readonly ProviderResponseSchemaEntry[];

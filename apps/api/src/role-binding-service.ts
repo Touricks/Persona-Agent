@@ -47,12 +47,16 @@ export class RoleBindingService {
   // Creates a workspace role from explicit user-confirmed role policy.
   async createWorkspaceRole(workspaceId: string, request: CreateWorkspaceRoleRequest): Promise<WorkspaceRoleResponse> {
     try {
-      const role = await this.roleRepository.createWorkspaceRole({
+      const roleInput: Parameters<RoleRepository["createWorkspaceRole"]>[0] = {
         workspaceId,
         displayName: request.displayName,
         note: request.note ?? "",
         profileClass: request.profileClass
-      });
+      };
+      if (request.identityKind !== undefined) {
+        roleInput.identityKind = request.identityKind;
+      }
+      const role = await this.roleRepository.createWorkspaceRole(roleInput);
       await this.workspaceService.touchActivity(workspaceId);
 
       return workspaceRoleResponseSchema.parse({ role });
@@ -238,7 +242,11 @@ function mapRoleBindingServiceError(error: unknown): ApiError {
     ) {
       return new ApiError(400, error.code, error.message);
     }
-    if (error.code === "SOURCE_ALREADY_PROCESSED" || error.code === "SOURCE_DELETE_NOT_ALLOWED") {
+    if (
+      error.code === "SOURCE_ALREADY_PROCESSED" ||
+      error.code === "SOURCE_DELETE_NOT_ALLOWED" ||
+      error.code === "USER_SELF_ROLE_ALREADY_EXISTS"
+    ) {
       return new ApiError(409, error.code, error.message);
     }
 

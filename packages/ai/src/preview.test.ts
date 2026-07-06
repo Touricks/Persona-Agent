@@ -39,7 +39,7 @@ describe("provider request preview", () => {
   it("never contains secrets or bearer headers", () => {
     const serialized = JSON.stringify([
       buildProviderRequestPreview({ surfaceId: "persona.reply.generate.v1" }),
-      buildDeepAgentConfigPreview("deepagent.persona_chat_orchestrator.v1")
+      buildDeepAgentConfigPreview("deepagent.persona_chat_orchestrator.v2")
     ]);
 
     expect(serialized).not.toContain("Bearer");
@@ -49,17 +49,18 @@ describe("provider request preview", () => {
 });
 
 describe("deepagent config preview", () => {
-  it("lists exactly the six allowlisted persona chat tool schemas", () => {
-    const preview = buildDeepAgentConfigPreview("deepagent.persona_chat_orchestrator.v1");
+  it("lists exactly the seven allowlisted persona chat tool schemas (ADR-017 v2)", () => {
+    const preview = buildDeepAgentConfigPreview("deepagent.persona_chat_orchestrator.v2");
     const tools = preview.tools as Array<{ name: string; type: string; strict: boolean }>;
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "emit_persona_reply_signals",
-      "get_chat_history_block",
-      "get_relationship_profile_block",
-      "get_role_profile_block",
+      "get_history_messages",
+      "list_history_sessions",
       "list_workspace_roles",
-      "search_topic_profile_block"
+      "search_decision_memory",
+      "search_relationship_memory",
+      "search_topic_memory"
     ]);
     expect(tools.every((tool) => tool.type === "function" && tool.strict)).toBe(true);
     expect(preview.maxToolRounds).toBe(6);

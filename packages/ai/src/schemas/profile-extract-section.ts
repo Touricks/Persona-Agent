@@ -173,6 +173,10 @@ function sectionSignalJsonSchema(): JsonSchemaObject {
 }
 
 // Builds one draft candidate for dry-run verification: a role-hinted claim with evidence pointers.
+// perceivedCounterpartView (ADR-019 B1) is an optional counterpart-view statement, only meaningful
+// for relationship_memory observations with direct textual evidence; the schema stays shared across
+// all five sections (ADR-012 cache-prefix constraint), so the field is optional here and the merge
+// applicator ignores it outside the relationship section.
 function candidateJsonSchema(): JsonSchemaObject {
   return {
     type: "object",
@@ -181,13 +185,15 @@ function candidateJsonSchema(): JsonSchemaObject {
       targetRoleHint: stringSchema(),
       claim: stringSchema(),
       evidencePointers: arraySchema(evidencePointerJsonSchema()),
-      scopeHint: scopeHintJsonSchema()
+      scopeHint: scopeHintJsonSchema(),
+      perceivedCounterpartView: stringSchema()
     },
     additionalProperties: false
   };
 }
 
 // Builds one observation: a narrow claim, its evidence pointers, and an optional scope hint.
+// perceivedCounterpartView mirrors candidateJsonSchema (emit and dry-run shapes stay in sync).
 function observationJsonSchema(): JsonSchemaObject {
   return {
     type: "object",
@@ -195,7 +201,8 @@ function observationJsonSchema(): JsonSchemaObject {
     properties: {
       claim: stringSchema(),
       evidencePointers: arraySchema(evidencePointerJsonSchema()),
-      scopeHint: scopeHintJsonSchema()
+      scopeHint: scopeHintJsonSchema(),
+      perceivedCounterpartView: stringSchema()
     },
     additionalProperties: false
   };

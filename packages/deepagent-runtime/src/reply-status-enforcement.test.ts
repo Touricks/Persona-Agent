@@ -30,7 +30,7 @@ describe("Persona Chat reply-status enforcement", () => {
     });
   });
 
-  it("branches to clarification or insufficient-profile before final reply input", () => {
+  it("branches to clarification or a voice-only answered turn before final reply input", () => {
     const clarification = assessPersonaReplyStatus({
       workspaceId: "workspace_1",
       sessionId: "session_1",
@@ -41,15 +41,17 @@ describe("Persona Chat reply-status enforcement", () => {
       ambiguitySignals: ["counterpart role is ambiguous"],
       missingProfileSignals: []
     });
-    const insufficient = assessPersonaReplyStatus({
+    // ADR-017 revision (b): zero retrieved blocks with no ambiguity/missing signals is a legitimate
+    // voice-only greeting turn graded answered, no longer insufficient_profile.
+    const voiceOnly = assessPersonaReplyStatus({
       workspaceId: "workspace_1",
       sessionId: "session_1",
       userMessageId: "message_1",
       resolvedRoleIds: ["role_1"],
       retrievedProfileBlockIds: [],
-      questionOrMessage: "What do they think about planning?",
+      questionOrMessage: "你好，好久不见",
       ambiguitySignals: [],
-      missingProfileSignals: ["topic memory is missing"]
+      missingProfileSignals: []
     });
 
     expect(clarification.decision).toMatchObject({
@@ -57,9 +59,10 @@ describe("Persona Chat reply-status enforcement", () => {
       reasonCode: "ambiguous_counterpart",
       clarificationSlot: "counterpart_role"
     });
-    expect(insufficient.decision).toMatchObject({
-      status: "insufficient_profile",
-      reasonCode: "missing_topic_memory"
+    expect(voiceOnly.decision).toMatchObject({
+      status: "answered",
+      reasonCode: "ok_profile_context",
+      profileBlockIds: []
     });
   });
 

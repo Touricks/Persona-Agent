@@ -25,7 +25,7 @@ Status: UI Migration Phase 4 Profile Preview version and restore API.
 - `src/routes/system.ts`: dependency-neutral health and readiness routes.
 - `src/routes/trace-console.ts`: GET-only Trace Console routes for workspace overview, profile build detail, Persona Chat session detail, and Persona Chat message detail.
 - `src/routes/workspaces.ts`: workspace catalog, Workspace Home summary, single delete, bulk delete, and workspace source import routes with Zod body and path-param parsing, each requiring authentication and (for `:workspaceId` routes) ownership.
-- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed user/session/workspace/source/role/profile-build/profile-preview/persona-chat/agent-chat-import/trace repositories, constructing `AuthService` from `AUTH_SESSION_JWT_SECRET`, reading `EVAL_HARNESS_SERVICE_TOKEN`, injecting runtime services, and selecting the configured `ArtifactStore`.
+- `src/runtime-services.ts`: runtime dependency factory for loading `.env.local`, creating pg-backed user/session/workspace/source/role/profile-build/profile-preview/persona-chat/agent-chat-import/trace repositories, constructing `AuthService` from `AUTH_SESSION_JWT_SECRET`, reading `EVAL_HARNESS_SERVICE_TOKEN`, injecting runtime services, and selecting the configured `ArtifactStore` via `resolveArtifactStoreDriver` (`ARTIFACT_STORE_DRIVER`).
 - `src/server.ts`: network server entrypoint for local API process startup.
 - `src/source-import-service.ts`: workspace/source import orchestration over persona-core normalization, ArtifactStore raw byte writes, and DB repository persistence.
 - `src/trace-console-service.ts`: Trace Console read orchestration over `TraceConsoleRepository` with typed API error mapping.
@@ -43,7 +43,7 @@ Status: UI Migration Phase 4 Profile Preview version and restore API.
 - `POST /api/workspaces/bulk-delete` deletes selected workspaces all-or-nothing through `WorkspaceService` and the repository cascade root.
 - `POST /api/workspaces/:workspaceId/sources` imports Feishu text or canonical JSONL, stores raw source bytes through `ArtifactStore`, persists source/canonical/quality rows in Postgres, and returns typed import metadata.
 - `src/server.ts` now injects real `SourceImportService`, `RoleBindingService`, `ProfileBuildService`, `ProfilePreviewService`, `PersonaChatService`, `AgentChatTranscriptImportService`, and `TraceConsoleService` instances for normal dev/runtime API startup instead of leaving workspace, role, profile-build, profile-preview, persona-chat, agent-chat-import, and trace routes dependency-empty.
-- Runtime source import uses `DATABASE_URL` or the local Docker Postgres default, and stores source artifacts through `S3ArtifactStore` when S3/MinIO settings are present or `LocalArtifactStore` when `PERSONA_LOCAL_WORKSPACE_DIR` is configured.
+- Runtime source import uses `DATABASE_URL` or the local Docker Postgres default, and stores source artifacts through the `ArtifactStore` selected by `ARTIFACT_STORE_DRIVER` (`minio`/`s3` → `S3ArtifactStore`, whose bucket is self-provisioned at startup via `ensureBucket()`; `local` → `LocalArtifactStore` under `PERSONA_LOCAL_WORKSPACE_DIR`).
 - Parser failures return `SOURCE_IMPORT_PARSE_ERROR` without writing source document rows.
 - `POST /api/workspaces/:workspaceId/roles`, `GET /api/workspaces/:workspaceId/roles`, and `PATCH /api/workspaces/:workspaceId/roles/:roleId` manage the target/context Role Registry with user-owned `displayName` and `note`; `other` is excluded from registry responses.
 - `GET /api/workspaces/:workspaceId/sources` returns imported source binding summaries with source speaker, confirmed binding, canonical message counts, `bindingStatus`, and `canDelete`.
@@ -102,7 +102,7 @@ Preferred role commands:
 
 Manual equivalent:
 
-1. Start durable dependencies: `docker compose up -d postgres redis minio` and initialize the bucket with `docker compose --profile setup up minio-init`.
+1. Start durable dependencies: `docker compose up -d postgres redis minio`. The S3/MinIO bucket is created automatically by the API at startup via `ArtifactStore.ensureBucket()` (no separate init step).
 2. Apply DB migrations: `npx -y pnpm@9.15.4 db:migrate`.
 3. Start the API with the eval-harness bearer bypass enabled: `EVAL_HARNESS_SERVICE_TOKEN=local-smoke-token npx -y pnpm@9.15.4 --filter @persona-memory/api dev`.
 4. Every route below requires auth; either register a real account and reuse its `Set-Cookie` value, or use the bearer token configured above:

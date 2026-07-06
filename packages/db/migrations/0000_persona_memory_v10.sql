@@ -40,12 +40,14 @@ CREATE TABLE workspace_roles (
   note text NOT NULL DEFAULT '',
   aliases jsonb NOT NULL DEFAULT '[]'::jsonb,
   profile_class text NOT NULL CHECK (profile_class IN ('target','context','other')),
+  identity_kind text NOT NULL DEFAULT 'imported' CHECK (identity_kind IN ('user_self','imported')),
   role_metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (workspace_id, display_name)
 );
 CREATE INDEX workspace_roles_workspace_idx ON workspace_roles(workspace_id);
+CREATE UNIQUE INDEX workspace_roles_user_self_unique_idx ON workspace_roles(workspace_id) WHERE identity_kind = 'user_self';
 CREATE INDEX workspace_roles_class_idx ON workspace_roles(workspace_id, profile_class);
 COMMENT ON TABLE workspace_roles IS 'Workspace-level role registry. profile_class is profile participation policy, not identity fact.';
 COMMENT ON COLUMN workspace_roles.profile_class IS 'target owns PersonaDocument/Agent; context can appear in target RelationshipMemory; other excluded.';
@@ -130,6 +132,7 @@ CREATE TABLE canonical_conversation_messages (
   source_span jsonb NOT NULL DEFAULT '{}'::jsonb,
   parser_quality text CHECK (parser_quality IN ('exact','normalized','warning')),
   message_type text NOT NULL CHECK (message_type IN ('human_message','system_message','attachment_marker','unknown')),
+  origin text NOT NULL DEFAULT 'human' CHECK (origin IN ('human','synthetic')),
   retention_expires_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (source_document_id, source_message_id)
@@ -351,6 +354,9 @@ CREATE TABLE persona_chat_sessions (
   default_commit_id text REFERENCES persona_version_commits(id) ON DELETE SET NULL,
   status text NOT NULL CHECK (status IN ('active','archived','imported','deleted')),
   title text,
+  summary text,
+  interlocutor_mode text NOT NULL DEFAULT 'self' CHECK (interlocutor_mode IN ('self','roleplay')),
+  counterpart_role_id text REFERENCES workspace_roles(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );

@@ -43,7 +43,12 @@ export interface PersonaChatApiClientOptions {
 }
 
 export interface StartPersonaChatSessionParams {
+  // E6 (ADR-003 A1): session identity chosen via the zero-free-text role-registry dialog. self lets the
+  // user speak as themselves (backend binds the workspace user_self role); roleplay makes the user play
+  // an existing role and REQUIRES counterpartRoleId (backend rejects with ROLEPLAY_COUNTERPART_REQUIRED).
+  counterpartRoleId?: string;
   defaultCommitId?: string;
+  interlocutorMode?: "self" | "roleplay";
   targetRoleId: string;
 }
 
@@ -189,7 +194,9 @@ export async function startPersonaChatSession(
 
   const payload = {
     targetRoleId: params.targetRoleId,
-    ...(params.defaultCommitId === undefined ? {} : { defaultCommitId: params.defaultCommitId })
+    ...(params.defaultCommitId === undefined ? {} : { defaultCommitId: params.defaultCommitId }),
+    ...(params.interlocutorMode === undefined ? {} : { interlocutorMode: params.interlocutorMode }),
+    ...(params.counterpartRoleId === undefined ? {} : { counterpartRoleId: params.counterpartRoleId })
   };
   const result = await requestJson("POST", buildPersonaChatSessionPath(normalizedWorkspaceId), payload, options);
   if (!result.ok) {

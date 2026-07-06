@@ -32,7 +32,13 @@ export async function createRuntimeApiApp(options: CreateRuntimeApiAppOptions = 
   if (options.artifactStore !== undefined) {
     runtimeServiceOptions.artifactStore = options.artifactStore;
   }
+  if (options.chatSessionSummarizer !== undefined) {
+    runtimeServiceOptions.chatSessionSummarizer = options.chatSessionSummarizer;
+  }
   const runtimeServices = createApiRuntimeServices(runtimeServiceOptions);
+  // Self-heal the artifact backend (e.g. create the S3/MinIO bucket) before serving so a fresh
+  // environment does not depend on an external provisioning step. Throws fail the boot loudly.
+  await runtimeServices.artifactStore.ensureBucket?.();
   const app = await createApiApp({
     logger: options.logger ?? true,
     agentChatTranscriptImportService: runtimeServices.agentChatTranscriptImportService,

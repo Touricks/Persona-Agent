@@ -23,6 +23,7 @@ function message(overrides: Partial<ProfileExtractionCanonicalMessage> & Pick<Pr
     orderIndex: 0,
     sourceSpeakerLabel: "Speaker A",
     sourceSpan: {},
+    origin: "human",
     timestamp: null,
     ...overrides
   };
@@ -161,6 +162,41 @@ describe("dry-run and authoritative parity", () => {
     });
     expect(dryRun.map((decision) => decision.decision)).toEqual(["accept", "reject", "accept"]);
     expect(dryRun[2]?.pointerRepaired).toBe(true);
+  });
+});
+
+describe("synthetic speech exclusion (ADR-003 A2, E5)", () => {
+  test("a synthetic message never grounds evidence for any section, even with a verbatim quote", () => {
+    const input: VerificationContextInput = {
+      messages: [
+        message({ id: "cm1", sourceDocumentId: "doc1", sourceMessageId: "m1", text: "我一直觉得计划比运气可靠。", origin: "synthetic" }),
+        message({ id: "cm2", sourceDocumentId: "doc1", sourceMessageId: "m2", text: "I keep my messages concise and clear." })
+      ],
+      sourceDocumentIds: ["doc1"],
+      speakerBindings: [targetBinding("doc1")],
+      targetRoles: [targetRole]
+    };
+    const context = buildVerificationContext(input);
+
+    const syntheticBacked = verifyCandidateObservation(
+      context,
+      "Target",
+      dialogueStyle,
+      observation("src1:m1", "计划比运气可靠")
+    );
+    const humanBacked = verifyCandidateObservation(context, "Target", dialogueStyle, observation("src1:m2", "concise and clear"));
+
+    expect(syntheticBacked.rejectionReason).toBe("synthetic_speech_excluded");
+    expect(syntheticBacked.evidence).toEqual([]);
+    expect(humanBacked.rejectionReason).toBeUndefined();
+
+    // Dry-run parity: the in-loop policy tool reports the same verdict.
+    const dryRun = dryRunVerifyCandidates({
+      ...input,
+      candidates: [{ targetRoleHint: "Target", section: dialogueStyle, observation: observation("src1:m1", "计划比运气可靠") }]
+    });
+    expect(dryRun[0]?.decision).toBe("reject");
+    expect(dryRun[0]?.rejectionReason).toBe("synthetic_speech_excluded");
   });
 });
 

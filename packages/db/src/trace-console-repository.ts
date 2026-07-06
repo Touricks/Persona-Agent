@@ -181,6 +181,9 @@ interface ChatSessionRow {
   defaultCommitId: string | null;
   status: PersonaChatSession["status"];
   title: string | null;
+  summary: string | null;
+  interlocutorMode: "self" | "roleplay";
+  counterpartRoleId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -771,6 +774,9 @@ export class TraceConsoleRepository {
          default_commit_id AS "defaultCommitId",
          status,
          title,
+         summary,
+         interlocutor_mode AS "interlocutorMode",
+         counterpart_role_id AS "counterpartRoleId",
          created_at AS "createdAt",
          updated_at AS "updatedAt"
        FROM persona_chat_sessions
@@ -1235,7 +1241,10 @@ function mapChatSessionRow(row: ChatSessionRow): PersonaChatSession {
   return personaChatSessionSchema.parse({
     ...dto,
     ...(row.defaultCommitId === null ? {} : { defaultCommitId: row.defaultCommitId }),
-    ...(row.title === null ? {} : { title: row.title })
+    ...(row.title === null ? {} : { title: row.title }),
+    ...(row.summary === null ? {} : { summary: row.summary }),
+    interlocutorMode: row.interlocutorMode,
+    ...(row.counterpartRoleId === null ? {} : { counterpartRoleId: row.counterpartRoleId })
   });
 }
 

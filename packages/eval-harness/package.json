@@ -14,7 +14,8 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@persona-memory/contracts": "workspace:^",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@persona-memory/embedding": "workspace:^"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

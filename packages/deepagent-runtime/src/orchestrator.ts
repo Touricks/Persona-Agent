@@ -1,9 +1,8 @@
 // DeepAgent runtime bindings for Persona Chat profile read tool surfaces.
 import {
   assessPersonaReplyStatusInputSchema,
-  getChatHistoryBlockInputSchema,
-  getRelationshipProfileBlockInputSchema,
-  getRoleProfileBlockInputSchema,
+  getHistoryMessagesInputSchema,
+  listHistorySessionsInputSchema,
   listWorkspaceRolesToolInputSchema,
   personaChatFinalOutputSchema,
   personaChatMessageListResponseSchema,
@@ -12,11 +11,13 @@ import {
   personaReplyGenerateInputSchema,
   profileReadToolOutputSchema,
   replyStatusDecisionSchema,
+  searchDecisionMemoryInputSchema,
+  searchRelationshipMemoryInputSchema,
+  searchTopicMemoryInputSchema,
   type AssessPersonaReplyStatusInput,
-  searchTopicProfileBlockInputSchema,
-  type GetChatHistoryBlockInput,
-  type GetRelationshipProfileBlockInput,
+  type GetHistoryMessagesInput,
   type GetRoleProfileBlockInput,
+  type ListHistorySessionsInput,
   type ListWorkspaceRolesToolInput,
   type PersonaChatFinalOutput,
   type PersonaChatMessage,
@@ -29,28 +30,46 @@ import {
   type ProfileSection,
   type ReplyStatusDecision,
   type ReplyStatusReasonCode,
-  type SearchTopicProfileBlockInput
+  type SearchDecisionMemoryInput,
+  type SearchRelationshipMemoryInput,
+  type SearchTopicMemoryInput
 } from "@persona-memory/contracts";
 import { getDeepAgentConfig, resolveActivePrompt, getToolSurface, type ProviderPromptTemplateEntry, type SurfaceId, type ToolSurfaceEntry } from "@persona-memory/ai";
 import { runLangChainRetrieval, type PersonaChatLangChainModel } from "./langchain/agent";
 import type { PersonaChatAgentRunSummary } from "./langchain/trace-bridge";
 
+// ADR-017 tool surface v2: the retrieval-loop read tools are exactly these six (plus the
+// emit_persona_reply_signals policy exit = the seven-tool whitelist). role_profile/dialogue_style
+// direct reads left the tool surface — the orchestrator fetches them deterministically before the
+// loop through the reader's getRoleProfileBlock, which is NOT a loop tool anymore.
 export const personaChatProfileReadToolNames = [
   "list_workspace_roles",
-  "get_role_profile_block",
-  "get_relationship_profile_block",
-  "search_topic_profile_block",
-  "get_chat_history_block"
+  "search_relationship_memory",
+  "search_topic_memory",
+  "search_decision_memory",
+  "list_history_sessions",
+  "get_history_messages"
 ] as const;
 
 export type PersonaChatProfileReadToolName = (typeof personaChatProfileReadToolNames)[number];
 
+// One deterministic memory-index read for the Voice-Core third card (counterpart one-liners plus
+// topic/decision key summaries). Structural interface so deepagent-runtime stays db-free.
+export type PersonaChatMemoryIndexRead = Readonly<{
+  relationships: ReadonlyArray<{ counterpartRoleId: string; counterpartDisplayName: string; currentSummary: string }>;
+  topics: ReadonlyArray<{ topicKey: string; currentSummary: string }>;
+  decisions: ReadonlyArray<{ subject: string; summary: string; importOrdinal: number }>;
+}>;
+
 export type PersonaChatProfileReadToolReader = Readonly<{
   listWorkspaceRoles(input: ListWorkspaceRolesToolInput): Promise<ProfileReadToolOutput>;
   getRoleProfileBlock(input: GetRoleProfileBlockInput): Promise<ProfileReadToolOutput>;
-  getRelationshipProfileBlock(input: GetRelationshipProfileBlockInput): Promise<ProfileReadToolOutput>;
-  searchTopicProfileBlock(input: SearchTopicProfileBlockInput): Promise<ProfileReadToolOutput>;
-  getChatHistoryBlock(input: GetChatHistoryBlockInput): Promise<ProfileReadToolOutput>;
+  searchRelationshipMemory(input: SearchRelationshipMemoryInput): Promise<ProfileReadToolOutput>;
+  searchTopicMemory(input: SearchTopicMemoryInput): Promise<ProfileReadToolOutput>;
+  searchDecisionMemory(input: SearchDecisionMemoryInput): Promise<ProfileReadToolOutput>;
+  listHistorySessions(input: ListHistorySessionsInput & { excludeSessionId?: string }): Promise<ProfileReadToolOutput>;
+  getHistoryMessages(input: GetHistoryMessagesInput & { targetRoleId: string }): Promise<ProfileReadToolOutput>;
+  readMemoryIndex(workspaceId: string, targetRoleId: string, personaCommitId: string): Promise<PersonaChatMemoryIndexRead>;
 }>;
 
 export type PersonaChatProfileReadTool = Readonly<{
@@ -72,6 +91,8 @@ export type BuildPersonaReplyGenerateInput = Readonly<{
   profileBlocks: readonly string[];
   historyBlocks?: readonly string[];
   userMessage: string;
+  // ADR-017 Voice-Core identity supply; forwarded verbatim into the provider contract.
+  personaIdentity?: string;
 }>;
 
 export type PersonaChatRuntime = "fixed" | "langchain";
@@ -147,13 +168,23 @@ export interface PersonaChatOrchestratorInput {
 
 const profileReadToolSurfaceIds = {
   list_workspace_roles: "profile.read.workspace_roles.v1",
-  get_role_profile_block: "profile.read.role_block.v1",
-  get_relationship_profile_block: "profile.read.relationship_block.v1",
-  search_topic_profile_block: "profile.read.topic_block.v1",
-  get_chat_history_block: "persona.chat_history.read.v1"
+  search_relationship_memory: "profile.search.relationship_memory.v1",
+  search_topic_memory: "profile.search.topic_memory.v1",
+  search_decision_memory: "profile.search.decision_memory.v1",
+  list_history_sessions: "persona.chat_sessions.list.v1",
+  get_history_messages: "persona.chat_messages.read.v1"
 } as const satisfies Record<PersonaChatProfileReadToolName, SurfaceId>;
 
-const roleProfileSections = ["role_profile", "dialogue_style", "decision_action"] as const;
+// Voice-Core identity sections fetched deterministically before the loop (P7 L1).
+const identitySections = ["role_profile", "dialogue_style"] as const;
+// Combined memory-index card cap (PRD §4 C3 initial value; E4 may tune it).
+const MEMORY_INDEX_CAP = 30;
+// The three degraded search domains executed by the rewritten fixed plan (ADR-017 v2).
+const fixedPlanSearchTools = [
+  { toolName: "search_relationship_memory", section: "relationship_memory", missingSignal: "relationship memory is missing" },
+  { toolName: "search_topic_memory", section: "topic_memory", missingSignal: "topic memory is missing" },
+  { toolName: "search_decision_memory", section: "decision_action", missingSignal: "decision memory is missing" }
+] as const;
 
 export class PersonaChatOrchestrator {
   private readonly profileReadTools: readonly PersonaChatProfileReadTool[];
@@ -162,14 +193,17 @@ export class PersonaChatOrchestrator {
   private readonly repository: PersonaChatOrchestratorRepository;
   private readonly runtime: PersonaChatRuntime;
   private readonly langchainModel: PersonaChatLangChainModel | undefined;
+  private readonly now: () => Date;
 
-  // Creates a Persona Chat orchestrator from durable repositories and provider boundaries.
+  // Creates a Persona Chat orchestrator from durable repositories and provider boundaries. `now`
+  // feeds only the worldview card's session-time line (injectable for deterministic tests).
   constructor(input: {
     profileReader: PersonaChatProfileReadToolReader;
     provider: PersonaChatFinalReplyProvider;
     repository: PersonaChatOrchestratorRepository;
     runtime?: PersonaChatRuntime;
     langchainModel?: PersonaChatLangChainModel;
+    now?: () => Date;
   }) {
     this.profileReadTools = createPersonaChatProfileReadTools(input.profileReader);
     this.profileReader = input.profileReader;
@@ -177,6 +211,7 @@ export class PersonaChatOrchestrator {
     this.repository = input.repository;
     this.runtime = input.runtime ?? "fixed";
     this.langchainModel = input.langchainModel;
+    this.now = input.now ?? (() => new Date());
   }
 
   // Generates or returns an existing Persona Agent reply for one persisted user message.
@@ -196,15 +231,55 @@ export class PersonaChatOrchestrator {
     const messages = personaChatMessageListResponseSchema.parse(await this.repository.listPersonaChatMessages(input));
     const userMessage = requireUserMessage(messages.messages, input.userMessageId);
     const resolvedCommitId = resolveChatCommitId(detail);
-    const retrieval = await this.retrieveForRuntime({
+    // ADR-017 Voice-Core: deterministic identity fetch BEFORE the retrieval loop. A core
+    // (role_profile) failure locks insufficient_profile without entering the loop; the loop only
+    // ever retrieves memory, never identity.
+    const identity = await this.fetchPersonaIdentity({
       workspaceId: input.workspaceId,
-      sessionId: input.sessionId,
-      userMessageId: input.userMessageId,
       targetRoleId: detail.session.targetRoleId,
+      targetRoleDisplayName: detail.targetRole.displayName,
       ...(resolvedCommitId === undefined ? {} : { personaCommitId: resolvedCommitId }),
-      userMessageText: userMessage.text,
-      recentMessages: messages.messages
+      // E6 (PRD §4 C2): the worldview card names the true interlocutor once the session carries it.
+      ...(detail.session.interlocutorMode === undefined ? {} : { interlocutorMode: detail.session.interlocutorMode }),
+      ...(detail.counterpartRole === undefined ? {} : { counterpartDisplayName: detail.counterpartRole.displayName })
     });
+    const retrieval = identity.coreUnavailable
+      ? emptyRetrievalForCoreMiss()
+      : await this.retrieveForRuntime({
+          workspaceId: input.workspaceId,
+          sessionId: input.sessionId,
+          userMessageId: input.userMessageId,
+          targetRoleId: detail.session.targetRoleId,
+          ...(resolvedCommitId === undefined ? {} : { personaCommitId: resolvedCommitId }),
+          userMessageText: userMessage.text,
+          recentMessages: messages.messages
+        });
+    // E6 (ADR-003 A1 roleplay read enhancement): once the counterpart identity is bound to a
+    // roleplay session, the persona's relationship memory for that counterpart is supplied
+    // deterministically (read-only boost; zero writes). The block counts as retrieval supply, so
+    // its ids DO enter the status decision inputs — unlike identity cards.
+    if (
+      !identity.coreUnavailable &&
+      detail.session.interlocutorMode === "roleplay" &&
+      detail.session.counterpartRoleId !== undefined &&
+      resolvedCommitId !== undefined
+    ) {
+      const directed = await this.fetchDirectedRelationshipSupply({
+        workspaceId: input.workspaceId,
+        targetRoleId: detail.session.targetRoleId,
+        personaCommitId: resolvedCommitId,
+        counterpartRoleId: detail.session.counterpartRoleId,
+        query: userMessage.text
+      });
+      retrieval.toolCalls.unshift(directed.toolCall);
+      if (directed.profileBlock !== undefined) {
+        const alreadyRetrieved = directed.blockIds.every((id) => retrieval.profileBlockIds.includes(id));
+        if (!alreadyRetrieved) {
+          retrieval.profileBlocks.unshift(directed.profileBlock);
+          retrieval.profileBlockIds = [...new Set([...directed.blockIds, ...retrieval.profileBlockIds])];
+        }
+      }
+    }
     const statusToolCall = assessPersonaReplyStatus({
       workspaceId: input.workspaceId,
       sessionId: input.sessionId,
@@ -216,11 +291,16 @@ export class PersonaChatOrchestrator {
       missingProfileSignals: retrieval.missingProfileSignals,
       emptySections: retrieval.emptySections
     }, retrieval.signalSource);
+    // PRD §4 C4: the current session's recent turns are ALWAYS injected into the generation input
+    // as a deterministic history block (the loop prompt sees them too, but the final provider call
+    // previously only received tool-fetched history — a persona must see its own conversation).
+    const recentHistoryBlock = composeRecentHistoryBlock(input.sessionId, messages.messages, input.userMessageId);
     const finalInput = buildPersonaReplyGenerateInput({
       statusToolCall,
       profileBlocks: retrieval.profileBlocks,
-      historyBlocks: retrieval.historyBlocks,
-      userMessage: userMessage.text
+      historyBlocks: [...(recentHistoryBlock === undefined ? [] : [recentHistoryBlock]), ...retrieval.historyBlocks].slice(0, 20),
+      userMessage: userMessage.text,
+      ...(identity.personaIdentity === undefined ? {} : { personaIdentity: identity.personaIdentity })
     });
     const providerResult = await this.provider.generatePersonaReply(finalInput);
     const finalOutput = parsePersonaChatFinalOutput(providerResult.finalOutput);
@@ -233,15 +313,18 @@ export class PersonaChatOrchestrator {
       personaMessageText: finalOutput.messageText,
       targetRoleIds: [detail.session.targetRoleId],
       usedPersonaCommitIds: resolvedCommitId === undefined ? [] : [resolvedCommitId],
-      usedProfileBlockIds: retrieval.profileBlockIds,
+      // Trace truthfulness (ADR-017): identity card block ids are recorded as used, while the
+      // status decision above only ever saw retrieval.profileBlockIds (signal isolation).
+      usedProfileBlockIds: [...new Set([...identity.profileBlockIds, ...retrieval.profileBlockIds])],
       toolCalls: [
+        ...identity.toolCalls,
         ...retrieval.toolCalls,
         {
           toolName: "assess_persona_reply_status",
           toolKind: "reply_status",
           inputSummary: {
             retrievedProfileBlockCount: retrieval.profileBlockIds.length,
-            ambiguitySignalCount: detectAmbiguitySignals(userMessage.text).length,
+            ambiguitySignalCount: retrieval.ambiguitySignals.length,
             missingProfileSignalCount: retrieval.missingProfileSignals.length,
             emptySectionCount: retrieval.emptySections.length
           },
@@ -253,8 +336,8 @@ export class PersonaChatOrchestrator {
           toolKind: "trace",
           inputSummary: {
             lockedReplyStatus: statusToolCall.decision.status,
-            profileBlockCount: retrieval.profileBlocks.length,
-            historyBlockCount: retrieval.historyBlocks.length,
+            profileBlockCount: finalInput.profileBlocks.length,
+            historyBlockCount: finalInput.historyBlocks.length,
             userMessageLength: userMessage.text.length
           },
           outputSummary: {
@@ -286,6 +369,51 @@ export class PersonaChatOrchestrator {
     };
   }
 
+  // E6: deterministic directed relationship supply for roleplay sessions. Empty relationship
+  // sections degrade softly (trace row only); read failures never abort the reply.
+  private async fetchDirectedRelationshipSupply(input: {
+    workspaceId: string;
+    targetRoleId: string;
+    personaCommitId: string;
+    counterpartRoleId: string;
+    query: string;
+  }): Promise<{ profileBlock?: string; blockIds: string[]; toolCall: PersonaChatReplyPersistenceToolCallInput }> {
+    try {
+      const output = await this.profileReader.searchRelationshipMemory({
+        workspaceId: input.workspaceId,
+        roleId: input.targetRoleId,
+        personaCommitId: input.personaCommitId,
+        counterpartRoleId: input.counterpartRoleId,
+        query: input.query
+      });
+      const blockIds = extractProfileBlockIds(output.profileBlock);
+      return {
+        profileBlock: output.profileBlock,
+        blockIds,
+        toolCall: {
+          toolName: "directed_relationship_supply",
+          toolKind: "profile_read",
+          inputSummary: { counterpartRoleId: input.counterpartRoleId, mode: "roleplay" },
+          outputSummary: { ...summarizeProfileBlock(output.profileBlock), profileBlockIds: blockIds },
+          status: "succeeded"
+        }
+      };
+    } catch (error) {
+      return {
+        blockIds: [],
+        toolCall: {
+          toolName: "directed_relationship_supply",
+          toolKind: "profile_read",
+          inputSummary: { counterpartRoleId: input.counterpartRoleId, mode: "roleplay" },
+          outputSummary: isProfileSectionEmptyError(error)
+            ? { section: "relationship_memory", emptySection: true, profileBlockIds: [] }
+            : { error: summarizeError(error) },
+          status: isProfileSectionEmptyError(error) ? "succeeded" : "failed"
+        }
+      };
+    }
+  }
+
   // Selects the configured retrieval strategy and falls back to fixed retrieval on LangChain capability failure.
   private async retrieveForRuntime(input: {
     workspaceId: string;
@@ -307,7 +435,7 @@ export class PersonaChatOrchestrator {
     run: PersonaChatAgentRunSummary;
   }> {
     if (this.runtime === "langchain" && this.langchainModel !== undefined) {
-      const config = getDeepAgentConfig("deepagent.persona_chat_orchestrator.v1");
+      const config = getDeepAgentConfig("deepagent.persona_chat_orchestrator.v2");
       let langchainRetrieval: Awaited<ReturnType<typeof runLangChainRetrieval>>;
       try {
         langchainRetrieval = await runLangChainRetrieval({
@@ -334,18 +462,14 @@ export class PersonaChatOrchestrator {
           }
         };
       }
-      // A LangChain run that emitted signals but retrieved zero profile blocks is a
-      // retrieval-strategy fluctuation, not a genuinely empty persona: fall back to the
-      // deterministic fixed plan before status assessment so search variance never
-      // amplifies into a refusal. Ambiguity clarifications are exempt — they need no profile
-      // blocks, so a zero-block ambiguous run stays on the model path.
-      const langchainAmbiguous = langchainRetrieval.ambiguitySignals.length > 0;
-      if (langchainRetrieval.run.fallbackReason === undefined && (langchainRetrieval.profileBlockIds.length > 0 || langchainAmbiguous)) {
+      // ADR-017 revision 2 abolished the langchain_zero_blocks fixed fallback: a zero-retrieval
+      // run is a legitimate voice-only state (寒暄轮) that status now grades answered, so only a
+      // genuine run failure (fallbackReason set) still reroutes to the fixed plan.
+      if (langchainRetrieval.run.fallbackReason === undefined) {
         return { ...langchainRetrieval, emptySections: [], signalSource: "model" };
       }
 
       const fixed = await this.retrieveProfileBlocks(input);
-      const fallbackReason = langchainRetrieval.run.fallbackReason ?? "langchain_zero_blocks";
       return {
         ...fixed,
         toolCalls: [...langchainRetrieval.toolCalls, ...fixed.toolCalls],
@@ -353,12 +477,102 @@ export class PersonaChatOrchestrator {
           strategy: "fixed",
           rounds: langchainRetrieval.run.rounds,
           stopReason: "fallback",
-          fallbackReason
+          fallbackReason: langchainRetrieval.run.fallbackReason
         }
       };
     }
 
     return this.retrieveProfileBlocks(input);
+  }
+
+  // Deterministically fetches the Voice-Core identity supply (P7 L1): the role_profile identity
+  // card, the dialogue_style card, the session worldview card (with the optional 当前情绪基调
+  // derived from the dialogue block's recent-tone tier), and the memory index card. A role_profile
+  // miss marks the core unavailable so the caller locks insufficient_profile before the loop; a
+  // dialogue_style or index miss degrades softly (identity without that card).
+  private async fetchPersonaIdentity(input: {
+    workspaceId: string;
+    targetRoleId: string;
+    targetRoleDisplayName: string;
+    personaCommitId?: string;
+    interlocutorMode?: "self" | "roleplay";
+    counterpartDisplayName?: string;
+  }): Promise<{
+    personaIdentity?: string;
+    profileBlockIds: string[];
+    toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+    coreUnavailable: boolean;
+  }> {
+    const toolCalls: PersonaChatReplyPersistenceToolCallInput[] = [];
+    const profileBlockIds: string[] = [];
+    if (input.personaCommitId === undefined) {
+      toolCalls.push({
+        toolName: "fetch_persona_identity",
+        toolKind: "profile_read",
+        inputSummary: { roleId: input.targetRoleId, sections: [...identitySections] },
+        outputSummary: { error: "no active persona commit for the target role" },
+        status: "failed"
+      });
+      return { profileBlockIds, toolCalls, coreUnavailable: true };
+    }
+
+    const sectionBlocks = new Map<string, string>();
+    for (const section of identitySections) {
+      try {
+        const output = await this.profileReader.getRoleProfileBlock({
+          workspaceId: input.workspaceId,
+          roleId: input.targetRoleId,
+          personaCommitId: input.personaCommitId,
+          section
+        });
+        sectionBlocks.set(section, output.profileBlock);
+        profileBlockIds.push(...extractProfileBlockIds(output.profileBlock));
+      } catch (error) {
+        if (section === "role_profile") {
+          toolCalls.push({
+            toolName: "fetch_persona_identity",
+            toolKind: "profile_read",
+            inputSummary: { roleId: input.targetRoleId, sections: [...identitySections] },
+            outputSummary: { error: summarizeError(error), failedSection: section },
+            status: "failed"
+          });
+          return { profileBlockIds: [], toolCalls, coreUnavailable: true };
+        }
+        // dialogue_style may legitimately be empty; identity degrades to the role card alone.
+      }
+    }
+
+    let memoryIndex: PersonaChatMemoryIndexRead | undefined;
+    try {
+      memoryIndex = await this.profileReader.readMemoryIndex(input.workspaceId, input.targetRoleId, input.personaCommitId);
+    } catch {
+      memoryIndex = undefined;
+    }
+
+    const dialogueStyleBlock = sectionBlocks.get("dialogue_style");
+    const personaIdentity = composePersonaIdentity({
+      targetRoleDisplayName: input.targetRoleDisplayName,
+      roleProfileBlock: sectionBlocks.get("role_profile") ?? "",
+      ...(dialogueStyleBlock === undefined ? {} : { dialogueStyleBlock }),
+      ...(memoryIndex === undefined ? {} : { memoryIndex }),
+      ...(input.interlocutorMode === undefined ? {} : { interlocutorMode: input.interlocutorMode }),
+      ...(input.counterpartDisplayName === undefined ? {} : { counterpartDisplayName: input.counterpartDisplayName }),
+      sessionTime: this.now()
+    });
+    toolCalls.push({
+      toolName: "fetch_persona_identity",
+      toolKind: "profile_read",
+      inputSummary: { roleId: input.targetRoleId, sections: [...identitySections] },
+      outputSummary: {
+        profileBlockIds: [...new Set(profileBlockIds)],
+        identityLength: personaIdentity.length,
+        memoryIndexCount:
+          memoryIndex === undefined ? 0 : Math.min(MEMORY_INDEX_CAP, memoryIndex.relationships.length + memoryIndex.topics.length + memoryIndex.decisions.length)
+      },
+      status: "succeeded"
+    });
+
+    return { personaIdentity, profileBlockIds: [...new Set(profileBlockIds)], toolCalls, coreUnavailable: false };
   }
 
   // Runs the deterministic P0 profile retrieval plan and records summaries for persistence.
@@ -392,82 +606,50 @@ export class PersonaChatOrchestrator {
       status: "succeeded"
     });
 
-    for (const section of roleProfileSections) {
+    // ADR-017 v2 fixed plan: the deterministic sequence is roles -> the three degraded searches
+    // (query = the raw user message; empty domains degrade softly). History tools stay optional
+    // and are not part of the fixed sequence.
+    for (const search of fixedPlanSearchTools) {
+      const searchInput = {
+        workspaceId: input.workspaceId,
+        roleId: input.targetRoleId,
+        ...(input.personaCommitId === undefined ? {} : { personaCommitId: input.personaCommitId }),
+        query: input.userMessageText
+      };
       try {
-        const output = await callPersonaChatProfileReadTool(this.profileReadTools, "get_role_profile_block", {
-          workspaceId: input.workspaceId,
-          roleId: input.targetRoleId,
-          ...(input.personaCommitId === undefined ? {} : { personaCommitId: input.personaCommitId }),
-          section
-        });
+        const output = await callPersonaChatProfileReadTool(this.profileReadTools, search.toolName, searchInput);
         const blockIds = extractProfileBlockIds(output.profileBlock);
         profileBlocks.push(output.profileBlock);
         profileBlockIds.push(...blockIds);
         toolCalls.push({
-          toolName: "get_role_profile_block",
+          toolName: search.toolName,
           toolKind: "profile_read",
-          inputSummary: { roleId: input.targetRoleId, section },
-          outputSummary: { ...summarizeProfileBlock(output.profileBlock), profileBlockIds: blockIds },
+          inputSummary: { roleId: input.targetRoleId, queryLength: input.userMessageText.length },
+          outputSummary: {
+            ...summarizeProfileBlock(output.profileBlock),
+            profileBlockIds: blockIds,
+            // ADR-018/E4: backend-owned RAG telemetry (query/hit refIds/scores/endpoint); absent
+            // when PERSONA_CHAT_RAG=off so the off-state trace stays byte-identical to E3.
+            ...(output.retrievalMeta === undefined ? {} : { retrieval: output.retrievalMeta })
+          },
           status: "succeeded"
         });
       } catch (error) {
         if (isProfileSectionEmptyError(error)) {
-          emptySections.push(section);
+          emptySections.push(search.section);
           toolCalls.push({
-            toolName: "get_role_profile_block",
+            toolName: search.toolName,
             toolKind: "profile_read",
-            inputSummary: { roleId: input.targetRoleId, section },
-            outputSummary: { section, emptySection: true, profileBlockIds: [] },
+            inputSummary: { roleId: input.targetRoleId, queryLength: input.userMessageText.length },
+            outputSummary: { section: search.section, emptySection: true, profileBlockIds: [] },
             status: "succeeded"
           });
         } else {
-          missingProfileSignals.push(`${section} profile block is missing`);
+          missingProfileSignals.push(search.missingSignal);
           toolCalls.push({
-            toolName: "get_role_profile_block",
+            toolName: search.toolName,
             toolKind: "profile_read",
-            inputSummary: { roleId: input.targetRoleId, section },
-            outputSummary: { error: summarizeError(error) },
-            status: "failed"
-          });
-        }
-      }
-    }
-
-    const topicHint = inferTopicHint(input.userMessageText);
-    if (topicHint !== undefined) {
-      try {
-        const output = await callPersonaChatProfileReadTool(this.profileReadTools, "search_topic_profile_block", {
-          workspaceId: input.workspaceId,
-          roleId: input.targetRoleId,
-          ...(input.personaCommitId === undefined ? {} : { personaCommitId: input.personaCommitId }),
-          topicHint
-        });
-        const blockIds = extractProfileBlockIds(output.profileBlock);
-        profileBlocks.push(output.profileBlock);
-        profileBlockIds.push(...blockIds);
-        toolCalls.push({
-          toolName: "search_topic_profile_block",
-          toolKind: "profile_read",
-          inputSummary: { roleId: input.targetRoleId, topicHint },
-          outputSummary: { ...summarizeProfileBlock(output.profileBlock), profileBlockIds: blockIds },
-          status: "succeeded"
-        });
-      } catch (error) {
-        if (isProfileSectionEmptyError(error)) {
-          emptySections.push("topic_memory");
-          toolCalls.push({
-            toolName: "search_topic_profile_block",
-            toolKind: "profile_read",
-            inputSummary: { roleId: input.targetRoleId, topicHint },
-            outputSummary: { section: "topic_memory", emptySection: true, profileBlockIds: [] },
-            status: "succeeded"
-          });
-        } else {
-          missingProfileSignals.push("topic memory is missing");
-          toolCalls.push({
-            toolName: "search_topic_profile_block",
-            toolKind: "profile_read",
-            inputSummary: { roleId: input.targetRoleId, topicHint },
+            inputSummary: { roleId: input.targetRoleId, queryLength: input.userMessageText.length },
             outputSummary: { error: summarizeError(error) },
             status: "failed"
           });
@@ -493,7 +675,10 @@ export class PersonaChatOrchestrator {
   }
 }
 
-// Creates registered Persona Chat profile read tool bindings around a read repository.
+// Creates registered Persona Chat profile read tool bindings around a read repository (v2 loop
+// tools; the identity direct read is orchestrator-owned and deliberately absent here). The history
+// pair receives its runtime scope (current session exclusion, target-role guard) from the caller
+// context threaded by the runtimes, not from model input.
 export function createPersonaChatProfileReadTools(reader: PersonaChatProfileReadToolReader): readonly PersonaChatProfileReadTool[] {
   return [
     {
@@ -505,35 +690,44 @@ export function createPersonaChatProfileReadTools(reader: PersonaChatProfileRead
       }
     },
     {
-      name: "get_role_profile_block",
-      surfaceId: profileReadToolSurfaceIds.get_role_profile_block,
-      surface: requireReadToolSurface(profileReadToolSurfaceIds.get_role_profile_block),
+      name: "search_relationship_memory",
+      surfaceId: profileReadToolSurfaceIds.search_relationship_memory,
+      surface: requireReadToolSurface(profileReadToolSurfaceIds.search_relationship_memory),
       async call(input: unknown): Promise<ProfileReadToolOutput> {
-        return profileReadToolOutputSchema.parse(await reader.getRoleProfileBlock(getRoleProfileBlockInputSchema.parse(input)));
+        return profileReadToolOutputSchema.parse(await reader.searchRelationshipMemory(searchRelationshipMemoryInputSchema.parse(input)));
       }
     },
     {
-      name: "get_relationship_profile_block",
-      surfaceId: profileReadToolSurfaceIds.get_relationship_profile_block,
-      surface: requireReadToolSurface(profileReadToolSurfaceIds.get_relationship_profile_block),
+      name: "search_topic_memory",
+      surfaceId: profileReadToolSurfaceIds.search_topic_memory,
+      surface: requireReadToolSurface(profileReadToolSurfaceIds.search_topic_memory),
       async call(input: unknown): Promise<ProfileReadToolOutput> {
-        return profileReadToolOutputSchema.parse(await reader.getRelationshipProfileBlock(getRelationshipProfileBlockInputSchema.parse(input)));
+        return profileReadToolOutputSchema.parse(await reader.searchTopicMemory(searchTopicMemoryInputSchema.parse(input)));
       }
     },
     {
-      name: "search_topic_profile_block",
-      surfaceId: profileReadToolSurfaceIds.search_topic_profile_block,
-      surface: requireReadToolSurface(profileReadToolSurfaceIds.search_topic_profile_block),
+      name: "search_decision_memory",
+      surfaceId: profileReadToolSurfaceIds.search_decision_memory,
+      surface: requireReadToolSurface(profileReadToolSurfaceIds.search_decision_memory),
       async call(input: unknown): Promise<ProfileReadToolOutput> {
-        return profileReadToolOutputSchema.parse(await reader.searchTopicProfileBlock(searchTopicProfileBlockInputSchema.parse(input)));
+        return profileReadToolOutputSchema.parse(await reader.searchDecisionMemory(searchDecisionMemoryInputSchema.parse(input)));
       }
     },
     {
-      name: "get_chat_history_block",
-      surfaceId: profileReadToolSurfaceIds.get_chat_history_block,
-      surface: requireReadToolSurface(profileReadToolSurfaceIds.get_chat_history_block),
+      name: "list_history_sessions",
+      surfaceId: profileReadToolSurfaceIds.list_history_sessions,
+      surface: requireReadToolSurface(profileReadToolSurfaceIds.list_history_sessions),
       async call(input: unknown): Promise<ProfileReadToolOutput> {
-        return profileReadToolOutputSchema.parse(await reader.getChatHistoryBlock(getChatHistoryBlockInputSchema.parse(input)));
+        return profileReadToolOutputSchema.parse(await reader.listHistorySessions(listHistorySessionsInputSchema.parse(input)));
+      }
+    },
+    {
+      name: "get_history_messages",
+      surfaceId: profileReadToolSurfaceIds.get_history_messages,
+      surface: requireReadToolSurface(profileReadToolSurfaceIds.get_history_messages),
+      async call(input: unknown): Promise<ProfileReadToolOutput> {
+        const parsed = getHistoryMessagesInputSchema.parse(input) as GetHistoryMessagesInput & { targetRoleId?: string };
+        return profileReadToolOutputSchema.parse(await reader.getHistoryMessages({ ...parsed, targetRoleId: parsed.targetRoleId ?? "" }));
       }
     }
   ];
@@ -581,7 +775,8 @@ export function buildPersonaReplyGenerateInput(input: BuildPersonaReplyGenerateI
     lockedReplyStatus: input.statusToolCall.decision.status,
     profileBlocks: input.profileBlocks,
     historyBlocks: input.historyBlocks ?? [],
-    userMessage: input.userMessage
+    userMessage: input.userMessage,
+    ...(input.personaIdentity === undefined ? {} : { personaIdentity: input.personaIdentity })
   });
 }
 
@@ -634,9 +829,13 @@ function assessReplyStatusDecision(input: AssessPersonaReplyStatusInput, signalS
   }
 
   const emptySections = input.emptySections ?? [];
+  // ADR-017 revision 1: the role_profile core miss is normally decided BEFORE the loop (identity
+  // direct-fetch failure feeds a core missing signal here); revision 2: zero retrieved blocks no
+  // longer force insufficient_profile — a greeting turn with no memory hits is a legitimate
+  // voice-only answered state.
   const roleProfileUnavailable = includesCoreProfileMiss(input.missingProfileSignals) || emptySections.includes("role_profile");
 
-  if (roleProfileUnavailable || input.retrievedProfileBlockIds.length === 0) {
+  if (roleProfileUnavailable) {
     const reasonCode = missingProfileReasonCode(input.missingProfileSignals);
     return replyStatusDecisionSchema.parse({
       status: "insufficient_profile",
@@ -781,16 +980,141 @@ function requirePersonaReplyPrompt(): ProviderPromptTemplateEntry {
   return resolveActivePrompt("persona.reply.generate.v1");
 }
 
-// Extracts a conservative topic hint from direct user wording.
-function inferTopicHint(userMessageText: string): string | undefined {
-  const lower = userMessageText.toLowerCase();
-  for (const candidate of ["planning", "communication", "decision", "relationship", "work", "design"]) {
-    if (lower.includes(candidate)) {
-      return candidate;
+// Builds the empty retrieval result used when the Voice-Core direct fetch fails before the loop:
+// the core missing signal routes assessReplyStatusDecision to insufficient_profile without any
+// loop tool calls (ADR-017 revision 1).
+function emptyRetrievalForCoreMiss(): {
+  profileBlocks: string[];
+  historyBlocks: string[];
+  profileBlockIds: string[];
+  ambiguitySignals: string[];
+  missingProfileSignals: string[];
+  emptySections: ProfileSection[];
+  toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+  signalSource: "regex_fallback";
+  run: PersonaChatAgentRunSummary;
+} {
+  return {
+    profileBlocks: [],
+    historyBlocks: [],
+    profileBlockIds: [],
+    ambiguitySignals: [],
+    missingProfileSignals: ["role_profile core section is unavailable"],
+    emptySections: ["role_profile"],
+    toolCalls: [],
+    signalSource: "regex_fallback",
+    run: { strategy: "fixed", rounds: 0, stopReason: "completed" }
+  };
+}
+
+// Renders the current session's recent turns (newest last, current user message excluded, capped at
+// 20) as one deterministic [HistoryBlock] for the generation input — PRD §4 C4 always-on injection.
+// Returns undefined for a first turn with no prior messages.
+const RECENT_HISTORY_LIMIT = 20;
+function composeRecentHistoryBlock(
+  sessionId: string,
+  messages: readonly PersonaChatMessage[],
+  currentUserMessageId: string
+): string | undefined {
+  const prior = messages.filter((message) => message.id !== currentUserMessageId);
+  if (prior.length === 0) {
+    return undefined;
+  }
+  const recent = prior.slice(-RECENT_HISTORY_LIMIT);
+
+  return [
+    "[HistoryBlock]",
+    `blockId: history:${sessionId}:recent:limit:${RECENT_HISTORY_LIMIT}`,
+    `session: ${sessionId}`,
+    "order: oldest_first",
+    "messages:",
+    ...recent.map((message) => `- sender: ${message.sender}; text: ${message.text.replace(/\s+/gu, " ").trim()}`),
+    "[/HistoryBlock]"
+  ].join("\n");
+}
+
+// Composes the Voice-Core personaIdentity supply: identity card (role_profile block), the session
+// worldview card (medium statement + session time + optional 当前情绪基调 derived from the
+// dialogue block's recent-tone tier, ADR-019 B2), the dialogue-style card, and the memory index
+// card (counterpart one-liners + topic/decision key summaries, capped, PRD §4 C3). Pure function of
+// its inputs so tests can freeze it with an injected clock.
+function composePersonaIdentity(input: {
+  targetRoleDisplayName: string;
+  roleProfileBlock: string;
+  dialogueStyleBlock?: string;
+  memoryIndex?: PersonaChatMemoryIndexRead;
+  interlocutorMode?: "self" | "roleplay";
+  counterpartDisplayName?: string;
+  sessionTime: Date;
+}): string {
+  const lines: string[] = ["【身份卡片】", input.roleProfileBlock, "", "【会话世界观】"];
+  lines.push(`你正以「${input.targetRoleDisplayName}」本人的身份，通过文字与人聊天。`);
+  // E6 (PRD §4 C2): the interlocutor line carries the session's true identity binding.
+  if (input.counterpartDisplayName !== undefined) {
+    lines.push(
+      input.interlocutorMode === "roleplay"
+        ? `对话者：对方正在扮演「${input.counterpartDisplayName}」与你交谈（角色扮演场景，对方并非本人）。`
+        : `对话者：你正在与「${input.counterpartDisplayName}」文字交谈。`
+    );
+  } else {
+    lines.push("对话者：你正在与一位用户文字交谈。");
+  }
+  lines.push(`当前时间：${input.sessionTime.toISOString()}`);
+  const recentMood = deriveRecentToneMood(input.dialogueStyleBlock);
+  if (recentMood !== undefined) {
+    lines.push(`当前情绪基调：${recentMood}`);
+  }
+  if (input.dialogueStyleBlock !== undefined) {
+    lines.push("", "【对话风格】", input.dialogueStyleBlock);
+  }
+  if (input.memoryIndex !== undefined) {
+    const indexLines: string[] = [];
+    for (const relationship of input.memoryIndex.relationships) {
+      indexLines.push(`- 人物「${relationship.counterpartDisplayName}」：${relationship.currentSummary}`);
+    }
+    for (const topic of input.memoryIndex.topics) {
+      indexLines.push(`- 话题「${topic.topicKey}」：${firstIndexSentence(topic.currentSummary)}`);
+    }
+    for (const decision of [...input.memoryIndex.decisions].sort((left, right) => right.importOrdinal - left.importOrdinal)) {
+      indexLines.push(`- 决策情境「${decision.subject}」：${firstIndexSentence(decision.summary)}`);
+    }
+    if (indexLines.length > 0) {
+      lines.push("", "【记忆索引】（你知道自己记得这些；细节用检索工具按需取用，不要主动铺陈）");
+      lines.push(...indexLines.slice(0, MEMORY_INDEX_CAP));
     }
   }
 
-  return undefined;
+  return lines.join("\n");
+}
+
+// Extracts the recent-tone tier bullets from the dialogue_style NL block (ADR-019 B2): the lines
+// after the 近期语气基调 header until the next non-bullet line, joined as one mood phrase.
+function deriveRecentToneMood(dialogueStyleBlock: string | undefined): string | undefined {
+  if (dialogueStyleBlock === undefined) {
+    return undefined;
+  }
+  const blockLines = dialogueStyleBlock.split("\n");
+  const headerIndex = blockLines.findIndex((line) => line.startsWith("近期语气基调"));
+  if (headerIndex === -1) {
+    return undefined;
+  }
+  const moods: string[] = [];
+  for (let index = headerIndex + 1; index < blockLines.length; index += 1) {
+    const line = blockLines[index] ?? "";
+    if (!line.startsWith("- ")) {
+      break;
+    }
+    moods.push(line.slice(2));
+  }
+
+  return moods.length === 0 ? undefined : moods.join("；");
+}
+
+// Returns the first sentence of a memory-index summary line (deterministic truncation).
+function firstIndexSentence(text: string): string {
+  const match = /^[^。！？!?]*[。！？!?]?/u.exec(text.trim());
+  const sentence = (match?.[0] ?? text).trim();
+  return sentence.length === 0 ? text.trim() : sentence;
 }
 
 // Detects ambiguity signals without using free-form model output. Only the regex_fallback path

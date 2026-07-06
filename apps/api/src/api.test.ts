@@ -118,7 +118,13 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const profilePreviewRepository = new ProfilePreviewRepository(pool);
   const chatRepository = new PersonaChatTraceRepository(pool);
-  const agentChatTranscriptImportRepository = new AgentChatTranscriptImportRepository(pool);
+  const agentChatTranscriptImportRepository = new AgentChatTranscriptImportRepository(pool, {
+  chatSessionSummarizer: {
+    async summarizeChatSession() {
+      return { summaryText: "双方就近况与往昔交换了看法，气氛平和，话题留待下次继续。" };
+    }
+  }
+});
   const traceConsoleRepository = new TraceConsoleRepository(pool);
   const artifactRoot = await mkdtemp(join(tmpdir(), "persona-api-artifacts-"));
   const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
@@ -202,7 +208,14 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
       PERSONA_LOCAL_WORKSPACE_DIR: artifactWorkspaceDir,
       EVAL_HARNESS_SERVICE_TOKEN: testServiceAccountToken
     },
-    pool
+    pool,
+    // E5: the summarizer is a true provider boundary — the runtime test injects a stub so the
+    // real service wiring is exercised without TEXT_* calls.
+    chatSessionSummarizer: {
+      async summarizeChatSession() {
+        return { summaryText: "双方就近况交换了看法，气氛平和，话题留待下次继续。" };
+      }
+    }
   });
 
   return {
@@ -254,7 +267,7 @@ function resolveMigrationPath(): string {
 
 // Reads the repository-owned Feishu transcript fixture.
 function readReferenceFeishuTranscript(): string {
-  return readFileSync(fileURLToPath(new URL("../../../docs/reference/input_example/feishu_input.txt", import.meta.url)), "utf8");
+  return readFileSync(fileURLToPath(new URL("../../../fixtures/input_example/feishu_input.txt", import.meta.url)), "utf8");
 }
 
 test("system health route returns typed JSON", async () => {
@@ -1069,6 +1082,36 @@ test("runtime profile preview route uses real ProfilePreviewService dependencies
   });
 });
 
+test("roleplay sessions require a counterpart and refuse deposition with paired typed errors (E6)", async () => {
+  await withRuntimeSourceImportApi(async (fixture) => {
+    const scope = await prepareAgentChatImportScopeViaApi(fixture);
+
+    // Roleplay session creation without counterpart -> 400 typed.
+    const missingCounterpart = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${scope.workspaceId}/persona-chat/sessions`,
+      payload: { targetRoleId: scope.personaTargetRoleId, interlocutorMode: "roleplay" }
+    });
+    expect(missingCounterpart.statusCode).toBe(400);
+    expect((missingCounterpart.json() as { error: { code: string } }).error.code).toBe("ROLEPLAY_COUNTERPART_REQUIRED");
+
+    // Data-layer deposition refusal: flip the deposit-candidate session to roleplay and import.
+    await fixture.pool.query("UPDATE persona_chat_sessions SET interlocutor_mode = 'roleplay' WHERE id = $1", [scope.sessionId]);
+    const forbidden = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${scope.workspaceId}/chat-transcript-imports`,
+      payload: {
+        sessionId: scope.sessionId,
+        allowedUpdateOwnerRoleId: scope.userRoleId,
+        policyVersion: "persona-memory-v10-p0",
+        promptVersion: "prompt.agent-chat-import.v1"
+      }
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect((forbidden.json() as { error: { code: string } }).error.code).toBe("ROLEPLAY_SESSION_IMPORT_FORBIDDEN");
+  });
+});
+
 test("runtime agent chat transcript import route uses real AgentChatTranscriptImportService dependencies", async () => {
   await withRuntimeSourceImportApi(async (fixture) => {
     const scope = await prepareAgentChatImportScopeViaApi(fixture);
@@ -1625,6 +1668,57 @@ test("role registry routes create list and update workspace roles", async () => 
     expect(tooLongNoteResponse.statusCode).toBe(400);
     expect(tooLongNoteBody.error.code).toBe("ROLE_NOTE_TOO_LONG");
     expect(storedRoles).toContainEqual(expect.objectContaining({ id: createBody.role.id, note: "Updated note" }));
+  });
+});
+
+test("role registry route round-trips user_self identity kind and rejects a second self", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Identity WS");
+    const selfResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/roles`,
+      payload: {
+        displayName: "Me",
+        profileClass: "target",
+        identityKind: "user_self"
+      }
+    });
+    const selfBody = selfResponse.json() as { role: { id: string; identityKind?: string } };
+
+    const listResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/roles`
+    });
+    const listBody = listResponse.json() as { roles: Array<{ id: string; identityKind?: string }> };
+
+    const duplicateSelfResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/roles`,
+      payload: {
+        displayName: "Me Again",
+        profileClass: "target",
+        identityKind: "user_self"
+      }
+    });
+    const duplicateSelfBody = duplicateSelfResponse.json() as { error: { code: string } };
+
+    const importedResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/roles`,
+      payload: {
+        displayName: "Imported Friend",
+        profileClass: "context"
+      }
+    });
+    const importedBody = importedResponse.json() as { role: { identityKind?: string } };
+
+    expect(selfResponse.statusCode).toBe(201);
+    expect(selfBody.role.identityKind).toBe("user_self");
+    expect(listBody.roles.find((role) => role.id === selfBody.role.id)?.identityKind).toBe("user_self");
+    expect(duplicateSelfResponse.statusCode).toBe(409);
+    expect(duplicateSelfBody.error.code).toBe("USER_SELF_ROLE_ALREADY_EXISTS");
+    expect(importedResponse.statusCode).toBe(201);
+    expect(importedBody.role.identityKind).toBe("imported");
   });
 });
 
@@ -2528,10 +2622,17 @@ function buildApiPreviewPersonaDocument(scope: ReadyProfileBuildApiScope, person
       repairAndBoundaryPatterns: [pattern]
     },
     decisionActionProfile: {
-      summary: "Evidence-oriented decisions.",
-      goalPatterns: [pattern],
-      tradeoffPatterns: [pattern],
-      riskAndEvidencePatterns: [pattern]
+      currentSummary: "Evidence-oriented decisions.",
+      records: [
+        {
+          entryId: "decision_record_api_1",
+          importOrdinal: 1,
+          sourceDocumentIds: [scope.sourceDocumentId],
+          subject: "Planning",
+          summary: "Weighs evidence before deciding.",
+          content: "Weighs evidence before committing to a plan."
+        }
+      ]
     },
     relationshipMemories: [
       {
@@ -2554,9 +2655,17 @@ function buildApiPreviewPersonaDocument(scope: ReadyProfileBuildApiScope, person
       {
         topicKey: "planning",
         normalizedTopic: "Planning",
-        summary: "Cares about concrete plans.",
-        stanceOrPreference: [pattern],
-        ongoingThreads: [pattern]
+        currentSummary: "Cares about concrete plans.",
+        entries: [
+          {
+            entryId: "topic_entry_api_1",
+            importOrdinal: 1,
+            sourceDocumentIds: [scope.sourceDocumentId],
+            summary: "Cares about concrete plans.",
+            stanceOrPreference: [pattern],
+            ongoingThreads: [pattern]
+          }
+        ]
       }
     ]
   };

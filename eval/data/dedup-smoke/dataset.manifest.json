@@ -1,0 +1,34 @@
+{
+  "datasetId": "dedup-smoke",
+  "version": "1.0.0",
+  "sourceFormat": "feishu_text",
+  "generatedAt": "2026-07-03T14:08:39.005Z",
+  "checksum": "5f349c7f1bdcf3c357fb8d91c3c776f2c594a421e055c740cfe6f571b90601bc",
+  "files": [
+    {
+      "path": "sources/laowang-project-cadence.txt",
+      "sha256": "17873ae29f8cf3f33084c31b8f9465c3b169eb60d8397776760f562dfa4a2340",
+      "bytes": 488
+    }
+  ],
+  "roles": [
+    {
+      "roleKey": "laowang",
+      "displayName": "老王",
+      "profileClass": "target",
+      "speakerAliases": [
+        "老王"
+      ],
+      "sourceRefs": [
+        "sources/laowang-project-cadence.txt"
+      ]
+    }
+  ],
+  "unmatchedSpeakerPolicy": "context",
+  "groundTruth": {
+    "personaCards": false,
+    "replyStatusQuestions": false
+  },
+  "license": "synthetic-public-ip",
+  "notes": "LLM merge dedup 验收冒烟数据集：同一文本重复导入两次，第二次构建必须 completed_no_delta。"
+}

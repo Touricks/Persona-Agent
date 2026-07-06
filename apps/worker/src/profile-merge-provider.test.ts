@@ -21,7 +21,7 @@ test("Responses merge provider sends strict json_schema body and returns parsed 
 
   expect(fetcher.mock.calls[0]?.[0]).toBe("https://provider.example/api/v3/responses");
   expect(requestBody).toMatchObject({ model: "endpoint_merge", store: false, stream: false, max_output_tokens: 8192 });
-  expect(JSON.stringify(requestBody)).toContain("schema_profile_merge_decision_output_v1");
+  expect(JSON.stringify(requestBody)).toContain("schema_profile_merge_decision_output_v2");
   expect(result.parsedJson).toEqual(decisions);
   expect(result.responseId).toBe("resp_merge_success");
 });
@@ -53,7 +53,7 @@ function providerRequest(): ProfileMergeProviderRequest {
   return {
     systemPrompt: "merge system prompt",
     taskPrompt: "merge task prompt",
-    jsonSchemaId: "schema.profile.merge.decision.output.v1",
+    jsonSchemaId: "schema.profile.merge.decision.output.v2",
     jsonSchema: { type: "object", properties: { decisions: { type: "array", items: { type: "object" } } }, required: ["decisions"], additionalProperties: false },
     policyVersion: "persona-memory-v10-p0",
     promptTemplateId: "prompt.profile.merge.patch.v1",

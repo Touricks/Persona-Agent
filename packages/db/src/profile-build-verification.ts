@@ -24,6 +24,8 @@ export interface ProfileExtractionCanonicalMessage {
   sourceSpeakerLabel: string;
   text: string;
   sourceSpan: Record<string, unknown>;
+  // ADR-003 A2 (E5): synthetic = persona-agent generated speech — context only, never evidence.
+  origin: "human" | "synthetic";
   timestamp: Date | null;
 }
 
@@ -235,6 +237,13 @@ export function verifyCandidateObservation(
     }
 
     effectivePointers.push(withMessageId(pointer, effectiveMessageId));
+
+    // ADR-003 A2 hard rule (E5): model-synthesized persona speech never grounds evidence for ANY
+    // profile domain — before quote matching so a verbatim synthetic quote cannot slip through.
+    if (message.origin === "synthetic") {
+      rejectionReason ??= "synthetic_speech_excluded";
+      continue;
+    }
 
     const quoteMatchStatus = matchQuote(message.text, pointer.quote);
     if (quoteMatchStatus === undefined) {

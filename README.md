@@ -4,14 +4,14 @@ This repository is a TypeScript monorepo for the PersonaMemory v10 web, API, wor
 
 ## Current UI State
 
-PersonaMemory v10 UI Migration Phase 1 through Phase 7 is complete for the P0 target-state replacement scope. Phase 7 is `docs/persona_memory_v10/prompts/07012100-UImigration/tasks/s8.md`; it is the QA, regression, and evidence phase rather than an additional product-route phase.
+PersonaMemory v10 UI Migration Phase 1 through Phase 7 is complete for the P0 target-state replacement scope. Phase 7 was the QA, regression, and evidence phase rather than an additional product-route phase (task prompt archived at `docs/archive/prompts/07012100-UImigration(fail)/tasks/s8.md`).
 
-Current evidence and handoff docs:
+Current evidence and handoff docs (note: `docs/` is a local-only documentation area — only `docs/customers/` ships with the repo; see `docs/README.md` for the role-based layout):
 
-- `docs/audit/ui-migration-evidence-pack.md`: Phase 7 browser/API smoke, route list, safety scans, deferred P1 items, and Current UI decommission.
-- `docs/audit/ui-migration-phase-plan.md`: final phase status and follow-up register.
-- `docs/logs/task_summary/045-ui-migration-phase1-workspace-home.md` through `docs/logs/task_summary/051-ui-migration-phase7-qa-evidence.md`: per-phase implementation and validation summaries.
-- `docs/core/`: readable developer/evaluator architecture package refreshed from PersonaMemory v10 source docs and task evidence.
+- `docs/core/`: the single-source-of-truth architecture package for developers and agents (architecture, ADR-001~019, contracts, runbook).
+- `docs/customers/`: customer-facing docs (non-technical system intro + deployment/usage guide) — the only git-tracked docs subdirectory.
+- `docs/archive/audit/ui-migration-evidence-pack.md` and `docs/archive/audit/ui-migration-phase-plan.md`: historical Phase 7 evidence and phase plan.
+- `docs/logs/task_summary/045` through `051`: per-phase implementation and validation summaries.
 
 ## Manual Route Book
 

@@ -35,7 +35,8 @@ export type PersonaChatTraceRepositoryErrorCode =
   | "TARGET_ROLE_NOT_FOUND"
   | "PERSONA_COMMIT_NOT_FOUND"
   | "REPLY_STATUS_TOOLCALL_MISSING"
-  | "REPLY_STATUS_MISMATCH";
+  | "REPLY_STATUS_MISMATCH"
+  | "COUNTERPART_ROLE_NOT_FOUND";
 
 export interface StartPersonaChatSessionInput {
   workspaceId: string;
@@ -43,6 +44,10 @@ export interface StartPersonaChatSessionInput {
   defaultCommitId?: string;
   title?: string;
   sessionId?: string;
+  // E6 (ADR-003 A1): session identity. self may omit counterpart (resolved to the workspace's
+  // user_self role when one exists); roleplay carries the played role id.
+  interlocutorMode?: "self" | "roleplay";
+  counterpartRoleId?: string;
 }
 
 export interface WorkspaceScopedChatSessionInput {
@@ -151,6 +156,9 @@ interface PersonaChatSessionRow {
   defaultCommitId: string | null;
   status: "active" | "archived" | "imported" | "deleted";
   title: string | null;
+  summary: string | null;
+  interlocutorMode: "self" | "roleplay";
+  counterpartRoleId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -160,6 +168,7 @@ interface PersonaChatSessionScopeRow extends PersonaChatSessionRow {
 }
 
 interface PersonaChatSessionDetailRow extends PersonaChatSessionRow {
+  counterpartDisplayName: string | null;
   targetDisplayName: string;
   targetNote: string;
   targetCreatedAt: Date;
@@ -273,6 +282,12 @@ export class PersonaChatTraceRepository {
          default_commit_id AS "defaultCommitId",
          status,
          title,
+       summary,
+       interlocutor_mode AS "interlocutorMode",
+       counterpart_role_id AS "counterpartRoleId",
+         summary,
+         interlocutor_mode AS "interlocutorMode",
+         counterpart_role_id AS "counterpartRoleId",
          created_at AS "createdAt",
          updated_at AS "updatedAt"
        FROM persona_chat_sessions
@@ -297,12 +312,16 @@ export class PersonaChatTraceRepository {
          pcs.default_commit_id AS "defaultCommitId",
          pcs.status,
          pcs.title,
+         pcs.summary,
+         pcs.interlocutor_mode AS "interlocutorMode",
+         pcs.counterpart_role_id AS "counterpartRoleId",
          pcs.created_at AS "createdAt",
          pcs.updated_at AS "updatedAt",
          wr.display_name AS "targetDisplayName",
          wr.note AS "targetNote",
          wr.created_at AS "targetCreatedAt",
          wr.updated_at AS "targetUpdatedAt",
+         cwr.display_name AS "counterpartDisplayName",
          ph.active_commit_id AS "activeCommitId",
          pvc.commit_number AS "activeCommitNumber",
          pvc.created_at AS "activeCommitCreatedAt"
@@ -310,6 +329,9 @@ export class PersonaChatTraceRepository {
        JOIN workspace_roles wr
          ON wr.workspace_id = pcs.workspace_id
         AND wr.id = pcs.target_role_id
+       LEFT JOIN workspace_roles cwr
+         ON cwr.workspace_id = pcs.workspace_id
+        AND cwr.id = pcs.counterpart_role_id
        LEFT JOIN persona_heads ph
          ON ph.workspace_id = pcs.workspace_id
         AND ph.target_role_id = pcs.target_role_id
@@ -541,10 +563,31 @@ async function insertPersonaChatSession(
   input: StartPersonaChatSessionInput,
   personaAgentId: string
 ): Promise<PersonaChatSession> {
+  const interlocutorMode = input.interlocutorMode ?? "self";
+  // E6: a self session without an explicit counterpart binds to the workspace's user_self role
+  // when one exists (identity anchor from E5); roleplay counterparts must reference an existing
+  // registry role in this workspace.
+  let counterpartRoleId = input.counterpartRoleId ?? null;
+  if (counterpartRoleId === null && interlocutorMode === "self") {
+    const selfRole = await client.query<{ id: string }>(
+      `SELECT id FROM workspace_roles WHERE workspace_id = $1 AND identity_kind = 'user_self' LIMIT 1`,
+      [input.workspaceId]
+    );
+    counterpartRoleId = selfRole.rows[0]?.id ?? null;
+  }
+  if (counterpartRoleId !== null) {
+    const counterpart = await client.query<{ id: string }>(`SELECT id FROM workspace_roles WHERE workspace_id = $1 AND id = $2`, [
+      input.workspaceId,
+      counterpartRoleId
+    ]);
+    if (counterpart.rows[0] === undefined) {
+      throw new PersonaChatTraceRepositoryError("COUNTERPART_ROLE_NOT_FOUND", `Counterpart role '${counterpartRoleId}' was not found in the workspace.`);
+    }
+  }
   const result = await client.query<PersonaChatSessionRow>(
     `INSERT INTO persona_chat_sessions
-       (id, workspace_id, persona_agent_id, target_role_id, default_commit_id, status, title)
-     VALUES ($1, $2, $3, $4, $5, 'active', $6)
+       (id, workspace_id, persona_agent_id, target_role_id, default_commit_id, status, title, interlocutor_mode, counterpart_role_id)
+     VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8)
      RETURNING
        id,
        workspace_id AS "workspaceId",
@@ -553,9 +596,21 @@ async function insertPersonaChatSession(
        default_commit_id AS "defaultCommitId",
        status,
        title,
+       summary,
+       interlocutor_mode AS "interlocutorMode",
+       counterpart_role_id AS "counterpartRoleId",
        created_at AS "createdAt",
        updated_at AS "updatedAt"`,
-    [input.sessionId ?? prefixedId("chat_session"), input.workspaceId, personaAgentId, input.targetRoleId, input.defaultCommitId ?? null, input.title ?? null]
+    [
+      input.sessionId ?? prefixedId("chat_session"),
+      input.workspaceId,
+      personaAgentId,
+      input.targetRoleId,
+      input.defaultCommitId ?? null,
+      input.title ?? null,
+      interlocutorMode,
+      counterpartRoleId
+    ]
   );
 
   return mapPersonaChatSessionRow(requiredFirstRow(result.rows, "persona chat session insert"));
@@ -572,6 +627,9 @@ async function getChatSessionScope(client: PoolClient, workspaceId: string, sess
        default_commit_id AS "defaultCommitId",
        status,
        title,
+       summary,
+       interlocutor_mode AS "interlocutorMode",
+       counterpart_role_id AS "counterpartRoleId",
        created_at AS "createdAt",
        updated_at AS "updatedAt"
      FROM persona_chat_sessions
@@ -931,6 +989,9 @@ function mapPersonaChatSessionRow(row: PersonaChatSessionRow): PersonaChatSessio
     ...(row.defaultCommitId === null ? {} : { defaultCommitId: row.defaultCommitId }),
     status: row.status,
     ...(row.title === null ? {} : { title: row.title }),
+    ...(row.summary === null ? {} : { summary: row.summary }),
+    interlocutorMode: row.interlocutorMode,
+    ...(row.counterpartRoleId === null ? {} : { counterpartRoleId: row.counterpartRoleId }),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
   });
@@ -955,6 +1016,9 @@ function mapPersonaChatSessionDetailRow(row: PersonaChatSessionDetailRow): Perso
 
   return personaChatSessionDetailResponseSchema.parse({
     session,
+    ...(session.counterpartRoleId === undefined || row.counterpartDisplayName === null
+      ? {}
+      : { counterpartRole: { id: session.counterpartRoleId, displayName: row.counterpartDisplayName } }),
     targetRole: {
       id: row.targetRoleId,
       workspaceId: row.workspaceId,

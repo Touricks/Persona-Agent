@@ -395,10 +395,17 @@ function sanitizePersonaDocumentForPreview(document: PersonaDocument): PersonaDo
       repairAndBoundaryPatterns: document.dialogueStyleProfile.repairAndBoundaryPatterns.map(stripPatternExamples)
     },
     decisionActionProfile: {
-      summary: document.decisionActionProfile.summary,
-      goalPatterns: document.decisionActionProfile.goalPatterns.map(stripPatternExamples),
-      tradeoffPatterns: document.decisionActionProfile.tradeoffPatterns.map(stripPatternExamples),
-      riskAndEvidencePatterns: document.decisionActionProfile.riskAndEvidencePatterns.map(stripPatternExamples)
+      currentSummary: document.decisionActionProfile.currentSummary,
+      // Record subject/summary/content are merger-authored claim text (same nature as fact
+      // statements) and stay visible; no raw source quotes live on decision records.
+      records: document.decisionActionProfile.records.map((record) => ({
+        entryId: record.entryId,
+        importOrdinal: record.importOrdinal,
+        sourceDocumentIds: record.sourceDocumentIds,
+        subject: record.subject,
+        summary: record.summary,
+        content: record.content
+      }))
     },
     relationshipMemories: document.relationshipMemories.map((memory) => ({
       counterpartRoleId: memory.counterpartRoleId,
@@ -410,15 +417,32 @@ function sanitizePersonaDocumentForPreview(document: PersonaDocument): PersonaDo
         summary: entry.summary,
         knownFactsAboutCounterpart: entry.knownFactsAboutCounterpart.map(stripFactSourceSummary),
         interactionPatterns: entry.interactionPatterns.map(stripPatternExamples),
-        relationshipBoundaries: entry.relationshipBoundaries.map(stripPatternExamples)
+        relationshipBoundaries: entry.relationshipBoundaries.map(stripPatternExamples),
+        // ADR-019 B1: the view statement stays visible, but its verbatim evidence quotes are
+        // redacted (Preview must never expose raw source text; messageId keeps traceability).
+        ...(entry.perceivedCounterpartView === undefined
+          ? {}
+          : {
+              perceivedCounterpartView: entry.perceivedCounterpartView.map((view) => ({
+                viewId: view.viewId,
+                statement: view.statement,
+                evidenceRefs: view.evidenceRefs.map((evidence) => ({ messageId: evidence.messageId, quote: "[quote redacted for preview]" }))
+              }))
+            })
       }))
     })),
     topicMemories: document.topicMemories.map((memory) => ({
       topicKey: memory.topicKey,
       normalizedTopic: memory.normalizedTopic,
-      summary: memory.summary,
-      stanceOrPreference: memory.stanceOrPreference.map(stripPatternExamples),
-      ongoingThreads: memory.ongoingThreads.map(stripPatternExamples)
+      currentSummary: memory.currentSummary,
+      entries: memory.entries.map((entry) => ({
+        entryId: entry.entryId,
+        importOrdinal: entry.importOrdinal,
+        sourceDocumentIds: entry.sourceDocumentIds,
+        summary: entry.summary,
+        stanceOrPreference: entry.stanceOrPreference.map(stripPatternExamples),
+        ongoingThreads: entry.ongoingThreads.map(stripPatternExamples)
+      }))
     }))
   });
 }

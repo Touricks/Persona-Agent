@@ -27,6 +27,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { profileBuildDomainMetadataMap, profileSectionSchema } from "@persona-memory/contracts";
 import type {
+  DecisionRecord,
   PersonaDocument,
   ProfileBuildSectionStatus,
   ProfileFact,
@@ -36,7 +37,8 @@ import type {
   ProfilePreviewVersionTimelineItem,
   RelationshipMemory,
   RelationshipMemoryEntry,
-  TopicMemory
+  TopicMemory,
+  TopicMemoryEntry
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
@@ -507,22 +509,8 @@ function ProfilePreviewDomainAccordionList({
     {
       key: "decision",
       title: "Decision / Action",
-      summary: personaDocument.decisionActionProfile.summary,
-      children: (
-        <>
-          <PatternList emptyText="No goal patterns recorded." patterns={personaDocument.decisionActionProfile.goalPatterns} title="Goals" />
-          <PatternList
-            emptyText="No tradeoff patterns recorded."
-            patterns={personaDocument.decisionActionProfile.tradeoffPatterns}
-            title="Tradeoffs"
-          />
-          <PatternList
-            emptyText="No risk or evidence patterns recorded."
-            patterns={personaDocument.decisionActionProfile.riskAndEvidencePatterns}
-            title="Risk and evidence"
-          />
-        </>
-      )
+      summary: personaDocument.decisionActionProfile.currentSummary,
+      children: <DecisionRecordList emptyText="No decision records recorded." records={personaDocument.decisionActionProfile.records} />
     },
     {
       key: "relationships",
@@ -1030,6 +1018,48 @@ function PatternList({ title, patterns, emptyText }: { emptyText: string; patter
   );
 }
 
+// Renders the decision domain as a flat append-only record list (ADR-019 v12): the deterministic
+// currentSummary lives in the accordion header, and each situational record renders newest-first (by
+// importOrdinal, entryId tiebreak) inside a bounded scroll pane with its import segment, source-document
+// provenance chips, subject title, summary, and body content. No per-key merge — later builds only
+// append higher-ordinal records. Raw source text never renders here (evidence quotes are stripped
+// server-side before Preview). SSR-stable.
+function DecisionRecordList({ records, emptyText }: { emptyText: string; records: readonly DecisionRecord[] }): ReactNode {
+  if (records.length === 0) {
+    return <Typography sx={{ color: "text.secondary" }}>{emptyText}</Typography>;
+  }
+
+  const recordsNewestFirst = [...records].sort((left, right) => right.importOrdinal - left.importOrdinal || left.entryId.localeCompare(right.entryId));
+
+  return (
+    <BoundedScrollPane dataTestId="profile-decision-record-list-scroll" maxHeight={420}>
+      <Stack spacing={1}>
+        {recordsNewestFirst.map((record) => (
+          <DecisionRecordCard key={record.entryId} record={record} />
+        ))}
+      </Stack>
+    </BoundedScrollPane>
+  );
+}
+
+// Renders one append-only decision record card with its import segment order, source-document chips,
+// subject title, deterministic summary, and body content.
+function DecisionRecordCard({ record }: { record: DecisionRecord }): ReactNode {
+  return (
+    <Box sx={nestedPanelSx}>
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap", gap: 0.5, mb: 0.5 }}>
+        <Chip label={`段序 #${record.importOrdinal}`} size="small" sx={infoChipSx} />
+        {record.sourceDocumentIds.map((sourceDocumentId) => (
+          <Chip key={sourceDocumentId} label={shortSourceDocumentId(sourceDocumentId)} size="small" sx={neutralChipSx} />
+        ))}
+      </Stack>
+      <Typography sx={{ fontWeight: 800 }}>{record.subject}</Typography>
+      <Typography sx={{ color: "text.secondary", fontSize: "0.84rem", lineHeight: 1.55 }}>{record.summary}</Typography>
+      <Typography sx={{ color: "#dbe3f5", fontSize: "0.84rem", lineHeight: 1.55, mt: 0.5 }}>{record.content}</Typography>
+    </Box>
+  );
+}
+
 // Renders directed relationship memories file-style: one card per counterpart with the deterministic
 // currentSummary as its header, then the append-only entries newest-first (by importOrdinal), each
 // showing its import segment, source-document chips, and layered facts/patterns/boundaries. Raw source
@@ -1076,7 +1106,9 @@ function RelationshipList({
 }
 
 // Renders one append-only relationship entry as a stacked memory layer with its import segment order,
-// source-document chips, and layered facts/patterns/boundaries reusing the shared list components.
+// source-document chips, and layered facts/patterns/boundaries reusing the shared list components. When
+// the entry carries perceivedCounterpartView items (ADR-019 v12), a 对方眼中的TA section lists each
+// statement only — the verbatim evidence quotes are never rendered (redacted before Preview).
 function RelationshipEntryCard({ entry }: { entry: RelationshipMemoryEntry }): ReactNode {
   return (
     <Box sx={nestedPanelSx}>
@@ -1090,6 +1122,18 @@ function RelationshipEntryCard({ entry }: { entry: RelationshipMemoryEntry }): R
       <FactList emptyText="No counterpart facts recorded." facts={entry.knownFactsAboutCounterpart} title="Known facts" />
       <PatternList emptyText="No interaction patterns recorded." patterns={entry.interactionPatterns} title="Interaction patterns" />
       <PatternList emptyText="No relationship boundaries recorded." patterns={entry.relationshipBoundaries} title="Boundaries" />
+      {entry.perceivedCounterpartView === undefined || entry.perceivedCounterpartView.length === 0 ? null : (
+        <Stack spacing={0.5} sx={{ mt: 0.75 }}>
+          <Typography sx={{ fontWeight: 800 }}>对方眼中的TA</Typography>
+          <Stack spacing={0.5}>
+            {entry.perceivedCounterpartView.map((view) => (
+              <Box key={view.viewId} sx={memoryRowSx}>
+                {view.statement}
+              </Box>
+            ))}
+          </Stack>
+        </Stack>
+      )}
     </Box>
   );
 }
@@ -1103,7 +1147,10 @@ function shortSourceDocumentId(sourceDocumentId: string): string {
   return `${sourceDocumentId.slice(0, 8)}…${sourceDocumentId.slice(-4)}`;
 }
 
-// Renders topic memory summaries.
+// Renders topic memory file-style (ADR-019 v12): one card per topic with the deterministic
+// currentSummary as its header, then the append-only entries newest-first (by importOrdinal), each
+// showing its import segment, source-document chips, entry summary, and layered stance/preference and
+// ongoing-thread patterns. topicDisplayName still hides hash-like topic keys. SSR-stable.
 function TopicList({ topicMemories, emptyText }: { emptyText: string; topicMemories: readonly TopicMemory[] }): ReactNode {
   if (topicMemories.length === 0) {
     return <Typography sx={{ color: "text.secondary" }}>{emptyText}</Typography>;
@@ -1112,16 +1159,42 @@ function TopicList({ topicMemories, emptyText }: { emptyText: string; topicMemor
   return (
     <BoundedScrollPane dataTestId="profile-topic-list-scroll" maxHeight={420}>
       <Stack spacing={1.25}>
-        {topicMemories.map((memory, index) => (
-          <Box key={memory.topicKey}>
-            <Typography sx={{ fontWeight: 800 }}>{topicDisplayName(memory, index)}</Typography>
-            <Typography sx={{ color: "text.secondary" }}>{memory.summary}</Typography>
-            <PatternList emptyText="No stance or preference recorded." patterns={memory.stanceOrPreference} title="Stance or preference" />
-            <PatternList emptyText="No ongoing threads recorded." patterns={memory.ongoingThreads} title="Ongoing threads" />
-          </Box>
-        ))}
+        {topicMemories.map((memory, index) => {
+          const entriesNewestFirst = [...memory.entries].sort((left, right) => right.importOrdinal - left.importOrdinal);
+
+          return (
+            <Box key={memory.topicKey}>
+              <Typography sx={{ fontWeight: 800 }}>{topicDisplayName(memory, index)}</Typography>
+              <Typography sx={{ color: "text.secondary", mb: 0.75 }}>{memory.currentSummary}</Typography>
+              <Stack spacing={1}>
+                {entriesNewestFirst.map((entry) => (
+                  <TopicEntryCard entry={entry} key={entry.entryId} />
+                ))}
+              </Stack>
+            </Box>
+          );
+        })}
       </Stack>
     </BoundedScrollPane>
+  );
+}
+
+// Renders one append-only topic entry as a stacked memory layer with its import segment order,
+// source-document chips, entry summary, and layered stance/preference and ongoing-thread patterns,
+// mirroring the relationship entry card visual pattern.
+function TopicEntryCard({ entry }: { entry: TopicMemoryEntry }): ReactNode {
+  return (
+    <Box sx={nestedPanelSx}>
+      <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap", gap: 0.5, mb: 0.5 }}>
+        <Chip label={`段序 #${entry.importOrdinal}`} size="small" sx={infoChipSx} />
+        {entry.sourceDocumentIds.map((sourceDocumentId) => (
+          <Chip key={sourceDocumentId} label={shortSourceDocumentId(sourceDocumentId)} size="small" sx={neutralChipSx} />
+        ))}
+      </Stack>
+      <Typography sx={{ color: "text.secondary", fontSize: "0.84rem", lineHeight: 1.55 }}>{entry.summary}</Typography>
+      <PatternList emptyText="No stance or preference recorded." patterns={entry.stanceOrPreference} title="Stance or preference" />
+      <PatternList emptyText="No ongoing threads recorded." patterns={entry.ongoingThreads} title="Ongoing threads" />
+    </Box>
   );
 }
 

@@ -7,6 +7,7 @@ import {
   workspaceRoleListResponseSchema,
   workspaceRoleResponseSchema,
   type ConfirmSpeakerBindingResponse,
+  type CreateWorkspaceRoleRequest,
   type SaveSpeakerBindingDraftRequest,
   type SaveSpeakerBindingDraftResponse,
   type SourceBindingSummary,
@@ -40,6 +41,7 @@ export interface RoleBindingReadyState {
 export type RoleBindingViewState = { status: "loading" } | RoleBindingReadyState | RoleBindingApiErrorState;
 
 export type ConfirmSpeakerBindingResult = ConfirmSpeakerBindingResponse | RoleBindingApiErrorState;
+export type CreateWorkspaceRoleResult = WorkspaceRoleResponse | RoleBindingApiErrorState;
 export type SaveSpeakerBindingDraftResult = SaveSpeakerBindingDraftResponse | RoleBindingApiErrorState;
 export type UpdateWorkspaceRoleResult = WorkspaceRoleResponse | RoleBindingApiErrorState;
 export type DeletePendingSourceResult = DeletePendingSourceResponse | RoleBindingApiErrorState;
@@ -109,6 +111,24 @@ export async function loadRoleBindingView(
     }
 
     return loadActiveSourceBindingView(normalizedWorkspaceId, selectedSourceDocumentId, sources, roles, options);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Creates one workspace person (target or context) through the Product API.
+export async function createWorkspaceRole(
+  workspaceId: string,
+  request: CreateWorkspaceRoleRequest,
+  options: RoleBindingApiClientOptions = {}
+): Promise<CreateWorkspaceRoleResult> {
+  const result = await requestJson("POST", `/api/workspaces/${encodeURIComponent(workspaceId)}/roles`, request, options);
+  if (!result.ok) {
+    return result.error;
+  }
+
+  try {
+    return workspaceRoleResponseSchema.parse(result.body);
   } catch (error) {
     return responseParseError(error);
   }

@@ -257,12 +257,17 @@ export const sourceBindingSummaryListResponseSchema = strictContractObject({
   sources: z.array(sourceBindingSummarySchema)
 });
 
+// E5: identityKind separates the user's own persona model from imported character personas
+// (one user_self per workspace, enforced by a partial unique index).
+export const workspaceRoleIdentityKindSchema = z.enum(["user_self", "imported"]);
+
 export const workspaceRoleSummarySchema = strictContractObject({
   id: idStringSchema,
   workspaceId: idStringSchema,
   displayName: z.string().min(1),
   note: z.string().max(maxWorkspaceRoleNoteLength),
   profileClass: registryRoleProfileClassSchema,
+  identityKind: workspaceRoleIdentityKindSchema.optional(),
   createdAt: isoDateTimeStringSchema,
   updatedAt: isoDateTimeStringSchema
 });
@@ -274,7 +279,8 @@ export const workspaceRoleSchema = workspaceRoleSummarySchema.extend({
 export const createWorkspaceRoleRequestSchema = strictContractObject({
   displayName: nonEmptyStringSchema,
   note: z.string().max(maxWorkspaceRoleNoteLength).optional(),
-  profileClass: registryRoleProfileClassSchema
+  profileClass: registryRoleProfileClassSchema,
+  identityKind: workspaceRoleIdentityKindSchema.optional()
 });
 
 export const updateWorkspaceRoleRequestSchema = strictContractObject({
@@ -430,6 +436,7 @@ export type ConversationSourceImportResponse = z.infer<typeof conversationSource
 export type SourceBindingSummary = z.infer<typeof sourceBindingSummarySchema>;
 export type SourceBindingSummaryListResponse = z.infer<typeof sourceBindingSummaryListResponseSchema>;
 export type WorkspaceRoleSummary = z.infer<typeof workspaceRoleSummarySchema>;
+export type WorkspaceRoleIdentityKind = z.infer<typeof workspaceRoleIdentityKindSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 export type CreateWorkspaceRoleRequest = z.infer<typeof createWorkspaceRoleRequestSchema>;
 export type UpdateWorkspaceRoleRequest = z.infer<typeof updateWorkspaceRoleRequestSchema>;

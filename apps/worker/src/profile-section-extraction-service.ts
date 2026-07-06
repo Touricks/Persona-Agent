@@ -804,7 +804,9 @@ function buildSharedExtractionPayload(
     messages: prepared.messages.map((message) => ({
       messageId: qualifiedExtractionMessageId(requireSourceIndex(sourceIndexMap, message.sourceDocumentId), message.sourceMessageId),
       speaker: message.sourceSpeakerLabel,
-      text: message.text
+      // ADR-003 A2 (E5): synthetic persona speech is flagged inline so the model treats it as
+      // conversational context only; the verifier hard-rejects it as evidence regardless.
+      text: message.origin === "synthetic" ? `[合成上下文] ${message.text}` : message.text
     })),
     targetRoles: prepared.targetRoles,
     speakerBindings: prepared.speakerBindings,

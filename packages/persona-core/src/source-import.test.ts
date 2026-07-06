@@ -9,7 +9,7 @@ import {
 
 // Reads the repository-owned Feishu transcript fixture.
 function readReferenceFeishuTranscript(): string {
-  return readFileSync(fileURLToPath(new URL("../../../docs/reference/input_example/feishu_input.txt", import.meta.url)), "utf8");
+  return readFileSync(fileURLToPath(new URL("../../../fixtures/input_example/feishu_input.txt", import.meta.url)), "utf8");
 }
 
 // Verifies the Feishu reference transcript produces ordered canonical messages and speaker summaries.

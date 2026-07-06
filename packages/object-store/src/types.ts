@@ -27,7 +27,13 @@ export interface ArtifactStore {
   stat(key: string): Promise<ArtifactReference>;
   delete(key: string): Promise<void>;
   uriForKey(key: string): string;
+  // Optional startup self-heal for backends that own a provisioned namespace (e.g. S3 bucket).
+  // Local filesystem adapters create directories on demand and do not implement this.
+  ensureBucket?(): Promise<void>;
 }
+
+// Selects which ArtifactStore adapter the runtime constructs.
+export type ArtifactStoreDriver = "local" | "s3";
 
 export interface LocalArtifactStoreConfig {
   rootDir: string;

@@ -8,10 +8,10 @@ import type { PersonaChatProfileReadToolReader } from "./orchestrator";
 describe("Persona Chat LangChain retrieval loop", () => {
   it("runs model-selected read tools then emits reply signals", async () => {
     const model = createScriptedModel([
-      toolCall("get_role_profile_block", {
+      toolCall("search_topic_memory", {
         workspaceId: "workspace_1",
         roleId: "role_target",
-        section: "role_profile"
+        query: "planning"
       }),
       toolCall("emit_persona_reply_signals", {
         ambiguitySignals: [],
@@ -22,9 +22,9 @@ describe("Persona Chat LangChain retrieval loop", () => {
     const result = await runLangChainRetrieval(baseLoopInput(model));
 
     expect(result.run).toMatchObject({ strategy: "langchain", stopReason: "completed", rounds: 2 });
-    expect(result.profileBlockIds).toEqual(["block_role"]);
+    expect(result.profileBlockIds).toEqual(["block_topic"]);
     expect(result.topicHint).toBe("planning");
-    expect(result.toolCalls.map((entry) => entry.toolName)).toEqual(["get_role_profile_block", "emit_persona_reply_signals"]);
+    expect(result.toolCalls.map((entry) => entry.toolName)).toEqual(["search_topic_memory", "emit_persona_reply_signals"]);
   });
 
   it("rejects workflow-control tool calls outside the registry allowlist", async () => {
@@ -82,23 +82,32 @@ function baseLoopInput(model: PersonaChatLangChainModel, maxToolRounds = 6): Par
   };
 }
 
-// Creates a fake profile reader that returns deterministic string blocks.
+// Creates a fake profile reader implementing the v2 reader interface (deterministic string blocks).
 function createReader(): PersonaChatProfileReadToolReader {
   return {
     async listWorkspaceRoles() {
       return { profileBlock: "[WorkspaceRoles]\nroles:\n- roleId: role_target\n[/WorkspaceRoles]" };
     },
-    async getRoleProfileBlock() {
-      return { profileBlock: profileBlock("block_role", "role_profile") };
+    async getRoleProfileBlock(input) {
+      return { profileBlock: profileBlock(`block_${input.section}`, input.section) };
     },
-    async getRelationshipProfileBlock() {
+    async searchRelationshipMemory() {
       return { profileBlock: profileBlock("block_relationship", "relationship_memory") };
     },
-    async searchTopicProfileBlock() {
+    async searchTopicMemory() {
       return { profileBlock: profileBlock("block_topic", "topic_memory") };
     },
-    async getChatHistoryBlock() {
+    async searchDecisionMemory() {
+      return { profileBlock: profileBlock("block_decision", "decision_action") };
+    },
+    async listHistorySessions() {
+      return { profileBlock: "[HistorySessions]\nsessions:\n- sessionId: session_prev\n[/HistorySessions]" };
+    },
+    async getHistoryMessages() {
       return { profileBlock: "[HistoryBlock]\nblockId: history_1\nmessages:\n[/HistoryBlock]" };
+    },
+    async readMemoryIndex() {
+      return { relationships: [], topics: [], decisions: [] };
     }
   };
 }

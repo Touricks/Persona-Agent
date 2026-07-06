@@ -14,6 +14,7 @@ export const profileCandidateRejectionReasons = [
   "other_role_excluded",
   "context_role_only_counterpart",
   "unsupported_numeric_or_frequency_claim",
+  "synthetic_speech_excluded",
   "no_valid_evidence"
 ] as const;
 export type ProfileCandidateRejectionReason = (typeof profileCandidateRejectionReasons)[number];
@@ -89,6 +90,12 @@ export const rejectionRemediationTable: Readonly<Record<ProfileCandidateRejectio
     definition: "The targetRoleHint resolves to a different role than the evidence speaker implies.",
     commonMisread: "Keeping a targetRoleHint that disagrees with who actually spoke the cited quote.",
     remediation: "Hard role rule: align the targetRoleHint with the evidence speaker, or cite evidence for the stated target.",
+    modelFixable: false
+  },
+  synthetic_speech_excluded: {
+    definition: "The cited evidence is persona-synthesized speech, which counts only as conversational context and never as domain-fact evidence (ADR-003 Addendum A2).",
+    commonMisread: "Treating the persona's own generated utterance as if it were a factual observation about the target.",
+    remediation: "Hard evidence rule: cite a real source-authored message instead, or drop this pointer; rewriting the candidate cannot make synthetic speech count as evidence.",
     modelFixable: false
   }
 };

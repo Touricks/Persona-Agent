@@ -52,20 +52,34 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).toContain("Topic Memory");
   expect(html).toContain("Alice Target -&gt; Bob Context");
   // Relationship memory renders file-style: currentSummary header plus append-only entries newest-first
-  // (段序 #2 before 段序 #1) with per-entry source-document provenance chips.
+  // (段序 #2 before 段序 #1) with per-entry source-document provenance chips. Decision and topic domains
+  // now emit 段序 chips too, so the order check is scoped to the relationship scroll pane.
   expect(html).toContain("Works with Bob Context.");
-  expect(html).toContain("段序 #2");
-  expect(html).toContain("段序 #1");
-  expect(html.indexOf("段序 #2")).toBeLessThan(html.indexOf("段序 #1"));
+  const relationshipSection = html.slice(html.indexOf("profile-relationship-list-scroll"), html.indexOf("profile-topic-list-scroll"));
+  expect(relationshipSection).toContain("段序 #2");
+  expect(relationshipSection).toContain("段序 #1");
+  expect(relationshipSection.indexOf("段序 #2")).toBeLessThan(relationshipSection.indexOf("段序 #1"));
   expect(html).toContain("src_recent");
   expect(html).toContain("Bob contributes context.");
+  // perceivedCounterpartView renders each statement under 对方眼中的TA; the verbatim evidence quote is
+  // never rendered (the RAW_SOURCE_QUOTE redaction assertion below also covers it).
+  expect(html).toContain("对方眼中的TA");
+  expect(html).toContain("Bob sees Alice as the decision owner.");
   expect(html).toContain("Practical and concise.");
   expect(countOccurrences(html, "Alice owns the target profile.")).toBe(1);
   expect(html).toContain("Prefers concise planning notes.");
   expect(html).not.toContain("Tracks weekly implementation risk.");
   expect(html).toContain("View all 12");
   expect(html).toContain("Direct dialogue.");
-  expect(html).toContain("Evidence-oriented decisions.");
+  // Decision domain renders a flat append-only record list newest-first (段序 #2 before 段序 #1), scoped
+  // to the decision scroll pane, with the deterministic currentSummary in the accordion header.
+  expect(html).toContain("Evidence-oriented decisions across two build segments.");
+  const decisionSection = html.slice(html.indexOf("profile-decision-record-list-scroll"), html.indexOf("profile-relationship-list-scroll"));
+  expect(decisionSection).toContain("段序 #2");
+  expect(decisionSection).toContain("段序 #1");
+  expect(decisionSection.indexOf("段序 #2")).toBeLessThan(decisionSection.indexOf("段序 #1"));
+  expect(decisionSection).toContain("Release scope tradeoff");
+  expect(decisionSection).toContain("Deferred the analytics panel so the release review kept its evidence checklist.");
   expect(html).toContain("Cares about concrete plans.");
   expect(html).not.toContain("commit_active_2");
   expect(html).not.toContain("profile_build_run_preview");
@@ -235,10 +249,25 @@ function activePreviewResponse(): ProfilePreviewResponse {
         repairAndBoundaryPatterns: [{ patternId: "pattern_repair", summary: "Clarifies uncertainty." }]
       },
       decisionActionProfile: {
-        summary: "Evidence-oriented decisions.",
-        goalPatterns: [{ patternId: "pattern_goal", summary: "Moves work forward." }],
-        tradeoffPatterns: [{ patternId: "pattern_tradeoff", summary: "Balances speed and rigor." }],
-        riskAndEvidencePatterns: [{ patternId: "pattern_risk", summary: "Surfaces missing evidence." }]
+        currentSummary: "Evidence-oriented decisions across two build segments.",
+        records: [
+          {
+            entryId: "decision_record_2",
+            importOrdinal: 2,
+            sourceDocumentIds: ["src_recent"],
+            subject: "Release scope tradeoff",
+            summary: "Cut scope to protect the review window.",
+            content: "Deferred the analytics panel so the release review kept its evidence checklist."
+          },
+          {
+            entryId: "decision_record_1",
+            importOrdinal: 1,
+            sourceDocumentIds: ["src_first"],
+            subject: "Early planning stance",
+            summary: "Anchored planning on documented blockers.",
+            content: "Listed blockers before committing the first milestone plan."
+          }
+        ]
       },
       relationshipMemories: [
         {
@@ -252,7 +281,10 @@ function activePreviewResponse(): ProfilePreviewResponse {
               summary: "Latest layer: coordinates release planning with Bob Context.",
               knownFactsAboutCounterpart: [{ factId: "fact_counterpart", statement: "Bob contributes context." }],
               interactionPatterns: [{ patternId: "pattern_interaction", summary: "Alice Target asks Bob Context for constraints." }],
-              relationshipBoundaries: [{ patternId: "pattern_relationship_boundary", summary: "Keep decisions with Alice Target." }]
+              relationshipBoundaries: [{ patternId: "pattern_relationship_boundary", summary: "Keep decisions with Alice Target." }],
+              perceivedCounterpartView: [
+                { viewId: "view_recent", statement: "Bob sees Alice as the decision owner.", evidenceRefs: [{ messageId: "msg_view", quote: "RAW_SOURCE_QUOTE" }] }
+              ]
             },
             {
               entryId: "relationship_entry_1",
@@ -270,9 +302,25 @@ function activePreviewResponse(): ProfilePreviewResponse {
         {
           topicKey: "planning",
           normalizedTopic: "Planning",
-          summary: "Cares about concrete plans.",
-          stanceOrPreference: [{ patternId: "pattern_topic_stance", summary: "Prefers ordered next steps." }],
-          ongoingThreads: [{ patternId: "pattern_topic_thread", summary: "Tracks implementation phases." }]
+          currentSummary: "Cares about concrete plans.",
+          entries: [
+            {
+              entryId: "topic_entry_2",
+              importOrdinal: 2,
+              sourceDocumentIds: ["src_recent"],
+              summary: "Latest layer: tracks implementation phases.",
+              stanceOrPreference: [{ patternId: "pattern_topic_stance", summary: "Prefers ordered next steps." }],
+              ongoingThreads: [{ patternId: "pattern_topic_thread", summary: "Tracks implementation phases." }]
+            },
+            {
+              entryId: "topic_entry_1",
+              importOrdinal: 1,
+              sourceDocumentIds: ["src_first"],
+              summary: "First layer: early planning notes.",
+              stanceOrPreference: [{ patternId: "pattern_topic_stance_early", summary: "Wanted a rough outline first." }],
+              ongoingThreads: []
+            }
+          ]
         }
       ]
     },

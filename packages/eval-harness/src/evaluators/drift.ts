@@ -238,30 +238,71 @@ function extractDocumentBlocks(document: PersonaDocument, evidenceByClaim: Map<s
         )
       ]
     ],
-    [
-      "decision_action",
-      [
-        ...document.decisionActionProfile.goalPatterns.map((pattern) => block("decision_action", pattern.patternId, pattern.summary, evidenceByClaim)),
-        ...document.decisionActionProfile.tradeoffPatterns.map((pattern) => block("decision_action", pattern.patternId, pattern.summary, evidenceByClaim)),
-        ...document.decisionActionProfile.riskAndEvidencePatterns.map((pattern) =>
-          block("decision_action", pattern.patternId, pattern.summary, evidenceByClaim)
-        )
-      ]
-    ],
+    ["decision_action", decisionBlocks(document.decisionActionProfile, evidenceByClaim)],
     [
       "relationship_memory",
       document.relationshipMemories.flatMap((memory) => relationshipMemoryBlocks(memory, evidenceByClaim))
     ],
-    [
-      "topic_memory",
-      document.topicMemories.flatMap((memory) =>
-        [
-          ...memory.stanceOrPreference.map((pattern) => block("topic_memory", `${memory.topicKey}:${pattern.patternId}`, pattern.summary, evidenceByClaim)),
-          ...memory.ongoingThreads.map((pattern) => block("topic_memory", `${memory.topicKey}:${pattern.patternId}`, pattern.summary, evidenceByClaim))
-        ]
-      )
-    ]
+    ["topic_memory", document.topicMemories.flatMap((memory) => topicMemoryBlocks(memory, evidenceByClaim))]
   ]);
+}
+
+// Extracts decision blocks tolerantly across document shapes: ADR-019 v12 stores a flat append-only
+// record list (decisionActionProfile.records — one block per record, keyed by entryId, text = record
+// content), while eval/runs history artifacts keep the v11 three-bucket pattern lists
+// (goal/tradeoff/risk-and-evidence). Duck-typed exactly like relationshipMemoryBlocks — history
+// artifacts are plain JSON, never zod-parsed here.
+function decisionBlocks(profile: PersonaDocument["decisionActionProfile"], evidenceByClaim: Map<string, Set<string>>): DriftBlock[] {
+  const record = profile as unknown as Record<string, unknown>;
+  const records = Array.isArray(record.records) ? (record.records as Array<Record<string, unknown>>) : undefined;
+  if (records !== undefined) {
+    return records.map((entry) => {
+      const entryId = typeof entry.entryId === "string" ? entry.entryId : "record_unknown";
+      const content = typeof entry.content === "string" ? entry.content : "";
+      return block("decision_action", entryId, content, evidenceByClaim);
+    });
+  }
+
+  // v11 three-bucket aggregate artifact shape.
+  const goalPatterns = Array.isArray(record.goalPatterns) ? (record.goalPatterns as Array<{ patternId: string; summary: string }>) : [];
+  const tradeoffPatterns = Array.isArray(record.tradeoffPatterns) ? (record.tradeoffPatterns as Array<{ patternId: string; summary: string }>) : [];
+  const riskPatterns = Array.isArray(record.riskAndEvidencePatterns) ? (record.riskAndEvidencePatterns as Array<{ patternId: string; summary: string }>) : [];
+  return [
+    ...goalPatterns.map((pattern) => block("decision_action", pattern.patternId, pattern.summary, evidenceByClaim)),
+    ...tradeoffPatterns.map((pattern) => block("decision_action", pattern.patternId, pattern.summary, evidenceByClaim)),
+    ...riskPatterns.map((pattern) => block("decision_action", pattern.patternId, pattern.summary, evidenceByClaim))
+  ];
+}
+
+// Extracts topic blocks tolerantly across document shapes: ADR-019 v12 stores append-only per-build
+// entries[] per topic (file-style layering, keys prefixed `${topicKey}:${entryId}:`), while eval/runs
+// history artifacts keep the v11 flat aggregate (stance/preference + ongoing-thread pattern lists
+// directly on the memory, keys `${topicKey}:${patternId}`). Duck-typed exactly like
+// relationshipMemoryBlocks — history artifacts are plain JSON, never zod-parsed here.
+function topicMemoryBlocks(memory: PersonaDocument["topicMemories"][number], evidenceByClaim: Map<string, Set<string>>): DriftBlock[] {
+  const record = memory as unknown as Record<string, unknown>;
+  const topicKey = typeof record.topicKey === "string" ? record.topicKey : "topic_unknown";
+  const entries = Array.isArray(record.entries) ? (record.entries as Array<Record<string, unknown>>) : undefined;
+  if (entries === undefined) {
+    // v1 flat aggregate artifact shape.
+    return topicItemBlocks(topicKey, "", record, evidenceByClaim);
+  }
+
+  return entries.flatMap((entry) => {
+    const entryId = typeof entry.entryId === "string" ? entry.entryId : "entry_unknown";
+    return topicItemBlocks(topicKey, `${entryId}:`, entry, evidenceByClaim);
+  });
+}
+
+// Maps one v11 aggregate or one v12 entry record into keyed topic drift blocks.
+function topicItemBlocks(topicKey: string, entryPrefix: string, container: Record<string, unknown>, evidenceByClaim: Map<string, Set<string>>): DriftBlock[] {
+  const stanceOrPreference = Array.isArray(container.stanceOrPreference) ? (container.stanceOrPreference as Array<{ patternId: string; summary: string }>) : [];
+  const ongoingThreads = Array.isArray(container.ongoingThreads) ? (container.ongoingThreads as Array<{ patternId: string; summary: string }>) : [];
+
+  return [
+    ...stanceOrPreference.map((pattern) => block("topic_memory", `${topicKey}:${entryPrefix}${pattern.patternId}`, pattern.summary, evidenceByClaim)),
+    ...ongoingThreads.map((pattern) => block("topic_memory", `${topicKey}:${entryPrefix}${pattern.patternId}`, pattern.summary, evidenceByClaim))
+  ];
 }
 
 // Extracts relationship blocks tolerantly across document shapes: B6a v2 stores append-only
@@ -288,7 +329,10 @@ function relationshipMemoryBlocks(
   });
 }
 
-// Maps one v1 aggregate or one v2 entry record into keyed relationship drift blocks.
+// Maps one v1 aggregate or one v2 entry record into keyed relationship drift blocks. ADR-019 v12 entries
+// may additionally carry perceivedCounterpartView items ("how the counterpart sees the target"); each
+// emits its own block keyed by viewId with the statement as text (the verbatim evidence quotes are never
+// drifted). Absent in v1 aggregates and pre-v12 entries — Array.isArray guards keep both shapes tolerant.
 function relationshipItemBlocks(
   counterpartRoleId: string,
   entryPrefix: string,
@@ -304,11 +348,15 @@ function relationshipItemBlocks(
   const boundaries = Array.isArray(container.relationshipBoundaries)
     ? (container.relationshipBoundaries as Array<{ patternId: string; summary: string }>)
     : [];
+  const perceivedViews = Array.isArray(container.perceivedCounterpartView)
+    ? (container.perceivedCounterpartView as Array<{ viewId: string; statement: string }>)
+    : [];
 
   return [
     ...facts.map((fact) => block("relationship_memory", `${counterpartRoleId}:${entryPrefix}${fact.factId}`, fact.statement, evidenceByClaim)),
     ...patterns.map((pattern) => block("relationship_memory", `${counterpartRoleId}:${entryPrefix}${pattern.patternId}`, pattern.summary, evidenceByClaim)),
-    ...boundaries.map((pattern) => block("relationship_memory", `${counterpartRoleId}:${entryPrefix}${pattern.patternId}`, pattern.summary, evidenceByClaim))
+    ...boundaries.map((pattern) => block("relationship_memory", `${counterpartRoleId}:${entryPrefix}${pattern.patternId}`, pattern.summary, evidenceByClaim)),
+    ...perceivedViews.map((view) => block("relationship_memory", `${counterpartRoleId}:${entryPrefix}${view.viewId}`, view.statement, evidenceByClaim))
   ];
 }
 

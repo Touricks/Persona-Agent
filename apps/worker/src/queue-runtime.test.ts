@@ -1179,7 +1179,13 @@ test("profile build worker run classifies provider failures as retryable", async
 });
 
 test("agent chat transcript import handler queues user-owned profile build", async () => {
-  const importRepository = new AgentChatTranscriptImportRepository(pool);
+  const importRepository = new AgentChatTranscriptImportRepository(pool, {
+  chatSessionSummarizer: {
+    async summarizeChatSession() {
+      return { summaryText: "双方就近况与往昔交换了看法，气氛平和，话题留待下次继续。" };
+    }
+  }
+});
   const scope = await createReadyAgentChatImportScope();
   const sourceDocumentId = `source_worker_chat_import_${randomUUID()}`;
   const task = queueTaskSchema.parse({
@@ -1444,11 +1450,11 @@ test("langchain runtime persists model-selected read, signals, status, and gener
   const provider = createPersonaChatReplyProvider("The profile says to answer with a concise plan.");
   const scope = await createLangChainChatRuntimeScope("How would the target answer about planning?");
   const model = createScriptedPersonaChatModel([
-    personaChatToolCall("get_role_profile_block", {
+    personaChatToolCall("search_topic_memory", {
       workspaceId: "workspace_test",
       roleId: scope.targetRoleId,
       personaCommitId: scope.commitId,
-      section: "role_profile"
+      query: "planning"
     }),
     personaChatToolCall("emit_persona_reply_signals", {
       ambiguitySignals: [],
@@ -1480,14 +1486,16 @@ test("langchain runtime persists model-selected read, signals, status, and gener
     stopReason: "completed",
     replyStatus: "answered"
   });
+  // Tool surface v2: the deterministic identity fetch precedes the model-selected memory search.
   expect(toolNames).toEqual([
-    "get_role_profile_block",
+    "fetch_persona_identity",
+    "search_topic_memory",
     "emit_persona_reply_signals",
     "assess_persona_reply_status",
     "generate_persona_reply"
   ]);
   expect(toolNames.indexOf("assess_persona_reply_status")).toBeLessThan(toolNames.indexOf("generate_persona_reply"));
-  expect(toolCalls[0]).toMatchObject({ toolKind: "profile_read", status: "succeeded" });
+  expect(toolCalls[0]).toMatchObject({ toolName: "fetch_persona_identity", toolKind: "profile_read", status: "succeeded" });
   expect(second).toMatchObject({ status: "already_completed", traceId: first.traceId });
   await expect(countPersonaReplies(scope.sessionId)).resolves.toBe(1);
   expect(provider.generatePersonaReply).toHaveBeenCalledTimes(1);
@@ -1518,7 +1526,8 @@ test("langchain runtime rejects workflow-control tool calls without profile-bloc
     fallbackReason: "unknown_tool:merge_profile_patch",
     stopReason: "fallback"
   });
-  expect(toolCalls[0]).toMatchObject({
+  // The identity fetch precedes the rejected workflow-control row, so match by name, not index.
+  expect(toolCalls.find((toolCall) => toolCall.toolName === "merge_profile_patch")).toMatchObject({
     toolName: "merge_profile_patch",
     toolKind: "workflow_control",
     status: "rejected"
@@ -1526,21 +1535,22 @@ test("langchain runtime rejects workflow-control tool calls without profile-bloc
   await expect(countTargetProfileBlocks(scope.targetRoleId)).resolves.toBe(beforeProfileBlocks);
 });
 
-test("langchain runtime records zod tool argument rejection then recovers via fixed fallback", async () => {
-  // B2 narrowing: a malformed model read (zod rejection) that leaves zero retrieved blocks and no
-  // ambiguity now falls back to the deterministic fixed plan instead of refusing. The rejected tool
-  // call is still recorded for audit; the fixed fallback recovers the real profile and answers.
+test("langchain runtime records a zod tool argument rejection and still answers voice-only", async () => {
+  // ADR-017 revision (b): a malformed model read (zod rejection) leaving zero retrieved blocks and
+  // no ambiguity is a legitimate voice-only turn — the run STAYS langchain and locks answered. The
+  // langchain_zero_blocks fixed-fallback trigger was abolished; the rejected read is still audited.
   const chatRepository = new PersonaChatTraceRepository(pool);
-  const provider = createPersonaChatReplyProvider("Fixed fallback recovered the profile and answered.");
+  const provider = createPersonaChatReplyProvider("Answered voice-only after a malformed tool request.");
   const scope = await createLangChainChatRuntimeScope("Answer after a malformed tool request.");
   const model = createScriptedPersonaChatModel([
-    personaChatToolCall("get_role_profile_block", {
+    // Missing the mandatory `query` argument → zod rejection inside the known v2 search tool.
+    personaChatToolCall("search_topic_memory", {
       workspaceId: "workspace_test",
       roleId: scope.targetRoleId
     }),
     personaChatToolCall("emit_persona_reply_signals", {
       ambiguitySignals: [],
-      missingProfileSignals: ["role_profile tool input was rejected"],
+      missingProfileSignals: [],
       topicHint: null
     })
   ]);
@@ -1556,14 +1566,14 @@ test("langchain runtime records zod tool argument rejection then recovers via fi
   const toolPairs = toolCalls.map((toolCall) => [toolCall.toolName, toolCall.status]);
 
   expect(trace).toMatchObject({
-    strategy: "fixed",
-    fallbackReason: "langchain_zero_blocks",
-    stopReason: "fallback",
+    strategy: "langchain",
+    fallbackReason: null,
+    stopReason: "completed",
     replyStatus: "answered"
   });
-  // The malformed model read is still recorded as a rejected tool call before the fixed plan runs.
-  expect(toolPairs).toContainEqual(["get_role_profile_block", "rejected"]);
-  expect(toolPairs).toContainEqual(["list_workspace_roles", "succeeded"]);
+  // The malformed model read is still recorded as a rejected tool call; no fixed fallback runs.
+  expect(toolPairs).toContainEqual(["search_topic_memory", "rejected"]);
+  expect(toolPairs).not.toContainEqual(["list_workspace_roles", "succeeded"]);
   const toolNames = toolCalls.map((toolCall) => toolCall.toolName);
   expect(toolNames.indexOf("assess_persona_reply_status")).toBeLessThan(toolNames.indexOf("generate_persona_reply"));
 });
@@ -1590,23 +1600,24 @@ test("langchain capability failure falls back to fixed retrieval and writes one 
     stopReason: "fallback"
   });
   expect(toolCalls.map((toolCall) => toolCall.toolName)).toEqual([
+    "fetch_persona_identity",
     "list_workspace_roles",
-    "get_role_profile_block",
-    "get_role_profile_block",
-    "get_role_profile_block",
-    "search_topic_profile_block",
+    "search_relationship_memory",
+    "search_topic_memory",
+    "search_decision_memory",
     "assess_persona_reply_status",
     "generate_persona_reply"
   ]);
   await expect(countPersonaReplies(scope.sessionId)).resolves.toBe(1);
 });
 
-test("langchain runtime with zero retrieved blocks falls back to fixed retrieval and answers", async () => {
+test("langchain runtime with zero retrieved blocks stays langchain and answers voice-only", async () => {
   const chatRepository = new PersonaChatTraceRepository(pool);
-  const provider = createPersonaChatReplyProvider("Fixed fallback recovered the profile and answered.");
+  const provider = createPersonaChatReplyProvider("Voice-only greeting answer with zero retrieval hits.");
   const scope = await createLangChainChatRuntimeScope("How should the target answer about planning?");
-  // Model emits signals but reads no profile blocks: a retrieval-strategy fluctuation, not an
-  // empty persona. B2 falls back to the deterministic fixed plan before status assessment.
+  // ADR-017 revision (b): a model that emits signals but reads no blocks is a legitimate 寒暄轮
+  // voice-only state, not an empty persona. The run STAYS langchain and locks answered — the old
+  // langchain_zero_blocks fixed-fallback trigger was abolished.
   const model = createScriptedPersonaChatModel([
     personaChatToolCall("emit_persona_reply_signals", {
       ambiguitySignals: [],
@@ -1625,12 +1636,14 @@ test("langchain runtime with zero retrieved blocks falls back to fixed retrieval
   const toolNames = (await listChatTraceToolCalls(requireTraceId(result.traceId))).map((toolCall) => toolCall.toolName);
 
   expect(trace).toMatchObject({
-    strategy: "fixed",
-    fallbackReason: "langchain_zero_blocks",
-    stopReason: "fallback",
+    strategy: "langchain",
+    fallbackReason: null,
+    stopReason: "completed",
     replyStatus: "answered"
   });
-  expect(toolNames).toContain("list_workspace_roles");
+  // No fixed fallback ran: the deterministic fixed-plan list_workspace_roles row is absent.
+  expect(toolNames).not.toContain("list_workspace_roles");
+  expect(toolNames).toContain("emit_persona_reply_signals");
   expect(toolNames.indexOf("assess_persona_reply_status")).toBeLessThan(toolNames.indexOf("generate_persona_reply"));
   await expect(countPersonaReplies(scope.sessionId)).resolves.toBe(1);
 });
@@ -1642,11 +1655,12 @@ test("langchain runtime records relationship block ids selected by the model", a
     counterpartDisplayName: "李雷"
   });
   const model = createScriptedPersonaChatModel([
-    personaChatToolCall("get_relationship_profile_block", {
+    personaChatToolCall("search_relationship_memory", {
       workspaceId: "workspace_test",
-      ownerRoleId: scope.targetRoleId,
+      roleId: scope.targetRoleId,
       counterpartRoleId: requireScopeValue(scope.counterpartRoleId),
-      personaCommitId: scope.commitId
+      personaCommitId: scope.commitId,
+      query: "协作关系"
     }),
     personaChatToolCall("emit_persona_reply_signals", {
       ambiguitySignals: [],

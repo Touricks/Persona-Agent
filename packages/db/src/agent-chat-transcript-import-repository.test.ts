@@ -13,7 +13,13 @@ const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:perso
 const testSchema = `persona_chat_import_${randomUUID().replaceAll("-", "_")}`;
 const bootstrapClient = new Client({ connectionString: databaseUrl });
 const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
-const importRepository = new AgentChatTranscriptImportRepository(pool);
+const importRepository = new AgentChatTranscriptImportRepository(pool, {
+  chatSessionSummarizer: {
+    async summarizeChatSession() {
+      return { summaryText: "双方就近况与往昔交换了看法，气氛平和，话题留待下次继续。" };
+    }
+  }
+});
 const chatRepository = new PersonaChatTraceRepository(pool);
 const roleRepository = new RoleRepository(pool);
 
@@ -49,6 +55,110 @@ test("returns existing chat transcript import for duplicate session requests", a
 
 test("rejects imports that would update the simulated target profile", async () => {
   await expectSimulatedTargetImportToRollback();
+});
+
+test("refuses roleplay session deposition at the data layer with zero rows written", async () => {
+  const fixture = await createAgentChatImportFixture();
+  await pool.query("UPDATE persona_chat_sessions SET interlocutor_mode = 'roleplay' WHERE id = $1", [fixture.sessionId]);
+
+  await expect(
+    importRepository.importAgentChatTranscript({
+      workspaceId: fixture.workspaceId,
+      sessionId: fixture.sessionId,
+      allowedUpdateOwnerRoleId: fixture.userRoleId,
+      policyVersion: "persona-memory-v10-p0",
+      promptVersion: "prompt.agent-chat-import.v1"
+    })
+  ).rejects.toMatchObject({ code: "ROLEPLAY_SESSION_IMPORT_FORBIDDEN" });
+
+  const sourceCount = await pool.query<{ count: string }>(
+    `SELECT count(*) AS count FROM source_documents WHERE workspace_id = $1 AND source_kind = 'agent_chat_transcript'`,
+    [fixture.workspaceId]
+  );
+  expect(sourceCount.rows[0]?.count).toBe("0");
+  const summaryRow = await pool.query<{ summary: string | null }>("SELECT summary FROM persona_chat_sessions WHERE id = $1", [fixture.sessionId]);
+  expect(summaryRow.rows[0]?.summary).toBeNull();
+});
+
+test("stores the generated session summary in-transaction and marks persona speech synthetic", async () => {
+  const fixture = await createAgentChatImportFixture();
+  const result = await importRepository.importAgentChatTranscript({
+    workspaceId: fixture.workspaceId,
+    sessionId: fixture.sessionId,
+    allowedUpdateOwnerRoleId: fixture.userRoleId,
+    policyVersion: "persona-memory-v10-p0",
+    promptVersion: "prompt.agent-chat-import.v1"
+  });
+
+  expect(result.sessionSummary).toContain("双方就近况");
+  const sessionRow = await pool.query<{ summary: string | null }>("SELECT summary FROM persona_chat_sessions WHERE id = $1", [fixture.sessionId]);
+  expect(sessionRow.rows[0]?.summary).toBe(result.sessionSummary);
+  // ADR-003 A2: persona speech lands synthetic; user speech human.
+  const origins = await pool.query<{ label: string; origin: string }>(
+    `SELECT source_speaker_label AS label, origin FROM canonical_conversation_messages
+     WHERE source_document_id = $1 ORDER BY order_index ASC`,
+    [result.sourceDocument.id]
+  );
+  expect(origins.rows.filter((row) => row.label === "persona_agent").every((row) => row.origin === "synthetic")).toBe(true);
+  expect(origins.rows.filter((row) => row.label === "user").every((row) => row.origin === "human")).toBe(true);
+
+  // Idempotent replay: summarizer NOT called again, same summary returned.
+  const replay = await importRepository.importAgentChatTranscript({
+    workspaceId: fixture.workspaceId,
+    sessionId: fixture.sessionId,
+    allowedUpdateOwnerRoleId: fixture.userRoleId,
+    policyVersion: "persona-memory-v10-p0",
+    promptVersion: "prompt.agent-chat-import.v1"
+  });
+  expect(replay.sessionSummary).toBe(result.sessionSummary);
+});
+
+test("rejects copy-heavy summaries and provider failures with ZERO rows written", async () => {
+  const fixture = await createAgentChatImportFixture();
+  // Copying summarizer: echoes an original message verbatim (>=8-char run) -> guard rejects.
+  const copyingRepository = new AgentChatTranscriptImportRepository(pool, {
+    chatSessionSummarizer: {
+      async summarizeChatSession(input) {
+        return { summaryText: `总结：${input.messages[0]?.text ?? ""}` };
+      }
+    }
+  });
+  await expect(
+    copyingRepository.importAgentChatTranscript({
+      workspaceId: fixture.workspaceId,
+      sessionId: fixture.sessionId,
+      allowedUpdateOwnerRoleId: fixture.userRoleId,
+      policyVersion: "persona-memory-v10-p0",
+      promptVersion: "prompt.agent-chat-import.v1"
+    })
+  ).rejects.toMatchObject({ code: "CHAT_SUMMARY_COPY_REJECTED" });
+
+  const failingRepository = new AgentChatTranscriptImportRepository(pool, {
+    chatSessionSummarizer: {
+      async summarizeChatSession() {
+        throw new Error("provider down");
+      }
+    }
+  });
+  await expect(
+    failingRepository.importAgentChatTranscript({
+      workspaceId: fixture.workspaceId,
+      sessionId: fixture.sessionId,
+      allowedUpdateOwnerRoleId: fixture.userRoleId,
+      policyVersion: "persona-memory-v10-p0",
+      promptVersion: "prompt.agent-chat-import.v1"
+    })
+  ).rejects.toMatchObject({ code: "CHAT_SUMMARY_GENERATION_FAILED" });
+
+  // ZERO rows written by either failure; summary stays NULL (negative space: only a successful
+  // explicit import writes it).
+  const sourceCount = await pool.query<{ count: string }>(
+    `SELECT count(*) AS count FROM source_documents WHERE workspace_id = $1 AND source_kind = 'agent_chat_transcript'`,
+    [fixture.workspaceId]
+  );
+  expect(sourceCount.rows[0]?.count).toBe("0");
+  const sessionRow = await pool.query<{ summary: string | null }>("SELECT summary FROM persona_chat_sessions WHERE id = $1", [fixture.sessionId]);
+  expect(sessionRow.rows[0]?.summary).toBeNull();
 });
 
 // Resolves migration SQL whether tests run from repo root or package root.

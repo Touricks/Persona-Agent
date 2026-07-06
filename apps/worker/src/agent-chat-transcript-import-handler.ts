@@ -30,6 +30,11 @@ export async function handleAgentChatTranscriptImportTask(
     });
   } catch (error) {
     if (error instanceof AgentChatTranscriptImportRepositoryError) {
+      // E5: summary provider/guard failures stay retryable (BullMQ backoff) — the import wrote
+      // zero rows, so a later attempt regenerates cleanly.
+      if (error.code === "CHAT_SUMMARY_GENERATION_FAILED" || error.code === "CHAT_SUMMARY_COPY_REJECTED") {
+        throw error;
+      }
       throw new WorkerFinalInvariantError(error.message);
     }
 

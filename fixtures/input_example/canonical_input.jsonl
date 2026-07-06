@@ -1,0 +1,5 @@
+{"sourceSpeakerLabel":"Speaker 1","text":"Let's review the launch plan for the persona workspace.","timestamp":"2026-06-10T13:59:00Z","messageType":"human_message"}
+{"sourceSpeakerLabel":"Speaker 2","text":"Agreed.\nI'll share the checklist first.","sourceMessageId":"msg-002","timestamp":"2026-06-10T13:59:42Z"}
+{"speaker":"Speaker 1","text":"Attaching the milestone sheet for reference.","sourceMessageId":"msg-003","replyTo":["msg-002"]}
+{"sourceSpeakerLabel":"Speaker 1","text":"[file attachment: milestone_sheet.xlsx]","messageType":"attachment_marker","parserQuality":"normalized"}
+{"sourceSpeakerLabel":"Speaker 2","text":"Got it. I'll confirm the dates by tomorrow.","sourceSpan":{"page":2,"paragraph":5}}

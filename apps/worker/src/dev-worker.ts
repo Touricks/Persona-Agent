@@ -22,6 +22,9 @@ import { QueueOutboxRepository } from "./outbox-repository";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { WorkerRunRepository } from "./worker-run-repository";
 import { createQueueWorker, exhaustionFailureCode } from "./worker-runtime";
+import { createPersonaEmbeddingIndexer } from "./persona-embedding-indexer";
+import { createPersonaMemoryRagSearcher, isPersonaChatRagEnabled } from "@persona-memory/embedding";
+import { ArkChatSessionSummarizeProvider } from "@persona-memory/ai/client";
 
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
 
@@ -47,8 +50,16 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const profileBuildSectionConcurrency = loadProfileBuildSectionConcurrency();
   const profileMergeRuntime = loadProfileMergeRuntime();
   const profileMergeProvider = profileMergeRuntime === "llm" ? new ResponsesProfileMergeProvider(textProviderConfig) : undefined;
+  // ADR-018/E4: undefined when EMBEDDING_*/QDRANT_URL are absent — builds then record a pending
+  // embedding-index summary and the backfill CLI reconciles later; never mocked.
+  const personaEmbeddingIndexer = createPersonaEmbeddingIndexer(process.cwd());
   const personaChatRepository = new PersonaChatTraceRepository(pool);
-  const personaChatReadRepository = new PersonaChatReadRepository(pool);
+  // ADR-018/E4: the RAG searcher is attached ONLY when PERSONA_CHAT_RAG=on and the embedding
+  // runtime is configured; otherwise the read repository keeps the E3 branches byte-identical.
+  const personaMemoryRagSearcher = isPersonaChatRagEnabled(process.cwd()) ? createPersonaMemoryRagSearcher(process.cwd()) : undefined;
+  const personaChatReadRepository = new PersonaChatReadRepository(pool, {
+    ...(personaMemoryRagSearcher === undefined ? {} : { ragSearcher: personaMemoryRagSearcher })
+  });
   const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(textProviderConfig);
   const personaChatRuntime = loadPersonaChatRuntime();
   const personaChatLangChainModel = personaChatRuntime === "langchain" ? createArkResponsesChatModel(textProviderConfig) : undefined;
@@ -64,7 +75,10 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
     runtime: personaChatRuntime,
     ...(personaChatLangChainModel === undefined ? {} : { langchainModel: personaChatLangChainModel })
   });
-  const chatImportRepository = new AgentChatTranscriptImportRepository(pool);
+  const chatImportRepository = new AgentChatTranscriptImportRepository(pool, {
+    // E5: real Ark summarizer — import fails typed (retryable) when TEXT_* is unhealthy, never mocks.
+    chatSessionSummarizer: new ArkChatSessionSummarizeProvider(textProviderConfig)
+  });
   const outboxRepository = new QueueOutboxRepository(pool);
 
   const workers = [
@@ -77,6 +91,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
           repository: profileBuildRepository,
           provider: profileExtractionProvider,
           task,
+          ...(personaEmbeddingIndexer === undefined ? {} : { embeddingIndexer: personaEmbeddingIndexer }),
           buildRuntime: profileBuildRuntime,
           ...(profileBuildLangChainModel === undefined ? {} : { buildLangchainModel: profileBuildLangChainModel }),
           sectionConcurrency: profileBuildSectionConcurrency,

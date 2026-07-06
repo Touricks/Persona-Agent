@@ -74,16 +74,24 @@ export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvid
     this.jsonSchema = outputSchema.jsonSchema;
   }
 
-  // Calls the configured Responses API endpoint and returns parsed final reply output.
+  // Calls the configured Responses API endpoint and returns parsed final reply output. The
+  // ADR-017 Voice-Core personaIdentity travels in the TRUE system position: it is spliced between
+  // the prompt's systemPrompt and taskPrompt inside instructions, and stripped from the user-side
+  // providerInput JSON so identity and evidence stay physically separated (P7 L1).
   async generatePersonaReply(request: PersonaChatReplyProviderRequest): Promise<PersonaChatReplyProviderResponse> {
     const parsedRequest = personaReplyGenerateInputSchema.parse(request);
     const prompt = requirePersonaReplyPromptTemplate();
     const binding = resolveActivePromptBinding(personaReplySurfaceId);
+    const { personaIdentity, ...userFacingInput } = parsedRequest;
+    const instructions =
+      personaIdentity === undefined
+        ? `${prompt.systemPrompt}\n\n${prompt.taskPrompt}`
+        : `${prompt.systemPrompt}\n\n${personaIdentity}\n\n${prompt.taskPrompt}`;
     let result: Awaited<ReturnType<ArkResponsesClient["generateStructuredJson"]>>;
     try {
       result = await this.client.generateStructuredJson({
-        instructions: `${prompt.systemPrompt}\n\n${prompt.taskPrompt}`,
-        providerInput: parsedRequest,
+        instructions,
+        providerInput: userFacingInput,
         schemaName: personaReplyOutputSchemaId,
         jsonSchema: this.jsonSchema,
         reasoningEffort: "minimal",

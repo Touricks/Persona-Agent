@@ -77,6 +77,59 @@ async function expectWorkspaceRoleManagement(): Promise<void> {
   expect(updated).toMatchObject({ id: role.id, displayName: "Updated Candidate", note: "Updated note", profileClass: "target" });
 }
 
+// Verifies identity_kind round-trips on create/list and enforces one user_self role per workspace.
+async function expectUserSelfIdentityKind(): Promise<void> {
+  const workspace = await workspaceRepository.createWorkspace({ displayName: "Identity Kind Workspace", ownerId: "user_service_eval" });
+  const selfRole = await roleRepository.createWorkspaceRole({
+    workspaceId: workspace.id,
+    displayName: "My Self",
+    profileClass: "target",
+    identityKind: "user_self"
+  });
+  const importedRole = await roleRepository.createWorkspaceRole({
+    workspaceId: workspace.id,
+    displayName: "Imported Friend",
+    profileClass: "context"
+  });
+  const roles = await roleRepository.listWorkspaceRoles(workspace.id);
+  const fetchedSelf = roles.find((role) => role.id === selfRole.id);
+  const fetchedImported = roles.find((role) => role.id === importedRole.id);
+
+  expect(selfRole.identityKind).toBe("user_self");
+  expect(importedRole.identityKind).toBe("imported");
+  expect(fetchedSelf?.identityKind).toBe("user_self");
+  expect(fetchedImported?.identityKind).toBe("imported");
+
+  // A second user_self in the same workspace collides on the partial unique index.
+  await expect(
+    roleRepository.createWorkspaceRole({
+      workspaceId: workspace.id,
+      displayName: "Another Self",
+      profileClass: "target",
+      identityKind: "user_self"
+    })
+  ).rejects.toMatchObject({ code: "USER_SELF_ROLE_ALREADY_EXISTS" });
+
+  // A duplicate display name still maps to the existing display-name-taken code, not the self code.
+  await expect(
+    roleRepository.createWorkspaceRole({
+      workspaceId: workspace.id,
+      displayName: "My Self",
+      profileClass: "context"
+    })
+  ).rejects.toMatchObject({ code: "DRAFT_DISPLAY_NAME_TAKEN" });
+
+  // A user_self role is scoped per workspace, so another workspace can have its own.
+  const otherWorkspace = await workspaceRepository.createWorkspace({ displayName: "Other Self Workspace", ownerId: "user_service_eval" });
+  const otherSelf = await roleRepository.createWorkspaceRole({
+    workspaceId: otherWorkspace.id,
+    displayName: "Other Self",
+    profileClass: "target",
+    identityKind: "user_self"
+  });
+  expect(otherSelf.identityKind).toBe("user_self");
+}
+
 // Verifies full-source speaker decisions create roles and processed source summaries.
 async function expectSourceSpeakerBindingDecisions(): Promise<void> {
   const workspace = await workspaceRepository.createWorkspace({ displayName: "Speaker Binding Workspace", ownerId: "user_service_eval" });
@@ -382,6 +435,7 @@ function findSpeaker(sourceSpeakers: SourceSpeaker[], sourceSpeakerLabel: string
 }
 
 test("manages workspace roles", expectWorkspaceRoleManagement);
+test("round-trips identity kind and enforces one user_self per workspace", expectUserSelfIdentityKind);
 test("commits source speaker binding decisions", expectSourceSpeakerBindingDecisions);
 test("rejects invalid binding decisions transactionally", expectBindingValidation);
 test("deletes only pending unbound sources", expectPendingSourceDelete);

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { ArtifactConfigError, ArtifactKeyError, ArtifactNotFoundError } from "./errors";
-import { loadS3ArtifactStoreConfig } from "./config";
+import { loadS3ArtifactStoreConfig, resolveArtifactStoreDriver } from "./config";
 import { LocalArtifactStore } from "./local-artifact-store";
 import { S3ArtifactStore } from "./s3-artifact-store";
 
@@ -95,6 +95,23 @@ test("local adapter rejects keys that escape the configured root", async () => {
   }
 });
 
+test("resolveArtifactStoreDriver maps explicit driver values", () => {
+  expect(resolveArtifactStoreDriver({ ARTIFACT_STORE_DRIVER: "local" })).toBe("local");
+  expect(resolveArtifactStoreDriver({ ARTIFACT_STORE_DRIVER: "minio" })).toBe("s3");
+  expect(resolveArtifactStoreDriver({ ARTIFACT_STORE_DRIVER: "s3" })).toBe("s3");
+  expect(resolveArtifactStoreDriver({ ARTIFACT_STORE_DRIVER: "  MinIO  " })).toBe("s3");
+});
+
+test("resolveArtifactStoreDriver falls back to legacy S3_* detection when unset", () => {
+  expect(resolveArtifactStoreDriver({})).toBe("local");
+  expect(resolveArtifactStoreDriver({ ARTIFACT_STORE_DRIVER: "" })).toBe("local");
+  expect(resolveArtifactStoreDriver({ S3_ENDPOINT: "http://localhost:9000" })).toBe("s3");
+});
+
+test("resolveArtifactStoreDriver rejects an unknown driver value", () => {
+  expect(() => resolveArtifactStoreDriver({ ARTIFACT_STORE_DRIVER: "gcs" })).toThrow(ArtifactConfigError);
+});
+
 test("S3 config helper rejects incomplete configuration without secret values", () => {
   expect(() =>
     loadS3ArtifactStoreConfig({
@@ -109,6 +126,9 @@ test("S3 adapter round-trips artifact bytes through the configured MinIO bucket"
   const store = new S3ArtifactStore(config);
   const key = `vitest/${randomUUID()}/normalized.json`;
   const body = bytes(JSON.stringify({ source: "upload", status: "normalized" }));
+
+  // Self-provision the bucket so this integration test does not depend on an external init step.
+  await store.ensureBucket();
 
   try {
     const reference = await store.put({ key, body, contentType: "application/json" });

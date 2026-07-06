@@ -212,6 +212,26 @@ test("drift analyzer compares local PersonaDocument artifacts with the n-gram fa
   expect(drift.calibration).toBeUndefined();
 });
 
+test("drift analyzer tolerates both v11 flat and v12 append-only PersonaDocument shapes without throwing", async () => {
+  const v11Root = writeShapeToleranceRunsFixture("runs-v11", v11ShapedPersonaDocument);
+  const v12Root = writeShapeToleranceRunsFixture("runs-v12", v12ShapedPersonaDocument);
+  const runs = [runRecordFixture("run-1", "completed"), runRecordFixture("run-2", "completed")];
+
+  const v11Drift = await analyzeProfileBuildDrift({ runsRoot: v11Root, scorer: createLocalNgramScorer(), runs });
+  const v12Drift = await analyzeProfileBuildDrift({ runsRoot: v12Root, scorer: createLocalNgramScorer(), runs });
+
+  // Both document shapes must extract comparable blocks in the three re-shaped domains — v12 flat decision
+  // records / file-style topic + relationship entries (with perceivedCounterpartView) and v11 three-bucket
+  // decision + flat topic/relationship aggregates — so each domain section surfaces with a non-empty block
+  // range instead of throwing on the unexpected shape.
+  for (const drift of [v11Drift, v12Drift]) {
+    for (const section of ["decision_action", "relationship_memory", "topic_memory"] as const) {
+      const metrics = drift.sections.find((entry) => entry.roleKey === "laoma" && entry.section === section);
+      expect(metrics?.blockCountRange[1]).toBeGreaterThan(0);
+    }
+  }
+});
+
 test("extraction-quality self-calibrates against the inlined E2 baseline (buildTotalLossRate/chatReadiness = 40%)", () => {
   const metrics = analyzeExtractionQuality(e2BaselineExtractionReportFixture());
   assertE2BaselineExtractionQuality(metrics);
@@ -639,6 +659,109 @@ function emptyCandidateTraceFixture(runId: string): Record<string, unknown> {
   };
 }
 
+// Writes two identical-shape run directories from a plain-JSON PersonaDocument builder, used by the
+// dual-shape tolerance test to feed the analyzer v11 and v12 documents through the real load path.
+function writeShapeToleranceRunsFixture(subdir: string, documentFixture: () => Record<string, unknown>): string {
+  const runsRoot = join(tempRoot, subdir);
+  for (const runId of ["run-1", "run-2"]) {
+    mkdirSync(join(runsRoot, runId), { recursive: true });
+    writeFileSync(join(runsRoot, runId, "profile-build-trace.json"), `${JSON.stringify(emptyCandidateTraceFixture(runId), null, 2)}\n`, "utf8");
+    writeFileSync(join(runsRoot, runId, "persona-document-preview.json"), `${JSON.stringify(documentFixture(), null, 2)}\n`, "utf8");
+  }
+  return runsRoot;
+}
+
+// v11 history-artifact PersonaDocument: three-bucket decision patterns, flat aggregate topic/relationship
+// memories (no append-only entries[]). Plain JSON — the analyzer must duck-type it, never zod-parse it.
+function v11ShapedPersonaDocument(): Record<string, unknown> {
+  return {
+    personaDocument: {
+      workspaceId: "workspace_1",
+      targetRoleId: "role_1",
+      personaCommitId: "commit_v11",
+      roleProfile: { summary: "Role.", identityFacts: [{ factId: "fact_1", statement: "老马守护同伴。" }], valuesAndMotivations: [], preferencesAndBoundaries: [] },
+      dialogueStyleProfile: { summary: "Dialogue.", tonePatterns: [{ patternId: "tone_1", summary: "语气平静。" }], expressionPatterns: [], repairAndBoundaryPatterns: [] },
+      decisionActionProfile: {
+        summary: "Decision.",
+        goalPatterns: [{ patternId: "goal_1", summary: "先侦察再行动。" }],
+        tradeoffPatterns: [{ patternId: "tradeoff_1", summary: "牺牲速度换安全。" }],
+        riskAndEvidencePatterns: [{ patternId: "risk_1", summary: "记录不确定处。" }]
+      },
+      relationshipMemories: [
+        {
+          counterpartRoleId: "role_2",
+          summary: "旧聚合关系。",
+          knownFactsAboutCounterpart: [{ factId: "rel_fact_1", statement: "同伴提供情报。" }],
+          interactionPatterns: [{ patternId: "rel_pattern_1", summary: "常与其确认约束。" }],
+          relationshipBoundaries: []
+        }
+      ],
+      topicMemories: [
+        {
+          topicKey: "planning",
+          normalizedTopic: "planning",
+          summary: "旧聚合话题。",
+          stanceOrPreference: [{ patternId: "topic_stance_1", summary: "偏好有序步骤。" }],
+          ongoingThreads: [{ patternId: "topic_thread_1", summary: "跟踪实现阶段。" }]
+        }
+      ]
+    }
+  };
+}
+
+// v12 (ADR-019) PersonaDocument: flat append-only decision records + file-style topic/relationship
+// entries, the relationship entry carrying a perceivedCounterpartView item. Plain JSON, not zod-parsed.
+function v12ShapedPersonaDocument(): Record<string, unknown> {
+  return {
+    personaDocument: {
+      workspaceId: "workspace_1",
+      targetRoleId: "role_1",
+      personaCommitId: "commit_v12",
+      roleProfile: { summary: "Role.", identityFacts: [{ factId: "fact_1", statement: "老马守护同伴。" }], valuesAndMotivations: [], preferencesAndBoundaries: [] },
+      dialogueStyleProfile: { summary: "Dialogue.", tonePatterns: [{ patternId: "tone_1", summary: "语气平静。" }], expressionPatterns: [], repairAndBoundaryPatterns: [] },
+      decisionActionProfile: {
+        currentSummary: "Decision.",
+        records: [{ entryId: "decision_record_1", importOrdinal: 1, sourceDocumentIds: ["sd_1"], subject: "侦察", summary: "先侦察再行动。", content: "在行动前先派人侦察周边环境。" }]
+      },
+      relationshipMemories: [
+        {
+          counterpartRoleId: "role_2",
+          currentSummary: "文件式关系。",
+          entries: [
+            {
+              entryId: "rel_entry_1",
+              importOrdinal: 1,
+              sourceDocumentIds: ["sd_1"],
+              summary: "首层关系。",
+              knownFactsAboutCounterpart: [{ factId: "rel_fact_1", statement: "同伴提供情报。" }],
+              interactionPatterns: [{ patternId: "rel_pattern_1", summary: "常与其确认约束。" }],
+              relationshipBoundaries: [],
+              perceivedCounterpartView: [{ viewId: "view_1", statement: "同伴视其为领队。", evidenceRefs: [{ messageId: "m1", quote: "同伴的原话。" }] }]
+            }
+          ]
+        }
+      ],
+      topicMemories: [
+        {
+          topicKey: "planning",
+          normalizedTopic: "planning",
+          currentSummary: "文件式话题。",
+          entries: [
+            {
+              entryId: "topic_entry_1",
+              importOrdinal: 1,
+              sourceDocumentIds: ["sd_1"],
+              summary: "首层话题。",
+              stanceOrPreference: [{ patternId: "topic_stance_1", summary: "偏好有序步骤。" }],
+              ongoingThreads: [{ patternId: "topic_thread_1", summary: "跟踪实现阶段。" }]
+            }
+          ]
+        }
+      ]
+    }
+  };
+}
+
 // Returns a minimal Profile Preview artifact containing one role_profile fact.
 function personaPreviewFixture(statement: string): Record<string, unknown> {
   return {
@@ -659,10 +782,8 @@ function personaPreviewFixture(statement: string): Record<string, unknown> {
         repairAndBoundaryPatterns: []
       },
       decisionActionProfile: {
-        summary: "No verified decision and action observations yet.",
-        goalPatterns: [],
-        tradeoffPatterns: [],
-        riskAndEvidencePatterns: []
+        currentSummary: "No verified decision and action observations yet.",
+        records: []
       },
       relationshipMemories: [],
       topicMemories: []

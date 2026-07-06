@@ -53,8 +53,8 @@ export const forbiddenModelAuthoredFields = [
 export const llmFacingDtoContracts = [
   {
     dtoName: "CandidateObservation",
-    topLevelFields: ["claim", "evidencePointers", "scopeHint"],
-    modelAuthoredStringFields: ["claim", "evidencePointers.quote", "scopeHint.*Label"],
+    topLevelFields: ["claim", "evidencePointers", "scopeHint", "perceivedCounterpartView"],
+    modelAuthoredStringFields: ["claim", "evidencePointers.quote", "scopeHint.*Label", "perceivedCounterpartView"],
     forbiddenFields: forbiddenModelAuthoredFields
   },
   {
@@ -252,24 +252,26 @@ export const backendOwnedDtoContracts = [
   },
   {
     dtoName: "WorkspaceRole",
-    topLevelFields: ["id", "workspaceId", "displayName", "note", "profileClass", "createdAt", "updatedAt"],
+    topLevelFields: ["id", "workspaceId", "displayName", "note", "profileClass", "identityKind", "createdAt", "updatedAt"],
     fieldOwnership: {
       id: "db",
       workspaceId: "orchestrator",
       displayName: "user_action",
       note: "user_action",
       profileClass: "user_action",
+      identityKind: "user_action",
       createdAt: "db",
       updatedAt: "db"
     }
   },
   {
     dtoName: "CreateWorkspaceRoleRequest",
-    topLevelFields: ["displayName", "note", "profileClass"],
+    topLevelFields: ["displayName", "note", "profileClass", "identityKind"],
     fieldOwnership: {
       displayName: "user_action",
       note: "user_action",
-      profileClass: "user_action"
+      profileClass: "user_action",
+      identityKind: "user_action"
     }
   },
   {
@@ -704,36 +706,68 @@ export const backendOwnedDtoContracts = [
     topLevelFields: ["workspaceId", "roleId", "personaCommitId", "section"],
     fieldOwnership: {
       workspaceId: "orchestrator",
-      roleId: "tool",
-      personaCommitId: "tool",
-      section: "tool"
+      roleId: "orchestrator",
+      personaCommitId: "orchestrator",
+      section: "orchestrator"
     }
   },
   {
-    dtoName: "GetRelationshipProfileBlockInput",
-    topLevelFields: ["workspaceId", "ownerRoleId", "counterpartRoleId", "personaCommitId"],
+    dtoName: "SearchRelationshipMemoryInput",
+    topLevelFields: ["workspaceId", "roleId", "personaCommitId", "counterpartRoleId", "query"],
     fieldOwnership: {
       workspaceId: "orchestrator",
-      ownerRoleId: "tool",
+      roleId: "orchestrator",
+      personaCommitId: "orchestrator",
       counterpartRoleId: "tool",
-      personaCommitId: "tool"
+      query: "tool"
     }
   },
   {
-    dtoName: "SearchTopicProfileBlockInput",
-    topLevelFields: ["workspaceId", "roleId", "topicHint", "personaCommitId"],
+    dtoName: "SearchTopicMemoryInput",
+    topLevelFields: ["workspaceId", "roleId", "personaCommitId", "topicKey", "query"],
     fieldOwnership: {
       workspaceId: "orchestrator",
-      roleId: "tool",
-      topicHint: "tool",
-      personaCommitId: "tool"
+      roleId: "orchestrator",
+      personaCommitId: "orchestrator",
+      topicKey: "tool",
+      query: "tool"
+    }
+  },
+  {
+    dtoName: "SearchDecisionMemoryInput",
+    topLevelFields: ["workspaceId", "roleId", "personaCommitId", "subject", "query"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      roleId: "orchestrator",
+      personaCommitId: "orchestrator",
+      subject: "tool",
+      query: "tool"
+    }
+  },
+  {
+    dtoName: "ListHistorySessionsInput",
+    topLevelFields: ["workspaceId", "targetRoleId"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      targetRoleId: "orchestrator"
+    }
+  },
+  {
+    dtoName: "GetHistoryMessagesInput",
+    topLevelFields: ["workspaceId", "sessionId", "beforeMessageId", "limit"],
+    fieldOwnership: {
+      workspaceId: "orchestrator",
+      sessionId: "tool",
+      beforeMessageId: "tool",
+      limit: "tool"
     }
   },
   {
     dtoName: "ProfileReadToolOutput",
-    topLevelFields: ["profileBlock"],
+    topLevelFields: ["profileBlock", "retrievalMeta"],
     fieldOwnership: {
-      profileBlock: "tool"
+      profileBlock: "tool",
+      retrievalMeta: "db"
     }
   },
   {
@@ -761,11 +795,13 @@ export const backendOwnedDtoContracts = [
   },
   {
     dtoName: "PersonaReplyGenerateInput",
-    topLevelFields: ["lockedReplyStatus", "profileBlocks", "userMessage"],
+    topLevelFields: ["lockedReplyStatus", "profileBlocks", "historyBlocks", "userMessage", "personaIdentity"],
     fieldOwnership: {
       lockedReplyStatus: "tool",
       profileBlocks: "tool",
-      userMessage: "user_action"
+      historyBlocks: "orchestrator",
+      userMessage: "user_action",
+      personaIdentity: "orchestrator"
     }
   },
   {
@@ -956,7 +992,7 @@ export const backendOwnedDtoContracts = [
       "targetRoleId",
       "defaultCommitId",
       "status",
-      "title",
+      "title", "summary", "interlocutorMode", "counterpartRoleId",
       "createdAt",
       "updatedAt"
     ],
@@ -968,6 +1004,9 @@ export const backendOwnedDtoContracts = [
       defaultCommitId: "orchestrator",
       status: "policy",
       title: "user_action",
+      summary: "model",
+      interlocutorMode: "user_action",
+      counterpartRoleId: "user_action",
       createdAt: "db",
       updatedAt: "db"
     }

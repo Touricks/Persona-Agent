@@ -10,7 +10,7 @@ Status: Local runtime command suite for PersonaMemory development, test bootstra
 
 ## Implemented Business Logic
 
-- `dev:start` starts Docker dependencies, initializes MinIO, runs migrations, and starts API, Web, and Worker without creating data.
+- `dev:start` starts Docker dependencies, runs migrations, and starts API, Web, and Worker without creating data. The MinIO bucket is self-provisioned by the API at startup (`ArtifactStore.ensureBucket()`), so there is no separate MinIO init step.
 - `test-user:start` starts the same stack, creates a test workspace through the Product API, writes `runtime/dev-state/test-user.json`, and prints the workspace URL.
 - `test:restart` stops only repo-managed app process groups and restarts them without clearing Docker volumes.
 - `integration:reset-start -- --yes` validates local-only dependency URLs, clears Compose named volumes, restarts the stack, and verifies empty workspace, queue, and MinIO object state.

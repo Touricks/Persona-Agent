@@ -1,4 +1,4 @@
-// DeepAgent runtime tests for Persona Chat orchestration ordering and idempotency.
+// DeepAgent runtime tests for Persona Chat orchestration ordering and idempotency (tool surface v2).
 import { describe, expect, it, vi } from "vitest";
 import {
   PersonaChatOrchestrator,
@@ -8,14 +8,18 @@ import {
   type PersonaChatReplyPersistenceInput
 } from "./index";
 
+// Deterministic clock so the worldview card's session-time line is reproducible.
+const FIXED_NOW = () => new Date("2026-07-05T00:00:00.000Z");
+
 describe("PersonaChatOrchestrator", () => {
-  it("retrieves profile blocks, locks status, calls provider, and persists one reply", async () => {
+  it("fetches identity, retrieves memory, locks status, calls provider, and persists one reply", async () => {
     const repository = createRepository();
     const provider = createProvider("Profile-grounded reply.");
     const orchestrator = new PersonaChatOrchestrator({
       profileReader: createProfileReader(),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
     const result = await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
     const persisted = repository.persisted[0];
@@ -28,21 +32,27 @@ describe("PersonaChatOrchestrator", () => {
       traceId: "trace_1",
       replyStatus: "answered"
     });
-    expect(provider.generatePersonaReply).toHaveBeenCalledWith({
-      lockedReplyStatus: "answered",
-      profileBlocks: expect.arrayContaining([expect.stringContaining("section: role_profile")]),
-      historyBlocks: [],
-      userMessage: "How would Alice respond about planning?"
-    });
+    // objectContaining tolerates the always-on personaIdentity field the provider input carries.
+    expect(provider.generatePersonaReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lockedReplyStatus: "answered",
+        profileBlocks: expect.arrayContaining([expect.stringContaining("section: relationship_memory")]),
+        historyBlocks: [],
+        userMessage: "How would Alice respond about planning?"
+      })
+    );
     expect(persisted?.replyStatus).toBe("answered");
     expect(persisted?.usedPersonaCommitIds).toEqual(["commit_1"]);
-    expect(persisted?.usedProfileBlockIds).toEqual(expect.arrayContaining(["block_role", "block_dialogue", "block_decision", "block_topic"]));
+    expect(persisted?.usedProfileBlockIds).toEqual(
+      expect.arrayContaining(["block_role", "block_dialogue", "block_relationship", "block_topic", "block_decision"])
+    );
+    // Re-frozen v2 ordered plan: identity fetch first, then roles + three degraded search domains.
     expect(persisted?.toolCalls.map((toolCall) => toolCall.toolName)).toEqual([
+      "fetch_persona_identity",
       "list_workspace_roles",
-      "get_role_profile_block",
-      "get_role_profile_block",
-      "get_role_profile_block",
-      "search_topic_profile_block",
+      "search_relationship_memory",
+      "search_topic_memory",
+      "search_decision_memory",
       "assess_persona_reply_status",
       "generate_persona_reply"
     ]);
@@ -50,7 +60,7 @@ describe("PersonaChatOrchestrator", () => {
       toolName: "assess_persona_reply_status",
       outputSummary: { status: "answered", reasonCode: "ok_profile_context" }
     });
-    expect(persisted?.promptVersion).toBe("persona-reply-generate-v1");
+    expect(persisted?.promptVersion).toBe("persona-reply-generate-v3");
   });
 
   it("persists the overridden v2 prompt version when AI_PROMPT_OVERRIDES switches the reply prompt", async () => {
@@ -60,7 +70,8 @@ describe("PersonaChatOrchestrator", () => {
       const orchestrator = new PersonaChatOrchestrator({
         profileReader: createProfileReader(),
         provider: createProvider("History-aware reply."),
-        repository
+        repository,
+        now: FIXED_NOW
       });
       await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
 
@@ -84,7 +95,8 @@ describe("PersonaChatOrchestrator", () => {
     const orchestrator = new PersonaChatOrchestrator({
       profileReader: createProfileReader(),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
 
     await expect(orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" })).resolves.toEqual({
@@ -98,28 +110,107 @@ describe("PersonaChatOrchestrator", () => {
     expect(repository.persisted).toEqual([]);
   });
 
-  it("locks insufficient_profile when the required role_profile section is missing", async () => {
-    // B2 narrowing: only the role_profile core section (or zero retrieval / a policy block) forces
-    // insufficient_profile. This case previously marked decision_action missing; that domain now
-    // degrades to answered, so the test targets the section that still refuses.
+  it("locks insufficient_profile before the loop when the role_profile core section is unavailable", async () => {
+    // ADR-017 revision (a): the Voice-Core direct fetch of role_profile fails, so the orchestrator
+    // locks insufficient_profile BEFORE entering the retrieval loop. The persisted trace holds a
+    // single failed fetch_persona_identity row and no loop tool rows; the provider is still called
+    // exactly once with the locked status so the refusal reply is authored.
     const repository = createRepository();
     const provider = createProvider("I do not have enough profile memory to answer.", "suggest_more_conversation_import");
     const orchestrator = new PersonaChatOrchestrator({
-      profileReader: createProfileReader({ missingSections: ["role_profile"] }),
+      profileReader: createProfileReader({ missingIdentitySections: ["role_profile"] }),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
     await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
 
+    expect(provider.generatePersonaReply).toHaveBeenCalledTimes(1);
     expect(provider.generatePersonaReply).toHaveBeenCalledWith(
       expect.objectContaining({
         lockedReplyStatus: "insufficient_profile"
       })
     );
     expect(repository.persisted[0]?.replyStatus).toBe("insufficient_profile");
+    expect(repository.persisted[0]?.toolCalls.map((toolCall) => `${toolCall.toolName}:${toolCall.status}`)).toEqual([
+      "fetch_persona_identity:failed",
+      "assess_persona_reply_status:succeeded",
+      "generate_persona_reply:succeeded"
+    ]);
     expect(repository.persisted[0]?.toolCalls.find((toolCall) => toolCall.toolName === "assess_persona_reply_status")).toMatchObject({
       outputSummary: { status: "insufficient_profile", reasonCode: "missing_role_profile" }
     });
+  });
+
+  it("injects the current session's recent turns into the generation history blocks (PRD C4)", async () => {
+    // The persona must see its own conversation: prior turns land as one deterministic
+    // [HistoryBlock] in the provider input even when no history tool was called.
+    const repository = createRepository({
+      priorMessages: [
+        { id: "message_user_0", sender: "user", text: "你还记得那场战斗吗？" },
+        { id: "message_persona_0", sender: "persona_agent", text: "记得，那次他表现得勇敢而鲁莽。" }
+      ]
+    });
+    const provider = createProvider("他后来走得更远了。");
+    const orchestrator = new PersonaChatOrchestrator({
+      profileReader: createProfileReader(),
+      provider,
+      repository,
+      now: FIXED_NOW
+    });
+    await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
+
+    const providerInput = vi.mocked(provider.generatePersonaReply).mock.calls[0]?.[0] as { historyBlocks: string[] };
+    expect(providerInput.historyBlocks).toHaveLength(1);
+    expect(providerInput.historyBlocks[0]).toContain("blockId: history:session_1:recent:limit:20");
+    expect(providerInput.historyBlocks[0]).toContain("记得，那次他表现得勇敢而鲁莽。");
+    expect(providerInput.historyBlocks[0]).not.toContain("How would Alice respond about planning?");
+  });
+
+  it("names the true interlocutor in the worldview card for self and roleplay sessions (E6 C2)", async () => {
+    const selfRepository = createRepository({ interlocutorMode: "self", counterpartRole: { id: "role_me", displayName: "枫" } });
+    const selfProvider = createProvider("Reply.");
+    await new PersonaChatOrchestrator({ profileReader: createProfileReader(), provider: selfProvider, repository: selfRepository, now: FIXED_NOW }).generateReply({
+      workspaceId: "workspace_1",
+      sessionId: "session_1",
+      userMessageId: "message_user_1"
+    });
+    const selfInput = vi.mocked(selfProvider.generatePersonaReply).mock.calls[0]?.[0] as { personaIdentity?: string };
+    expect(selfInput.personaIdentity).toContain("对话者：你正在与「枫」文字交谈。");
+
+    const roleplayRepository = createRepository({ interlocutorMode: "roleplay", counterpartRole: { id: "role_played", displayName: "李雷" } });
+    const roleplayProvider = createProvider("Reply.");
+    await new PersonaChatOrchestrator({
+      profileReader: createProfileReader(),
+      provider: roleplayProvider,
+      repository: roleplayRepository,
+      now: FIXED_NOW
+    }).generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
+    const roleplayInput = vi.mocked(roleplayProvider.generatePersonaReply).mock.calls[0]?.[0] as { personaIdentity?: string };
+    expect(roleplayInput.personaIdentity).toContain("对方正在扮演「李雷」");
+    expect(roleplayInput.personaIdentity).toContain("对方并非本人");
+  });
+
+  it("supplies directed relationship memory for roleplay sessions and counts it as retrieval (E6)", async () => {
+    const repository = createRepository({ interlocutorMode: "roleplay", counterpartRole: { id: "role_context", displayName: "李雷" } });
+    const provider = createProvider("In-character reply.");
+    const orchestrator = new PersonaChatOrchestrator({ profileReader: createProfileReader(), provider, repository, now: FIXED_NOW });
+    await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
+
+    const persisted = repository.persisted[0];
+    const directedIndex = persisted?.toolCalls.findIndex((toolCall) => toolCall.toolName === "directed_relationship_supply") ?? -1;
+    expect(directedIndex).toBeGreaterThanOrEqual(0);
+    expect(persisted?.toolCalls[directedIndex]).toMatchObject({
+      toolKind: "profile_read",
+      status: "succeeded",
+      inputSummary: { counterpartRoleId: "role_context", mode: "roleplay" }
+    });
+    // Directed supply is retrieval: its block id enters BOTH usedProfileBlockIds and status inputs.
+    expect(persisted?.usedProfileBlockIds).toContain("block_relationship");
+    const statusCall = persisted?.toolCalls.find((toolCall) => toolCall.toolName === "assess_persona_reply_status");
+    expect((statusCall?.outputSummary as { profileBlockIds?: string[] })?.profileBlockIds).toContain("block_relationship");
+    const providerInput = vi.mocked(provider.generatePersonaReply).mock.calls[0]?.[0] as { profileBlocks: string[] };
+    expect(providerInput.profileBlocks.some((block) => block.includes("section: relationship_memory"))).toBe(true);
   });
 
   it("locks needs_clarification when deterministic ambiguity signals are present", async () => {
@@ -128,7 +219,8 @@ describe("PersonaChatOrchestrator", () => {
     const orchestrator = new PersonaChatOrchestrator({
       profileReader: createProfileReader(),
       provider,
-      repository
+      repository,
+      now: FIXED_NOW
     });
     await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
 
@@ -139,12 +231,79 @@ describe("PersonaChatOrchestrator", () => {
     );
     expect(repository.persisted[0]?.replyStatus).toBe("needs_clarification");
   });
+
+  it("isolates the status decision input from identity card ids while the trace records both", async () => {
+    // Negative-space (ADR-017): the AssessPersonaReplyStatusInput only ever saw the retrieval hit
+    // ids, never the identity card ids, so identity injection cannot flip the status decision. The
+    // persisted trace, however, records identity AND retrieval ids as used for provenance.
+    const repository = createRepository();
+    const provider = createProvider("Profile-grounded reply.");
+    const orchestrator = new PersonaChatOrchestrator({
+      profileReader: createProfileReader(),
+      provider,
+      repository,
+      now: FIXED_NOW
+    });
+    await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
+    const persisted = repository.persisted[0];
+    const statusCall = persisted?.toolCalls.find((toolCall) => toolCall.toolName === "assess_persona_reply_status");
+
+    expect(statusCall?.outputSummary).toMatchObject({
+      profileBlockIds: ["block_relationship", "block_topic", "block_decision"]
+    });
+    expect(statusCall?.outputSummary.profileBlockIds).not.toContain("block_role");
+    expect(statusCall?.outputSummary.profileBlockIds).not.toContain("block_dialogue");
+    expect(persisted?.usedProfileBlockIds).toEqual(["block_role", "block_dialogue", "block_relationship", "block_topic", "block_decision"]);
+  });
+
+  it("always supplies a non-empty personaIdentity with the identity and worldview cards in the provider input", async () => {
+    // Negative-space (ADR-017): for a session with a commit the Voice-Core identity supply is
+    // always-on, so the provider input carries a personaIdentity holding at least the identity card
+    // (【身份卡片】) and the session worldview card (【会话世界观】).
+    const repository = createRepository();
+    const provider = createProvider("Identity-grounded reply.");
+    const orchestrator = new PersonaChatOrchestrator({
+      profileReader: createProfileReader(),
+      provider,
+      repository,
+      now: FIXED_NOW
+    });
+    await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
+
+    expect(provider.generatePersonaReply).toHaveBeenCalledWith(
+      expect.objectContaining({ personaIdentity: expect.stringContaining("【身份卡片】") })
+    );
+    expect(provider.generatePersonaReply).toHaveBeenCalledWith(
+      expect.objectContaining({ personaIdentity: expect.stringContaining("【会话世界观】") })
+    );
+  });
+
+  it("adds a current-mood line to personaIdentity when the dialogue block carries a recent-tone tier", async () => {
+    // Negative-space (ADR-017 / ADR-019 B2): a 近期语气基调 section in the dialogue block surfaces as
+    // a 当前情绪基调： line inside the always-on personaIdentity supply.
+    const repository = createRepository();
+    const provider = createProvider("Mood-aware reply.");
+    const orchestrator = new PersonaChatOrchestrator({
+      profileReader: createProfileReader({ dialogueToneMoods: ["平和", "专注"] }),
+      provider,
+      repository,
+      now: FIXED_NOW
+    });
+    await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
+
+    expect(provider.generatePersonaReply).toHaveBeenCalledWith(
+      expect.objectContaining({ personaIdentity: expect.stringContaining("当前情绪基调：") })
+    );
+  });
 });
 
 // Creates a fake durable repository boundary for orchestrator tests.
 function createRepository(input: {
   responseStatus?: Awaited<ReturnType<PersonaChatOrchestratorRepository["getPersonaChatResponseStatus"]>>;
   userMessageText?: string;
+  priorMessages?: Array<{ id: string; sender: "user" | "persona_agent"; text: string }>;
+  interlocutorMode?: "self" | "roleplay";
+  counterpartRole?: { id: string; displayName: string };
 } = {}): PersonaChatOrchestratorRepository & { persisted: PersonaChatReplyPersistenceInput[] } {
   const persisted: PersonaChatReplyPersistenceInput[] = [];
 
@@ -156,11 +315,14 @@ function createRepository(input: {
     async getPersonaChatSessionDetail() {
       const now = "2026-07-01T00:00:00.000Z";
       return {
+        ...(input.counterpartRole === undefined ? {} : { counterpartRole: input.counterpartRole }),
         session: {
           id: "session_1",
           workspaceId: "workspace_1",
           personaAgentId: "persona_agent_1",
           targetRoleId: "role_target",
+          ...(input.interlocutorMode === undefined ? {} : { interlocutorMode: input.interlocutorMode }),
+          ...(input.counterpartRole === undefined ? {} : { counterpartRoleId: input.counterpartRole.id }),
           defaultCommitId: "commit_1",
           status: "active",
           createdAt: now,
@@ -184,8 +346,17 @@ function createRepository(input: {
       };
     },
     async listPersonaChatMessages() {
+      const now = "2026-07-01T00:00:00.000Z";
+      const prior = (input.priorMessages ?? []).map((message) => ({
+        id: message.id,
+        sessionId: "session_1",
+        sender: message.sender,
+        text: message.text,
+        createdAt: now
+      }));
       return {
         messages: [
+          ...prior,
           {
             id: "message_user_1",
             sessionId: "session_1",
@@ -217,32 +388,60 @@ function createRepository(input: {
   };
 }
 
-// Creates a fake profile reader that returns string ProfileBlocks.
-function createProfileReader(input: { missingSections?: Array<"role_profile" | "dialogue_style" | "decision_action"> } = {}): PersonaChatProfileReadToolReader {
-  const missingSections = new Set(input.missingSections ?? []);
+type IdentitySection = "role_profile" | "dialogue_style";
+type SearchDomain = "relationship_memory" | "topic_memory" | "decision_action";
+
+const searchBlockIdByDomain: Record<SearchDomain, string> = {
+  relationship_memory: "block_relationship",
+  topic_memory: "block_topic",
+  decision_action: "block_decision"
+};
+
+// Creates a fake v2 profile reader that returns string ProfileBlocks and can withhold identity
+// sections, degrade search domains, or embed a recent-tone tier in the dialogue block.
+function createProfileReader(
+  input: { missingIdentitySections?: IdentitySection[]; missingSearchDomains?: SearchDomain[]; dialogueToneMoods?: string[] } = {}
+): PersonaChatProfileReadToolReader {
+  const missingIdentity = new Set(input.missingIdentitySections ?? []);
+  const missingSearch = new Set(input.missingSearchDomains ?? []);
+  const toneMoods = input.dialogueToneMoods ?? [];
+  const search = async (domain: SearchDomain) => {
+    if (missingSearch.has(domain)) {
+      throw new Error(`${domain} missing`);
+    }
+    return { profileBlock: profileBlock(searchBlockIdByDomain[domain], domain) };
+  };
   return {
     async listWorkspaceRoles() {
       return { profileBlock: "[WorkspaceRoles]\nroles:\n- roleId: role_target; displayName: Alice; profileClass: target\n[/WorkspaceRoles]" };
     },
     async getRoleProfileBlock(request) {
-      if (missingSections.has(request.section)) {
+      if (missingIdentity.has(request.section as IdentitySection)) {
         throw new Error(`${request.section} missing`);
       }
-      const blockIdBySection = {
-        role_profile: "block_role",
-        dialogue_style: "block_dialogue",
-        decision_action: "block_decision"
-      } as const;
-      return { profileBlock: profileBlock(blockIdBySection[request.section], request.section) };
+      if (request.section === "dialogue_style" && toneMoods.length > 0) {
+        return { profileBlock: dialogueStyleBlockWithMood("block_dialogue", toneMoods) };
+      }
+      const blockId = request.section === "role_profile" ? "block_role" : "block_dialogue";
+      return { profileBlock: profileBlock(blockId, request.section) };
     },
-    async getRelationshipProfileBlock() {
-      return { profileBlock: profileBlock("block_relationship", "relationship_memory") };
+    async searchRelationshipMemory() {
+      return search("relationship_memory");
     },
-    async searchTopicProfileBlock() {
-      return { profileBlock: profileBlock("block_topic", "topic_memory") };
+    async searchTopicMemory() {
+      return search("topic_memory");
     },
-    async getChatHistoryBlock() {
+    async searchDecisionMemory() {
+      return search("decision_action");
+    },
+    async listHistorySessions() {
+      return { profileBlock: "[HistorySessions]\nsessions:\n- sessionId: session_prev\n[/HistorySessions]" };
+    },
+    async getHistoryMessages() {
       return { profileBlock: "[HistoryBlock]\nblockId: history_1\n[/HistoryBlock]" };
+    },
+    async readMemoryIndex() {
+      return { relationships: [], topics: [], decisions: [] };
     }
   };
 }
@@ -275,6 +474,23 @@ function profileBlock(blockId: string, section: string): string {
     `section: ${section}`,
     "content:",
     "- Uses concise planning language.",
+    "[/ProfileBlock]"
+  ].join("\n");
+}
+
+// Builds a dialogue_style block carrying a 近期语气基调 recent-tone tier (ADR-019 B2 Voice-Core mood).
+function dialogueStyleBlockWithMood(blockId: string, moods: string[]): string {
+  return [
+    "[ProfileBlock]",
+    `blockId: ${blockId}`,
+    "workspace: workspace_1",
+    "role: role_target",
+    "commit: commit_1",
+    "section: dialogue_style",
+    "content:",
+    "- Uses concise planning language.",
+    "近期语气基调",
+    ...moods.map((mood) => `- ${mood}`),
     "[/ProfileBlock]"
   ].join("\n");
 }

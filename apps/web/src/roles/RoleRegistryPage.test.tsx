@@ -36,6 +36,30 @@ test("role registry renders target and context people with editable fields", () 
   expect(html).not.toContain("Other roles");
 });
 
+test("people section shows the create-person button only when a create handler is provided", () => {
+  const withHandler = renderToStaticMarkup(
+    <RoleRegistryContent
+      expandListsForServerRender
+      draftDecisions={completeDraftDecisions()}
+      mutationKind="idle"
+      onCommitBindings={vi.fn()}
+      onCreatePerson={vi.fn()}
+      onDraftDecisionChange={vi.fn()}
+      onRequestDeleteSource={vi.fn()}
+      onSaveSpeakerDraft={vi.fn()}
+      onSelectSource={vi.fn()}
+      onStartRoleEdit={vi.fn()}
+      speakerDraftErrors={{}}
+      state={readyState()}
+    />
+  );
+  const withoutHandler = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
+
+  expect(withHandler).toContain("data-testid=\"create-person-button\"");
+  expect(withHandler).toContain("创建人物");
+  expect(withoutHandler).not.toContain("data-testid=\"create-person-button\"");
+});
+
 test("role card action menu trigger exposes menu semantics for every rendered role", () => {
   const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
 

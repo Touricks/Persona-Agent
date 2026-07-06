@@ -242,7 +242,11 @@ export const candidateScopeHintSchema = strictContractObject({
 export const candidateObservationSchema = strictContractObject({
   claim: z.string().min(1),
   evidencePointers: z.array(candidateEvidencePointerSchema).min(1),
-  scopeHint: candidateScopeHintSchema.optional()
+  scopeHint: candidateScopeHintSchema.optional(),
+  // ADR-019 B1: optional counterpart-view statement, only meaningful for relationship_memory
+  // observations and only when the evidence quotes directly show how the counterpart sees the
+  // target; the merge applicator ignores it for every other section.
+  perceivedCounterpartView: z.string().min(1).optional()
 });
 
 export const profilePatchSignalSchema = strictContractObject({
@@ -390,6 +394,7 @@ export const profileCandidateRejectionReasonSchema = z.enum([
   "other_role_excluded",
   "context_role_only_counterpart",
   "unsupported_numeric_or_frequency_claim",
+  "synthetic_speech_excluded",
   "no_valid_evidence"
 ]);
 
@@ -524,12 +529,11 @@ export const profileMergeSubsectionSchema = z.enum([
   "tonePatterns",
   "expressionPatterns",
   "repairAndBoundaryPatterns",
-  "goalPatterns",
-  "tradeoffPatterns",
-  "riskAndEvidencePatterns",
+  "decisionRecords",
   "knownFactsAboutCounterpart",
   "interactionPatterns",
   "relationshipBoundaries",
+  "perceivedCounterpartView",
   "stanceOrPreference",
   "ongoingThreads"
 ]);

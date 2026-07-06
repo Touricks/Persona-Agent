@@ -53,6 +53,36 @@ test("starts persona chat session through same-origin API", async () => {
   });
 });
 
+test("passes the session identity through the start request body", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(startSessionResponse()));
+  await startPersonaChatSession(
+    "workspace_chat_test",
+    { targetRoleId: "role_target", defaultCommitId: "commit_active_1", interlocutorMode: "roleplay", counterpartRoleId: "role_boss" },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+
+  expect(JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
+    targetRoleId: "role_target",
+    defaultCommitId: "commit_active_1",
+    interlocutorMode: "roleplay",
+    counterpartRoleId: "role_boss"
+  });
+});
+
+test("omits the counterpart role from the start body for a self session", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(startSessionResponse()));
+  await startPersonaChatSession(
+    "workspace_chat_test",
+    { targetRoleId: "role_target", interlocutorMode: "self" },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+
+  expect(JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
+    targetRoleId: "role_target",
+    interlocutorMode: "self"
+  });
+});
+
 test("polls only pending persona chat response statuses", () => {
   expect(shouldPollPersonaChatResponse("pending")).toBe(true);
   expect(shouldPollPersonaChatResponse("completed")).toBe(false);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Pool } from "pg";
 import {
   AgentChatTranscriptImportRepository,
+  type ChatSessionSummarizer,
   ProfileBuildRepository,
   ProfilePreviewRepository,
   PersonaChatTraceRepository,
@@ -18,6 +19,7 @@ import {
   loadLocalArtifactStoreConfig,
   loadS3ArtifactStoreConfig,
   LocalArtifactStore,
+  resolveArtifactStoreDriver,
   S3ArtifactStore,
   type ArtifactStore
 } from "@persona-memory/object-store";
@@ -36,12 +38,14 @@ type Env = Record<string, string | undefined>;
 
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
 const defaultAuthSessionJwtSecret = "persona-memory-local-dev-only-auth-session-secret";
-const s3ConfigKeys = ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const;
 
 export interface CreateApiRuntimeServicesOptions {
   env?: Env;
   pool?: Pool;
   artifactStore?: ArtifactStore;
+  // E5: injectable session summarizer boundary (tests inject stubs; default is the lazy Ark
+  // provider so API startup does not require TEXT_* until the first import call).
+  chatSessionSummarizer?: ChatSessionSummarizer;
 }
 
 export interface ApiRuntimeServices {
@@ -55,6 +59,8 @@ export interface ApiRuntimeServices {
   sourceImportService: SourceImportService;
   traceConsoleService: TraceConsoleService;
   workspaceService: WorkspaceService;
+  // Exposed so the server bootstrap can await artifactStore.ensureBucket?.() before listening.
+  artifactStore: ArtifactStore;
   readinessChecks: readonly SystemReadinessCheck[];
   close(): Promise<void>;
 }
@@ -122,7 +128,9 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     profilePreviewService
   });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({
-    agentChatTranscriptImportRepository: new AgentChatTranscriptImportRepository(pool)
+    agentChatTranscriptImportRepository: new AgentChatTranscriptImportRepository(pool, {
+      chatSessionSummarizer: options.chatSessionSummarizer ?? createLazyArkChatSessionSummarizer(env)
+    })
   });
   const traceConsoleService = new TraceConsoleService({
     traceConsoleRepository: new TraceConsoleRepository(pool)
@@ -139,6 +147,7 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     sourceImportService,
     traceConsoleService,
     workspaceService,
+    artifactStore,
     readinessChecks: [
       {
         name: "postgres-user-repository",
@@ -297,18 +306,14 @@ function databaseUrlFromEnv(env: Env): string {
   return env.DATABASE_URL ?? defaultDatabaseUrl;
 }
 
-// Creates the configured ArtifactStore without falling back to in-memory storage.
+// Creates the configured ArtifactStore from the explicit ARTIFACT_STORE_DRIVER switch,
+// without falling back to in-memory storage.
 function createRuntimeArtifactStore(env: Env): ArtifactStore {
-  if (hasAnyS3Setting(env)) {
+  if (resolveArtifactStoreDriver(env) === "s3") {
     return new S3ArtifactStore(loadS3ArtifactStoreConfig(env));
   }
 
   return new LocalArtifactStore(loadLocalArtifactStoreConfig(env));
-}
-
-// Detects whether S3/MinIO config is intended for the artifact store.
-function hasAnyS3Setting(env: Env): boolean {
-  return s3ConfigKeys.some((key) => env[key] !== undefined && env[key]?.length !== 0);
 }
 
 // Names the runtime artifact dependency exposed in readiness diagnostics.
@@ -330,4 +335,19 @@ function destroyArtifactStore(artifactStore: ArtifactStore): void {
   if (typeof destroyableStore.destroy === "function") {
     destroyableStore.destroy();
   }
+}
+
+// E5: lazily constructs the Ark session summarizer on first use so missing TEXT_* config fails the
+// import call with a typed error instead of blocking API startup (no silent mock fallback).
+function createLazyArkChatSessionSummarizer(env: Env): ChatSessionSummarizer {
+  let delegate: ChatSessionSummarizer | undefined;
+  return {
+    async summarizeChatSession(input) {
+      if (delegate === undefined) {
+        const { ArkChatSessionSummarizeProvider, loadTextProviderConfig } = await import("@persona-memory/ai/client");
+        delegate = new ArkChatSessionSummarizeProvider(loadTextProviderConfig(env));
+      }
+      return delegate.summarizeChatSession(input);
+    }
+  };
 }

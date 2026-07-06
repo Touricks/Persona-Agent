@@ -20,14 +20,23 @@ export class ActivePromptResolutionError extends Error {
 
 export const defaultActivePromptBindings: readonly ActivePromptBinding[] = [
   { surfaceId: "profile.extract.section_signals.emit.v1", promptTemplateId: "prompt.profile.extract.section.v1" },
-  { surfaceId: "profile.merge.patch.v1", promptTemplateId: "prompt.profile.merge.patch.v2" },
-  { surfaceId: "persona.reply.generate.v1", promptTemplateId: "prompt.persona.reply.generate.v1", inputSchemaId: "schema.persona.reply.generate.input.v1" },
-  { surfaceId: "persona.reply_signals.emit.v1", promptTemplateId: "prompt.persona.chat_agent.system.v1" }
+  { surfaceId: "profile.merge.patch.v1", promptTemplateId: "prompt.profile.merge.patch.v3" },
+  { surfaceId: "persona.reply.generate.v1", promptTemplateId: "prompt.persona.reply.generate.v3", inputSchemaId: "schema.persona.reply.generate.input.v3" },
+  { surfaceId: "persona.reply_signals.emit.v1", promptTemplateId: "prompt.persona.chat_agent.system.v2" },
+  {
+    surfaceId: "persona.chat_session.summarize.v1",
+    promptTemplateId: "prompt.persona.chat_session.summarize.v1",
+    inputSchemaId: "schema.persona.chat_session.summarize.input.v1"
+  }
 ];
 
+// E3 Voice-Core: the orchestrator now always sends personaIdentity, so BOTH the v2 rollback arm and
+// the v3 default pair the input.v3 shape — the trace inputSchemaId must describe the actual request.
 const templateInputSchemaPairs: Readonly<Record<string, string>> = {
   "prompt.persona.reply.generate.v1": "schema.persona.reply.generate.input.v1",
-  "prompt.persona.reply.generate.v2": "schema.persona.reply.generate.input.v2"
+  "prompt.persona.reply.generate.v2": "schema.persona.reply.generate.input.v3",
+  "prompt.persona.reply.generate.v3": "schema.persona.reply.generate.input.v3",
+  "prompt.persona.chat_session.summarize.v1": "schema.persona.chat_session.summarize.input.v1"
 };
 
 const mutableOverridePattern = /\b(latest|prod|production|external:|provider-console|prompt-hub)\b/i;

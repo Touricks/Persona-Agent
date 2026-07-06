@@ -36,24 +36,26 @@ export const surfaceIds = [
   "persona.head.update.v1",
   "workflow.trace.write.v1",
   "profile.read.workspace_roles.v1",
-  "profile.read.role_block.v1",
-  "profile.read.relationship_block.v1",
-  "profile.read.topic_block.v1",
-  "persona.chat_history.read.v1",
+  "profile.search.relationship_memory.v1",
+  "profile.search.topic_memory.v1",
+  "profile.search.decision_memory.v1",
+  "persona.chat_sessions.list.v1",
+  "persona.chat_messages.read.v1",
   "persona.reply_status.assess.v1",
   "persona.reply_signals.emit.v1",
   "persona.reply.generate.v1",
-  "agent_chat.import.v1"
+  "agent_chat.import.v1",
+  "persona.chat_session.summarize.v1"
 ] as const;
 export type SurfaceId = (typeof surfaceIds)[number];
 
 export const architectureRequiredSurfaceIds = [
   "profile.merge.patch.v1",
   "persona.version.save.v1",
-  "profile.read.role_block.v1",
-  "profile.read.relationship_block.v1",
-  "profile.read.topic_block.v1",
-  "persona.chat_history.read.v1",
+  "profile.search.relationship_memory.v1",
+  "profile.search.topic_memory.v1",
+  "profile.search.decision_memory.v1",
+  "persona.chat_messages.read.v1",
   "persona.reply_status.assess.v1",
   "persona.reply_signals.emit.v1",
   "persona.reply.generate.v1",
@@ -62,10 +64,11 @@ export const architectureRequiredSurfaceIds = [
 
 export const deepAgentRequiredSurfaceIds = [
   "profile.read.workspace_roles.v1",
-  "profile.read.role_block.v1",
-  "profile.read.relationship_block.v1",
-  "profile.read.topic_block.v1",
-  "persona.chat_history.read.v1",
+  "profile.search.relationship_memory.v1",
+  "profile.search.topic_memory.v1",
+  "profile.search.decision_memory.v1",
+  "persona.chat_sessions.list.v1",
+  "persona.chat_messages.read.v1",
   "persona.reply_signals.emit.v1",
   "source.normalize.v1",
   "source.speaker_binding.readiness.v1",

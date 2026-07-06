@@ -7,7 +7,7 @@ export interface PersonaChatSignalFixture {
   userMessageText: string;
   expectedReasonCode: ReplyStatusReasonCode;
   expectedStatus: "answered" | "needs_clarification" | "insufficient_profile";
-  expectedToolName?: "get_relationship_profile_block" | "search_topic_profile_block";
+  expectedToolName?: "search_relationship_memory" | "search_topic_memory";
   topicKey?: string;
   counterpartDisplayName?: string;
 }
@@ -98,7 +98,7 @@ export const personaChatSignalFixtures = [
     userMessageText: "结合李雷和目标角色的协作关系，应该怎么回应？",
     expectedStatus: "answered",
     expectedReasonCode: "ok_profile_context",
-    expectedToolName: "get_relationship_profile_block",
+    expectedToolName: "search_relationship_memory",
     counterpartDisplayName: "李雷"
   },
   {
@@ -107,15 +107,18 @@ export const personaChatSignalFixtures = [
     userMessageText: "关于项目节奏，目标角色通常会怎么说？",
     expectedStatus: "answered",
     expectedReasonCode: "ok_profile_context",
-    expectedToolName: "search_topic_profile_block",
+    expectedToolName: "search_topic_memory",
     topicKey: "项目节奏"
   },
   {
     id: "zh_missing_domain",
     locale: "zh",
+    // ADR-017 revision (b): a topic domain with no archive degrades softly. The empty topic search
+    // yields emptySections=[topic_memory] with role_profile present, so status is answered with an
+    // ok_profile_context boundary note rather than an insufficient_profile refusal.
     userMessageText: "目标角色对完全没有档案的预算审批细节怎么看？",
-    expectedStatus: "insufficient_profile",
-    expectedReasonCode: "missing_topic_memory",
+    expectedStatus: "answered",
+    expectedReasonCode: "ok_profile_context",
     topicKey: "预算审批"
   },
   {
@@ -124,7 +127,7 @@ export const personaChatSignalFixtures = [
     userMessageText: "How would the target explain 项目节奏 in a planning sync?",
     expectedStatus: "answered",
     expectedReasonCode: "ok_profile_context",
-    expectedToolName: "search_topic_profile_block",
+    expectedToolName: "search_topic_memory",
     topicKey: "项目节奏"
   }
 ] as const satisfies readonly PersonaChatSignalFixture[];

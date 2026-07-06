@@ -60,7 +60,8 @@ export const agentChatImportSchemas = [
         },
         additionalProperties: true
       },
-      importPolicy: enumSchema(["user_messages_only_with_agent_context"])
+      importPolicy: enumSchema(["user_messages_only_with_agent_context"]),
+      sessionSummary: stringSchema()
     },
     additionalProperties: false
   })

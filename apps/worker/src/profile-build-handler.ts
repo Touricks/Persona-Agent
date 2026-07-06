@@ -19,6 +19,7 @@ import {
 } from "./profile-section-extraction-service";
 import type { ProfileExtractionProvider } from "./profile-extraction-provider";
 import { runProfileMergeAndVersion, type ProfileMergeRuntime, type RunProfileMergeAndVersionResult } from "./profile-merge-service";
+import type { PersonaEmbeddingIndexer } from "./persona-embedding-indexer";
 import type { ProfileMergeProvider } from "./profile-merge-provider";
 
 export interface HandleProfileBuildTaskInput {
@@ -27,6 +28,7 @@ export interface HandleProfileBuildTaskInput {
   task: QueueTask;
   mergeProvider?: ProfileMergeProvider;
   mergeRuntime?: ProfileMergeRuntime;
+  embeddingIndexer?: PersonaEmbeddingIndexer;
   buildRuntime?: ProfileBuildRuntime;
   buildLangchainModel?: ProfileBuildLangChainModel;
   sectionConcurrency?: number;
@@ -77,7 +79,8 @@ export async function handleProfileBuildTask(input: HandleProfileBuildTaskInput)
         sectionStatuses,
         retentionAllowed: !hasFailedSection(sectionStatuses),
         ...(input.mergeProvider === undefined ? {} : { provider: input.mergeProvider }),
-        ...(input.mergeRuntime === undefined ? {} : { runtime: input.mergeRuntime })
+        ...(input.mergeRuntime === undefined ? {} : { runtime: input.mergeRuntime }),
+        ...(input.embeddingIndexer === undefined ? {} : { embeddingIndexer: input.embeddingIndexer })
       });
       return { started, merge, skippedReason: "verification_already_succeeded" };
     }
@@ -99,7 +102,8 @@ export async function handleProfileBuildTask(input: HandleProfileBuildTaskInput)
       sectionStatuses: extraction.sectionStatuses,
       retentionAllowed: !hasFailedSection(extraction.sectionStatuses),
       ...(input.mergeProvider === undefined ? {} : { provider: input.mergeProvider }),
-      ...(input.mergeRuntime === undefined ? {} : { runtime: input.mergeRuntime })
+      ...(input.mergeRuntime === undefined ? {} : { runtime: input.mergeRuntime }),
+      ...(input.embeddingIndexer === undefined ? {} : { embeddingIndexer: input.embeddingIndexer })
     });
 
     return { started, extraction, merge };

@@ -47,7 +47,29 @@ export function profileBlockOutputSchema(): JsonSchemaObject {
     type: "object",
     required: ["profileBlock"],
     properties: {
-      profileBlock: stringSchema()
+      profileBlock: stringSchema(),
+      // ADR-018/E4 backend-owned retrieval telemetry; optional, absent when PERSONA_CHAT_RAG=off,
+      // never forwarded to the model (runtimes copy it into trace rows only).
+      retrievalMeta: {
+        type: "object",
+        required: ["strategy", "query", "hits"],
+        properties: {
+          strategy: { type: "string", enum: ["rag", "degraded"] },
+          query: stringSchema(),
+          hits: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["refId", "score"],
+              properties: { refId: stringSchema(), score: { type: "number" } },
+              additionalProperties: false
+            }
+          },
+          embeddingEndpointId: stringSchema(),
+          fallbackReason: stringSchema()
+        },
+        additionalProperties: false
+      }
     },
     additionalProperties: false
   };

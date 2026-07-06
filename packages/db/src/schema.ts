@@ -53,6 +53,9 @@ export const workspaceRoles = pgTable(
     note: text("note").notNull().default(""),
     aliases: jsonb("aliases").notNull().default(emptyArrayJson),
     profileClass: text("profile_class").notNull(),
+    // E5: separates the user's own persona model (user_self, one per workspace, partial unique
+    // index in SQL) from imported character personas.
+    identityKind: text("identity_kind").notNull().default("imported"),
     roleMetadata: jsonb("role_metadata").notNull().default(emptyObjectJson),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
@@ -160,6 +163,8 @@ export const canonicalConversationMessages = pgTable(
     sourceSpan: jsonb("source_span").notNull().default(emptyObjectJson),
     parserQuality: text("parser_quality"),
     messageType: text("message_type").notNull(),
+    // E5/ADR-003 A2: authoritative provenance — synthetic persona speech is context only, never evidence.
+    origin: text("origin").notNull().default("human"),
     retentionExpiresAt: timestamp("retention_expires_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },
@@ -382,6 +387,9 @@ export const personaProfileBlocks = pgTable(
     personaCommitId: text("persona_commit_id").notNull().references(() => personaVersionCommits.id, { onDelete: "cascade" }),
     section: text("section").notNull(),
     counterpartRoleId: text("counterpart_role_id").references(() => workspaceRoles.id, { onDelete: "set null" }),
+    // Generic memory key for section-scoped block rows (ADR-019 A3, COMMENT set by migration 0008):
+    // topic_memory rows carry the normalized topic key today; reserved as the per-record key when
+    // the E3 tool surface splits decision/topic blocks by retrieval unit.
     topicKey: text("topic_key"),
     content: text("content").notNull(),
     contentHash: text("content_hash").notNull(),
@@ -415,6 +423,11 @@ export const personaChatSessions = pgTable(
     defaultCommitId: text("default_commit_id").references(() => personaVersionCommits.id, { onDelete: "set null" }),
     status: text("status").notNull(),
     title: text("title"),
+    // E5: situational summary written ONLY by explicit import/沉淀 actions (ADR-003 A3).
+    summary: text("summary"),
+    // E6 pre-provisioned identity columns — E5 writes defaults only, zero business reads.
+    interlocutorMode: text("interlocutor_mode").notNull().default("self"),
+    counterpartRoleId: text("counterpart_role_id").references(() => workspaceRoles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
   },

@@ -1,7 +1,9 @@
 // MinIO-compatible S3 ArtifactStore adapter using AWS SDK v3.
 import {
+  CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   HeadObjectCommand,
   NoSuchKey,
   PutObjectCommand,
@@ -39,6 +41,30 @@ export class S3ArtifactStore implements ArtifactStore {
         secretAccessKey: this.config.secretAccessKey
       }
     });
+  }
+
+  // Ensures the configured bucket exists so artifact writes do not depend on an external
+  // provisioning step (replaces the docker-compose minio-init container). Idempotent and safe
+  // to call on every boot: a HeadBucket hit on an existing bucket needs read-only access, so the
+  // normal production path (bucket pre-provisioned by IaC) never requires CreateBucket permission.
+  async ensureBucket(): Promise<void> {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.config.bucket }));
+      return;
+    } catch (error) {
+      if (!isBucketMissingError(error)) {
+        throw error;
+      }
+    }
+
+    try {
+      await this.client.send(new CreateBucketCommand({ Bucket: this.config.bucket }));
+    } catch (error) {
+      // A concurrent boot may have created the bucket between our HeadBucket and CreateBucket.
+      if (!isBucketAlreadyOwnedError(error)) {
+        throw error;
+      }
+    }
   }
 
   // Writes artifact bytes and returns reference metadata for DB-owned rows.
@@ -188,4 +214,24 @@ function isS3NotFoundError(error: unknown): boolean {
 
   const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
   return candidate.name === "NoSuchKey" || candidate.name === "NotFound" || candidate.$metadata?.httpStatusCode === 404;
+}
+
+// Detects a missing-bucket HeadBucket error (S3 and MinIO surface 404 as NotFound/NoSuchBucket).
+function isBucketMissingError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return candidate.name === "NotFound" || candidate.name === "NoSuchBucket" || candidate.$metadata?.httpStatusCode === 404;
+}
+
+// Detects a CreateBucket race where the bucket already exists and is owned by this account.
+function isBucketAlreadyOwnedError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const candidate = error as { name?: string };
+  return candidate.name === "BucketAlreadyOwnedByYou" || candidate.name === "BucketAlreadyExists";
 }

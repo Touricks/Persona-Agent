@@ -17,13 +17,38 @@ describe("active prompt versions", () => {
     }
   });
 
-  it("switches persona reply to v2 with the paired input schema id", () => {
+  it("resolves the persona reply default to v3 with the paired v3 input schema id", () => {
+    const prompt = resolveActivePrompt("persona.reply.generate.v1", {});
+    const binding = resolveActivePromptBinding("persona.reply.generate.v1", {});
+
+    expect(prompt.promptVersion).toBe("persona-reply-generate-v3");
+    expect(binding.promptTemplateId).toBe("prompt.persona.reply.generate.v3");
+    expect(binding.inputSchemaId).toBe("schema.persona.reply.generate.input.v3");
+  });
+
+  it("switches persona reply to v2 keeping the v3 input schema pairing (identity always sent)", () => {
     const env = { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.persona.reply.generate.v2" };
     const prompt = resolveActivePrompt("persona.reply.generate.v1", env);
     const binding = resolveActivePromptBinding("persona.reply.generate.v1", env);
 
     expect(prompt.promptVersion).toBe("persona-reply-generate-v2");
-    expect(binding.inputSchemaId).toBe("schema.persona.reply.generate.input.v2");
+    expect(binding.inputSchemaId).toBe("schema.persona.reply.generate.input.v3");
+  });
+
+  it("rolls persona reply back to v2 and forward to v3 across env changes", () => {
+    const rollbackEnv = { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.persona.reply.generate.v2" };
+    const rolledBack = resolveActivePrompt("persona.reply.generate.v1", rollbackEnv);
+    expect(rolledBack.promptVersion).toBe("persona-reply-generate-v2");
+
+    const forwardEnv = { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.persona.reply.generate.v3" };
+    const rolledForward = resolveActivePrompt("persona.reply.generate.v1", forwardEnv);
+    expect(rolledForward.promptVersion).toBe("persona-reply-generate-v3");
+    expect(resolveActivePromptBinding("persona.reply.generate.v1", forwardEnv).inputSchemaId).toBe(
+      "schema.persona.reply.generate.input.v3"
+    );
+
+    const clearedEnv = { AI_PROMPT_OVERRIDES: "" };
+    expect(resolveActivePrompt("persona.reply.generate.v1", clearedEnv).promptVersion).toBe("persona-reply-generate-v3");
   });
 
   it("leaves unrelated surfaces on their defaults when one override is set", () => {

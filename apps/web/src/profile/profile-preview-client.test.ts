@@ -159,10 +159,8 @@ function profilePreviewResponse(): ProfilePreviewResponse {
         repairAndBoundaryPatterns: []
       },
       decisionActionProfile: {
-        summary: "Evidence-oriented.",
-        goalPatterns: [],
-        tradeoffPatterns: [],
-        riskAndEvidencePatterns: []
+        currentSummary: "Evidence-oriented.",
+        records: []
       },
       relationshipMemories: [],
       topicMemories: []

@@ -1,12 +1,13 @@
 // LangChain tool wrappers for the Persona Chat registry allowlist.
 import {
-  getChatHistoryBlockInputSchema,
-  getRelationshipProfileBlockInputSchema,
-  getRoleProfileBlockInputSchema,
+  getHistoryMessagesInputSchema,
+  listHistorySessionsInputSchema,
   listWorkspaceRolesToolInputSchema,
   personaReplySignalsSchema,
   profileReadToolOutputSchema,
-  searchTopicProfileBlockInputSchema,
+  searchDecisionMemoryInputSchema,
+  searchRelationshipMemoryInputSchema,
+  searchTopicMemoryInputSchema,
   type PersonaReplySignals,
   type ProfileReadToolOutput
 } from "@persona-memory/contracts";
@@ -24,11 +25,19 @@ import { PersonaChatTraceBuffer } from "./trace-bridge";
 
 export type PersonaChatLangChainToolName =
   | "list_workspace_roles"
-  | "get_role_profile_block"
-  | "get_relationship_profile_block"
-  | "search_topic_profile_block"
-  | "get_chat_history_block"
+  | "search_relationship_memory"
+  | "search_topic_memory"
+  | "search_decision_memory"
+  | "list_history_sessions"
+  | "get_history_messages"
   | "emit_persona_reply_signals";
+
+// Runtime scope for the history pair: the loop must never read the CURRENT session through the
+// history tools, and cross-persona history reads are guarded by targetRoleId.
+export interface PersonaChatLangChainToolContext {
+  sessionId: string;
+  targetRoleId: string;
+}
 
 export interface PersonaChatLangChainToolCallResult {
   content: string;
@@ -53,17 +62,18 @@ export interface PersonaChatProviderToolSchema {
   strict: true;
 }
 
-const configId = "deepagent.persona_chat_orchestrator.v1";
+const configId = "deepagent.persona_chat_orchestrator.v2";
 
 // Creates Persona Chat LangChain tools from the AI-registry allowlist.
 export function createPersonaChatLangChainTools(input: {
   reader: PersonaChatProfileReadToolReader;
   traceBuffer: PersonaChatTraceBuffer;
+  context: PersonaChatLangChainToolContext;
 }): readonly PersonaChatLangChainTool[] {
   const config = getDeepAgentConfig(configId);
   const allowlist = config?.toolAllowlist ?? [];
 
-  return allowlist.map((surfaceId) => createLangChainToolForSurface(surfaceId, input.reader, input.traceBuffer));
+  return allowlist.map((surfaceId) => createLangChainToolForSurface(surfaceId, input.reader, input.traceBuffer, input.context));
 }
 
 // Converts registered tool wrappers into OpenAI/Responses-compatible function schemas.
@@ -82,7 +92,7 @@ export function appendRejectedUnknownToolCall(
   traceBuffer: PersonaChatTraceBuffer,
   toolName: string,
   args: unknown,
-  reason = "Tool is not in deepagent.persona_chat_orchestrator.v1 toolAllowlist."
+  reason = "Tool is not in deepagent.persona_chat_orchestrator.v2 toolAllowlist."
 ): PersonaChatReplyPersistenceToolCallInput {
   const surface = listToolSurfaces().find((entry) => entry.toolName === toolName);
   const toolCall: PersonaChatReplyPersistenceToolCallInput = {
@@ -101,7 +111,8 @@ export function appendRejectedUnknownToolCall(
 function createLangChainToolForSurface(
   surfaceId: SurfaceId,
   reader: PersonaChatProfileReadToolReader,
-  traceBuffer: PersonaChatTraceBuffer
+  traceBuffer: PersonaChatTraceBuffer,
+  context: PersonaChatLangChainToolContext
 ): PersonaChatLangChainTool {
   const surface = requireLangChainToolSurface(surfaceId);
   const inputSchema = requireInputJsonSchema(surface);
@@ -124,46 +135,59 @@ function createLangChainToolForSurface(
           return { content: output.profileBlock, profileBlock: output.profileBlock };
         }
       };
-    case "get_role_profile_block":
+    case "search_relationship_memory":
       return {
         ...common,
-        name: "get_role_profile_block",
+        name: "search_relationship_memory",
         async call(input: unknown) {
-          const parsed = getRoleProfileBlockInputSchema.parse(input);
-          const output = profileReadToolOutputSchema.parse(await reader.getRoleProfileBlock(parsed));
+          const parsed = searchRelationshipMemoryInputSchema.parse(input);
+          const output = profileReadToolOutputSchema.parse(await reader.searchRelationshipMemory(parsed));
           appendReadToolTrace(traceBuffer, surface.toolName, parsed, output);
           return { content: output.profileBlock, profileBlock: output.profileBlock };
         }
       };
-    case "get_relationship_profile_block":
+    case "search_topic_memory":
       return {
         ...common,
-        name: "get_relationship_profile_block",
+        name: "search_topic_memory",
         async call(input: unknown) {
-          const parsed = getRelationshipProfileBlockInputSchema.parse(input);
-          const output = profileReadToolOutputSchema.parse(await reader.getRelationshipProfileBlock(parsed));
+          const parsed = searchTopicMemoryInputSchema.parse(input);
+          const output = profileReadToolOutputSchema.parse(await reader.searchTopicMemory(parsed));
           appendReadToolTrace(traceBuffer, surface.toolName, parsed, output);
           return { content: output.profileBlock, profileBlock: output.profileBlock };
         }
       };
-    case "search_topic_profile_block":
+    case "search_decision_memory":
       return {
         ...common,
-        name: "search_topic_profile_block",
+        name: "search_decision_memory",
         async call(input: unknown) {
-          const parsed = searchTopicProfileBlockInputSchema.parse(input);
-          const output = profileReadToolOutputSchema.parse(await reader.searchTopicProfileBlock(parsed));
+          const parsed = searchDecisionMemoryInputSchema.parse(input);
+          const output = profileReadToolOutputSchema.parse(await reader.searchDecisionMemory(parsed));
           appendReadToolTrace(traceBuffer, surface.toolName, parsed, output);
           return { content: output.profileBlock, profileBlock: output.profileBlock };
         }
       };
-    case "get_chat_history_block":
+    case "list_history_sessions":
       return {
         ...common,
-        name: "get_chat_history_block",
+        name: "list_history_sessions",
         async call(input: unknown) {
-          const parsed = getChatHistoryBlockInputSchema.parse(input);
-          const output = profileReadToolOutputSchema.parse(await reader.getChatHistoryBlock(parsed));
+          const parsed = listHistorySessionsInputSchema.parse(input);
+          const output = profileReadToolOutputSchema.parse(
+            await reader.listHistorySessions({ ...parsed, excludeSessionId: context.sessionId })
+          );
+          appendReadToolTrace(traceBuffer, surface.toolName, parsed, output);
+          return { content: output.profileBlock, profileBlock: output.profileBlock };
+        }
+      };
+    case "get_history_messages":
+      return {
+        ...common,
+        name: "get_history_messages",
+        async call(input: unknown) {
+          const parsed = getHistoryMessagesInputSchema.parse(input);
+          const output = profileReadToolOutputSchema.parse(await reader.getHistoryMessages({ ...parsed, targetRoleId: context.targetRoleId }));
           appendReadToolTrace(traceBuffer, surface.toolName, parsed, output);
           return { content: output.profileBlock, profileBlock: output.profileBlock };
         }
@@ -206,7 +230,7 @@ function requireLangChainToolSurface(surfaceId: SurfaceId): ToolSurfaceEntry {
     throw new Error(`Workflow-control surface '${surfaceId}' cannot be used by Persona Chat LangChain runtime.`);
   }
   if (surface.runtime !== "read_tool" && surface.surfaceId !== "persona.reply_signals.emit.v1") {
-    throw new Error(`Persona Chat LangChain surface '${surfaceId}' is outside the six-tool allowlist.`);
+    throw new Error(`Persona Chat LangChain surface '${surfaceId}' is outside the seven-tool allowlist.`);
   }
 
   return surface;
@@ -233,7 +257,11 @@ function appendReadToolTrace(
     toolName,
     toolKind: "profile_read",
     inputSummary: summarizeToolInput(input),
-    outputSummary: summarizeProfileBlock(output.profileBlock),
+    outputSummary: {
+      ...summarizeProfileBlock(output.profileBlock),
+      // ADR-018/E4 RAG telemetry; absent when PERSONA_CHAT_RAG=off (byte-identical off state).
+      ...(output.retrievalMeta === undefined ? {} : { retrieval: output.retrievalMeta })
+    },
     status: "succeeded"
   });
 }

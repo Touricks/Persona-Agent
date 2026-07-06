@@ -22,6 +22,7 @@ export type RoleRepositoryErrorCode =
   | "WORKSPACE_NOT_FOUND"
   | "WORKSPACE_ROLE_NOT_FOUND"
   | "ROLE_PROFILE_CLASS_NOT_ALLOWED"
+  | "USER_SELF_ROLE_ALREADY_EXISTS"
   | "SOURCE_NOT_FOUND"
   | "SOURCE_SPEAKER_NOT_FOUND"
   | "SOURCE_DELETE_NOT_ALLOWED"
@@ -40,6 +41,7 @@ export interface CreateWorkspaceRoleInput {
   note?: string;
   aliases?: string[];
   profileClass: WorkspaceRole["profileClass"];
+  identityKind?: WorkspaceRole["identityKind"];
   roleId?: string;
 }
 
@@ -94,6 +96,7 @@ interface WorkspaceRoleRow {
   note: string;
   aliases: unknown;
   profileClass: string;
+  identityKind: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -179,7 +182,15 @@ export class RoleRepository {
     await assertWorkspaceExists(this.pool, input.workspaceId);
     assertRegistryProfileClass(input.profileClass);
     assertDisplayName(input.displayName, "Role displayName is required.");
-    return insertWorkspaceRole(this.pool, input);
+    try {
+      return await insertWorkspaceRole(this.pool, input);
+    } catch (error) {
+      const mapped = mapWorkspaceRoleUniqueViolation(error, input.displayName);
+      if (mapped !== undefined) {
+        throw mapped;
+      }
+      throw error;
+    }
   }
 
   // Lists target and context workspace roles in deterministic creation order.
@@ -193,6 +204,7 @@ export class RoleRepository {
          note,
          aliases,
          profile_class AS "profileClass",
+         identity_kind AS "identityKind",
          created_at AS "createdAt",
          updated_at AS "updatedAt"
        FROM workspace_roles
@@ -231,6 +243,7 @@ export class RoleRepository {
           note,
           aliases,
           profile_class AS "profileClass",
+          identity_kind AS "identityKind",
           created_at AS "createdAt",
           updated_at AS "updatedAt"`,
       [input.workspaceId, input.roleId, input.displayName ?? current.displayName, input.note ?? current.note]
@@ -480,8 +493,8 @@ interface UpsertConfirmedBindingInput {
 // Inserts a workspace role and maps the returned row.
 async function insertWorkspaceRole(queryable: Queryable, input: CreateWorkspaceRoleInput): Promise<WorkspaceRole> {
   const result = await queryable.query<WorkspaceRoleRow>(
-    `INSERT INTO workspace_roles (id, workspace_id, display_name, note, aliases, profile_class)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+    `INSERT INTO workspace_roles (id, workspace_id, display_name, note, aliases, profile_class, identity_kind)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
      RETURNING
        id,
        workspace_id AS "workspaceId",
@@ -489,6 +502,7 @@ async function insertWorkspaceRole(queryable: Queryable, input: CreateWorkspaceR
        note,
        aliases,
        profile_class AS "profileClass",
+       identity_kind AS "identityKind",
        created_at AS "createdAt",
        updated_at AS "updatedAt"`,
     [
@@ -497,7 +511,8 @@ async function insertWorkspaceRole(queryable: Queryable, input: CreateWorkspaceR
       input.displayName.trim(),
       input.note ?? "",
       JSON.stringify(input.aliases ?? []),
-      input.profileClass
+      input.profileClass,
+      input.identityKind ?? "imported"
     ]
   );
 
@@ -695,11 +710,25 @@ async function insertDraftWorkspaceRole(client: PoolClient, input: CreateWorkspa
   try {
     return await insertWorkspaceRole(client, input);
   } catch (error) {
-    if (isUniqueViolation(error)) {
-      throw new RoleRepositoryError("DRAFT_DISPLAY_NAME_TAKEN", `Display name '${input.displayName.trim()}' is already registered in this workspace.`);
+    const mapped = mapWorkspaceRoleUniqueViolation(error, input.displayName);
+    if (mapped !== undefined) {
+      throw mapped;
     }
     throw error;
   }
+}
+
+// Dispatches a workspace_roles unique-constraint violation to its typed repository error by constraint name.
+function mapWorkspaceRoleUniqueViolation(error: unknown, displayName: string): RoleRepositoryError | undefined {
+  if (!isUniqueViolation(error)) {
+    return undefined;
+  }
+  const constraint = (error as { constraint?: unknown }).constraint;
+  if (constraint === "workspace_roles_user_self_unique_idx") {
+    return new RoleRepositoryError("USER_SELF_ROLE_ALREADY_EXISTS", "This workspace already has a self persona (user_self).");
+  }
+
+  return new RoleRepositoryError("DRAFT_DISPLAY_NAME_TAKEN", `Display name '${displayName.trim()}' is already registered in this workspace.`);
 }
 
 type ResolvedDraftBinding =
@@ -866,6 +895,7 @@ async function getWorkspaceRoleById(queryable: Queryable, workspaceId: string, r
        note,
        aliases,
        profile_class AS "profileClass",
+       identity_kind AS "identityKind",
        created_at AS "createdAt",
        updated_at AS "updatedAt"
      FROM workspace_roles
@@ -1050,9 +1080,15 @@ function mapWorkspaceRoleRow(row: WorkspaceRoleRow): WorkspaceRole {
     note: row.note,
     aliases: parseStringArray(row.aliases),
     profileClass: row.profileClass,
+    identityKind: normalizeIdentityKind(row.identityKind),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
   });
+}
+
+// Narrows the stored identity_kind column to the public identity kind vocabulary.
+function normalizeIdentityKind(identityKind: string): WorkspaceRole["identityKind"] {
+  return identityKind === "user_self" ? "user_self" : "imported";
 }
 
 // Maps a PostgreSQL source speaker row into the public speaker DTO.

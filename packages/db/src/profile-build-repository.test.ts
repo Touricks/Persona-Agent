@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { personaDocumentVersion, type ProfileSection } from "@persona-memory/contracts";
+import { personaDocumentVersion, type PersonaDocument, type ProfileSection } from "@persona-memory/contracts";
 import { ProfileBuildRepository, ProfileBuildRepositoryError } from "./profile-build-repository";
 import { RoleRepository } from "./role-repository";
 import { SourceImportRepository } from "./source-import-repository";
@@ -689,6 +689,96 @@ async function expectSavePersonaVersionCreatesCommitDocumentAndHead(): Promise<v
   expect(result.headMovementAuditId).toMatch(/^head_audit_/);
   expect(result.run.status).toBe("completed");
   expect(counts).toMatchObject({ commits: 1, documents: 1, heads: 1, audits: 1, profileBlocks: 5 });
+}
+
+// Verifies the NL memory-note render: anchors, the ADR-019 B2 two-tier tone layout driven by
+// profileChangeSummary.recentTonePatternIds, and the relationship 对方眼中的TA statement line.
+async function expectSavePersonaVersionRendersNlMemoryNotes(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: started.run.id });
+  const document: PersonaDocument = validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_nl_render_1", scope.contextRoleId);
+  document.dialogueStyleProfile.tonePatterns = [
+    { patternId: "pattern_tone_recent", summary: "Recently observed sharper tone.", examples: ["Sharper sample"], limits: [] },
+    { patternId: "pattern_tone_stable", summary: "Keeps responses concise.", examples: ["A sample"], limits: [] }
+  ];
+  document.relationshipMemories[0]!.entries[0]!.perceivedCounterpartView = [
+    { viewId: "perceived_view_1", statement: "对方认为目标人物值得信赖。", evidenceRefs: [{ messageId: "message_1", quote: "原话引用" }] }
+  ];
+  // E3 decision per-record split: two records must produce two decision_action rows with distinct
+  // sortable topic_key values ordered by importOrdinal (zero-padded so lexical order matches numeric).
+  document.decisionActionProfile = {
+    currentSummary: "Evidence-oriented.",
+    records: [
+      {
+        entryId: "decision_record_1",
+        importOrdinal: 1,
+        sourceDocumentIds: ["source_doc_1"],
+        subject: "Planning",
+        summary: "Weighs evidence before deciding.",
+        content: "Weighs evidence before committing to a plan."
+      },
+      {
+        entryId: "decision_record_2",
+        importOrdinal: 2,
+        sourceDocumentIds: ["source_doc_1"],
+        subject: "Escalation",
+        summary: "Escalates blockers quickly.",
+        content: "Escalates blockers to the team without delay."
+      }
+    ]
+  };
+  await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: scope.targetRoleId,
+    documentVersion: personaDocumentVersion,
+    personaDocument: document,
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["dialogue_style"], recentTonePatternIds: ["pattern_tone_recent"] }
+  });
+  const blocks = await pool.query<{ section: string; content: string }>(
+    `SELECT section, content FROM persona_profile_blocks WHERE persona_commit_id = 'commit_nl_render_1'`
+  );
+  const bySection = new Map(blocks.rows.map((row) => [row.section, row.content]));
+  const dialogue = bySection.get("dialogue_style") ?? "";
+  const relationship = bySection.get("relationship_memory") ?? "";
+
+  expect(dialogue).toContain("renderVersion: nl-memory-note.v1");
+  expect(dialogue).toContain("近期语气基调");
+  expect(dialogue).toContain("一贯语气基调");
+  expect(dialogue.indexOf("Recently observed sharper tone.")).toBeLessThan(dialogue.indexOf("Keeps responses concise."));
+  expect(dialogue).toContain("语感样本——模仿其节奏与用词习惯，禁止逐字照搬");
+  expect(dialogue).not.toContain("stableStringify");
+  expect(relationship).toContain("[ProfileBlock]");
+  expect(relationship).toContain("section: relationship_memory");
+  expect(relationship).toContain(`direction: ${scope.targetRoleId} -> ${scope.contextRoleId}`);
+  expect(relationship).toContain("对方眼中的TA：");
+  expect(relationship).toContain("对方认为目标人物值得信赖。");
+  expect(relationship).not.toContain("原话引用");
+
+  const decisionRows = await pool.query<{ topicKey: string; content: string }>(
+    `SELECT topic_key AS "topicKey", content
+       FROM persona_profile_blocks
+      WHERE persona_commit_id = 'commit_nl_render_1' AND section = 'decision_action'
+      ORDER BY topic_key ASC`
+  );
+  expect(decisionRows.rows).toHaveLength(2);
+  expect(decisionRows.rows[0]!.topicKey).toBe("decision:000001:decision_record_1");
+  expect(decisionRows.rows[1]!.topicKey).toBe("decision:000002:decision_record_2");
+  expect(decisionRows.rows[0]!.topicKey < decisionRows.rows[1]!.topicKey).toBe(true);
+  expect(decisionRows.rows[0]!.content).toContain("section: decision_action");
+  expect(decisionRows.rows[0]!.content).toContain("决策记忆概要：Evidence-oriented.");
+  expect(decisionRows.rows[0]!.content).toContain("情境「Planning」（段序 1）");
+  expect(decisionRows.rows[1]!.content).toContain("情境「Escalation」（段序 2）");
 }
 
 // Verifies duplicate document content does not create a second commit.
@@ -1396,10 +1486,17 @@ function validPersonaDocumentFor(workspaceId: string, targetRoleId: string, comm
       repairAndBoundaryPatterns: [pattern]
     },
     decisionActionProfile: {
-      summary: "Evidence-oriented.",
-      goalPatterns: [pattern],
-      tradeoffPatterns: [pattern],
-      riskAndEvidencePatterns: [pattern]
+      currentSummary: "Evidence-oriented.",
+      records: [
+        {
+          entryId: "decision_record_1",
+          importOrdinal: 1,
+          sourceDocumentIds: ["source_doc_1"],
+          subject: "Planning",
+          summary: "Weighs evidence before deciding.",
+          content: "Weighs evidence before committing to a plan."
+        }
+      ]
     },
     relationshipMemories: [
       {
@@ -1422,9 +1519,17 @@ function validPersonaDocumentFor(workspaceId: string, targetRoleId: string, comm
       {
         topicKey: "planning",
         normalizedTopic: "Planning",
-        summary: "Cares about concrete plans.",
-        stanceOrPreference: [pattern],
-        ongoingThreads: [pattern]
+        currentSummary: "Cares about concrete plans.",
+        entries: [
+          {
+            entryId: "topic_entry_1",
+            importOrdinal: 1,
+            sourceDocumentIds: ["source_doc_1"],
+            summary: "Cares about concrete plans.",
+            stanceOrPreference: [pattern],
+            ongoingThreads: [pattern]
+          }
+        ]
       }
     ]
   };
@@ -2110,6 +2215,7 @@ test("merge input includes context counterpart candidates", expectMergeInputIncl
 test("verifier rejects unsupported numeric claims", expectVerifierRejectsUnsupportedNumericClaim);
 test("verifier dedupes duplicate candidates", expectVerifierDedupesDuplicateCandidates);
 test("saves changed PersonaDocument version transactionally", expectSavePersonaVersionCreatesCommitDocumentAndHead);
+test("renders NL memory-note blocks with two-tier tone and counterpart view lines", expectSavePersonaVersionRendersNlMemoryNotes);
 test("completes no-delta for duplicate PersonaDocument hashes", expectSavePersonaVersionDuplicateHashCompletesNoDelta);
 test("rejects context-role PersonaDocument save without partial rows", expectSavePersonaVersionRejectsContextRoleWithoutPartialRows);
 test("restores existing PersonaHead without creating versions", expectRestorePersonaHeadMovesHeadWithoutNewCommit);

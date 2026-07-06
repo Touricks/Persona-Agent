@@ -30,7 +30,7 @@ test("Responses Persona Chat reply provider records overridden v2 prompt ids in 
     const traceLine = await readSingleTraceLine(traceRoot);
 
     expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v2");
-    expect(traceLine.inputSchemaId).toBe("schema.persona.reply.generate.input.v2");
+    expect(traceLine.inputSchemaId).toBe("schema.persona.reply.generate.input.v3");
     expect(traceLine.jsonSchemaId).toBe("schema.persona.reply.generate.output.v1");
     expect(String(requestBody.instructions)).toContain("bounded HistoryBlock strings");
   } finally {
@@ -65,11 +65,35 @@ test("Responses Persona Chat reply provider calls JSON-schema surface and writes
     expect(result.responseId).toBe("resp_chat_success");
     expect(traceLine.status).toBe("succeeded");
     expect(traceLine.providerSurfaceId).toBe("persona.reply.generate.v1");
-    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v1");
+    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v3");
+    expect(traceLine.inputSchemaId).toBe("schema.persona.reply.generate.input.v3");
     expect(JSON.stringify(traceLine)).not.toContain("secret-key");
   } finally {
     await rm(traceRoot, { force: true, recursive: true });
   }
+});
+
+test("Responses Persona Chat reply provider splices personaIdentity into instructions and strips it from provider input", async () => {
+  // ADR-017 Voice-Core: personaIdentity travels in the TRUE system position (instructions), spliced
+  // between systemPrompt and taskPrompt, and is stripped from the user-side provider input JSON so
+  // identity and evidence stay physically separated (P7 L1).
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody({ messageText: "Identity-grounded reply." })));
+  vi.stubGlobal("fetch", fetcher);
+  const provider = new ResponsesPersonaChatReplyProvider(providerConfig(), { enabled: false, traceFilePath: "" });
+  const personaIdentity = "【身份卡片】\n角色本人自述。\n\n【会话世界观】\n你正以「Alice」本人的身份，通过文字与人聊天。";
+
+  await provider.generatePersonaReply({ ...providerRequest(), personaIdentity });
+  const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+  const requestBody = JSON.parse(String(requestInit.body)) as {
+    instructions: string;
+    input: Array<{ content: Array<{ text: string }> }>;
+  };
+  const firstInputText = requestBody.input[0]?.content[0]?.text ?? "";
+
+  expect(requestBody.instructions).toContain("【身份卡片】");
+  expect(requestBody.instructions).toContain("【会话世界观】");
+  expect(firstInputText).not.toContain("【身份卡片】");
+  expect(firstInputText).not.toContain("personaIdentity");
 });
 
 test("Responses Persona Chat reply provider rejects schema-invalid final output", async () => {

@@ -97,7 +97,7 @@ async function expectActivePreviewReturnsSanitizedFiveDomainDocument(): Promise<
     personaCommitId: "commit_preview_active_1",
     roleProfile: { summary: "Active profile summary." },
     dialogueStyleProfile: { summary: "Direct dialogue." },
-    decisionActionProfile: { summary: "Evidence-oriented decisions." },
+    decisionActionProfile: { currentSummary: "Evidence-oriented decisions." },
     relationshipMemories: [{ counterpartRoleId: scope.contextRoleId }],
     topicMemories: [{ normalizedTopic: "Planning" }]
   });
@@ -332,10 +332,17 @@ function validPersonaDocumentFor(scope: PreviewBuildScope, commitId: string, sum
       repairAndBoundaryPatterns: [pattern]
     },
     decisionActionProfile: {
-      summary: "Evidence-oriented decisions.",
-      goalPatterns: [pattern],
-      tradeoffPatterns: [pattern],
-      riskAndEvidencePatterns: [pattern]
+      currentSummary: "Evidence-oriented decisions.",
+      records: [
+        {
+          entryId: "decision_record_1",
+          importOrdinal: 1,
+          sourceDocumentIds: [scope.sourceDocumentId],
+          subject: "Planning",
+          summary: "Weighs evidence before deciding.",
+          content: "Weighs evidence before committing to a plan."
+        }
+      ]
     },
     relationshipMemories: [
       {
@@ -358,9 +365,17 @@ function validPersonaDocumentFor(scope: PreviewBuildScope, commitId: string, sum
       {
         topicKey: "planning",
         normalizedTopic: "Planning",
-        summary: "Cares about concrete plans.",
-        stanceOrPreference: [pattern],
-        ongoingThreads: [pattern]
+        currentSummary: "Cares about concrete plans.",
+        entries: [
+          {
+            entryId: "topic_entry_1",
+            importOrdinal: 1,
+            sourceDocumentIds: [scope.sourceDocumentId],
+            summary: "Cares about concrete plans.",
+            stanceOrPreference: [pattern],
+            ongoingThreads: [pattern]
+          }
+        ]
       }
     ]
   };

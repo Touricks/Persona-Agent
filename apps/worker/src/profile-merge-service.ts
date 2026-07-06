@@ -23,13 +23,16 @@ import {
   type FinalizeProfileBuildTraceResult,
   type ProfileMergeTargetInput
 } from "@persona-memory/db";
+import type { PersonaEmbeddingIndexer, PersonaEmbeddingIndexSummary } from "./persona-embedding-indexer";
 import { WorkerFinalInvariantError } from "./errors";
 import type { ProfileMergeProvider } from "./profile-merge-provider";
 import {
   applySectionDecisions,
   createMergeApplyContext,
   deriveMergeScope,
+  finalizeDecisionRecords,
   finalizeRelationshipEntries,
+  finalizeTopicEntries,
   hashId,
   normalizeMergeText,
   normalizeTopicKey,
@@ -43,11 +46,12 @@ import {
   type SectionDecisionInput
 } from "./profile-merge-sections";
 
-// B6a bumps both merge policy versions so trace rows never mix the pre-B6a and cadence-tier semantics.
-const mergePolicyVersion = "deterministic-profile-merge.phase6.v1";
-const llmMergePolicyVersion = "llm-profile-merge.phase6.v1";
+// ADR-019 v12 bumps both merge policy versions (B6a precedent) so trace rows never mix the v11
+// bucket semantics with the v12 append-layered topic/decision semantics.
+const mergePolicyVersion = "deterministic-profile-merge.phase6.v2";
+const llmMergePolicyVersion = "llm-profile-merge.phase6.v2";
 const mergeSurfaceId = "profile.merge.patch.v1";
-const mergeDecisionOutputSchemaId = "schema.profile.merge.decision.output.v1";
+const mergeDecisionOutputSchemaId = "schema.profile.merge.decision.output.v2";
 
 export type ProfileMergeRuntime = "llm" | "deterministic";
 
@@ -59,6 +63,9 @@ export interface RunProfileMergeAndVersionInput {
   profileBuildRunId: string;
   provider?: ProfileMergeProvider;
   runtime?: ProfileMergeRuntime;
+  // ADR-018/E4: post-save synchronous embedding indexer; absent when EMBEDDING_*/QDRANT_URL are
+  // not configured. Indexing failure is non-fatal — the final trace records a pending summary.
+  embeddingIndexer?: PersonaEmbeddingIndexer;
   // Per-section terminal statuses from the extraction phase (B4): threaded into trace finalization
   // so the run status upgrades to completed_partial/failed per the B3 decision table.
   sectionStatuses?: ProfileBuildSectionStatusMap;
@@ -93,6 +100,9 @@ interface DeterministicMergeResult {
   document: PersonaDocument;
   documentCandidateHash: string;
   hasDelta: boolean;
+  // Tone patterns touched by this build (ADR-019 B2): flows into profileChangeSummary so the
+  // save-time NL block renderer can mark the recent-tone tier without any document schema change.
+  recentTonePatternIds: string[];
   warnings: string[];
 }
 
@@ -110,6 +120,7 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
     });
     const mergeResults: ProfileMergeTargetResult[] = [];
     const saveResults: SavePersonaVersionResult[] = [];
+    const embeddingIndexSummaries: PersonaEmbeddingIndexSummary[] = [];
 
     if (existingSaveStep?.status === "succeeded" || existingSaveStep?.status === "skipped") {
       mergeResults.push(buildMergeResultFromSaveStep(run.targetRoleIds[0] ?? "target_unknown", existingSaveStep.outputSummary));
@@ -181,10 +192,43 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
             mergePolicyVersion: computation.mergePolicyVersion,
             mergeStrategy: computation.mergeStrategy,
             ...(computation.fallbackReason === undefined ? {} : { fallbackReason: computation.fallbackReason }),
+            recentTonePatternIds: mergeResult.recentTonePatternIds,
             warnings: mergeResult.warnings
           }
         });
         saveResults.push(saveResult);
+        // ADR-018/E4: synchronous entry-level embedding indexing after a real commit; NON-FATAL —
+        // failures record a pending summary for the backfill/reconcile CLI. completed_no_delta
+        // saves have no new commit and are skipped.
+        if (saveResult.commit !== undefined) {
+          const commitId = saveResult.commit.id;
+          if (input.embeddingIndexer === undefined) {
+            embeddingIndexSummaries.push({
+              targetRoleId,
+              personaCommitId: commitId,
+              status: "pending",
+              reason: "embedding_runtime_not_configured"
+            });
+          } else {
+            try {
+              embeddingIndexSummaries.push(
+                await input.embeddingIndexer.indexCommit({
+                  workspaceId: input.workspaceId,
+                  targetRoleId,
+                  personaCommitId: commitId,
+                  document: { ...mergeResult.document, personaCommitId: commitId }
+                })
+              );
+            } catch (error) {
+              embeddingIndexSummaries.push({
+                targetRoleId,
+                personaCommitId: commitId,
+                status: "pending",
+                reason: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)
+              });
+            }
+          }
+        }
         mergeResults.push({
           targetRoleId,
           acceptedObservationCount: targetInput.acceptedObservations.length,
@@ -236,7 +280,8 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
         profileBuildRunId: input.profileBuildRunId,
         mergeResults,
         saveResults,
-        retention
+        retention,
+        embeddingIndexSummaries
       }),
       ...(input.sectionStatuses === undefined ? {} : { sectionStatuses: input.sectionStatuses })
     });
@@ -554,6 +599,8 @@ function applyMergeDecisions(
     }
   }
   finalizeRelationshipEntries(document, ctx, changedSections);
+  finalizeTopicEntries(document, ctx, changedSections);
+  finalizeDecisionRecords(document, ctx, changedSections);
 
   for (const modelWarning of modelOutput.warnings ?? []) {
     ctx.warnings.push(`model: ${normalizeMergeText(modelWarning)}`);
@@ -563,6 +610,7 @@ function applyMergeDecisions(
     modelOutput.sectionSummaries ?? [],
     changedSections,
     ctx.touchedCounterparts,
+    ctx.touchedTopics,
     ctx.warnings
   );
   refreshChangedDeterministicSummaries(document, changedSections, modelSummarySections);
@@ -578,17 +626,20 @@ function applyMergeDecisions(
     documentCandidateHash,
     changedSections: [...changedSections].sort(),
     hasDelta: context.observations.length > 0 && documentCandidateHash !== previousHash && changedSections.size > 0,
+    recentTonePatternIds: [...ctx.touchedTonePatternIds].sort(),
     warnings: ctx.warnings
   };
 }
 
 // Applies model section summaries only to sections changed by non-duplicate decisions. Relationship
-// summaries override the counterpart's currentSummary and only for counterparts changed this build.
+// and topic summaries override the currentSummary and only for counterparts/topics changed this build
+// (the touched guards keep untouched file-style memories byte-identical for completed_no_delta).
 function applyModelSectionSummaries(
   document: PersonaDocument,
   sectionSummaries: NonNullable<ProfileMergeModelOutput["sectionSummaries"]>,
   changedSections: ReadonlySet<ProfileSection>,
   touchedCounterparts: ReadonlySet<string>,
+  touchedTopics: ReadonlySet<string>,
   warnings: string[]
 ): Set<ProfileSection> {
   const applied = new Set<ProfileSection>();
@@ -609,7 +660,7 @@ function applyModelSectionSummaries(
       continue;
     }
     if (sectionSummary.section === "decision_action") {
-      document.decisionActionProfile.summary = summaryText;
+      document.decisionActionProfile.currentSummary = summaryText;
       applied.add("decision_action");
       continue;
     }
@@ -629,12 +680,16 @@ function applyModelSectionSummaries(
       continue;
     }
     const topicKey = sectionSummary.topicKey === undefined ? undefined : normalizeTopicKey(sectionSummary.topicKey);
-    const memory = document.topicMemories.find((entry) => entry.topicKey === topicKey);
+    if (topicKey === undefined || !touchedTopics.has(topicKey)) {
+      warnings.push(`model topic summary ignored for unchanged topic ${sectionSummary.topicKey ?? "missing"}`);
+      continue;
+    }
+    const memory = document.topicMemories.find((entry) => entry.normalizedTopic === topicKey);
     if (memory === undefined) {
       warnings.push(`model topic summary ignored for unknown topic ${sectionSummary.topicKey ?? "missing"}`);
       continue;
     }
-    memory.summary = summaryText;
+    memory.currentSummary = summaryText;
     applied.add("topic_memory");
   }
 
@@ -661,19 +716,17 @@ function refreshChangedDeterministicSummaries(
       document.dialogueStyleProfile.repairAndBoundaryPatterns.length;
     document.dialogueStyleProfile.summary = count === 0 ? "No verified dialogue style observations yet." : `${count} verified dialogue style observation(s).`;
   }
-  if (changedSections.has("decision_action") && !modelSummarySections.has("decision_action")) {
-    const count =
-      document.decisionActionProfile.goalPatterns.length +
-      document.decisionActionProfile.tradeoffPatterns.length +
-      document.decisionActionProfile.riskAndEvidencePatterns.length;
-    document.decisionActionProfile.summary = count === 0 ? "No verified decision and action observations yet." : `${count} verified decision and action observation(s).`;
-  }
+  // decision_action needs no refresh here: finalizeDecisionRecords already writes its deterministic
+  // count summary whenever records were appended this build (the flat list has no bucket counts).
 }
 
-// Sorts relationship and topic collections for stable hashing without touching summaries.
+// Sorts relationship, topic, and decision collections for stable hashing without touching summaries.
 function sortDocumentCollections(document: PersonaDocument): void {
   document.relationshipMemories = document.relationshipMemories.sort((left, right) => left.counterpartRoleId.localeCompare(right.counterpartRoleId));
   document.topicMemories = document.topicMemories.sort((left, right) => left.topicKey.localeCompare(right.topicKey));
+  document.decisionActionProfile.records = document.decisionActionProfile.records.sort(
+    (left, right) => left.importOrdinal - right.importOrdinal || left.entryId.localeCompare(right.entryId)
+  );
 }
 
 // Redacts provider or parsing errors for fallback reasons and trace rows.
@@ -703,6 +756,8 @@ function mergeVerifiedObservations(input: ProfileMergeTargetInput): Deterministi
     }
   }
   finalizeRelationshipEntries(document, ctx, changedSections);
+  finalizeTopicEntries(document, ctx, changedSections);
+  finalizeDecisionRecords(document, ctx, changedSections);
 
   refreshDocumentSummaries(document);
   const documentCandidateHash = hashPersonaDocumentContent(document);
@@ -715,6 +770,7 @@ function mergeVerifiedObservations(input: ProfileMergeTargetInput): Deterministi
     documentCandidateHash,
     changedSections: [...changedSections].sort(),
     hasDelta: input.acceptedObservations.length > 0 && documentCandidateHash !== previousHash && changedSections.size > 0,
+    recentTonePatternIds: [...ctx.touchedTonePatternIds].sort(),
     warnings: ctx.warnings
   };
 }
@@ -742,18 +798,17 @@ function cloneOrCreateDocument(input: ProfileMergeTargetInput): PersonaDocument 
       repairAndBoundaryPatterns: []
     },
     decisionActionProfile: {
-      summary: "No verified decision and action observations yet.",
-      goalPatterns: [],
-      tradeoffPatterns: [],
-      riskAndEvidencePatterns: []
+      currentSummary: "尚无决策记录。",
+      records: []
     },
     relationshipMemories: [],
     topicMemories: []
   };
 }
 
-// Refreshes deterministic section summaries after the deterministic merge. Relationship currentSummary
-// is authored by finalizeRelationshipEntries and left untouched here; only collections are sorted.
+// Refreshes deterministic section summaries after the deterministic merge. Relationship/topic
+// currentSummary and the decision currentSummary are authored by their finalize functions and left
+// untouched here; only the two bounded profile domains get count summaries, plus collection sorting.
 function refreshDocumentSummaries(document: PersonaDocument): void {
   const roleCount =
     document.roleProfile.identityFacts.length +
@@ -763,18 +818,15 @@ function refreshDocumentSummaries(document: PersonaDocument): void {
     document.dialogueStyleProfile.tonePatterns.length +
     document.dialogueStyleProfile.expressionPatterns.length +
     document.dialogueStyleProfile.repairAndBoundaryPatterns.length;
-  const decisionCount =
-    document.decisionActionProfile.goalPatterns.length +
-    document.decisionActionProfile.tradeoffPatterns.length +
-    document.decisionActionProfile.riskAndEvidencePatterns.length;
 
   document.roleProfile.summary = roleCount === 0 ? "No verified role profile observations yet." : `${roleCount} verified role profile observation(s).`;
   document.dialogueStyleProfile.summary =
     dialogueCount === 0 ? "No verified dialogue style observations yet." : `${dialogueCount} verified dialogue style observation(s).`;
-  document.decisionActionProfile.summary =
-    decisionCount === 0 ? "No verified decision and action observations yet." : `${decisionCount} verified decision and action observation(s).`;
   document.relationshipMemories = document.relationshipMemories.sort((left, right) => left.counterpartRoleId.localeCompare(right.counterpartRoleId));
   document.topicMemories = document.topicMemories.sort((left, right) => left.topicKey.localeCompare(right.topicKey));
+  document.decisionActionProfile.records = document.decisionActionProfile.records.sort(
+    (left, right) => left.importOrdinal - right.importOrdinal || left.entryId.localeCompare(right.entryId)
+  );
 }
 
 // Builds a trace-safe target merge summary including strategy metadata and replayable LLM output.
@@ -864,6 +916,7 @@ function buildFinalTraceSummary(input: {
   profileBuildRunId: string;
   retention: RetentionCleanupResult;
   saveResults: SavePersonaVersionResult[];
+  embeddingIndexSummaries?: PersonaEmbeddingIndexSummary[];
 }): Record<string, unknown> {
   const savedCommitIds = input.saveResults.flatMap((result) => (result.commit === undefined ? [] : [result.commit.id]));
   const headMovementAuditIds = input.saveResults.flatMap((result) =>
@@ -873,6 +926,9 @@ function buildFinalTraceSummary(input: {
 
   return {
     profileBuildRunId: input.profileBuildRunId,
+    ...(input.embeddingIndexSummaries === undefined || input.embeddingIndexSummaries.length === 0
+      ? {}
+      : { embeddingIndex: input.embeddingIndexSummaries }),
     mergePolicyVersion: input.mergeResults[0]?.mergePolicyVersion ?? mergePolicyVersion,
     mergeStrategies: input.mergeResults.map((result) => ({
       targetRoleId: result.targetRoleId,

@@ -14,6 +14,7 @@ import {
   listToolSurfaces,
   profileCandidateRejectionReasons,
   rejectionRemediationTable,
+  resolveActivePromptBinding,
   validateProviderSurfaceRegistry,
   type JsonSchemaObject,
   type JsonSchemaValue
@@ -93,50 +94,72 @@ describe("provider surface registry", () => {
     const openObjectIssues = modelFacingSchemas.flatMap((entry) => collectOpenObjectPaths(entry.jsonSchema, entry.schemaId));
 
     expect(modelFacingSchemas.map((entry) => entry.schemaId).sort()).toEqual([
+      "schema.persona.chat_session.summarize.input.v1",
+      "schema.persona.chat_session.summarize.output.v1",
       "schema.persona.reply.generate.input.v1",
       "schema.persona.reply.generate.input.v2",
+      "schema.persona.reply.generate.input.v3",
       "schema.persona.reply.generate.output.v1",
       "schema.persona.reply_signals.emit.input.v1",
       "schema.profile.extract.section_signals.emit.input.v1",
       "schema.profile.extract.verify.dryrun.input.v1",
-      "schema.profile.merge.decision.output.v1"
+      "schema.profile.merge.decision.output.v2"
     ]);
     expect(openObjectIssues).toEqual([]);
   });
 
-  it("exposes exactly five read-tool surfaces to Persona Chat including chat history", () => {
+  it("exposes exactly six read-tool surfaces to Persona Chat (ADR-017 tool surface v2)", () => {
     const personaChatReadSurfaces = listToolSurfaces()
       .filter((entry) => entry.runtime === "read_tool" && entry.allowedCallers.includes("persona_chat"))
       .map((entry) => entry.surfaceId)
       .sort();
 
     expect(personaChatReadSurfaces).toEqual([
-      "persona.chat_history.read.v1",
-      "profile.read.relationship_block.v1",
-      "profile.read.role_block.v1",
-      "profile.read.topic_block.v1",
-      "profile.read.workspace_roles.v1"
+      "persona.chat_messages.read.v1",
+      "persona.chat_sessions.list.v1",
+      "profile.read.workspace_roles.v1",
+      "profile.search.decision_memory.v1",
+      "profile.search.relationship_memory.v1",
+      "profile.search.topic_memory.v1"
     ]);
   });
 
+  it("registers the chat session summarize surface as a provider trace-only face scoped to agent chat import (E5-1)", () => {
+    const surface = getToolSurface("persona.chat_session.summarize.v1");
+    const binding = resolveActivePromptBinding("persona.chat_session.summarize.v1", {});
+
+    expect(surface?.toolName).toBe("summarize_chat_session");
+    expect(surface?.runtime).toBe("provider");
+    expect(surface?.runtime).not.toBe("read_tool");
+    expect(surface?.dbWritePermission).toBe("trace_only");
+    expect(surface?.allowedCallers).toContain("agent_chat_import");
+    expect(isCallerAllowed("persona.chat_session.summarize.v1", "agent_chat_import")).toBe(true);
+    expect(isCallerAllowed("persona.chat_session.summarize.v1", "persona_chat")).toBe(false);
+    expect(surface?.promptTemplateId).toBe("prompt.persona.chat_session.summarize.v1");
+    expect(surface?.description.length ?? 0).toBeGreaterThan(40);
+    expect(binding.promptTemplateId).toBe("prompt.persona.chat_session.summarize.v1");
+    expect(binding.inputSchemaId).toBe("schema.persona.chat_session.summarize.input.v1");
+  });
+
   it("defines the Persona Chat orchestrator allowlist as read tools plus reply signals", () => {
-    const personaConfig = deepAgentConfigs.find((entry) => entry.configId === "deepagent.persona_chat_orchestrator.v1");
+    const personaConfig = deepAgentConfigs.find((entry) => entry.configId === "deepagent.persona_chat_orchestrator.v2");
     const surfacesById = new Map(listToolSurfaces().map((entry) => [entry.surfaceId, entry]));
 
     expect(personaConfig).toMatchObject({
-      systemPromptTemplateId: "prompt.persona.chat_agent.system.v1",
+      systemPromptTemplateId: "prompt.persona.chat_agent.system.v2",
       maxToolRounds: 6,
       checkpointMode: "trace_only",
       runtime: "fixed",
       recentHistoryTurnsInjected: 10
     });
     expect([...(personaConfig?.toolAllowlist ?? [])].sort()).toEqual([
-      "persona.chat_history.read.v1",
+      "persona.chat_messages.read.v1",
+      "persona.chat_sessions.list.v1",
       "persona.reply_signals.emit.v1",
-      "profile.read.relationship_block.v1",
-      "profile.read.role_block.v1",
-      "profile.read.topic_block.v1",
-      "profile.read.workspace_roles.v1"
+      "profile.read.workspace_roles.v1",
+      "profile.search.decision_memory.v1",
+      "profile.search.relationship_memory.v1",
+      "profile.search.topic_memory.v1"
     ]);
     for (const surfaceId of personaConfig?.toolAllowlist ?? []) {
       expect(surfacesById.get(surfaceId)?.description).toEqual(expect.any(String));
@@ -217,7 +240,7 @@ describe("provider surface registry", () => {
 
   it("covers every rejection reason in the remediation table with the correct fixability classes", () => {
     expect(new Set(Object.keys(rejectionRemediationTable))).toEqual(new Set(profileCandidateRejectionReasons));
-    expect(profileCandidateRejectionReasons.length).toBe(10);
+    expect(profileCandidateRejectionReasons.length).toBe(11);
 
     const fixable = profileCandidateRejectionReasons.filter((reason) => rejectionRemediationTable[reason].modelFixable);
     const notFixable = profileCandidateRejectionReasons.filter((reason) => !rejectionRemediationTable[reason].modelFixable);
@@ -226,6 +249,7 @@ describe("provider surface registry", () => {
       "context_role_only_counterpart",
       "other_role_excluded",
       "speaker_binding_missing",
+      "synthetic_speech_excluded",
       "target_role_mismatch",
       "target_role_not_target",
       "target_role_unresolved"

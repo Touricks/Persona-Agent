@@ -1,6 +1,7 @@
 // Repository for explicit Agent Chat transcript import into Profile Build workflow state.
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import { findCopiedNGram } from "./chat-session-summary-guard";
 import {
   agentChatTranscriptImportResultSchema,
   agentChatTranscriptSourceSchema,
@@ -30,7 +31,10 @@ export type AgentChatTranscriptImportRepositoryErrorCode =
   | "ALLOWED_OWNER_ROLE_NOT_TARGET"
   | "SIMULATED_TARGET_IMPORT_FORBIDDEN"
   | "SESSION_TARGET_ROLE_NOT_IMPORTABLE"
-  | "CHAT_TRANSCRIPT_EMPTY";
+  | "CHAT_TRANSCRIPT_EMPTY"
+  | "CHAT_SUMMARY_GENERATION_FAILED"
+  | "CHAT_SUMMARY_COPY_REJECTED"
+  | "ROLEPLAY_SESSION_IMPORT_FORBIDDEN";
 
 export interface ImportAgentChatTranscriptInput extends AgentChatTranscriptImportRequest {
   workspaceId: string;
@@ -40,7 +44,25 @@ interface ChatSessionRow {
   id: string;
   workspaceId: string;
   targetRoleId: string;
+  targetRoleDisplayName: string;
   status: "active" | "archived" | "imported" | "deleted";
+  title: string | null;
+  summary: string | null;
+  interlocutorMode: "self" | "roleplay";
+  createdAt: Date;
+}
+
+// E5 (ADR-003 A3): the session summarizer boundary. Interface lives here so packages/db stays
+// provider-free; the Ark implementation is composed in by apps (packages/ai client). The summary
+// is generated BEFORE the import transaction opens and written inside it — import succeeds only
+// with a summary (typed failure otherwise, retryable).
+export interface ChatSessionSummarizer {
+  summarizeChatSession(input: {
+    targetRoleDisplayName: string;
+    sessionCreatedAt: string;
+    sessionTitle?: string;
+    messages: Array<{ speaker: "user" | "persona"; text: string }>;
+  }): Promise<{ summaryText: string }>;
 }
 
 interface WorkspaceRolePolicyRow {
@@ -161,34 +183,62 @@ export class AgentChatTranscriptImportRepositoryError extends Error {
 
 export class AgentChatTranscriptImportRepository {
   private readonly pool: Pool;
+  private readonly summarizer: ChatSessionSummarizer;
 
-  // Creates an Agent Chat transcript import repository over a pg Pool.
-  constructor(pool: Pool) {
+  // Creates an Agent Chat transcript import repository over a pg Pool with the required session
+  // summarizer boundary (E5: import succeeds only with a generated summary).
+  constructor(pool: Pool, dependencies: { chatSessionSummarizer: ChatSessionSummarizer }) {
     this.pool = pool;
+    this.summarizer = dependencies.chatSessionSummarizer;
   }
 
   // Imports a chat transcript as a source and queues a user-owned Profile Build run.
   async importAgentChatTranscript(input: ImportAgentChatTranscriptInput): Promise<AgentChatTranscriptImportResult> {
     const client = await this.pool.connect();
+    let inTransaction = false;
     try {
-      await client.query("BEGIN");
+      // Segment 1 — pre-reads and validation, NO transaction held (E5 three-segment shape).
       const session = await getImportableChatSession(client, input.workspaceId, input.sessionId);
+      // ADR-003 A2 (E6): roleplay sessions produce fictional evidence — the DATA layer refuses
+      // deposition outright (UX hiding is only the first line; append-only entries make
+      // contamination irreversible, so prevention here is the cheap moment).
+      if (session.interlocutorMode === "roleplay") {
+        throw new AgentChatTranscriptImportRepositoryError(
+          "ROLEPLAY_SESSION_IMPORT_FORBIDDEN",
+          `Persona Chat session '${input.sessionId}' is a roleplay session; roleplay conversations can never be deposited into memory.`
+        );
+      }
       const ownerRole = await getAllowedOwnerRole(client, input.workspaceId, input.allowedUpdateOwnerRoleId);
       assertOwnerCanReceiveChatImport(ownerRole, session);
       await assertSessionTargetCanBeContext(client, input.workspaceId, session.targetRoleId);
       const existingImport = await readExistingAgentChatTranscriptImport(client, input);
       if (existingImport !== undefined) {
-        await client.query("COMMIT");
-        return existingImport;
+        // Idempotent replay never re-generates: the stored summary rides back on the response.
+        return agentChatTranscriptImportResultSchema.parse({
+          ...existingImport,
+          ...(session.summary === null ? {} : { sessionSummary: session.summary })
+        });
       }
       const chatMessages = await listChatMessages(client, input.workspaceId, input.sessionId);
       const transcript = buildTranscriptMessages(input.workspaceId, input.sessionId, chatMessages);
+
+      // Segment 2 — summary generation + anti-copy guard, still outside the transaction so a
+      // provider failure leaves ZERO rows behind (ADR-003 A3: import succeeds only with summary).
+      const sessionSummary = await this.generateSessionSummary(session, chatMessages);
+
+      // Segment 3 — single write transaction (imports + session summary land atomically).
+      await client.query("BEGIN");
+      inTransaction = true;
       const sourceDocument = await insertChatTranscriptSourceDocument(client, input, session, transcript);
       const speakerRows = await insertChatTranscriptSpeakers(client, sourceDocument, transcript);
       await insertChatTranscriptCanonicalMessages(client, sourceDocument, transcript.messages);
       await insertChatTranscriptImportQuality(client, sourceDocument, transcript);
       const bindings = await insertChatTranscriptBindings(client, sourceDocument, speakerRows, ownerRole.id, session.targetRoleId);
       const profileBuild = await insertQueuedProfileBuild(client, input, sourceDocument.id, session.targetRoleId);
+      await client.query(
+        `UPDATE persona_chat_sessions SET summary = $1, updated_at = now() WHERE workspace_id = $2 AND id = $3`,
+        [sessionSummary, input.workspaceId, input.sessionId]
+      );
       await client.query("COMMIT");
 
       return agentChatTranscriptImportResultSchema.parse({
@@ -204,14 +254,53 @@ export class AgentChatTranscriptImportRepository {
         speakerBindings: bindings,
         canonicalMessageCount: transcript.messages.length,
         profileBuild,
-        importPolicy: "user_messages_only_with_agent_context"
+        importPolicy: "user_messages_only_with_agent_context",
+        sessionSummary
       });
     } catch (error) {
-      await client.query("ROLLBACK");
+      if (inTransaction) {
+        await client.query("ROLLBACK");
+      }
       throw error;
     } finally {
       client.release();
     }
+  }
+
+  // E5: generates the session situational summary via the injected provider boundary and enforces
+  // the anti-copy guard (no >=8-char verbatim run from any original message). Failures surface as
+  // typed retryable errors BEFORE any import row is written.
+  private async generateSessionSummary(session: ChatSessionRow, chatMessages: ChatMessageRow[]): Promise<string> {
+    const summarizerMessages = chatMessages
+      .filter((row) => row.sender === "user" || row.sender === "persona_agent")
+      .map((row) => ({ speaker: row.sender === "user" ? ("user" as const) : ("persona" as const), text: row.text }));
+    let summaryText: string;
+    try {
+      const result = await this.summarizer.summarizeChatSession({
+        targetRoleDisplayName: session.targetRoleDisplayName,
+        sessionCreatedAt: session.createdAt.toISOString(),
+        ...(session.title === null ? {} : { sessionTitle: session.title }),
+        messages: summarizerMessages
+      });
+      summaryText = result.summaryText.trim();
+    } catch (error) {
+      throw new AgentChatTranscriptImportRepositoryError(
+        "CHAT_SUMMARY_GENERATION_FAILED",
+        `Session summary generation failed: ${error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)}`
+      );
+    }
+    if (summaryText.length === 0) {
+      throw new AgentChatTranscriptImportRepositoryError("CHAT_SUMMARY_GENERATION_FAILED", "Session summary generation returned empty text.");
+    }
+    const copied = findCopiedNGram(summaryText, chatMessages.map((row) => row.text));
+    if (copied !== undefined) {
+      throw new AgentChatTranscriptImportRepositoryError(
+        "CHAT_SUMMARY_COPY_REJECTED",
+        `Session summary copies a verbatim fragment from the original messages ('${copied}'); summaries must paraphrase.`
+      );
+    }
+
+    return summaryText;
   }
 }
 
@@ -384,12 +473,18 @@ async function readExistingProfileBuild(
 async function getImportableChatSession(client: PoolClient, workspaceId: string, sessionId: string): Promise<ChatSessionRow> {
   const result = await client.query<ChatSessionRow>(
     `SELECT
-       id,
-       workspace_id AS "workspaceId",
-       target_role_id AS "targetRoleId",
-       status
-     FROM persona_chat_sessions
-     WHERE workspace_id = $1 AND id = $2`,
+       pcs.id,
+       pcs.workspace_id AS "workspaceId",
+       pcs.target_role_id AS "targetRoleId",
+       wr.display_name AS "targetRoleDisplayName",
+       pcs.status,
+       pcs.title,
+       pcs.summary,
+       pcs.interlocutor_mode AS "interlocutorMode",
+       pcs.created_at AS "createdAt"
+     FROM persona_chat_sessions pcs
+     JOIN workspace_roles wr ON wr.id = pcs.target_role_id
+     WHERE pcs.workspace_id = $1 AND pcs.id = $2`,
     [workspaceId, sessionId]
   );
   const row = result.rows[0];
@@ -598,8 +693,8 @@ async function insertChatTranscriptCanonicalMessages(
   for (const message of messages) {
     await client.query(
       `INSERT INTO canonical_conversation_messages
-         (id, workspace_id, source_document_id, source_message_id, order_index, timestamp, source_speaker_label, text, reply_to, source_span, parser_quality, message_type)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '[]'::jsonb, $9::jsonb, 'exact', 'human_message')`,
+         (id, workspace_id, source_document_id, source_message_id, order_index, timestamp, source_speaker_label, text, reply_to, source_span, parser_quality, message_type, origin)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '[]'::jsonb, $9::jsonb, 'exact', 'human_message', $10)`,
       [
         prefixedId("canonical_message"),
         sourceDocument.workspaceId,
@@ -609,7 +704,10 @@ async function insertChatTranscriptCanonicalMessages(
         message.timestamp,
         message.sourceSpeakerLabel,
         message.text,
-        JSON.stringify(message.sourceSpan)
+        JSON.stringify(message.sourceSpan),
+        // ADR-003 A2: persona-agent speech is model-synthesized — marked at the source so the
+        // extraction chain can exclude it from evidence for every profile domain.
+        message.sourceSpeakerLabel === "persona_agent" ? "synthetic" : "human"
       ]
     );
   }

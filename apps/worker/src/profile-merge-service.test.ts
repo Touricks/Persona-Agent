@@ -80,6 +80,83 @@ test("merge writes relationship memory from accepted scope counterpart when evid
   expect(savedDocument?.relationshipMemories[0]?.counterpartRoleId).toBe("role_context");
 });
 
+// Verifies parenthetical-alias counterpart hints (玩家（旅行者） style) resolve through the label
+// variants, and an evidenced perceivedCounterpartView statement rides along onto the pending entry.
+test("merge resolves parenthetical counterpart hints and attaches the evidenced counterpart view", async () => {
+  let savedDocument: PersonaDocument | undefined;
+  const observation = relationshipObservation();
+  const observationWithAliasAndView: ProfileCandidateObservationView = {
+    ...observation,
+    scope: {
+      scopeHint: { counterpartSpeakerLabel: "Speaker B（别名乙）", topicLabel: "Trust" },
+      perceivedCounterpartView: "对方认为目标人物值得信赖。"
+    }
+  };
+  const repository = {
+    getProfileBuildRun: async () => ({
+      id: "profile_build_run_1",
+      workspaceId: "workspace_1",
+      sourceDocumentIds: ["source_1"],
+      targetRoleIds: ["role_target"],
+      contextRoleIds: ["role_context"],
+      otherRoleIds: [],
+      status: "running",
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1",
+      resultSummary: {},
+      warnings: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }),
+    getProfileBuildStep: async () => undefined,
+    markProfileBuildStepRunning: async () => undefined,
+    getProfileMergeInput: async () =>
+      ({
+        acceptedObservations: [observationWithAliasAndView],
+        counterpartCandidates: [{ roleId: "role_context", labels: ["Context", "Speaker B"] }],
+        rejectedObservationCount: 0,
+        run: {
+          id: "profile_build_run_1",
+          workspaceId: "workspace_1",
+          sourceDocumentIds: ["source_1"],
+          targetRoleIds: ["role_target"],
+          contextRoleIds: ["role_context"],
+          otherRoleIds: [],
+          status: "running",
+          policyVersion: "policy.v1",
+          promptVersion: "prompt.v1",
+          resultSummary: {},
+          warnings: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        },
+        targetRoleId: "role_target",
+        totalObservationCount: 1
+      }) as ProfileMergeTargetInput & { counterpartCandidates: Array<{ labels: string[]; roleId: string }> },
+    markProfileBuildMergeSucceeded: async () => undefined,
+    completeProfileBuildNoDelta: async () => undefined,
+    savePersonaVersion: async (input: { personaDocument: PersonaDocument }) => {
+      savedDocument = input.personaDocument;
+      return { status: "completed", commit: { id: "persona_commit_1" }, documentHash: "hash_1" };
+    },
+    cleanupSourceRetentionAfterMerge: async () => ({
+      workspaceId: "workspace_1",
+      profileBuildRunId: "profile_build_run_1",
+      discardedSourceDocumentIds: [],
+      redactedCanonicalMessageCount: 0
+    }),
+    finalizeProfileBuildTrace: async () => ({ profileBuildRunId: "profile_build_run_1" })
+  } as unknown as ProfileBuildRepository;
+
+  await runProfileMergeAndVersion({ repository, workspaceId: "workspace_1", profileBuildRunId: "profile_build_run_1" });
+
+  const memory = savedDocument?.relationshipMemories[0];
+  expect(memory?.counterpartRoleId).toBe("role_context");
+  const view = memory?.entries[0]?.perceivedCounterpartView?.[0];
+  expect(view?.statement).toBe("对方认为目标人物值得信赖。");
+  expect(view?.evidenceRefs[0]).toEqual({ messageId: "message_1", quote: "A sample" });
+});
+
 // Verifies LLM add and merge_into decisions are applied with strategy metadata and provider trace rows.
 test("llm merge applies add and merge_into decisions and records a parsed provider trace", async () => {
   const harness = createLlmHarness({
@@ -102,7 +179,7 @@ test("llm merge applies add and merge_into decisions and records a parsed provid
 
   const result = await runProfileMergeAndVersion(harness.input);
 
-  expect(result.mergeResults[0]).toMatchObject({ mergeStrategy: "llm", mergePolicyVersion: "llm-profile-merge.phase6.v1" });
+  expect(result.mergeResults[0]).toMatchObject({ mergeStrategy: "llm", mergePolicyVersion: "llm-profile-merge.phase6.v2" });
   expect(harness.provider.calls).toBe(1);
   expect(harness.savedDocument?.dialogueStyleProfile.expressionPatterns).toHaveLength(1);
   // B6a dialogue_style tier: merge_into discards revisedSummary and only absorbs the observation's
@@ -160,7 +237,7 @@ test("llm merge falls back to deterministic merge when the provider fails", asyn
 
   expect(result.mergeResults[0]).toMatchObject({
     mergeStrategy: "deterministic_fallback",
-    mergePolicyVersion: "deterministic-profile-merge.phase6.v1"
+    mergePolicyVersion: "deterministic-profile-merge.phase6.v2"
   });
   expect(result.mergeResults[0]?.fallbackReason).toContain("provider_error");
   expect(harness.mergeTraces[0]).toMatchObject({ parseStatus: "failed" });
@@ -202,15 +279,25 @@ test("llm merge replays persisted decisions on redelivery without calling the pr
   expect(replayResult.mergeResults[0]?.mergeStrategy).toBe("llm");
 });
 
-// Verifies topicKeyHint routes an add decision into the existing topic bucket.
-test("llm merge routes topicKeyHint adds into an existing topic bucket", async () => {
+// Verifies a topicKeyHint add lands in a NEW pending entry of the SAME topic (v12 file-style append,
+// ADR-019): the old entry is never rewritten, entries grow from 1 to 2, the new entry takes the next
+// import ordinal, and currentSummary carries this build's deterministic 本次构建新增 note.
+test("llm merge routes a topicKeyHint add into a new pending entry of the existing topic", async () => {
   const previousDocument = previousDocumentWithTonePattern();
   previousDocument.topicMemories.push({
     topicKey: "项目节奏",
     normalizedTopic: "项目节奏",
-    summary: "1 verified topic pattern.",
-    stanceOrPreference: [{ patternId: "profile_pattern_topic", summary: "Prefers biweekly cadence." }],
-    ongoingThreads: []
+    currentSummary: "本次构建新增 1 条立场偏好、0 条进行中话题。（累计 1 段构建记录）",
+    entries: [
+      {
+        entryId: "topic_entry_prev",
+        importOrdinal: 1,
+        sourceDocumentIds: ["source_prev"],
+        summary: "本次构建新增 1 条立场偏好、0 条进行中话题。",
+        stanceOrPreference: [{ patternId: "profile_pattern_topic", summary: "Prefers biweekly cadence." }],
+        ongoingThreads: []
+      }
+    ]
   });
   const harness = createLlmHarness({
     acceptedObservations: [topicObservation("observation_topic")],
@@ -222,8 +309,15 @@ test("llm merge routes topicKeyHint adds into an existing topic bucket", async (
 
   await runProfileMergeAndVersion(harness.input);
 
+  const topic = harness.savedDocument?.topicMemories[0];
   expect(harness.savedDocument?.topicMemories).toHaveLength(1);
-  expect(harness.savedDocument?.topicMemories[0]?.stanceOrPreference).toHaveLength(2);
+  // Old entry stays byte-identical; the build's stance add lands in a new layered entry at ordinal 2.
+  expect(topic?.entries).toHaveLength(2);
+  expect(topic?.entries[0]).toMatchObject({ entryId: "topic_entry_prev", importOrdinal: 1 });
+  expect(topic?.entries[0]?.stanceOrPreference).toHaveLength(1);
+  expect(topic?.entries[1]?.importOrdinal).toBe(2);
+  expect(topic?.entries[1]?.stanceOrPreference).toHaveLength(1);
+  expect(topic?.currentSummary).toContain("本次构建新增 1 条立场偏好");
 });
 
 // Verifies merge_profile_patch is marked running before the first provider call, and retention_cleanup
@@ -598,10 +692,8 @@ function previousDocumentWithTonePattern(): PersonaDocument {
       repairAndBoundaryPatterns: []
     },
     decisionActionProfile: {
-      summary: "No verified decision and action observations yet.",
-      goalPatterns: [],
-      tradeoffPatterns: [],
-      riskAndEvidencePatterns: []
+      currentSummary: "尚无决策记录。",
+      records: []
     },
     relationshipMemories: [],
     topicMemories: []
@@ -658,10 +750,8 @@ function previousDocumentWithRelationshipEntry(patternSummary = "Old established
     roleProfile: { summary: "No verified role profile observations yet.", identityFacts: [], valuesAndMotivations: [], preferencesAndBoundaries: [] },
     dialogueStyleProfile: { summary: "No verified dialogue style observations yet.", tonePatterns: [], expressionPatterns: [], repairAndBoundaryPatterns: [] },
     decisionActionProfile: {
-      summary: "No verified decision and action observations yet.",
-      goalPatterns: [],
-      tradeoffPatterns: [],
-      riskAndEvidencePatterns: []
+      currentSummary: "尚无决策记录。",
+      records: []
     },
     relationshipMemories: [
       {
@@ -697,10 +787,8 @@ function previousDocumentWithIdentityFacts(count: number): PersonaDocument {
     roleProfile: { summary: `${count} verified role profile observation(s).`, identityFacts, valuesAndMotivations: [], preferencesAndBoundaries: [] },
     dialogueStyleProfile: { summary: "No verified dialogue style observations yet.", tonePatterns: [], expressionPatterns: [], repairAndBoundaryPatterns: [] },
     decisionActionProfile: {
-      summary: "No verified decision and action observations yet.",
-      goalPatterns: [],
-      tradeoffPatterns: [],
-      riskAndEvidencePatterns: []
+      currentSummary: "尚无决策记录。",
+      records: []
     },
     relationshipMemories: [],
     topicMemories: []

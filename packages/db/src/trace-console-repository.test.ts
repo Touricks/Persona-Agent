@@ -378,10 +378,8 @@ function buildTracePersonaDocument(workspaceId: string, targetRoleId: string, pe
       repairAndBoundaryPatterns: []
     },
     decisionActionProfile: {
-      summary: "No verified decision and action observations yet.",
-      goalPatterns: [],
-      tradeoffPatterns: [],
-      riskAndEvidencePatterns: []
+      currentSummary: "尚无决策记录。",
+      records: []
     },
     relationshipMemories: [],
     topicMemories: []

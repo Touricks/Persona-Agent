@@ -29,7 +29,7 @@ async function main(): Promise<void> {
   const tokensPerChar = inputTokens / payloadChars;
   console.log(`spike-b messages=${fixture.messages.length} payloadChars=${payloadChars} textChars=${textChars} inputTokens=${inputTokens} tokensPerPayloadChar=${tokensPerChar.toFixed(4)}`);
 
-  const datasetDir = join(repoRoot, "data/genshin-multisource/sources");
+  const datasetDir = join(repoRoot, "eval/data/genshin-multisource/sources");
   let datasetChars = 0;
   for (const file of readdirSync(datasetDir)) {
     const path = join(datasetDir, file);

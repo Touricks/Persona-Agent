@@ -2,6 +2,7 @@
 
 "use client";
 
+import AddCommentOutlinedIcon from "@mui/icons-material/AddCommentOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import LibraryAddOutlinedIcon from "@mui/icons-material/LibraryAddOutlined";
 import SearchIcon from "@mui/icons-material/Search";
@@ -20,9 +21,13 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  FormControlLabel,
+  FormLabel,
   InputAdornment,
   InputLabel,
   MenuItem,
+  Radio,
+  RadioGroup,
   Select,
   type SelectChangeEvent,
   Stack,
@@ -42,6 +47,7 @@ import type {
   WorkspaceRole
 } from "@persona-memory/contracts";
 import { AppShell } from "../shell/AppShell";
+import { CreatePersonDialog } from "../roles/CreatePersonDialog";
 import { loadProfilePreview, type ProfilePreviewApiErrorState, type ProfilePreviewViewState } from "../profile/profile-preview-client";
 import { getTraceConsoleChatSessionDetail, type TraceConsoleChatDetailState } from "../trace/trace-console-client";
 import {
@@ -69,12 +75,14 @@ interface PersonaChatContentProps {
   contactSearch: string;
   conversationState: PersonaChatConversationViewState;
   disablePortalForServerRender?: boolean;
+  identity: PersonaChatIdentityControls;
   importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
   importState: PersonaChatImportRequestState;
   messageText: string;
   onCancelImport(): void;
   onContactSearchChange(value: string): void;
   onConfirmImport(): void;
+  onCreatePerson?: (() => void) | undefined;
   onImportOwnerRoleIdChange(roleId: string): void;
   onMessageTextChange(messageText: string): void;
   onOpenImport(): void;
@@ -119,6 +127,24 @@ type PersonaChatConversationViewState =
 
 type MemorySectionKey = "role_profile" | "dialogue_style" | "decision_action" | "relationship_memory" | "topic_memory";
 
+type InterlocutorMode = "self" | "roleplay";
+
+// E6-5 identity-selection controls for the new-session dialog. Everything here is chosen through radio
+// and select inputs (zero free text) and the counterpart role list is the raw workspace role registry
+// (never filtered by profileClass — the played role can be any existing role except the current target).
+interface PersonaChatIdentityControls {
+  counterpartRoleId: string;
+  dialogOpen: boolean;
+  mode: InterlocutorMode;
+  onClose(): void;
+  onConfirm(): void;
+  onCounterpartChange(roleId: string): void;
+  onModeChange(mode: InterlocutorMode): void;
+  onOpenNewSession(): void;
+  requestState: PersonaChatConversationRequestState;
+  rolesState: PersonaChatImportOwnerRolesViewState;
+}
+
 const chatImportPolicyVersion = "persona-memory-v10-p0";
 const chatImportPromptVersion = "prompt.agent-chat-import.v1";
 const personaChatResponsePollIntervalMs = 2000;
@@ -142,20 +168,29 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
   const [requestState, setRequestState] = useState<PersonaChatConversationRequestState>({ status: "idle" });
   const [importOwnerRolesState, setImportOwnerRolesState] = useState<PersonaChatImportOwnerRolesViewState>({ status: "loading" });
   const [importState, setImportState] = useState<PersonaChatImportRequestState>({ status: "idle" });
+  const [identityRolesState, setIdentityRolesState] = useState<PersonaChatImportOwnerRolesViewState>({ status: "loading" });
   const [selectedTargetRoleId, setSelectedTargetRoleId] = useState("");
   const [selectedImportOwnerRoleId, setSelectedImportOwnerRoleId] = useState("");
   const [contactSearch, setContactSearch] = useState("");
   const [messageText, setMessageText] = useState("");
   const [pendingPoll, setPendingPoll] = useState<PendingResponsePoll | undefined>(undefined);
+  const [preferredSessionId, setPreferredSessionId] = useState<string | undefined>(undefined);
+  const [isCreatePersonOpen, setIsCreatePersonOpen] = useState(false);
+  const [isIdentityDialogOpen, setIsIdentityDialogOpen] = useState(false);
+  const [identityMode, setIdentityMode] = useState<InterlocutorMode>("self");
+  const [identityCounterpartRoleId, setIdentityCounterpartRoleId] = useState("");
+  const [identityRequestState, setIdentityRequestState] = useState<PersonaChatConversationRequestState>({ status: "idle" });
 
   useEffect(() => {
     let cancelled = false;
     setViewState({ status: "loading" });
     setSessionListState({ status: "loading" });
     setImportOwnerRolesState({ status: "loading" });
+    setIdentityRolesState({ status: "loading" });
     setConversationState({ status: "idle" });
     setImportState({ status: "idle" });
     setSelectedImportOwnerRoleId("");
+    setPreferredSessionId(undefined);
     void loadProfilePreview(workspaceId).then((nextState) => {
       if (!cancelled) {
         setViewState(nextState);
@@ -169,6 +204,11 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
     void loadImportOwnerRoles(workspaceId).then((nextState) => {
       if (!cancelled) {
         setImportOwnerRolesState(nextState);
+      }
+    });
+    void loadIdentityRoles(workspaceId).then((nextState) => {
+      if (!cancelled) {
+        setIdentityRolesState(nextState);
       }
     });
 
@@ -207,7 +247,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
 
     let cancelled = false;
     setConversationState({ status: "loading" });
-    void loadConversationForTarget(workspaceId, selectedTarget, sessionListState.sessions, initialSessionId).then((nextState) => {
+    void loadConversationForTarget(workspaceId, selectedTarget, sessionListState.sessions, preferredSessionId ?? initialSessionId).then((nextState) => {
       if (!cancelled) {
         setConversationState(nextState);
         setPendingPoll(derivePendingPoll(nextState));
@@ -217,7 +257,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
     return () => {
       cancelled = true;
     };
-  }, [initialSessionId, selectedTargetRoleId, sessionListState, viewState, workspaceId]);
+  }, [initialSessionId, preferredSessionId, selectedTargetRoleId, sessionListState, viewState, workspaceId]);
 
   // Polls the durable response status for an in-flight persona reply, mirroring Profile Build polling.
   useEffect(() => {
@@ -278,14 +318,75 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
     const selectedTarget = viewState.status === "ready" ? resolveSelectedTarget(viewState.preview.targetRoles, selectedTargetRoleId) : undefined;
     const targetRoleId = conversationState.status === "ready" ? conversationState.targetRole.id : selectedTarget?.id;
     const eligibleOwnerRoles = getEligibleImportOwnerRoles(targetRoleId, importOwnerRolesState.roles);
-    if (eligibleOwnerRoles.length === 0) {
-      setSelectedImportOwnerRoleId("");
-      return;
-    }
-    if (!eligibleOwnerRoles.some((role) => role.id === selectedImportOwnerRoleId)) {
-      setSelectedImportOwnerRoleId(eligibleOwnerRoles[0]?.id ?? "");
+    const nextSelection = resolveImportOwnerRoleSelection(eligibleOwnerRoles, selectedImportOwnerRoleId);
+    if (nextSelection !== selectedImportOwnerRoleId) {
+      setSelectedImportOwnerRoleId(nextSelection);
     }
   }, [conversationState, importOwnerRolesState, selectedImportOwnerRoleId, selectedTargetRoleId, viewState]);
+
+  // Opens the identity-selection dialog for an explicit new conversation, resetting the draft to self.
+  function handleOpenNewSession(): void {
+    setIdentityMode("self");
+    setIdentityCounterpartRoleId("");
+    setIdentityRequestState({ status: "idle" });
+    setIsIdentityDialogOpen(true);
+  }
+
+  // Closes the identity-selection dialog without starting a conversation.
+  function handleCloseNewSession(): void {
+    if (identityRequestState.status === "submitting") {
+      return;
+    }
+
+    setIsIdentityDialogOpen(false);
+  }
+
+  // Starts a durable conversation with the chosen session identity, then switches the thread to it.
+  async function handleConfirmNewSession(): Promise<void> {
+    const selectedTarget = viewState.status === "ready" ? resolveSelectedTarget(viewState.preview.targetRoles, selectedTargetRoleId) : undefined;
+    if (selectedTarget === undefined || !isTargetChatReady(selectedTarget) || identityRequestState.status === "submitting") {
+      return;
+    }
+    if (identityMode === "roleplay" && identityCounterpartRoleId.length === 0) {
+      return;
+    }
+
+    setIdentityRequestState({ status: "submitting" });
+    const startResult = await startPersonaChatSession(workspaceId, {
+      targetRoleId: selectedTarget.id,
+      ...(selectedTarget.activeCommitId === undefined ? {} : { defaultCommitId: selectedTarget.activeCommitId }),
+      interlocutorMode: identityMode,
+      ...(identityMode === "roleplay" ? { counterpartRoleId: identityCounterpartRoleId } : {})
+    });
+    if (isPersonaChatApiErrorState(startResult)) {
+      setIdentityRequestState(startResult);
+      return;
+    }
+
+    setIdentityRequestState({ status: "idle" });
+    setIsIdentityDialogOpen(false);
+    setPreferredSessionId(startResult.session.id);
+    const refreshedList = await loadPersonaChatSessionList(workspaceId);
+    setSessionListState(refreshedList);
+  }
+
+  // Opens the shared create-person dialog so the user can define their own memory-owner persona.
+  function handleOpenCreatePerson(): void {
+    setIsCreatePersonOpen(true);
+  }
+
+  // Closes the create-person dialog without touching import owner state.
+  function handleCloseCreatePerson(): void {
+    setIsCreatePersonOpen(false);
+  }
+
+  // Reloads memory-owner candidates after a new person is created and selects the freshly created role.
+  async function handleOwnerPersonCreated(role: WorkspaceRole): Promise<void> {
+    setIsCreatePersonOpen(false);
+    const nextState = await loadImportOwnerRoles(workspaceId);
+    setImportOwnerRolesState(nextState);
+    setSelectedImportOwnerRoleId(role.id);
+  }
 
   // Sends a user-authored message, creating the durable conversation only when needed.
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -326,6 +427,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
 
     setMessageText("");
     setRequestState({ status: "idle" });
+    setPreferredSessionId(sessionId);
     const refreshedConversation = await loadConversationBySession(workspaceId, sessionId);
     setConversationState(refreshedConversation);
     setPendingPoll(derivePendingPoll(refreshedConversation));
@@ -375,6 +477,20 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
       <PersonaChatContent
         contactSearch={contactSearch}
         conversationState={conversationState}
+        identity={{
+          counterpartRoleId: identityCounterpartRoleId,
+          dialogOpen: isIdentityDialogOpen,
+          mode: identityMode,
+          onClose: handleCloseNewSession,
+          onConfirm: () => {
+            void handleConfirmNewSession();
+          },
+          onCounterpartChange: setIdentityCounterpartRoleId,
+          onModeChange: setIdentityMode,
+          onOpenNewSession: handleOpenNewSession,
+          requestState: identityRequestState,
+          rolesState: identityRolesState
+        }}
         importOwnerRolesState={importOwnerRolesState}
         importState={importState}
         messageText={messageText}
@@ -383,6 +499,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
         onConfirmImport={() => {
           void handleConfirmImport();
         }}
+        onCreatePerson={handleOpenCreatePerson}
         onImportOwnerRoleIdChange={setSelectedImportOwnerRoleId}
         onMessageTextChange={setMessageText}
         onOpenImport={handleOpenImport}
@@ -395,6 +512,15 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
         selectedTargetRoleId={selectedTargetRoleId}
         sessionListState={sessionListState}
         state={viewState}
+        workspaceId={workspaceId}
+      />
+      <CreatePersonDialog
+        defaultIsSelf
+        onClose={handleCloseCreatePerson}
+        onCreated={(role) => {
+          void handleOwnerPersonCreated(role);
+        }}
+        open={isCreatePersonOpen}
         workspaceId={workspaceId}
       />
     </AppShell>
@@ -419,6 +545,17 @@ async function loadImportOwnerRoles(workspaceId: string): Promise<PersonaChatImp
   }
 
   return { status: "ready", roles: result.roles.filter((role) => role.profileClass === "target") };
+}
+
+// Loads the full workspace role registry for the roleplay counterpart picker (unfiltered by profileClass:
+// the played role can be any existing role; the current session target is excluded at render time).
+async function loadIdentityRoles(workspaceId: string): Promise<PersonaChatImportOwnerRolesViewState> {
+  const result = await listWorkspaceRolesForChat(workspaceId);
+  if (isPersonaChatApiErrorState(result)) {
+    return result;
+  }
+
+  return { status: "ready", roles: result.roles };
 }
 
 // Loads the latest persisted conversation for one selected target role.
@@ -535,12 +672,14 @@ export function PersonaChatContent({
   contactSearch,
   conversationState,
   disablePortalForServerRender = false,
+  identity,
   importOwnerRolesState,
   importState,
   messageText,
   onCancelImport,
   onContactSearchChange,
   onConfirmImport,
+  onCreatePerson,
   onImportOwnerRoleIdChange,
   onMessageTextChange,
   onOpenImport,
@@ -577,6 +716,7 @@ export function PersonaChatContent({
           conversationState,
           messageText,
           onMessageTextChange,
+          onOpenNewSession: identity.onOpenNewSession,
           onSubmit,
           requestState,
           selectedTarget,
@@ -586,6 +726,7 @@ export function PersonaChatContent({
           conversationState,
           importOwnerRolesState,
           importState,
+          onCreatePerson,
           onImportOwnerRoleIdChange,
           onOpenImport,
           selectedImportOwnerRoleId,
@@ -604,6 +745,7 @@ export function PersonaChatContent({
         selectedImportOwnerRoleId,
         selectedTarget
       })}
+      {renderIdentityDialog({ disablePortalForServerRender, identity, selectedTarget })}
     </Box>
   );
 }
@@ -792,6 +934,7 @@ function renderConversationPanel({
   conversationState,
   messageText,
   onMessageTextChange,
+  onOpenNewSession,
   onSubmit,
   requestState,
   selectedTarget,
@@ -800,6 +943,7 @@ function renderConversationPanel({
   conversationState: PersonaChatConversationViewState;
   messageText: string;
   onMessageTextChange(messageText: string): void;
+  onOpenNewSession(): void;
   onSubmit(event: FormEvent<HTMLFormElement>): void;
   requestState: PersonaChatConversationRequestState;
   selectedTarget: ProfilePreviewTargetRole | undefined;
@@ -855,11 +999,14 @@ function renderConversationPanel({
           traceState: unavailableTraceState(workspaceId)
         };
   const canSubmit = messageText.trim().length > 0 && requestState.status !== "submitting";
+  const sessionIdentity = deriveSessionIdentity(readyConversation.status === "ready" ? readyConversation.detail : undefined);
 
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", display: "flex", flexDirection: "column", height: { lg: "100%" }, minHeight: 0, overflow: "hidden" }}>
       <MessageTimeline
+        identity={sessionIdentity}
         messages={readyConversation.messages}
+        onNewSession={onOpenNewSession}
         responseStatuses={readyConversation.responseStatuses}
         sessionId={readyConversation.session?.id}
         targetName={selectedTarget.displayName}
@@ -873,13 +1020,17 @@ function renderConversationPanel({
 
 // Renders the immutable message timeline and pending reply indicators.
 function MessageTimeline({
+  identity,
   messages,
+  onNewSession,
   responseStatuses,
   workspaceId,
   sessionId,
   targetName
 }: {
+  identity: SessionIdentityView;
   messages: readonly PersonaChatMessage[];
+  onNewSession(): void;
   responseStatuses: Record<string, PersonaChatResponseStatus>;
   sessionId: string | undefined;
   targetName: string;
@@ -921,13 +1072,26 @@ function MessageTimeline({
   return (
     <Box sx={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
       <Box sx={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)", flexShrink: 0, pb: 1.5 }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between" }}>
-          <Box>
+        <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start", justifyContent: "space-between" }}>
+          <Box sx={{ minWidth: 0 }}>
             <Typography component="h3" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.12rem", fontWeight: 900 }}>
               {targetName}
             </Typography>
-            <Typography sx={{ color: "#8a93a8", fontSize: "0.76rem" }}>Conversation</Typography>
+            <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap", mt: 0.4 }}>
+              <Typography sx={{ color: "#8a93a8", fontSize: "0.76rem" }}>Conversation</Typography>
+              {renderSessionIdentityBadges(identity)}
+            </Stack>
           </Box>
+          <Button
+            data-testid="chat-new-session"
+            onClick={onNewSession}
+            size="small"
+            startIcon={<AddCommentOutlinedIcon />}
+            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+            variant="outlined"
+          >
+            新会话
+          </Button>
         </Stack>
       </Box>
       <Box
@@ -1055,11 +1219,56 @@ function renderComposer({
   );
 }
 
+interface SessionIdentityView {
+  counterpartRoleName?: string;
+  mode?: InterlocutorMode;
+}
+
+// Derives the current session's identity badge inputs from the loaded session detail read model.
+function deriveSessionIdentity(detail: PersonaChatSessionDetailResponse | undefined): SessionIdentityView {
+  if (detail === undefined) {
+    return {};
+  }
+
+  return {
+    ...(detail.session.interlocutorMode === undefined ? {} : { mode: detail.session.interlocutorMode }),
+    ...(detail.counterpartRole === undefined ? {} : { counterpartRoleName: detail.counterpartRole.displayName })
+  };
+}
+
+// Renders the Conversation-header identity badges: roleplay shows the played counterpart, self shows a
+// 本人 badge plus the resolved counterpart name when the backend bound one.
+function renderSessionIdentityBadges(identity: SessionIdentityView): ReactNode {
+  if (identity.mode === undefined) {
+    return null;
+  }
+  if (identity.mode === "roleplay") {
+    return (
+      <Chip
+        data-testid="chat-session-identity-badge"
+        label={`扮演：${identity.counterpartRoleName ?? "未知角色"}`}
+        size="small"
+        sx={infoChipSx}
+      />
+    );
+  }
+
+  return (
+    <>
+      <Chip data-testid="chat-session-identity-badge" label="本人" size="small" sx={neutralChipSx} />
+      {identity.counterpartRoleName === undefined ? null : (
+        <Chip label={identity.counterpartRoleName} size="small" sx={neutralChipSx} />
+      )}
+    </>
+  );
+}
+
 // Renders the four collapsible memory context blocks for the selected conversation.
 function renderMemoryContextPanel({
   conversationState,
   importOwnerRolesState,
   importState,
+  onCreatePerson,
   onImportOwnerRoleIdChange,
   onOpenImport,
   selectedImportOwnerRoleId,
@@ -1070,6 +1279,7 @@ function renderMemoryContextPanel({
   conversationState: PersonaChatConversationViewState;
   importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
   importState: PersonaChatImportRequestState;
+  onCreatePerson?: (() => void) | undefined;
   onImportOwnerRoleIdChange(roleId: string): void;
   onOpenImport(): void;
   selectedImportOwnerRoleId: string;
@@ -1079,6 +1289,9 @@ function renderMemoryContextPanel({
 }): ReactNode {
   const readyConversation = conversationState.status === "ready" ? conversationState : undefined;
   const currentReply = deriveCurrentReplyContext(readyConversation);
+  // Roleplay sessions never write memory (data layer returns 403 ROLEPLAY_SESSION_IMPORT_FORBIDDEN); the
+  // UX first layer removes the entire import entry so users are never offered a沉淀 action that would fail.
+  const isRoleplaySession = readyConversation?.session?.interlocutorMode === "roleplay";
 
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", height: "100%", minHeight: 0, overflowY: "auto" }}>
@@ -1094,16 +1307,23 @@ function renderMemoryContextPanel({
         {renderReplyStatusAccordion(currentReply.replyStatus)}
         {renderMemoryUsedAccordion(currentReply.memorySections)}
         {renderActiveVersionAccordion(selectedTarget ?? readyConversation?.targetRole)}
-        {renderImportMemoryAccordion({
-          conversation: readyConversation,
-          importOwnerRolesState,
-          importState,
-          onImportOwnerRoleIdChange,
-          onOpenImport,
-          selectedImportOwnerRoleId,
-          selectedTarget,
-          workspaceId
-        })}
+        {isRoleplaySession ? (
+          <Box data-testid="chat-roleplay-import-disabled" sx={noticePanelSx}>
+            角色扮演会话不会写入记忆库
+          </Box>
+        ) : (
+          renderImportMemoryAccordion({
+            conversation: readyConversation,
+            importOwnerRolesState,
+            importState,
+            onCreatePerson,
+            onImportOwnerRoleIdChange,
+            onOpenImport,
+            selectedImportOwnerRoleId,
+            selectedTarget,
+            workspaceId
+          })
+        )}
       </Stack>
     </Box>
   );
@@ -1162,6 +1382,7 @@ function renderImportMemoryAccordion({
   conversation,
   importOwnerRolesState,
   importState,
+  onCreatePerson,
   onImportOwnerRoleIdChange,
   onOpenImport,
   selectedImportOwnerRoleId,
@@ -1171,6 +1392,7 @@ function renderImportMemoryAccordion({
   conversation: Extract<PersonaChatConversationViewState, { status: "ready" }> | undefined;
   importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
   importState: PersonaChatImportRequestState;
+  onCreatePerson?: (() => void) | undefined;
   onImportOwnerRoleIdChange(roleId: string): void;
   onOpenImport(): void;
   selectedImportOwnerRoleId: string;
@@ -1193,6 +1415,7 @@ function renderImportMemoryAccordion({
           eligibleOwnerRoles,
           importOwnerRolesState,
           importState,
+          onCreatePerson,
           onImportOwnerRoleIdChange,
           onOpenImport,
           selectedImportOwnerRoleId,
@@ -1207,11 +1430,12 @@ function renderImportMemoryAccordion({
   );
 }
 
-// Renders the owner picker or unavailable state for explicit memory import.
+// Renders the owner picker or a create-my-person fallback for explicit memory import.
 function renderImportOwnerControl({
   eligibleOwnerRoles,
   importOwnerRolesState,
   importState,
+  onCreatePerson,
   onImportOwnerRoleIdChange,
   onOpenImport,
   selectedImportOwnerRoleId,
@@ -1220,6 +1444,7 @@ function renderImportOwnerControl({
   eligibleOwnerRoles: WorkspaceRole[];
   importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
   importState: PersonaChatImportRequestState;
+  onCreatePerson?: (() => void) | undefined;
   onImportOwnerRoleIdChange(roleId: string): void;
   onOpenImport(): void;
   selectedImportOwnerRoleId: string;
@@ -1238,9 +1463,22 @@ function renderImportOwnerControl({
   }
   if (eligibleOwnerRoles.length === 0) {
     return (
-      <Alert severity="warning" sx={inlineAlertSx}>
-        Select a separate user-owned profile before importing this chat.
-      </Alert>
+      <Stack spacing={1}>
+        <Alert severity="warning" sx={inlineAlertSx}>
+          Select a separate user-owned profile before importing this chat.
+        </Alert>
+        {onCreatePerson === undefined ? null : (
+          <Button
+            data-testid="chat-create-owner-person"
+            onClick={onCreatePerson}
+            startIcon={<LibraryAddOutlinedIcon />}
+            size="small"
+            variant="contained"
+          >
+            创建我的人物
+          </Button>
+        )}
+      </Stack>
     );
   }
 
@@ -1259,7 +1497,7 @@ function renderImportOwnerControl({
           >
             {eligibleOwnerRoles.map((role) => (
               <MenuItem key={role.id} value={role.id}>
-                {role.displayName}
+                {ownerRoleOptionLabel(role)}
               </MenuItem>
             ))}
           </Select>
@@ -1274,8 +1512,18 @@ function renderImportOwnerControl({
       >
         Import chat into memory
       </Button>
+      {onCreatePerson === undefined ? null : (
+        <Button data-testid="chat-create-owner-person" onClick={onCreatePerson} size="small" variant="text">
+          新建我的人物
+        </Button>
+      )}
     </Stack>
   );
+}
+
+// Labels a memory-owner option, marking the user's own self persona so it reads as the default choice.
+function ownerRoleOptionLabel(role: WorkspaceRole): string {
+  return role.identityKind === "user_self" ? `${role.displayName}（我本人）` : role.displayName;
 }
 
 // Renders the confirmation dialog for the explicit memory import action.
@@ -1349,12 +1597,159 @@ function renderImportDialog({
   );
 }
 
+// Renders the zero-free-text session-identity dialog opened by the header 新会话 button. self speaks as the
+// user (backend binds user_self); roleplay makes the user play an existing role and requires a counterpart
+// pick (any registry role except the current target). Confirm starts the durable conversation.
+function renderIdentityDialog({
+  disablePortalForServerRender,
+  identity,
+  selectedTarget
+}: {
+  disablePortalForServerRender: boolean;
+  identity: PersonaChatIdentityControls;
+  selectedTarget: ProfilePreviewTargetRole | undefined;
+}): ReactNode {
+  const eligibleCounterpartRoles = identity.rolesState.status === "ready" ? identity.rolesState.roles.filter((role) => role.id !== selectedTarget?.id) : [];
+  const selfRole = identity.rolesState.status === "ready" ? identity.rolesState.roles.find((role) => role.identityKind === "user_self") : undefined;
+  const roleplayMissingCounterpart = identity.mode === "roleplay" && identity.counterpartRoleId.length === 0;
+  const confirmDisabled = identity.requestState.status === "submitting" || roleplayMissingCounterpart;
+
+  return (
+    <Dialog
+      disablePortal={disablePortalForServerRender}
+      fullWidth
+      maxWidth="sm"
+      onClose={identity.onClose}
+      open={identity.dialogOpen}
+      slotProps={{
+        backdrop: {
+          sx: {
+            backdropFilter: "blur(3px)",
+            backgroundColor: "rgba(2, 6, 23, 0.62)"
+          }
+        },
+        paper: {
+          sx: {
+            backdropFilter: "blur(18px)",
+            background: "rgba(12, 16, 32, 0.96)",
+            border: "1px solid rgba(34, 211, 238, 0.22)",
+            borderRadius: 3,
+            boxShadow: "0 28px 90px rgba(0, 0, 0, 0.58)",
+            color: "text.primary"
+          }
+        }
+      }}
+    >
+      <DialogTitle>开启新会话</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1.5} sx={{ pt: 1 }}>
+          <Typography sx={{ color: "text.secondary" }}>选择你在这段对话中的身份。</Typography>
+          <FormControl>
+            <FormLabel id="chat-identity-mode-label" sx={{ fontWeight: 800 }}>
+              会话身份
+            </FormLabel>
+            <RadioGroup
+              aria-labelledby="chat-identity-mode-label"
+              name="chat-identity-mode"
+              onChange={(event) => identity.onModeChange(event.target.value === "roleplay" ? "roleplay" : "self")}
+              value={identity.mode}
+            >
+              <FormControlLabel
+                control={<Radio data-testid="chat-identity-mode-self" />}
+                label={
+                  <Box>
+                    <Typography sx={{ fontWeight: 700 }}>以我自己的身份聊</Typography>
+                    {selfRole === undefined ? null : (
+                      <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>将以「{selfRole.displayName}」身份</Typography>
+                    )}
+                  </Box>
+                }
+                value="self"
+              />
+              <FormControlLabel
+                control={<Radio data-testid="chat-identity-mode-roleplay" />}
+                label={<Typography sx={{ fontWeight: 700 }}>扮演一个角色聊</Typography>}
+                value="roleplay"
+              />
+            </RadioGroup>
+          </FormControl>
+          {identity.mode === "roleplay" ? renderIdentityCounterpartControl({ eligibleCounterpartRoles, identity }) : null}
+          {identity.requestState.status === "error" ? renderRequestError(identity.requestState) : null}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={identity.requestState.status === "submitting"} onClick={identity.onClose} variant="outlined">
+          取消
+        </Button>
+        <Button data-testid="chat-identity-confirm" disabled={confirmDisabled} onClick={identity.onConfirm} variant="contained">
+          {identity.requestState.status === "submitting" ? "创建中" : "开始会话"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// Renders the roleplay counterpart picker (loading/error/empty aware) for the identity dialog.
+function renderIdentityCounterpartControl({
+  eligibleCounterpartRoles,
+  identity
+}: {
+  eligibleCounterpartRoles: WorkspaceRole[];
+  identity: PersonaChatIdentityControls;
+}): ReactNode {
+  if (identity.rolesState.status === "loading") {
+    return (
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <CircularProgress size={16} />
+        <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>Loading roles</Typography>
+      </Stack>
+    );
+  }
+  if (identity.rolesState.status === "error") {
+    return renderRequestError(identity.rolesState);
+  }
+  if (eligibleCounterpartRoles.length === 0) {
+    return (
+      <Box data-testid="chat-identity-no-roles" sx={noticePanelSx}>
+        没有可扮演的其他角色，请先在角色注册表中创建角色。
+      </Box>
+    );
+  }
+
+  return (
+    <FormControl size="small" sx={{ minWidth: "100%" }}>
+      <InputLabel id="chat-identity-counterpart-label">扮演角色</InputLabel>
+      <Select
+        data-testid="chat-identity-counterpart-select"
+        label="扮演角色"
+        labelId="chat-identity-counterpart-label"
+        onChange={(event: SelectChangeEvent) => identity.onCounterpartChange(event.target.value)}
+        value={identity.counterpartRoleId}
+      >
+        {eligibleCounterpartRoles.map((role) => (
+          <MenuItem key={role.id} value={role.id}>
+            {role.displayName}
+          </MenuItem>
+        ))}
+      </Select>
+    </FormControl>
+  );
+}
+
 // Renders the durable source/profile-build result returned by explicit import.
 function renderImportSuccess(result: AgentChatTranscriptImportResult, workspaceId: string): ReactNode {
   return (
     <Alert severity="success" sx={inlineAlertSx}>
       <Stack spacing={1}>
         <Typography sx={{ fontWeight: 800 }}>Chat imported into memory</Typography>
+        {result.sessionSummary === undefined ? null : (
+          <Box data-testid="chat-import-session-summary">
+            <Typography sx={{ color: "text.secondary", fontSize: "0.72rem", fontWeight: 800, textTransform: "uppercase" }}>
+              将被记住的内容概要
+            </Typography>
+            <Typography sx={{ fontSize: "0.84rem" }}>{result.sessionSummary}</Typography>
+          </Box>
+        )}
         <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 0.8 }}>
           <Chip label="New memory source" size="small" sx={successChipSx} />
           <Chip label="Profile Build queued" size="small" sx={neutralChipSx} />
@@ -1423,8 +1818,7 @@ function deriveMemorySections(
     if (toolCall.toolKind !== "profile_read" || toolCall.userMessageId !== userMessageId) {
       continue;
     }
-    const section = parseMemorySection(toolCall.inputSummary.section, toolCall.toolName);
-    if (section !== undefined) {
+    for (const section of parseMemorySections(toolCall.inputSummary, toolCall.toolName)) {
       sections.add(section);
     }
   }
@@ -1434,25 +1828,49 @@ function deriveMemorySections(
   return orderedSections.filter((section) => sections.has(section));
 }
 
-// Parses a profile-read tool call into a memory section without exposing internal IDs.
-function parseMemorySection(sectionValue: unknown, toolName: string): MemorySectionKey | undefined {
-  if (
-    sectionValue === "role_profile" ||
-    sectionValue === "dialogue_style" ||
-    sectionValue === "decision_action" ||
-    sectionValue === "relationship_memory" ||
-    sectionValue === "topic_memory"
-  ) {
-    return sectionValue;
-  }
-  if (toolName.includes("relationship")) {
-    return "relationship_memory";
-  }
-  if (toolName.includes("topic")) {
-    return "topic_memory";
+// Parses a profile-read tool call into visible memory sections without exposing internal IDs.
+function parseMemorySections(inputSummary: Record<string, unknown>, toolName: string): MemorySectionKey[] {
+  const sections = new Set<MemorySectionKey>();
+
+  // Legacy single-section pass-through (retained for pre-v2 rows still in history).
+  if (isMemorySectionKey(inputSummary.section)) {
+    sections.add(inputSummary.section);
   }
 
-  return undefined;
+  // Voice-Core identity row carries an explicit sections array in inputSummary.sections.
+  if (Array.isArray(inputSummary.sections)) {
+    for (const value of inputSummary.sections) {
+      if (isMemorySectionKey(value)) {
+        sections.add(value);
+      }
+    }
+  }
+
+  // v2 tool-name mapping. Identity keeps role_profile + dialogue_style even when the sections array is absent.
+  if (toolName === "fetch_persona_identity") {
+    sections.add("role_profile");
+    sections.add("dialogue_style");
+  } else if (toolName.includes("relationship")) {
+    sections.add("relationship_memory");
+  } else if (toolName.includes("topic")) {
+    sections.add("topic_memory");
+  } else if (toolName.includes("decision")) {
+    sections.add("decision_action");
+  }
+  // History tools (list_history_sessions/get_history_messages) are episodic and intentionally map to no五域 domain.
+
+  return [...sections];
+}
+
+// Narrows an unknown value to one of the five visible memory-section keys.
+function isMemorySectionKey(value: unknown): value is MemorySectionKey {
+  return (
+    value === "role_profile" ||
+    value === "dialogue_style" ||
+    value === "decision_action" ||
+    value === "relationship_memory" ||
+    value === "topic_memory"
+  );
 }
 
 // Converts memory section keys into product-facing labels.
@@ -1527,9 +1945,28 @@ function resolveInitialSessionTarget(
   return targetRoles.find((targetRole) => targetRole.id === initialSession.targetRoleId);
 }
 
-// Returns target roles that can own imported user memory for this selected chat.
-function getEligibleImportOwnerRoles(targetRoleId: string | undefined, roles: readonly WorkspaceRole[]): WorkspaceRole[] {
-  return roles.filter((role) => role.profileClass === "target" && role.id !== targetRoleId);
+// Returns target roles that can own imported user memory for this selected chat, self persona first.
+export function getEligibleImportOwnerRoles(targetRoleId: string | undefined, roles: readonly WorkspaceRole[]): WorkspaceRole[] {
+  return roles
+    .filter((role) => role.profileClass === "target" && role.id !== targetRoleId)
+    .sort((left, right) => ownerRoleSelfRank(left) - ownerRoleSelfRank(right));
+}
+
+// Ranks the user's own self persona ahead of imported personas so it becomes the locked default owner.
+function ownerRoleSelfRank(role: WorkspaceRole): number {
+  return role.identityKind === "user_self" ? 0 : 1;
+}
+
+// Resolves the memory-owner selection: keep a still-valid choice, otherwise default to the top (self) candidate.
+export function resolveImportOwnerRoleSelection(eligibleOwnerRoles: readonly WorkspaceRole[], currentSelectedId: string): string {
+  if (eligibleOwnerRoles.length === 0) {
+    return "";
+  }
+  if (eligibleOwnerRoles.some((role) => role.id === currentSelectedId)) {
+    return currentSelectedId;
+  }
+
+  return eligibleOwnerRoles[0]?.id ?? "";
 }
 
 // Returns true when a target has an active profile version usable for chat.

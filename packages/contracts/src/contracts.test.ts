@@ -21,8 +21,8 @@ import {
   deleteWorkspaceResponseSchema,
   headMovementAuditSchema,
   importQualityReportSchema,
-  getChatHistoryBlockInputSchema,
-  getRelationshipProfileBlockInputSchema,
+  getHistoryMessagesInputSchema,
+  listHistorySessionsInputSchema,
   getRoleProfileBlockInputSchema,
   listWorkspacesResponseSchema,
   listWorkspaceRolesToolInputSchema,
@@ -70,7 +70,9 @@ import {
   retentionCleanupResultSchema,
   savePersonaVersionRequestSchema,
   savePersonaVersionResultSchema,
-  searchTopicProfileBlockInputSchema,
+  searchDecisionMemoryInputSchema,
+  searchRelationshipMemoryInputSchema,
+  searchTopicMemoryInputSchema,
   sendPersonaChatMessageRequestSchema,
   sendPersonaChatMessageResponseSchema,
   sourceDocumentSchema,
@@ -957,20 +959,35 @@ function expectCanonicalDtoSchemasToParse(): void {
   ).toMatchObject({ section: "dialogue_style" });
 
   expect(
-    getRelationshipProfileBlockInputSchema.parse({
-      workspaceId: "workspace_1",
-      ownerRoleId: "role_1",
-      counterpartRoleId: "role_2"
-    })
-  ).toMatchObject({ counterpartRoleId: "role_2" });
-
-  expect(
-    searchTopicProfileBlockInputSchema.parse({
+    searchRelationshipMemoryInputSchema.parse({
       workspaceId: "workspace_1",
       roleId: "role_1",
-      topicHint: "planning"
+      counterpartRoleId: "role_2",
+      query: "shared history"
     })
-  ).toMatchObject({ topicHint: "planning" });
+  ).toMatchObject({ counterpartRoleId: "role_2", query: "shared history" });
+
+  expect(
+    searchTopicMemoryInputSchema.parse({
+      workspaceId: "workspace_1",
+      roleId: "role_1",
+      topicKey: "planning",
+      query: "planning cadence"
+    })
+  ).toMatchObject({ topicKey: "planning", query: "planning cadence" });
+
+  expect(
+    searchDecisionMemoryInputSchema.parse({
+      workspaceId: "workspace_1",
+      roleId: "role_1",
+      subject: "escalation",
+      query: "how they handled it"
+    })
+  ).toMatchObject({ subject: "escalation" });
+
+  expect(listHistorySessionsInputSchema.parse({ workspaceId: "workspace_1", targetRoleId: "role_1" })).toMatchObject({
+    targetRoleId: "role_1"
+  });
 
   expect(profileReadToolOutputSchema.parse({ profileBlock: "[ProfileBlock]\\ncontent\\n[/ProfileBlock]" })).toMatchObject({
     profileBlock: "[ProfileBlock]\\ncontent\\n[/ProfileBlock]"
@@ -985,7 +1002,7 @@ function expectCanonicalDtoSchemasToParse(): void {
     })
   ).toMatchObject({ status: "answered" });
 
-  expect(getChatHistoryBlockInputSchema.parse({ workspaceId: "workspace_1", sessionId: "session_1", limit: 50 })).toMatchObject({
+  expect(getHistoryMessagesInputSchema.parse({ workspaceId: "workspace_1", sessionId: "session_1", limit: 50 })).toMatchObject({
     sessionId: "session_1",
     limit: 50
   });
@@ -1574,10 +1591,17 @@ function validPersonaDocument(): unknown {
       repairAndBoundaryPatterns: [pattern]
     },
     decisionActionProfile: {
-      summary: "Evidence-oriented.",
-      goalPatterns: [pattern],
-      tradeoffPatterns: [pattern],
-      riskAndEvidencePatterns: [pattern]
+      currentSummary: "累计 1 条决策记录。",
+      records: [
+        {
+          entryId: "decision_record_1",
+          importOrdinal: 1,
+          sourceDocumentIds: ["source_1"],
+          subject: "design review cadence",
+          summary: "Runs a small experiment before committing.",
+          content: "Alice decided to run a small experiment before committing to the redesign."
+        }
+      ]
     },
     relationshipMemories: [
       {
@@ -1591,7 +1615,14 @@ function validPersonaDocument(): unknown {
             summary: "Works closely with Bob.",
             knownFactsAboutCounterpart: [fact],
             interactionPatterns: [pattern],
-            relationshipBoundaries: [pattern]
+            relationshipBoundaries: [pattern],
+            perceivedCounterpartView: [
+              {
+                viewId: "perceived_view_1",
+                statement: "Bob sees Alice as the decisive one.",
+                evidenceRefs: [{ messageId: "message_1", quote: "你总是那个先拍板的人。" }]
+              }
+            ]
           }
         ]
       }
@@ -1599,10 +1630,18 @@ function validPersonaDocument(): unknown {
     topicMemories: [
       {
         topicKey: "design",
-        normalizedTopic: "Design",
-        summary: "Cares about design quality.",
-        stanceOrPreference: [pattern],
-        ongoingThreads: [pattern]
+        normalizedTopic: "design",
+        currentSummary: "Cares about design quality.（累计 1 段构建记录）",
+        entries: [
+          {
+            entryId: "topic_entry_1",
+            importOrdinal: 1,
+            sourceDocumentIds: ["source_1"],
+            summary: "Cares about design quality.",
+            stanceOrPreference: [pattern],
+            ongoingThreads: [pattern]
+          }
+        ]
       }
     ]
   };
@@ -1652,14 +1691,14 @@ function expectInvalidDtoValuesToBeRejected(): void {
     }).success
   ).toBe(false);
   expect(
-    getChatHistoryBlockInputSchema.safeParse({
+    getHistoryMessagesInputSchema.safeParse({
       workspaceId: "workspace_1",
       sessionId: "session_1",
       limit: 51
     }).success
   ).toBe(false);
   expect(
-    getChatHistoryBlockInputSchema.safeParse({
+    getHistoryMessagesInputSchema.safeParse({
       workspaceId: "workspace_1",
       sessionId: "session_1",
       unexpected: "blocked"
@@ -1697,7 +1736,9 @@ function expectLlmFacingDtoWidthGates(): void {
   expect(llmFacingDtoContracts.length).toBeGreaterThan(0);
 
   for (const contract of llmFacingDtoContracts) {
-    expect(contract.modelAuthoredStringFields.length, contract.dtoName).toBeLessThanOrEqual(3);
+    // Width cap raised 3 → 4 by ADR-019 B1: CandidateObservation gains the perceivedCounterpartView
+    // model-authored string (evidence-gated counterpart view). Every other DTO stays at ≤ 3.
+    expect(contract.modelAuthoredStringFields.length, contract.dtoName).toBeLessThanOrEqual(4);
     expect(contract.topLevelFields.length, contract.dtoName).toBeLessThanOrEqual(8);
   }
 }

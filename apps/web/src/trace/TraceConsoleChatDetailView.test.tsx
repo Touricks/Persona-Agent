@@ -22,7 +22,7 @@ test("message-level chat trace renders ordered tool calls and status proof", () 
   expect(html).toContain("User message row recorded");
   expect(html).toContain("Persona Agent reply");
   expect(html).toContain("Persona Agent reply row recorded");
-  expect(html).toContain("get_role_profile_block");
+  expect(html).toContain("fetch_persona_identity");
   expect(html).toContain("assess_persona_reply_status");
   expect(html).toContain("generate_persona_reply");
   expect(html).toContain("Status before final response");
@@ -136,9 +136,9 @@ function chatTraceDetail(): TraceConsoleChatDetailResponse {
         workspaceId: "workspace_trace_test",
         sessionId: "chat_session_1",
         userMessageId: "chat_message_user",
-        toolName: "get_role_profile_block",
+        toolName: "fetch_persona_identity",
         toolKind: "profile_read",
-        inputSummary: { section: "role_profile" },
+        inputSummary: { sections: ["role_profile", "dialogue_style"] },
         outputSummary: { profileBlockIds: ["profile_block_role"] },
         status: "succeeded",
         createdAt: "2026-07-01T00:00:01.000Z"
