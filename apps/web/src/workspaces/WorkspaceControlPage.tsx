@@ -5,6 +5,8 @@
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import ChatBubbleOutlineOutlinedIcon from "@mui/icons-material/ChatBubbleOutlineOutlined";
 import ContactPageIcon from "@mui/icons-material/ContactPage";
+import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
+import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
 import ManageSearchIcon from "@mui/icons-material/ManageSearch";
 import PreviewOutlinedIcon from "@mui/icons-material/PreviewOutlined";
@@ -62,6 +64,16 @@ const moduleVisuals: Record<WorkspaceHomeModule["key"], { accent: string; gradie
     accent: "#fcd34d",
     gradient: "linear-gradient(135deg, #f59e0b, #ef4444)",
     icon: <ManageSearchIcon fontSize="small" />
+  },
+  transferExport: {
+    accent: "#38bdf8",
+    gradient: "linear-gradient(135deg, #0ea5e9, #6366f1)",
+    icon: <FileDownloadOutlinedIcon fontSize="small" />
+  },
+  transferImport: {
+    accent: "#fb923c",
+    gradient: "linear-gradient(135deg, #f97316, #eab308)",
+    icon: <FileUploadOutlinedIcon fontSize="small" />
   }
 };
 

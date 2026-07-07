@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "api:check": "vitest run src/api.test.ts",
+    "api:check": "vitest run src/api.test.ts src/transfer.test.ts",
     "dev": "tsx src/server.ts"
   },
   "dependencies": {
@@ -12,6 +12,7 @@
     "@node-rs/argon2": "^2.0.2",
     "@persona-memory/contracts": "workspace:*",
     "@persona-memory/db": "workspace:*",
+    "@persona-memory/embedding": "workspace:*",
     "@persona-memory/object-store": "workspace:*",
     "@persona-memory/persona-core": "workspace:*",
     "fastify": "^5.9.0",

@@ -17,6 +17,7 @@
     "./profile-build": "./src/profile-build.ts",
     "./queue": "./src/queue.ts",
     "./source-role": "./src/source-role.ts",
+    "./transfer": "./src/transfer.ts",
     "./version": "./src/version.ts"
   },
   "types": "./src/index.ts",

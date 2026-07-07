@@ -7,6 +7,8 @@ import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
 import ChatBubbleOutlineOutlinedIcon from "@mui/icons-material/ChatBubbleOutlineOutlined";
 import ContactPageIcon from "@mui/icons-material/ContactPage";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
+import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
+import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
 import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import ManageSearchIcon from "@mui/icons-material/ManageSearch";
@@ -51,7 +53,9 @@ const routeIcons: Record<ShellRouteKey, ReactNode> = {
   profileBuild: <ContactPageIcon fontSize="small" />,
   profilePreview: <PreviewOutlinedIcon fontSize="small" />,
   chat: <ChatBubbleOutlineOutlinedIcon fontSize="small" />,
-  trace: <ManageSearchIcon fontSize="small" />
+  trace: <ManageSearchIcon fontSize="small" />,
+  transferExport: <FileDownloadOutlinedIcon fontSize="small" />,
+  transferImport: <FileUploadOutlinedIcon fontSize="small" />
 };
 
 const routeAccents: Record<ShellRouteKey, string> = {
@@ -62,7 +66,9 @@ const routeAccents: Record<ShellRouteKey, string> = {
   profileBuild: "#22d3ee",
   profilePreview: "#ec4899",
   chat: "#22c55e",
-  trace: "#f59e0b"
+  trace: "#f59e0b",
+  transferExport: "#38bdf8",
+  transferImport: "#fb923c"
 };
 
 const statusStyles: Record<ShellSurfaceStatus, { backgroundColor: string; color: string }> = {

@@ -18,10 +18,12 @@ import { registerProfilePreviewRoutes } from "./routes/profile-preview";
 import { registerRoleRoutes } from "./routes/roles";
 import { registerSystemRoutes } from "./routes/system";
 import { registerTraceConsoleRoutes } from "./routes/trace-console";
+import { registerTransferRoutes } from "./routes/transfer";
 import { registerWorkspaceRoutes } from "./routes/workspaces";
 import type { SystemReadinessCheck } from "./routes/system";
 import type { SourceImportService } from "./source-import-service";
 import type { TraceConsoleService } from "./trace-console-service";
+import type { TransferService } from "./transfer-service";
 import type { WorkspaceService } from "./workspace-service";
 
 export const serviceAccountUserId = "user_service_eval";
@@ -37,6 +39,7 @@ export interface CreateApiAppOptions {
   roleBindingService?: RoleBindingService;
   sourceImportService?: SourceImportService;
   traceConsoleService?: TraceConsoleService;
+  transferService?: TransferService;
   workspaceService?: WorkspaceService;
   readinessChecks?: readonly SystemReadinessCheck[];
 }
@@ -64,6 +67,7 @@ export async function createApiApp(options: CreateApiAppOptions = {}): Promise<F
   registerPersonaChatRoutes(app, routes, authContext, options.workspaceService, options.personaChatService);
   registerAgentChatImportRoutes(app, routes, authContext, options.workspaceService, options.agentChatTranscriptImportService);
   registerTraceConsoleRoutes(app, routes, authContext, options.workspaceService, options.traceConsoleService);
+  registerTransferRoutes(app, routes, authContext, options.workspaceService, options.transferService);
   app.get("/openapi.json", async () => buildOpenApiDocument(routes));
 
   await app.ready();

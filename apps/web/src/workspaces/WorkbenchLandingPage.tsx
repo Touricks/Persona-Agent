@@ -5,6 +5,7 @@
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import {
   Alert,
@@ -31,6 +32,7 @@ import { useEffect, useState } from "react";
 import { workspaceDisplayNameMaxLength, type WorkspaceSummary } from "@persona-memory/contracts";
 
 import { AppShell } from "../shell/AppShell";
+import { ImportWorkspaceDialog } from "../transfer/ImportWorkspaceDialog";
 import {
   bulkDeleteWorkspaces,
   createWorkspace,
@@ -60,6 +62,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
   const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState<WorkspaceSummary | undefined>(undefined);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const readyWorkspaces = catalogState.status === "ready" ? catalogState.workspaces : [];
   const selectedWorkspaces = getSelectedWorkspaces(readyWorkspaces, selectedWorkspaceIds);
@@ -317,6 +320,18 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
               >
                 {selectMode ? "Done" : "Select"}
               </Button>
+              <Button
+                data-testid="workbench-import-workspace"
+                onClick={() => {
+                  setImportDialogOpen(true);
+                  setMutationError(undefined);
+                  setSuccessMessage(undefined);
+                }}
+                startIcon={<FileUploadOutlinedIcon />}
+                variant="outlined"
+              >
+                从文件导入
+              </Button>
               <Button onClick={handleOpenCreateDialog} startIcon={<AddIcon />} variant="contained">
                 New workspace
               </Button>
@@ -359,6 +374,17 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
           onChange={setDisplayName}
           onSubmit={handleCreateWorkspace}
           open={createDialogOpen}
+        />
+        <ImportWorkspaceDialog
+          onCancel={() => {
+            setImportDialogOpen(false);
+          }}
+          onImported={(workspaceId) => {
+            setImportDialogOpen(false);
+            // Full navigation into the restored workspace (this page holds no router context in tests).
+            window.location.assign(`/workspaces/${encodeURIComponent(workspaceId)}`);
+          }}
+          open={importDialogOpen}
         />
         <DeleteWorkspaceConfirmationDialog
           isMutating={isMutating}

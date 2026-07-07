@@ -11,7 +11,9 @@ export type ShellRouteKey =
   | "profileBuild"
   | "profilePreview"
   | "chat"
-  | "trace";
+  | "trace"
+  | "transferExport"
+  | "transferImport";
 
 export interface WorkspaceShellRoute {
   key: ShellRouteKey;
@@ -63,7 +65,7 @@ interface WorkspaceShellReadModelOptions {
 interface ShellRouteDescriptor {
   key: ShellRouteKey;
   label: string;
-  pathSegment?: "import" | "roles" | "profile/build" | "profile/preview" | "chat" | "trace";
+  pathSegment?: "import" | "roles" | "profile/build" | "profile/preview" | "chat" | "trace" | "transfer/export" | "transfer/import";
   description: string;
   usesModuleStatus: boolean;
 }
@@ -115,6 +117,20 @@ const workspaceRouteDescriptors: readonly ShellRouteDescriptor[] = [
     label: "Trace",
     pathSegment: "trace",
     description: "Read-only workflow and chat audit state",
+    usesModuleStatus: true
+  },
+  {
+    key: "transferExport",
+    label: "Transfer Export",
+    pathSegment: "transfer/export",
+    description: "Export persona memory snapshots as a transfer file",
+    usesModuleStatus: true
+  },
+  {
+    key: "transferImport",
+    label: "Transfer Import",
+    pathSegment: "transfer/import",
+    description: "Import a person from a persona transfer file",
     usesModuleStatus: true
   }
 ];

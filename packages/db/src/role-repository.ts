@@ -15,7 +15,8 @@ import {
   type SpeakerBindingDraft,
   type SpeakerBindingDraftDecision,
   type SpeakerRoleBinding,
-  type WorkspaceRole
+  type WorkspaceRole,
+  type WorkspaceRoleOrigin
 } from "@persona-memory/contracts";
 
 export type RoleRepositoryErrorCode =
@@ -33,7 +34,8 @@ export type RoleRepositoryErrorCode =
   | "BINDING_DISPLAY_NAME_REQUIRED"
   | "DRAFT_DISPLAY_NAME_TAKEN"
   | "DRAFT_ORIGIN_INVALID"
-  | "INVALID_BINDING_REQUEST";
+  | "INVALID_BINDING_REQUEST"
+  | "ROLE_UPGRADE_NOT_ALLOWED";
 
 export interface CreateWorkspaceRoleInput {
   workspaceId: string;
@@ -42,6 +44,8 @@ export interface CreateWorkspaceRoleInput {
   aliases?: string[];
   profileClass: WorkspaceRole["profileClass"];
   identityKind?: WorkspaceRole["identityKind"];
+  // ADR-020: sticky Transfer provenance persisted at import time; locally created roles omit it.
+  origin?: WorkspaceRoleOrigin;
   roleId?: string;
 }
 
@@ -85,9 +89,12 @@ export interface PendingSourceDeletionTarget {
 
 type StoredBindingAction = SpeakerBindingDecision | "bind_existing" | "create_new" | "unknown" | "ignore";
 
-interface Queryable {
+// Minimal pg surface accepted by transaction-scoped helpers (a Pool or a PoolClient both satisfy it).
+export interface RoleQueryable {
   query<Row extends QueryResultRow>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>;
 }
+
+type Queryable = RoleQueryable;
 
 interface WorkspaceRoleRow {
   id: string;
@@ -97,6 +104,8 @@ interface WorkspaceRoleRow {
   aliases: unknown;
   profileClass: string;
   identityKind: string;
+  originWorkspaceId: string | null;
+  originRoleId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -205,6 +214,8 @@ export class RoleRepository {
          aliases,
          profile_class AS "profileClass",
          identity_kind AS "identityKind",
+       origin_workspace_id AS "originWorkspaceId",
+       origin_role_id AS "originRoleId",
          created_at AS "createdAt",
          updated_at AS "updatedAt"
        FROM workspace_roles
@@ -244,12 +255,20 @@ export class RoleRepository {
           aliases,
           profile_class AS "profileClass",
           identity_kind AS "identityKind",
+       origin_workspace_id AS "originWorkspaceId",
+       origin_role_id AS "originRoleId",
           created_at AS "createdAt",
           updated_at AS "updatedAt"`,
       [input.workspaceId, input.roleId, input.displayName ?? current.displayName, input.note ?? current.note]
     );
 
     return mapWorkspaceRoleRow(requiredFirstRow(result.rows, "workspace role update"));
+  }
+
+  // ADR-020 Q8: the only legal profileClass change (context→target), triggered exclusively by the
+  // Transfer import path. See upgradeRoleClassToTarget for the direction-locking SQL predicate.
+  async upgradeRoleClassToTarget(workspaceId: string, roleId: string): Promise<void> {
+    await upgradeRoleClassToTarget(this.pool, workspaceId, roleId);
   }
 
   // Lists imported sources with source speaker, binding progress, and deletion eligibility.
@@ -493,8 +512,8 @@ interface UpsertConfirmedBindingInput {
 // Inserts a workspace role and maps the returned row.
 async function insertWorkspaceRole(queryable: Queryable, input: CreateWorkspaceRoleInput): Promise<WorkspaceRole> {
   const result = await queryable.query<WorkspaceRoleRow>(
-    `INSERT INTO workspace_roles (id, workspace_id, display_name, note, aliases, profile_class, identity_kind)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+    `INSERT INTO workspace_roles (id, workspace_id, display_name, note, aliases, profile_class, identity_kind, origin_workspace_id, origin_role_id)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)
      RETURNING
        id,
        workspace_id AS "workspaceId",
@@ -503,6 +522,8 @@ async function insertWorkspaceRole(queryable: Queryable, input: CreateWorkspaceR
        aliases,
        profile_class AS "profileClass",
        identity_kind AS "identityKind",
+       origin_workspace_id AS "originWorkspaceId",
+       origin_role_id AS "originRoleId",
        created_at AS "createdAt",
        updated_at AS "updatedAt"`,
     [
@@ -512,11 +533,33 @@ async function insertWorkspaceRole(queryable: Queryable, input: CreateWorkspaceR
       input.note ?? "",
       JSON.stringify(input.aliases ?? []),
       input.profileClass,
-      input.identityKind ?? "imported"
+      input.identityKind ?? "imported",
+      input.origin?.workspaceId ?? null,
+      input.origin?.roleId ?? null
     ]
   );
 
   return mapWorkspaceRoleRow(requiredFirstRow(result.rows, "workspace role insert"));
+}
+
+// ADR-020 Q8: single-direction upgrade context→target. The WHERE predicate locks the direction and
+// doubles as concurrency protection — 0 affected rows (missing role, already target, other-class,
+// or a concurrent upgrade) throws the typed error. Only the Transfer import transaction may call
+// this; the public role update API and updateWorkspaceRoleRequestSchema stay unchanged.
+export async function upgradeRoleClassToTarget(queryable: Queryable, workspaceId: string, roleId: string): Promise<void> {
+  const result = await queryable.query(
+    `UPDATE workspace_roles
+        SET profile_class = 'target',
+            updated_at = now()
+      WHERE workspace_id = $1 AND id = $2 AND profile_class = 'context'`,
+    [workspaceId, roleId]
+  );
+  if ((result.rowCount ?? 0) === 0) {
+    throw new RoleRepositoryError(
+      "ROLE_UPGRADE_NOT_ALLOWED",
+      `Workspace role '${roleId}' cannot be upgraded to target: it is not an existing context role in this workspace.`
+    );
+  }
 }
 
 const selectSpeakerBindingDraftSql = `SELECT
@@ -896,6 +939,8 @@ async function getWorkspaceRoleById(queryable: Queryable, workspaceId: string, r
        aliases,
        profile_class AS "profileClass",
        identity_kind AS "identityKind",
+       origin_workspace_id AS "originWorkspaceId",
+       origin_role_id AS "originRoleId",
        created_at AS "createdAt",
        updated_at AS "updatedAt"
      FROM workspace_roles
@@ -1081,6 +1126,9 @@ function mapWorkspaceRoleRow(row: WorkspaceRoleRow): WorkspaceRole {
     aliases: parseStringArray(row.aliases),
     profileClass: row.profileClass,
     identityKind: normalizeIdentityKind(row.identityKind),
+    ...(row.originWorkspaceId === null || row.originRoleId === null
+      ? {}
+      : { origin: { workspaceId: row.originWorkspaceId, roleId: row.originRoleId } }),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
   });

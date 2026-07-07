@@ -90,8 +90,27 @@ export const workspaceResponseSchema = strictContractObject({
   activeProfile: workspaceActiveProfileSummarySchema.optional()
 });
 
-export const workspaceHomeModuleKeySchema = z.enum(["import", "roles", "profileBuild", "profilePreview", "chat", "trace"]);
-export const workspaceHomeActivityKeySchema = z.enum(["workspace", "import", "roles", "profileBuild", "profilePreview", "chat", "trace"]);
+export const workspaceHomeModuleKeySchema = z.enum([
+  "import",
+  "roles",
+  "profileBuild",
+  "profilePreview",
+  "chat",
+  "trace",
+  "transferExport",
+  "transferImport"
+]);
+export const workspaceHomeActivityKeySchema = z.enum([
+  "workspace",
+  "import",
+  "roles",
+  "profileBuild",
+  "profilePreview",
+  "chat",
+  "trace",
+  "transferExport",
+  "transferImport"
+]);
 export const workspaceHomeModuleStatusSchema = z.enum(["ready", "waiting", "blocked", "unknown"]);
 
 export const workspaceHomeCountsSchema = strictContractObject({
@@ -261,6 +280,13 @@ export const sourceBindingSummaryListResponseSchema = strictContractObject({
 // (one user_self per workspace, enforced by a partial unique index).
 export const workspaceRoleIdentityKindSchema = z.enum(["user_self", "imported"]);
 
+// Transfer provenance (ADR-020 Q4): sticky earliest-known export identity; absent for locally
+// created roles.
+export const workspaceRoleOriginSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  roleId: idStringSchema
+});
+
 export const workspaceRoleSummarySchema = strictContractObject({
   id: idStringSchema,
   workspaceId: idStringSchema,
@@ -268,6 +294,7 @@ export const workspaceRoleSummarySchema = strictContractObject({
   note: z.string().max(maxWorkspaceRoleNoteLength),
   profileClass: registryRoleProfileClassSchema,
   identityKind: workspaceRoleIdentityKindSchema.optional(),
+  origin: workspaceRoleOriginSchema.optional(),
   createdAt: isoDateTimeStringSchema,
   updatedAt: isoDateTimeStringSchema
 });
@@ -437,6 +464,7 @@ export type SourceBindingSummary = z.infer<typeof sourceBindingSummarySchema>;
 export type SourceBindingSummaryListResponse = z.infer<typeof sourceBindingSummaryListResponseSchema>;
 export type WorkspaceRoleSummary = z.infer<typeof workspaceRoleSummarySchema>;
 export type WorkspaceRoleIdentityKind = z.infer<typeof workspaceRoleIdentityKindSchema>;
+export type WorkspaceRoleOrigin = z.infer<typeof workspaceRoleOriginSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 export type CreateWorkspaceRoleRequest = z.infer<typeof createWorkspaceRoleRequestSchema>;
 export type UpdateWorkspaceRoleRequest = z.infer<typeof updateWorkspaceRoleRequestSchema>;

@@ -42,6 +42,8 @@ CREATE TABLE workspace_roles (
   profile_class text NOT NULL CHECK (profile_class IN ('target','context','other')),
   identity_kind text NOT NULL DEFAULT 'imported' CHECK (identity_kind IN ('user_self','imported')),
   role_metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  origin_workspace_id text,
+  origin_role_id text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (workspace_id, display_name)
@@ -49,6 +51,7 @@ CREATE TABLE workspace_roles (
 CREATE INDEX workspace_roles_workspace_idx ON workspace_roles(workspace_id);
 CREATE UNIQUE INDEX workspace_roles_user_self_unique_idx ON workspace_roles(workspace_id) WHERE identity_kind = 'user_self';
 CREATE INDEX workspace_roles_class_idx ON workspace_roles(workspace_id, profile_class);
+CREATE INDEX workspace_roles_origin_idx ON workspace_roles(workspace_id, origin_workspace_id, origin_role_id) WHERE origin_workspace_id IS NOT NULL;
 COMMENT ON TABLE workspace_roles IS 'Workspace-level role registry. profile_class is profile participation policy, not identity fact.';
 COMMENT ON COLUMN workspace_roles.profile_class IS 'target owns PersonaDocument/Agent; context can appear in target RelationshipMemory; other excluded.';
 COMMENT ON COLUMN workspace_roles.note IS 'User-owned role note shown in Role Registry; not a profile fact.';
@@ -263,7 +266,7 @@ CREATE TABLE persona_version_commits (
   target_role_id text NOT NULL REFERENCES workspace_roles(id) ON DELETE CASCADE,
   commit_number integer NOT NULL,
   parent_commit_id text REFERENCES persona_version_commits(id) ON DELETE SET NULL,
-  trigger text NOT NULL CHECK (trigger = 'conversation_profile_merge'),
+  trigger text NOT NULL CHECK (trigger IN ('conversation_profile_merge', 'memory_import')),
   source_manifest_hash text NOT NULL,
   profile_document_hash text NOT NULL,
   source_manifest jsonb NOT NULL DEFAULT '{}'::jsonb,

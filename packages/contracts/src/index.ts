@@ -9,4 +9,5 @@ export * from "./version";
 export * from "./profile-preview";
 export * from "./chat";
 export * from "./trace-console";
+export * from "./transfer";
 export * from "./gate-metadata";

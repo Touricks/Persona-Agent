@@ -21,6 +21,7 @@
     "./session-repository": "./src/session-repository.ts",
     "./source-import-repository": "./src/source-import-repository.ts",
     "./trace-console-repository": "./src/trace-console-repository.ts",
+    "./transfer-repository": "./src/transfer-repository.ts",
     "./user-repository": "./src/user-repository.ts",
     "./workspace-repository": "./src/workspace-repository.ts"
   },

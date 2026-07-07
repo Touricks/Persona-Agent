@@ -1,0 +1,103 @@
+{
+  "formatVersion": "persona-transfer.v1",
+  "personaSchemaVersion": "persona-document.v12",
+  "kind": "person",
+  "manifest": {
+    "packageHash": "1348e1d9d6198d7382cde1b0cab119cd6b51e7a09b37f831111a6d55706a34fb",
+    "documents": [
+      {
+        "roleId": "pkg_role_player",
+        "documentHash": "4c072e1cc7c86b133ada974d562c068f932c6bac1a2d69b4004b04deb98a4165"
+      }
+    ]
+  },
+  "roles": [
+    {
+      "id": "pkg_role_doctor",
+      "displayName": "「博士」",
+      "profileClass": "target",
+      "identityKind": "imported",
+      "origin": {
+        "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+        "roleId": "role_33f7c0b8-93d7-48ae-9905-dfa14cb39c85"
+      }
+    },
+    {
+      "id": "pkg_role_player",
+      "displayName": "玩家",
+      "profileClass": "target",
+      "identityKind": "imported",
+      "origin": {
+        "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+        "roleId": "role_687a13a8-c87d-43fb-8ea7-3f02f13eaedf"
+      }
+    }
+  ],
+  "documents": [
+    {
+      "roleId": "pkg_role_player",
+      "document": {
+        "workspaceId": "pkg_workspace_origin",
+        "targetRoleId": "pkg_role_player",
+        "personaCommitId": "pkg_commit_1",
+        "roleProfile": {
+          "summary": "沉默寡言的旅行者",
+          "identityFacts": [
+            {
+              "factId": "fact_player_1",
+              "statement": "在那夏镇醒来的旅行者"
+            }
+          ],
+          "valuesAndMotivations": [],
+          "preferencesAndBoundaries": []
+        },
+        "dialogueStyleProfile": {
+          "summary": "话少，内心独白多",
+          "tonePatterns": [
+            {
+              "patternId": "tone_player_1",
+              "summary": "简短直接"
+            }
+          ],
+          "expressionPatterns": [],
+          "repairAndBoundaryPatterns": []
+        },
+        "decisionActionProfile": {
+          "currentSummary": "遇事先调查再行动",
+          "records": [
+            {
+              "entryId": "decision_player_1",
+              "importOrdinal": 1,
+              "sourceDocumentIds": [
+                "src_doc_synthetic_1"
+              ],
+              "subject": "陌生环境",
+              "summary": "先调查周围",
+              "content": "在陌生环境里先观察调查，再决定行动。"
+            }
+          ]
+        },
+        "relationshipMemories": [
+          {
+            "counterpartRoleId": "pkg_role_doctor",
+            "currentSummary": "对「博士」保持警惕的熟人",
+            "entries": [
+              {
+                "entryId": "relationship_player_1",
+                "importOrdinal": 1,
+                "sourceDocumentIds": [
+                  "src_doc_synthetic_1"
+                ],
+                "summary": "与「博士」有过交锋",
+                "knownFactsAboutCounterpart": [],
+                "interactionPatterns": [],
+                "relationshipBoundaries": []
+              }
+            ]
+          }
+        ],
+        "topicMemories": []
+      }
+    }
+  ]
+}

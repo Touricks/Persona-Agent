@@ -12,9 +12,11 @@ import {
   SessionRepository,
   SourceImportRepository,
   TraceConsoleRepository,
+  TransferRepository,
   UserRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
+import { resolvePersonaRagEnv } from "@persona-memory/embedding";
 import {
   loadLocalArtifactStoreConfig,
   loadS3ArtifactStoreConfig,
@@ -32,6 +34,7 @@ import { ProfilePreviewService } from "./profile-preview-service";
 import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
 import { TraceConsoleService } from "./trace-console-service";
+import { TransferService } from "./transfer-service";
 import { WorkspaceService } from "./workspace-service";
 
 type Env = Record<string, string | undefined>;
@@ -58,6 +61,7 @@ export interface ApiRuntimeServices {
   roleBindingService: RoleBindingService;
   sourceImportService: SourceImportService;
   traceConsoleService: TraceConsoleService;
+  transferService: TransferService;
   workspaceService: WorkspaceService;
   // Exposed so the server bootstrap can await artifactStore.ensureBucket?.() before listening.
   artifactStore: ArtifactStore;
@@ -135,6 +139,13 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
   const traceConsoleService = new TraceConsoleService({
     traceConsoleRepository: new TraceConsoleRepository(pool)
   });
+  const transferService = new TransferService({
+    transferRepository: new TransferRepository(pool),
+    workspaceService,
+    // ADR-020 Q6 degrade semantics: absent EMBEDDING_*/QDRANT_URL never blocks imports — the
+    // transaction skips the outbox row and responses carry embeddingIndexing="unavailable".
+    embeddingConfigured: resolvePersonaRagEnv(process.cwd(), env as NodeJS.ProcessEnv) !== undefined
+  });
 
   return {
     agentChatTranscriptImportService,
@@ -146,6 +157,7 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     roleBindingService,
     sourceImportService,
     traceConsoleService,
+    transferService,
     workspaceService,
     artifactStore,
     readinessChecks: [
@@ -246,6 +258,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "trace-console-service",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "transfer-service",
         status: "ready",
         source: "runtime-dependency"
       }

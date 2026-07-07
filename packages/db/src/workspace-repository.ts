@@ -68,6 +68,8 @@ interface WorkspaceHomeSummaryRow extends WorkspaceRow {
   latestPersonaHeadUpdatedAt: Date | null;
   latestChatUpdatedAt: Date | null;
   latestTraceAt: Date | null;
+  transferImportedRoleCount: number;
+  latestTransferImportAt: Date | null;
 }
 
 export class WorkspaceRepositoryError extends Error {
@@ -269,7 +271,20 @@ export class WorkspaceRepository {
                UNION ALL
                SELECT max(ti.created_at) AS trace_time FROM trace_issues ti WHERE ti.workspace_id = w.id
              ) trace_times
-         ) AS "latestTraceAt"
+         ) AS "latestTraceAt",
+         (
+           SELECT count(DISTINCT pvc.target_role_id)::int
+             FROM persona_version_commits pvc
+            WHERE pvc.workspace_id = w.id
+              AND pvc.trigger = 'memory_import'
+              AND pvc.commit_number = 1
+         ) AS "transferImportedRoleCount",
+         (
+           SELECT max(pvc.created_at)
+             FROM persona_version_commits pvc
+            WHERE pvc.workspace_id = w.id
+              AND pvc.trigger = 'memory_import'
+         ) AS "latestTransferImportAt"
        FROM workspaces w
        WHERE w.id = $1`,
       [workspaceId]
@@ -478,7 +493,18 @@ function mapWorkspaceHomeSummaryRow(row: WorkspaceHomeSummaryRow): WorkspaceHome
         row.latestPersonaHeadUpdatedAt
       ),
       buildWorkspaceHomeModule("chat", row.chatSessionCount > 0 ? "ready" : "waiting", row.chatSessionCount, 0, row.latestChatUpdatedAt),
-      buildWorkspaceHomeModule("trace", traceCount > 0 ? "ready" : "waiting", traceCount, row.traceIssueCount, row.latestTraceAt)
+      buildWorkspaceHomeModule("trace", traceCount > 0 ? "ready" : "waiting", traceCount, row.traceIssueCount, row.latestTraceAt),
+      // Transfer (ADR-020): export is ready once any role has an active PersonaDocument head;
+      // import is always available. Import primaryCount = distinct roles whose commit chain opens
+      // with a memory_import commit (#1).
+      buildWorkspaceHomeModule(
+        "transferExport",
+        row.activePersonaHeadCount > 0 ? "ready" : "waiting",
+        row.activePersonaHeadCount,
+        0,
+        row.latestPersonaHeadUpdatedAt
+      ),
+      buildWorkspaceHomeModule("transferImport", "ready", row.transferImportedRoleCount, 0, row.latestTransferImportAt)
     ],
     nextActions: buildWorkspaceHomeNextActions(row),
     activity: buildWorkspaceHomeActivity(row)
@@ -583,6 +609,13 @@ function buildWorkspaceHomeActivity(row: WorkspaceHomeSummaryRow): WorkspaceHome
     `${row.activePersonaHeadCount} active targets`
   );
   pushWorkspaceHomeActivityItem(activity, "chat", "Latest chat session", row.latestChatUpdatedAt, `${row.chatSessionCount} chat sessions`);
+  pushWorkspaceHomeActivityItem(
+    activity,
+    "transferImport",
+    "Latest transfer import",
+    row.latestTransferImportAt,
+    `${row.transferImportedRoleCount} imported roles`
+  );
   pushWorkspaceHomeActivityItem(
     activity,
     "trace",

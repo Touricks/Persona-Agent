@@ -16,7 +16,8 @@ export const queueNameSchema = z.enum([
   "persona-version",
   "chat-response",
   "chat-transcript-import",
-  "outbox-publish"
+  "outbox-publish",
+  "persona-embedding"
 ]);
 
 export const queueJobNameSchema = z.enum([
@@ -27,7 +28,8 @@ export const queueJobNameSchema = z.enum([
   "save_persona_version",
   "generate_persona_chat_reply",
   "import_agent_chat_transcript",
-  "publish_pending_outbox"
+  "publish_pending_outbox",
+  "index_persona_embeddings"
 ]);
 
 export const normalizeSourcePayloadSchema = strictContractObject({
@@ -85,6 +87,14 @@ export const publishPendingOutboxPayloadSchema = strictContractObject({
   outboxId: idStringSchema
 });
 
+// Transfer-import async embedding backfill (ADR-020 Q6): the worker reloads the commit's document
+// from Postgres and reuses indexCommit(); deterministic point ids keep retries idempotent.
+export const indexPersonaEmbeddingsPayloadSchema = strictContractObject({
+  workspaceId: idStringSchema,
+  targetRoleId: idStringSchema,
+  personaCommitId: idStringSchema
+});
+
 export const normalizeSourceTaskSchema = strictContractObject({
   queueName: z.literal("import-normalization"),
   jobName: z.literal("normalize_source"),
@@ -133,6 +143,12 @@ export const publishPendingOutboxTaskSchema = strictContractObject({
   payload: publishPendingOutboxPayloadSchema
 });
 
+export const indexPersonaEmbeddingsTaskSchema = strictContractObject({
+  queueName: z.literal("persona-embedding"),
+  jobName: z.literal("index_persona_embeddings"),
+  payload: indexPersonaEmbeddingsPayloadSchema
+});
+
 export const queueTaskSchema = z.discriminatedUnion("jobName", [
   normalizeSourceTaskSchema,
   startProfileBuildTaskSchema,
@@ -141,7 +157,8 @@ export const queueTaskSchema = z.discriminatedUnion("jobName", [
   savePersonaVersionTaskSchema,
   generatePersonaChatReplyTaskSchema,
   importAgentChatTranscriptTaskSchema,
-  publishPendingOutboxTaskSchema
+  publishPendingOutboxTaskSchema,
+  indexPersonaEmbeddingsTaskSchema
 ]);
 
 export type QueueName = z.infer<typeof queueNameSchema>;
@@ -154,4 +171,5 @@ export type SavePersonaVersionPayload = z.infer<typeof savePersonaVersionPayload
 export type GeneratePersonaChatReplyPayload = z.infer<typeof generatePersonaChatReplyPayloadSchema>;
 export type ImportAgentChatTranscriptPayload = z.infer<typeof importAgentChatTranscriptPayloadSchema>;
 export type PublishPendingOutboxPayload = z.infer<typeof publishPendingOutboxPayloadSchema>;
+export type IndexPersonaEmbeddingsPayload = z.infer<typeof indexPersonaEmbeddingsPayloadSchema>;
 export type QueueTask = z.infer<typeof queueTaskSchema>;

@@ -279,7 +279,7 @@ test("outbox publisher replays pending rows and does not duplicate sent jobs", a
 
   try {
     const outboxId = `outbox_${randomUUID()}`;
-    await repository.insertPendingForTest({
+    await repository.enqueueInTransaction({
       id: outboxId,
       workspaceId: "workspace_test",
       task,

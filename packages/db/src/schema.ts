@@ -57,13 +57,19 @@ export const workspaceRoles = pgTable(
     // index in SQL) from imported character personas.
     identityKind: text("identity_kind").notNull().default("imported"),
     roleMetadata: jsonb("role_metadata").notNull().default(emptyObjectJson),
+    // ADR-020: sticky Transfer provenance; NULL for locally created roles (never backfilled).
+    originWorkspaceId: text("origin_workspace_id"),
+    originRoleId: text("origin_role_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [
     uniqueIndex("workspace_roles_workspace_display_name_idx").on(table.workspaceId, table.displayName),
     index("workspace_roles_workspace_idx").on(table.workspaceId),
-    index("workspace_roles_class_idx").on(table.workspaceId, table.profileClass)
+    index("workspace_roles_class_idx").on(table.workspaceId, table.profileClass),
+    index("workspace_roles_origin_idx")
+      .on(table.workspaceId, table.originWorkspaceId, table.originRoleId)
+      .where(sql`origin_workspace_id IS NOT NULL`)
   ]
 );
 

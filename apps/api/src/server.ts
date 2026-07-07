@@ -51,6 +51,7 @@ export async function createRuntimeApiApp(options: CreateRuntimeApiAppOptions = 
     workspaceService: runtimeServices.workspaceService,
     sourceImportService: runtimeServices.sourceImportService,
     traceConsoleService: runtimeServices.traceConsoleService,
+    transferService: runtimeServices.transferService,
     readinessChecks: runtimeServices.readinessChecks
   });
 

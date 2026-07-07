@@ -1,0 +1,52 @@
+{
+  "chain1": {
+    "downloadedFileName": "chat-e1-1607-20260707.persona-transfer.json",
+    "packageKind": "workspace",
+    "packageWorkspaceName": "chat-e1-1607",
+    "packageRoleCount": 28,
+    "packageSnapshotCount": 4,
+    "importedWorkspaceId": "workspace_1beb4b8e-c1a3-4c36-8a3e-088ceae48fe2",
+    "registryMatches": true,
+    "allOriginsPointAtSource": true,
+    "userSelfPreserved": true,
+    "transferExportModule": {
+      "key": "transferExport",
+      "status": "ready",
+      "primaryCount": 4,
+      "attentionCount": 0,
+      "updatedAt": "2026-07-07T04:32:23.722Z"
+    },
+    "transferImportModule": {
+      "key": "transferImport",
+      "status": "ready",
+      "primaryCount": 4,
+      "attentionCount": 0,
+      "updatedAt": "2026-07-07T04:32:23.722Z"
+    },
+    "pass": true
+  },
+  "chain3": {
+    "workspaceId": "workspace_14f44567-2af4-4fec-9cf6-dde9bb469380",
+    "playerLandedAsContext": true,
+    "playerOriginSticky": true,
+    "upgradePreselected": true,
+    "upgradedInPlaceSameRoleId": true,
+    "relationshipPointsAtUpgradedRole": true,
+    "previewResolvesPlayerName": true,
+    "substitutionNote": "博士 document references 玩家/哥伦比娅 (not 少女); 玩家 substituted per module CLAUDE.md fallback, its package synthesized programmatically (no extra build).",
+    "pass": true
+  },
+  "chain2": {
+    "workspaceId": "workspace_45c6b236-2b91-4199-89e9-2815b5d30ee7",
+    "importedPersonRoleId": "role_eb1ae841-d195-4c0a-9ecc-c642dafea66d",
+    "memoryImportCommitId": "persona_commit_a3689090-a31c-4c99-ac5e-f04f1dcf2089",
+    "embeddingIndexing": "queued",
+    "boundDoctorSpeaker": true,
+    "buildRunId": "profile_build_run_ae301331-95e4-460f-8fa0-d89a80928a64",
+    "buildStatus": "completed",
+    "activeCommitNumber": 2,
+    "chatSessionId": "chat_session_f9b54147-cf7b-4b06-9542-0ebd7803e09e",
+    "chatStatus": "completed",
+    "pass": true
+  }
+}

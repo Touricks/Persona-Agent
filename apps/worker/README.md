@@ -14,7 +14,8 @@ Status: ProfileBuild B6a merge-cadence tiers + relationship v2 file-style entrie
 - `src/local-model-call-trace.ts`: optional local JSONL debug trace writer for external model calls with recursive secret-field redaction.
 - `src/local-model-call-trace.test.ts`: unit tests for disabled trace behavior, enabled JSONL output, redaction, and config validation.
 - `src/outbox-publisher.ts`: durable `queue_outbox` replay into BullMQ through the typed task client.
-- `src/outbox-repository.ts`: Postgres repository for claiming, marking, and inspecting queue outbox rows.
+- `src/outbox-repository.ts`: Postgres repository for claiming, marking, and inspecting queue outbox rows; `enqueueInTransaction` (formerly `insertPendingForTest`) inserts a pending row through an optional caller-owned `PoolClient` so a core write and its enqueue intent commit or roll back together.
+- `src/persona-embedding-handler.ts`: `index_persona_embeddings` worker handler for the Transfer async embedding chain (ADR-020 Q6) — reloads the imported commit's PersonaDocument from Postgres (backfill-style commit-pinned read) and reuses `indexCommit()`; deterministic point ids keep retries idempotent; a deleted commit fails final, a missing embedding runtime or pending index result throws for retry (backstop = backfill CLI).
 - `src/profile-build-handler.ts`: `start_profile_build` worker orchestrator that marks the run started, runs the per-section extraction service (fail-fast core domain + bounded-concurrency non-core domains + immediate per-section authoritative verification), then merge/version save with the section-status map threaded into retention gating and trace finalization (`completed_partial` decision table).
 - `src/profile-extraction-provider.ts`: external provider boundary for profile extraction, a thin wrapper over the shared `@persona-memory/ai/client` `ArkResponsesClient`; re-exports `loadTextProviderConfig` (the `.env` config loader now lives in the client package).
 - `src/profile-extraction-provider.test.ts`: unit tests for Responses API request shape, successful local model-call trace output, and HTTP failure trace output.
@@ -75,7 +76,8 @@ Status: ProfileBuild B6a merge-cadence tiers + relationship v2 file-style entrie
 - Extraction and orchestration tests mock only true external/model boundaries; accepted candidates are verified and merged through real repository logic, LangChain chat tests persist through real Postgres repositories, while rejected provider output never creates PersonaDocument, PersonaVersionCommit, or PersonaHead rows.
 - Agent Chat import handler tests use real Postgres rows and verify no evidence, observation, PersonaDocument, PersonaVersionCommit, or PersonaHead rows are written.
 - Readiness reports Redis ping and queue depth for every registered queue.
-- `pnpm --filter @persona-memory/worker dev` starts implemented local worker handlers for `profile-build`, `chat-transcript-import`, and `chat-response`, plus a periodic durable outbox publisher.
+- `pnpm --filter @persona-memory/worker dev` starts implemented local worker handlers for `profile-build`, `chat-transcript-import`, `chat-response`, and `persona-embedding` (Transfer async embedding backfill; exhausted jobs mark their outbox row `failed_final`), plus a periodic durable outbox publisher.
+- Embedding trigger stays intentionally asymmetric (ADR-020 Q6): build = inline synchronous `indexCommit()` in the merge flow; Transfer import = outbox row → `persona-embedding` queue → `handlePersonaEmbeddingTask`; both paths share the same `indexCommit()` and the backfill CLI reconciles either.
 - `pnpm --filter @persona-memory/worker ready -- --json` reports Redis and queue readiness for local command orchestration.
 
 ## Dependencies

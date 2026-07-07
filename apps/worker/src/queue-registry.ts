@@ -10,7 +10,8 @@ export const queueNames: readonly QueueName[] = [
   "persona-version",
   "chat-response",
   "chat-transcript-import",
-  "outbox-publish"
+  "outbox-publish",
+  "persona-embedding"
 ] as const;
 
 // Builds the deterministic idempotency key required by each queue contract.
@@ -32,6 +33,8 @@ export function buildQueueTaskIdempotencyKey(task: QueueTask): string {
       return `chat-import:${task.payload.sessionId}:${task.payload.sourceDocumentId}`;
     case "publish_pending_outbox":
       return `outbox:${task.payload.outboxId}`;
+    case "index_persona_embeddings":
+      return `persona-embedding:${task.payload.personaCommitId}`;
   }
 }
 

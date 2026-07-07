@@ -71,6 +71,9 @@ importers:
       '@persona-memory/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@persona-memory/embedding':
+        specifier: workspace:*
+        version: link:../../packages/embedding
       '@persona-memory/object-store':
         specifier: workspace:*
         version: link:../../packages/object-store

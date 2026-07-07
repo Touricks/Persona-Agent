@@ -11,6 +11,7 @@ import { BullMqTaskClient } from "./bullmq-task-client";
 import { loadEnvLocal } from "./env";
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { handleChatResponseTask } from "./chat-response-handler";
+import { handlePersonaEmbeddingTask } from "./persona-embedding-handler";
 import { handleProfileBuildTask } from "./profile-build-handler";
 import { loadProfileBuildSectionConcurrency, type ProfileBuildRuntime } from "./profile-section-extraction-service";
 import { loadTextProviderConfig, ResponsesProfileExtractionProvider } from "./profile-extraction-provider";
@@ -138,6 +139,24 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
         await outboxRepository.markFailedFinalByJobId(task.payload.workspaceId, jobId, failureCode);
         console.log(JSON.stringify({ event: "chat_reply_marked_failed", jobId, failureCode }));
       }
+    }),
+    // Transfer async embedding chain (ADR-020 Q6): re-index imported commits; exhausted jobs mark
+    // their outbox row failed_final and the backfill CLI is the operator-level backstop.
+    createQueueWorker({
+      config: redisConfig,
+      queueName: "persona-embedding",
+      workerRunRepository,
+      handler: async (task) => {
+        await handlePersonaEmbeddingTask({ pool, indexer: personaEmbeddingIndexer, task });
+      },
+      onJobExhausted: async ({ task, jobId, error }) => {
+        if (task.jobName !== "index_persona_embeddings") {
+          return;
+        }
+        const failureCode = exhaustionFailureCode(error);
+        await outboxRepository.markFailedFinalByJobId(task.payload.workspaceId, jobId, failureCode);
+        console.log(JSON.stringify({ event: "persona_embedding_marked_failed", jobId, failureCode }));
+      }
     })
   ];
 
@@ -153,7 +172,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       personaChatRuntime,
       profileBuildRuntime,
       profileBuildSectionConcurrency,
-      queues: ["profile-build", "chat-transcript-import", "chat-response"],
+      queues: ["profile-build", "chat-transcript-import", "chat-response", "persona-embedding"],
       outboxPublisher: "enabled"
     })
   );

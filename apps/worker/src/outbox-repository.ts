@@ -1,6 +1,6 @@
 // Postgres-backed queue outbox repository for durable BullMQ publication intent.
 import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import {
   queueTaskSchema,
   type QueueJobName,
@@ -38,11 +38,14 @@ export class QueueOutboxRepository {
     this.pool = pool;
   }
 
-  // Inserts a pending outbox row for tests and future API transaction helpers.
-  async insertPendingForTest(input: InsertPendingOutboxInput): Promise<QueueOutboxRow> {
+  // Inserts a pending outbox row, optionally inside a caller-owned transaction (pass the open
+  // PoolClient so the core write and the enqueue intent commit or roll back together — the outbox
+  // pattern's whole point). Without a client it inserts through the pool (tests, one-off enqueues).
+  async enqueueInTransaction(input: InsertPendingOutboxInput, client?: PoolClient): Promise<QueueOutboxRow> {
     const parsed = queueTaskSchema.parse(input.task);
     const id = input.id ?? `outbox_${randomUUID()}`;
-    const result = await this.pool.query<QueueOutboxRowRecord>(
+    const queryable = client ?? this.pool;
+    const result = await queryable.query<QueueOutboxRowRecord>(
       `INSERT INTO queue_outbox (id, workspace_id, queue_name, job_name, job_id, payload, status)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'pending')
        RETURNING *`,

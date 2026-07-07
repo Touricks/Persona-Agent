@@ -31,7 +31,9 @@ export const profileSectionSchema = z.enum([
   "relationship_memory",
   "topic_memory"
 ]);
-export const personaVersionTriggerSchema = z.enum(["conversation_profile_merge"]);
+// memory_import opens a commit chain from a Transfer package (ADR-020); conversation_profile_merge
+// stays the only trigger the build pipeline writes.
+export const personaVersionTriggerSchema = z.enum(["conversation_profile_merge", "memory_import"]);
 export const personaReplyStatusSchema = z.enum([
   "answered",
   "needs_clarification",
