@@ -1,0 +1,31 @@
+{
+  "state": {
+    "loading": "正在加载工作区",
+    "notFoundTitle": "未找到工作区",
+    "status": "状态 {{code}}"
+  },
+  "home": {
+    "tagline": "你的星群中心 - 选择一个模块继续",
+    "meta": {
+      "created": "创建于 {{date}}",
+      "lastEdited": "- 最后编辑 {{date}}",
+      "countUnit": "- {{count}} {{unit}}",
+      "sourceUnitOne": "个来源",
+      "sourceUnitOther": "个来源",
+      "personaUnitOne": "个人物",
+      "personaUnitOther": "个人物"
+    },
+    "activity": {
+      "title": "近期动态",
+      "viewFullTrace": "查看完整追踪",
+      "empty": "暂无动态记录。",
+      "next": "下一步",
+      "open": "打开 {{label}}"
+    }
+  },
+  "required": {
+    "title": "请先选择一个工作区",
+    "body": "{{surface}}仅在持久化工作区内可用。",
+    "hint": "从工作台目录打开一个工作区，然后使用工作区内的导航进入导入、角色、画像、对话与追踪。"
+  }
+}

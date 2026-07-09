@@ -1,0 +1,80 @@
+{
+  "heading": {
+    "title": "你的工作区",
+    "subtitle": "每个工作区都拥有属于自己的记忆星群，由你导入的对话构建而成。"
+  },
+  "actions": {
+    "select": "选择",
+    "done": "完成",
+    "importFromFile": "从文件导入",
+    "newWorkspace": "新建工作区"
+  },
+  "success": {
+    "workspacesDeleted": "已删除 {{count}} 个工作区。"
+  },
+  "empty": {
+    "title": "创建你的第一个工作区",
+    "body": "工作区承载一个星群的对话、人物与记忆。之后你可以为其他群组创建更多工作区。"
+  },
+  "guide": {
+    "ariaLabel": "工作区星群指引",
+    "title": "这里可以容纳更多星群",
+    "body": "当另一个群组需要独立的记忆边界时，再创建一个工作区。"
+  },
+  "card": {
+    "actionsTooltip": "工作区操作",
+    "actionsAriaLabel": "对 {{name}} 的工作区操作",
+    "selectAriaLabel": "选择工作区 {{name}}",
+    "openAriaLabel": "打开工作区 {{name}}",
+    "rename": "重命名",
+    "delete": "删除",
+    "created": "创建于 {{date}}",
+    "edited": "编辑于 {{date}}",
+    "displayNameLabel": "显示名称",
+    "save": "保存",
+    "cancel": "取消",
+    "dateUnknown": "未知"
+  },
+  "count": {
+    "sourceSingular": "{{count}} 个来源",
+    "sourcePlural": "{{count}} 个来源",
+    "sourceUnknown": "来源数未知",
+    "personaSingular": "{{count}} 个人物",
+    "personaPlural": "{{count}} 个人物",
+    "personaUnknown": "人物数未知",
+    "chatSingular": "{{count}} 个对话",
+    "chatPlural": "{{count}} 个对话",
+    "chatUnknown": "对话数未知"
+  },
+  "profile": {
+    "none": "暂无活跃档案",
+    "commit": "档案提交 #{{number}}"
+  },
+  "createDialog": {
+    "title": "新建工作区",
+    "description": "创建一个工作区范围的记忆星群。",
+    "nameLabel": "工作区名称",
+    "cancel": "取消",
+    "create": "创建工作区"
+  },
+  "bulkBar": {
+    "selectedCount": "已选择 {{count}} 个",
+    "selectAll": "全选",
+    "clearSelection": "清除选择",
+    "deleteSelected": "删除所选"
+  },
+  "deleteDialog": {
+    "cancel": "取消",
+    "confirm": "确认删除",
+    "title": "删除工作区",
+    "confirmName": "删除 <strong>{{name}}</strong>？",
+    "warning": "删除会移除工作区范围的产品数据，包括来源、角色、档案、对话与追踪。"
+  },
+  "bulkDeleteDialog": {
+    "title": "删除所选工作区",
+    "selectedCount": "已选择 {{count}} 个工作区。"
+  },
+  "error": {
+    "status": "状态 {{statusCode}}"
+  }
+}

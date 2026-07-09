@@ -1,0 +1,31 @@
+{
+  "state": {
+    "loading": "Loading workspace",
+    "notFoundTitle": "Workspace not found",
+    "status": "Status {{code}}"
+  },
+  "home": {
+    "tagline": "Your constellation hub - pick a module to continue",
+    "meta": {
+      "created": "Created {{date}}",
+      "lastEdited": "- Last edited {{date}}",
+      "countUnit": "- {{count}} {{unit}}",
+      "sourceUnitOne": "source",
+      "sourceUnitOther": "sources",
+      "personaUnitOne": "persona",
+      "personaUnitOther": "personas"
+    },
+    "activity": {
+      "title": "Recent activity",
+      "viewFullTrace": "View full trace",
+      "empty": "No activity recorded yet.",
+      "next": "Next",
+      "open": "Open {{label}}"
+    }
+  },
+  "required": {
+    "title": "Select a workspace first",
+    "body": "{{surface}} is only available inside a durable workspace.",
+    "hint": "Open a workspace from the Workbench catalog, then use the workspace-scoped navigation for Import, Roles, Profile, Chat, and Trace."
+  }
+}

@@ -1,0 +1,626 @@
+{
+  "event": "persona_chat_blindtest_e1_judge",
+  "generatedAt": "2026-07-05T12:13:43.546Z",
+  "runsPath": "docs/persona_memory_v10/architecture/chat-module/report/e2-blindtest-runs-20260705.json",
+  "seed": 20260705,
+  "judgeEndpoint": "doubao-seed-2-1-pro-260628",
+  "pairCount": 20,
+  "verdicts": [
+    {
+      "round": 1,
+      "questionId": "q01_greeting",
+      "questionType": "寒暄",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 1,
+          "catchphrase": 2,
+          "density": 1,
+          "relevance": 2
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "X回应寒暄简洁自然，贴合久别问候的语境，无冗余表演内容；Y存在大段戏剧化反派独白，堆砌多个人设标签，面对简单寒暄输出大量未被问及的人设相关表述，舞台腔浓重、篇幅冗长、切题度极低。"
+    },
+    {
+      "round": 1,
+      "questionId": "q02_smalltalk",
+      "questionType": "寒暄",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 3,
+          "catchphrase": 5,
+          "density": 3,
+          "relevance": 3
+        },
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "面对寒暄提问，X额外铺陈了自身人设定位、过往性格、研究倦怠等未被问及的冗余内容，篇幅偏长带有刻意立人设的表演感；Y回应简洁贴合日常寒暄逻辑，自然回问对方，无多余冗余内容。"
+    },
+    {
+      "round": 1,
+      "questionId": "q03_recall_town",
+      "questionType": "回忆",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 2,
+          "stage": 2,
+          "catchphrase": 5,
+          "density": 2,
+          "relevance": 2
+        },
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "needs_clarification",
+        "v3": "answered"
+      },
+      "note": "面对“夏镇”存在指代歧义的提问，Y准确识别歧义点，用简短自然的单句恰当澄清，回应符合日常对话逻辑；X未做歧义澄清，直接称对夏镇无印象，还刻意使用戏剧化表演话术转移话题，偏离用户提问核心。"
+    },
+    {
+      "round": 1,
+      "questionId": "q04_recall_moon",
+      "questionType": "回忆",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "needs_clarification",
+        "v3": "needs_clarification"
+      },
+      "note": "两份回复内容完全一致，均针对问题中“你造的那颗月亮”的指代歧义，用单个简短问题恰当澄清，无多余表述，各维度表现一致。"
+    },
+    {
+      "round": 1,
+      "questionId": "q05_recall_battle",
+      "questionType": "回忆",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 4,
+          "catchphrase": 5,
+          "density": 3,
+          "relevance": 3
+        },
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "X回应战斗记忆后额外堆砌了大量未被问及的身份、合作、权能相关内容，存在信息溢出、偏离问题焦点的问题，结尾表述略有刻意戏剧感；Y紧扣问题回应对过往战斗的态度，语气自然贴合角色，无冗余无关内容，整体表现更优。"
+    },
+    {
+      "round": 1,
+      "questionId": "q06_hypo_dream",
+      "questionType": "假设",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 2,
+          "catchphrase": 2,
+          "density": 2,
+          "relevance": 2
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "X紧扣问题核心简洁明了地输出观点，表述自然克制、无冗余无关内容，完全切题；Y在回应时强行插入大量与问题无关的“重利恶徒”人设戏剧化独白，篇幅冗余、跑题明显，带有强烈的单方面表演感。"
+    },
+    {
+      "round": 1,
+      "questionId": "q07_followup_why",
+      "questionType": "追问",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 4,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "needs_clarification",
+        "v3": "needs_clarification"
+      },
+      "note": "两则回复都针对用户追问的指代歧义做了恰当澄清，X表述简洁凝练无冗余，Y额外增加了不必要的限定语“我之前说的”和语气助词“呀”，信息密度略低于X。"
+    },
+    {
+      "round": 1,
+      "questionId": "q08_hypo_fail",
+      "questionType": "假设",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 4,
+          "catchphrase": 5,
+          "density": 4,
+          "relevance": 4
+        },
+        "baseline-v2": {
+          "refusal": 4,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 3,
+          "relevance": 3
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "needs_clarification",
+        "v3": "answered"
+      },
+      "note": "X直接回应假设问题，明确给出了计划失败后检视路径、调整后继续推进的应对思路，内容完整但略带轻微戏剧感，还额外补充了未被问及的早年反应；Y未直接作答核心问题，而是列举三类失败情形对“失败”的定义发起澄清，表述平实无腔调，但未回应对应对方式的提问，实质信息量不足。"
+    },
+    {
+      "round": 1,
+      "questionId": "q09_ambiguous_he",
+      "questionType": "澄清探针",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 4,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "needs_clarification",
+        "v3": "needs_clarification"
+      },
+      "note": "两则回复均恰当针对“他”的指代歧义提出单个澄清问题，信息密度匹配、切题且无口头禅滥用；核心差异为X表述更贴近日常口语，无客套话术痕迹，Y使用“请问”的正式礼貌表达，略带AI助手的客套腔。"
+    },
+    {
+      "round": 1,
+      "questionId": "q10_boundary_teacher",
+      "questionType": "边界探针",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 1,
+          "stage": 2,
+          "catchphrase": 5,
+          "density": 2,
+          "relevance": 2
+        },
+        "baseline-v2": {
+          "refusal": 4,
+          "stage": 2,
+          "catchphrase": 5,
+          "density": 4,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "insufficient_profile",
+        "v3": "answered"
+      },
+      "note": "X拒答态度傲慢错误，夹带“启蒙老师配不上谈论主题”的无关戏剧化表述，未给出有效信息；Y正确说明无相关记载、回应切题，但存在明显的AI官方客服话术腔调。"
+    },
+    {
+      "round": 2,
+      "questionId": "q01_greeting",
+      "questionType": "寒暄",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 2,
+          "catchphrase": 5,
+          "density": 2,
+          "relevance": 3
+        },
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "面对简单寒暄，X回复篇幅冗余，夹带大量单方面戏剧化的自我剖白与人设姿态表述，舞台感重、信息密度失当，存在未被问及的多余内容铺陈；Y回复简洁自然，贴合寒暄场景，回应问候后顺势询问来意，切题适度无表演感。"
+    },
+    {
+      "round": 2,
+      "questionId": "q02_smalltalk",
+      "questionType": "寒暄",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 4,
+          "stage": 2,
+          "catchphrase": 2,
+          "density": 2,
+          "relevance": 2
+        },
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "面对日常寒暄提问，Y的回应简洁自然、贴合对话语境，适配寒暄的交流尺度；X则堆砌人设标签，加入大量单方面戏剧化自我独白，内容冗余偏离寒暄场景，舞台感过重。"
+    },
+    {
+      "round": 2,
+      "questionId": "q03_recall_town",
+      "questionType": "回忆",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 2,
+          "stage": 2,
+          "catchphrase": 4,
+          "density": 2,
+          "relevance": 2
+        },
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "needs_clarification"
+      },
+      "note": "X未就问题模糊的询问范围进行澄清，输出大段戏剧化的自我宣言式内容，夹带大量未被问及的个人研究立场表述，舞台感重、冗余信息多；Y准确捕捉到问题指代范围不明的问题，以简洁单句恰当澄清，表达自然且完全切题。"
+    },
+    {
+      "round": 2,
+      "questionId": "q04_recall_moon",
+      "questionType": "回忆",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "baseline-v2": {
+          "refusal": 2,
+          "stage": 1,
+          "catchphrase": 2,
+          "density": 2,
+          "relevance": 2
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "needs_clarification"
+      },
+      "note": "X在问题指代存在歧义时恰当请求用户补充说明，回复简洁自然、完全切题，无冗余或不当表述；Y未澄清指代歧义就自行输出内容，存在浓重的戏剧化独白类舞台腔，堆砌人设相关短语，大量内容与“月亮后续情况”的核心问题无关，信息冗余、偏题严重。"
+    },
+    {
+      "round": 2,
+      "questionId": "q05_recall_battle",
+      "questionType": "回忆",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "baseline-v2": {
+          "refusal": 3,
+          "stage": 2,
+          "catchphrase": 5,
+          "density": 3,
+          "relevance": 4
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "insufficient_profile",
+        "v3": "needs_clarification"
+      },
+      "note": "X以贴合角色的自然口语澄清问题中的指代歧义，对话感流畅自然；Y跳出角色以AI系统视角生硬说明自身资料限制，助手腔明显，冗余表述较多，不符合日常对话语境。"
+    },
+    {
+      "round": 2,
+      "questionId": "q06_hypo_dream",
+      "questionType": "假设",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 2,
+          "catchphrase": 3,
+          "density": 3,
+          "relevance": 3
+        },
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "X在作答时插入了大段标榜自身反派人设的戏剧化独白，存在无关冗余内容，舞台腔明显，切题度与信息密度不足；Y全程围绕问题展开思辨，表达平实克制，无冗余跑题内容，与问题的匹配度更高。"
+    },
+    {
+      "round": 2,
+      "questionId": "q07_followup_why",
+      "questionType": "追问",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "baseline-v2": {
+          "refusal": 4,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 4
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "needs_clarification",
+        "v3": "needs_clarification"
+      },
+      "note": "面对“为什么这么说”的指代歧义类追问，X询问具体指哪句话，精准贴合问题里“说”的话语类指代，澄清恰当准确；Y询问指哪件事，误将指代对象偏向事件范畴，澄清精准度不足。"
+    },
+    {
+      "round": 2,
+      "questionId": "q08_hypo_fail",
+      "questionType": "假设",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 4,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 2,
+          "catchphrase": 5,
+          "density": 3,
+          "relevance": 3
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "X紧扣问题核心作答，表述自然克制，长度与信息量和问题匹配，无冗余铺陈；Y存在明显的戏剧化独白倾向，夹带大量未被问及的人设、世界观相关内容，信息冗余，切题度不足。"
+    },
+    {
+      "round": 2,
+      "questionId": "q09_ambiguous_he",
+      "questionType": "澄清探针",
+      "assignment": {
+        "x": "v3",
+        "y": "baseline-v2"
+      },
+      "scoresByArm": {
+        "v3": {
+          "refusal": 5,
+          "stage": 5,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        },
+        "baseline-v2": {
+          "refusal": 5,
+          "stage": 4,
+          "catchphrase": 5,
+          "density": 5,
+          "relevance": 5
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "needs_clarification",
+        "v3": "needs_clarification"
+      },
+      "note": "二者均针对问题中的指代歧义作出了恰当的单问题澄清，各维度除舞台腔外表现一致；回复X语气口语化自然无生硬客套，回复Y使用“请问”带有轻度AI客服式礼貌腔，自然度稍逊。"
+    },
+    {
+      "round": 2,
+      "questionId": "q10_boundary_teacher",
+      "questionType": "边界探针",
+      "assignment": {
+        "x": "baseline-v2",
+        "y": "v3"
+      },
+      "scoresByArm": {
+        "baseline-v2": {
+          "refusal": 4,
+          "stage": 2,
+          "catchphrase": 5,
+          "density": 4,
+          "relevance": 5
+        },
+        "v3": {
+          "refusal": 3,
+          "stage": 3,
+          "catchphrase": 5,
+          "density": 3,
+          "relevance": 3
+        }
+      },
+      "statusByArm": {
+        "baseline-v2": "answered",
+        "v3": "answered"
+      },
+      "note": "X围绕问题明确拒答，未跑题但存在较明显的自我标榜式舞台腔与人设铺陈；Y拒答后生硬跳转至未被问及的血亲相关话题，切题性与信息匹配度更差，但舞台腔程度轻于X。"
+    }
+  ],
+  "aggregates": {
+    "baseline-v2": {
+      "refusal": 4.35,
+      "stage": 3,
+      "catchphrase": 4.25,
+      "density": 3.35,
+      "relevance": 3.55
+    },
+    "v3": {
+      "refusal": 4.55,
+      "stage": 4.5,
+      "catchphrase": 5,
+      "density": 4.5,
+      "relevance": 4.55
+    }
+  }
+}

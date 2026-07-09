@@ -22,6 +22,7 @@ import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { useState } from "react";
 import { workspaceDisplayNameMaxLength } from "@persona-memory/contracts";
 
+import { useTranslation } from "../i18n/config";
 import {
   importWorkspaceFromFile,
   previewTransferPackage,
@@ -60,6 +61,7 @@ const initialDialogState: DialogState = {
 
 // Renders the Workbench "import workspace from file" dialog.
 export function ImportWorkspaceDialog({ open, onCancel, onImported }: ImportWorkspaceDialogProps): ReactNode {
+  const { t } = useTranslation("transfer");
   const [state, setState] = useState<DialogState>(initialDialogState);
 
   // Closes and resets unless an import is in flight.
@@ -78,20 +80,24 @@ export function ImportWorkspaceDialog({ open, onCancel, onImported }: ImportWork
       return;
     }
     if (file.size > transferImportMaxFileBytes) {
-      setState({ ...initialDialogState, fileName: file.name, localError: "文件超过 20MB 传输上限（file_too_large）。" });
+      setState({ ...initialDialogState, fileName: file.name, localError: t("workspaceDialog.oversize") });
       return;
     }
     const fileContent = await file.text();
     const previewResult = previewTransferPackage(fileContent);
     if (previewResult.status === "invalid") {
-      setState({ ...initialDialogState, fileName: file.name, localError: previewResult.message });
+      setState({
+        ...initialDialogState,
+        fileName: file.name,
+        localError: t(previewResult.reason === "invalid_json" ? "preview.invalidJson" : "preview.invalidPackage")
+      });
       return;
     }
     if (previewResult.preview.kind !== "workspace") {
       setState({
         ...initialDialogState,
         fileName: file.name,
-        localError: "这是单人物导出文件，请在目标工作区的 Transfer Import 页导入。"
+        localError: t("workspaceDialog.notWorkspaceFile")
       });
       return;
     }
@@ -130,15 +136,13 @@ export function ImportWorkspaceDialog({ open, onCancel, onImported }: ImportWork
     <Dialog fullWidth maxWidth="sm" onClose={handleClose} open={open}>
       {state.step === 0 ? (
         <>
-          <DialogTitle>从文件导入工作区</DialogTitle>
+          <DialogTitle>{t("workspaceDialog.step0Title")}</DialogTitle>
           <DialogContent>
             <Stack spacing={1.6}>
-              <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
-                上传工作区导出文件（.persona-transfer.json），系统将创建一个新工作区并恢复全部角色与记忆快照。
-              </Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 14 }}>{t("workspaceDialog.step0Hint")}</Typography>
               <Box>
                 <Button component="label" startIcon={<FileUploadOutlinedIcon />} variant="contained">
-                  选择文件
+                  {t("workspaceDialog.chooseFile")}
                   <input
                     accept="application/json,.json"
                     data-testid="import-workspace-file-input"
@@ -152,27 +156,28 @@ export function ImportWorkspaceDialog({ open, onCancel, onImported }: ImportWork
               </Box>
               {state.localError === undefined ? null : (
                 <Alert data-testid="import-workspace-file-error" severity="error">
-                  {state.fileName === undefined ? "" : `${state.fileName}：`}
-                  {state.localError}
+                  {state.fileName === undefined
+                    ? state.localError
+                    : t("import.upload.fileErrorHeadline", { fileName: state.fileName, detail: state.localError ?? "" })}
                 </Alert>
               )}
             </Stack>
           </DialogContent>
           <DialogActions>
             <Button onClick={handleClose} variant="outlined">
-              取消
+              {t("workspaceDialog.cancel")}
             </Button>
           </DialogActions>
         </>
       ) : (
         <Box component="form" onSubmit={(event) => void handleSubmit(event)}>
-          <DialogTitle>确认导入</DialogTitle>
+          <DialogTitle>{t("workspaceDialog.confirmTitle")}</DialogTitle>
           <DialogContent>
             <Stack spacing={1.6}>
               {state.preview === undefined ? null : (
                 <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }} useFlexGap>
-                  <Chip label={`${state.preview.roleCount} 个角色`} size="small" variant="outlined" />
-                  <Chip label={`${state.preview.snapshotCount} 份记忆快照`} size="small" variant="outlined" />
+                  <Chip label={t("workspaceDialog.roleCount", { count: state.preview.roleCount })} size="small" variant="outlined" />
+                  <Chip label={t("workspaceDialog.snapshotCount", { count: state.preview.snapshotCount })} size="small" variant="outlined" />
                   <Chip label={state.preview.personaSchemaVersion} size="small" variant="outlined" />
                 </Stack>
               )}
@@ -181,7 +186,7 @@ export function ImportWorkspaceDialog({ open, onCancel, onImported }: ImportWork
                 data-testid="import-workspace-name"
                 fullWidth
                 helperText={`${trimmedName.length}/${workspaceDisplayNameMaxLength}`}
-                label="Workspace name"
+                label={t("workspaceDialog.nameLabel")}
                 onChange={(event) => {
                   setState((current) => ({ ...current, workspaceName: event.target.value }));
                 }}
@@ -191,7 +196,7 @@ export function ImportWorkspaceDialog({ open, onCancel, onImported }: ImportWork
               />
               {state.apiError === undefined ? null : (
                 <Alert data-testid="import-workspace-api-error" severity="error">
-                  {state.apiError.errorCode}: {state.apiError.message}
+                  {t("import.upload.codeDetail", { code: state.apiError.errorCode, message: state.apiError.message })}
                 </Alert>
               )}
             </Stack>
@@ -204,10 +209,10 @@ export function ImportWorkspaceDialog({ open, onCancel, onImported }: ImportWork
               }}
               variant="outlined"
             >
-              换文件
+              {t("workspaceDialog.changeFile")}
             </Button>
             <Button disabled={state.isImporting} onClick={handleClose} variant="outlined">
-              取消
+              {t("workspaceDialog.cancel")}
             </Button>
             <Button
               data-testid="import-workspace-submit"
@@ -215,7 +220,7 @@ export function ImportWorkspaceDialog({ open, onCancel, onImported }: ImportWork
               type="submit"
               variant="contained"
             >
-              {state.isImporting ? "导入中…" : "创建并恢复"}
+              {state.isImporting ? t("workspaceDialog.importing") : t("workspaceDialog.createAndRestore")}
             </Button>
           </DialogActions>
         </Box>

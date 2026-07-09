@@ -1,0 +1,83 @@
+{
+  "nav": {
+    "signIn": "Sign In",
+    "signUp": "Sign Up"
+  },
+  "hero": {
+    "title": "Turn conversations into living Persona Agents",
+    "subtitle": "Upload chats, bind speakers, build five-domain memory, and chat with the people your conversations remember.",
+    "description": "{{brand}} helps you transform real conversation history into structured, versioned persona memory. Each target role can become a profile-grounded chat contact you can inspect, update, and audit.",
+    "noWorkspace": "No workspace yet? Create one after signing up.<br />Your conversations stay workspace-scoped."
+  },
+  "trust": {
+    "scopedMemory": "Workspace-scoped memory",
+    "versionedProfiles": "Versioned Persona profiles",
+    "traceHistory": "Read-only trace history",
+    "noRawChat": "No raw chat shown by default after retention cleanup"
+  },
+  "features": {
+    "sectionTitle": "What {{brand}} does",
+    "import": {
+      "title": "Import conversations",
+      "chip": "Memory source",
+      "body": "Bring in Feishu text or canonical JSONL conversations."
+    },
+    "bind": {
+      "title": "Bind speakers",
+      "chip": "Action required",
+      "body": "Resolve source speakers into target and context roles."
+    },
+    "build": {
+      "title": "Build persona memory",
+      "chip": "Memory build",
+      "body": "Generate five-domain Persona profiles for target people."
+    },
+    "preview": {
+      "title": "Preview the profile",
+      "chip": "Review",
+      "body": "Inspect Role, Dialogue, Decision, Relationship, and Topic memory."
+    },
+    "chat": {
+      "title": "Chat with a Persona Agent",
+      "chip": "Uses memory",
+      "body": "Talk to a profile-grounded contact powered by stored memory."
+    }
+  },
+  "auth": {
+    "title": {
+      "signup": "Sign up",
+      "signin": "Sign in"
+    },
+    "subtitle": {
+      "signup": "Create your {{brand}} account.",
+      "signin": "Welcome back."
+    },
+    "switch": {
+      "toSignin": "Already have an account? Sign in",
+      "toSignup": "Need a workspace account? Sign up"
+    },
+    "submit": {
+      "signup": "Create account",
+      "signin": "Sign in"
+    },
+    "label": {
+      "email": "Email",
+      "password": "Password",
+      "confirmPassword": "Confirm password"
+    },
+    "placeholder": {
+      "email": "you@email.com",
+      "password": "At least 8 characters",
+      "confirmPassword": "Re-enter your password"
+    },
+    "divider": {
+      "or": "or"
+    },
+    "google": "Continue with Google (coming soon)",
+    "notice": {
+      "invalidEmail": "Enter a valid email address to continue.",
+      "passwordTooShort": "Password must be at least {{n}} characters.",
+      "passwordMismatch": "Passwords do not match."
+    }
+  }
+}

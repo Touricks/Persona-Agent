@@ -1,0 +1,118 @@
+{
+  "import": {
+    "subtitle": "Upload a single-person export file. The person lands as a new role (or upgrades an existing context role) into a first-class contact you can bind, build, and chat with.",
+    "step": {
+      "upload": "Upload & verify",
+      "decision": "Landing decisions",
+      "done": "Done"
+    },
+    "upload": {
+      "chooseTitle": "Choose a single-person export file (.persona-transfer.json)",
+      "chooseHint": "The file is verified automatically on selection: format, schema version, and content integrity (hash). Maximum file size 20MB.",
+      "verifying": "Verifying…",
+      "chooseFile": "Choose file",
+      "fileErrorHeadline": "{{fileName}}: {{detail}}",
+      "codeDetail": "{{code}}: {{message}}"
+    },
+    "blocked": "The person “{{name}}” already exists as a target role in this workspace (person_already_exists). v1 does not support merging memory into an existing person — choose another file, or import into a different workspace.",
+    "changeFile": "Change file",
+    "person": {
+      "sectionTitle": "Person landing",
+      "wasUserSelf": "This person is the exporter themselves in the original workspace (user_self). They will land as an ordinary person after import — please confirm or edit the name.",
+      "upgradeSuggested": "Upgrade the existing role (same-origin match): reconnect memory on the same role, relationship memory aligns automatically",
+      "upgradeSameName": "Upgrade the same-named context role (confirm it is the same person)",
+      "createNew": "Create a new person (renamable)",
+      "nameLabel": "Person name",
+      "nameHelper": "The person's name after landing; must be changed when it clashes with an existing role.",
+      "nameConflictHint": "This name clashes with an existing role in this workspace; change it before importing.",
+      "nameServerConflict": "This name is already taken by another role in this workspace; please choose another."
+    },
+    "counterpart": {
+      "sectionTitle": "Relationship counterpart landing review",
+      "none": "This person carries no relationship counterparts.",
+      "conflictNote": "The same name is only a suggestion; binding attaches the packaged person's relationship memory to the chosen existing role — please confirm it is the same person.",
+      "originMatch": "Auto-connected (same-origin role reuse)",
+      "autoCreate": "Will auto-create a context role",
+      "conflictChip": "Same-name suggestion, confirm it is the same person",
+      "bindExisting": "Bind the existing same-named role (default suggestion)",
+      "createRenamed": "Create a renamed context role",
+      "renameLabel": "New name",
+      "renameHelper": "The name of the newly created context role."
+    },
+    "start": "Start import",
+    "importing": "Importing…",
+    "replanNotice": "Something changed: workspace roles moved after the analysis. Please review and complete the decisions.",
+    "result": {
+      "successUpgraded": "Import complete: the person was upgraded and memory reconnected (roleId: {{roleId}}), memory_import commit: {{commitId}}.",
+      "successCreated": "Import complete: the person landed as a new role (roleId: {{roleId}}), memory_import commit: {{commitId}}.",
+      "counterpartTitle": "Relationship counterpart landing results",
+      "counterpartLine": "{{roleId}} — {{outcome}}",
+      "embeddingQueued": "Warming up memory retrieval: recall may be incomplete for a short while; chat and profile are unaffected.",
+      "embeddingUnconfigured": "This deployment has no retrieval index configured (EMBEDDING/QDRANT): the person is chattable but has no memory recall.",
+      "viewRoles": "View role registry",
+      "goChat": "Go to chat"
+    }
+  },
+  "fileError": {
+    "schemaVersionMismatch": "Schema version mismatch; re-export from a system on the current version.",
+    "documentHashMismatch": "Content integrity check failed; the file was modified after export.",
+    "fileTooLarge": "File too large.",
+    "invalidTransferFile": "Invalid file or wrong type.",
+    "default": "Verification failed.",
+    "oversizeDetail": "File exceeds the 20MB transfer limit."
+  },
+  "counterpartOutcome": {
+    "reusedOrigin": "Reused same-origin role",
+    "boundExisting": "Bound existing role",
+    "createdRenamed": "Created renamed context role",
+    "createdNew": "Created new context role"
+  },
+  "export": {
+    "subtitle": "Take person memory (the current snapshot) out of the system as a single JSON file; no evidence chain, source documents, or chat logs.",
+    "workspaceCardTitle": "Export the entire workspace",
+    "workspaceCardHint": "Full role registry + every person's memory snapshot (including registered roles with no memory).",
+    "workspaceButton": "Export workspace",
+    "exportablesTitle": "Exportable people",
+    "exportablesHint": "Only people with a current memory snapshot (active PersonaDocument) can be exported individually.",
+    "empty": "No exportable people yet — finish a build in Profile Build first to produce a current memory snapshot.",
+    "exportPerson": "Export this person",
+    "success": "Exported {{fileName}} ({{count}} memory snapshots). Please keep this plaintext file safe.",
+    "commitChip": "commit #{{number}}"
+  },
+  "privacy": {
+    "titleWorkspace": "Export the entire workspace",
+    "titlePerson": "Export person “{{name}}”",
+    "warning": "The export file is <strong>plaintext JSON</strong> containing real person profiles distilled from private conversations (including perceived-counterpart-view memory), no less sensitive than the original chat logs.",
+    "bodyWorkspace": "This exports the full role registry of this workspace and the current memory snapshots of all people.",
+    "bodyPerson": "This exports this person's current memory snapshot and its relationship-counterpart catalog.",
+    "bodyTail": " The file is bound to the PersonaDocument schema version at export time; older files may fail to import after a system upgrade, with <strong>no promise of long-term cross-version availability</strong>.",
+    "acknowledge": "I understand the sensitivity of the exported content and will keep the file safe myself.",
+    "cancel": "Cancel",
+    "exporting": "Exporting…",
+    "confirm": "Confirm export"
+  },
+  "workspaceDialog": {
+    "oversize": "File exceeds the 20MB transfer limit (file_too_large).",
+    "notWorkspaceFile": "This is a single-person export file; import it on the target workspace's Transfer Import page.",
+    "step0Title": "Import a workspace from file",
+    "step0Hint": "Upload a workspace export file (.persona-transfer.json); the system creates a new workspace and restores all roles and memory snapshots.",
+    "chooseFile": "Choose file",
+    "cancel": "Cancel",
+    "confirmTitle": "Confirm import",
+    "roleCount": "{{count}} roles",
+    "snapshotCount": "{{count}} memory snapshots",
+    "nameLabel": "Workspace name",
+    "changeFile": "Change file",
+    "importing": "Importing…",
+    "createAndRestore": "Create and restore"
+  },
+  "preview": {
+    "invalidJson": "The file is not valid JSON.",
+    "invalidPackage": "The file is not a valid persona transfer package."
+  },
+  "routeIndex": {
+    "title": "Transfer",
+    "openExport": "Open Transfer Export",
+    "openImport": "Open Transfer Import"
+  }
+}

@@ -34,6 +34,7 @@ import {
   TextField,
   Typography
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type {
@@ -46,6 +47,7 @@ import type {
   ProfilePreviewTargetRole,
   WorkspaceRole
 } from "@persona-memory/contracts";
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { CreatePersonDialog } from "../roles/CreatePersonDialog";
 import { loadProfilePreview, type ProfilePreviewApiErrorState, type ProfilePreviewViewState } from "../profile/profile-preview-client";
@@ -162,6 +164,7 @@ const unavailableTraceState = (workspaceId: string): TraceConsoleChatDetailState
 
 // Renders the stateful Persona Chat entry page inside the workspace shell.
 export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPageProps): ReactNode {
+  const { t } = useTranslation("chat");
   const [viewState, setViewState] = useState<ProfilePreviewViewState>({ status: "loading" });
   const [sessionListState, setSessionListState] = useState<PersonaChatSessionListViewState>({ status: "loading" });
   const [conversationState, setConversationState] = useState<PersonaChatConversationViewState>({ status: "idle" });
@@ -400,7 +403,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
       setRequestState({
         status: "error",
         errorCode: "PERSONA_CHAT_TARGET_NOT_READY",
-        message: "Build this persona before chatting."
+        message: t("conversation.targetNotReady")
       });
       return;
     }
@@ -692,12 +695,13 @@ export function PersonaChatContent({
   state,
   workspaceId
 }: PersonaChatContentProps): ReactNode {
+  const { t } = useTranslation("chat");
   const selectedTarget = state.status === "ready" ? resolveSelectedTarget(state.preview.targetRoles, selectedTargetRoleId) : undefined;
 
   return (
     <Box data-screen-label="Chat" sx={{ maxWidth: 1240 }}>
       <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-        Chat
+        {t("common:nav.chat")}
       </Typography>
 
       <Box
@@ -711,7 +715,7 @@ export function PersonaChatContent({
           mt: 3
         }}
       >
-        {renderContactsPanel({ contactSearch, onContactSearchChange, onSelectTarget, selectedTargetRoleId, state, workspaceId })}
+        {renderContactsPanel({ contactSearch, onContactSearchChange, onSelectTarget, selectedTargetRoleId, state, t, workspaceId })}
         {renderConversationPanel({
           conversationState,
           messageText,
@@ -720,6 +724,7 @@ export function PersonaChatContent({
           onSubmit,
           requestState,
           selectedTarget,
+          t,
           workspaceId
         })}
         {renderMemoryContextPanel({
@@ -732,6 +737,7 @@ export function PersonaChatContent({
           selectedImportOwnerRoleId,
           selectedTarget,
           sessionListState,
+          t,
           workspaceId
         })}
       </Box>
@@ -743,9 +749,10 @@ export function PersonaChatContent({
         onCancelImport,
         onConfirmImport,
         selectedImportOwnerRoleId,
-        selectedTarget
+        selectedTarget,
+        t
       })}
-      {renderIdentityDialog({ disablePortalForServerRender, identity, selectedTarget })}
+      {renderIdentityDialog({ disablePortalForServerRender, identity, selectedTarget, t })}
     </Box>
   );
 }
@@ -757,6 +764,7 @@ function renderContactsPanel({
   onSelectTarget,
   selectedTargetRoleId,
   state,
+  t,
   workspaceId
 }: {
   contactSearch: string;
@@ -764,6 +772,7 @@ function renderContactsPanel({
   onSelectTarget(targetRoleId: string): void;
   selectedTargetRoleId: string;
   state: ProfilePreviewViewState;
+  t: TFunction<"chat">;
   workspaceId: string;
 }): ReactNode {
   if (state.status === "loading") {
@@ -771,13 +780,13 @@ function renderContactsPanel({
       <Box sx={glassPanelSx}>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
           <CircularProgress size={20} />
-          <Typography sx={{ color: "text.secondary" }}>Loading contacts</Typography>
+          <Typography sx={{ color: "text.secondary" }}>{t("contacts.loading")}</Typography>
         </Stack>
       </Box>
     );
   }
   if (state.status === "error") {
-    return renderProfileErrorState(state);
+    return renderProfileErrorState(state, t);
   }
 
   return renderReadyContactsPanel({
@@ -786,6 +795,7 @@ function renderContactsPanel({
     onSelectTarget,
     preview: state.preview,
     selectedTargetRoleId,
+    t,
     workspaceId
   });
 }
@@ -797,6 +807,7 @@ function renderReadyContactsPanel({
   onSelectTarget,
   preview,
   selectedTargetRoleId,
+  t,
   workspaceId
 }: {
   contactSearch: string;
@@ -804,6 +815,7 @@ function renderReadyContactsPanel({
   onSelectTarget(targetRoleId: string): void;
   preview: ProfilePreviewResponse;
   selectedTargetRoleId: string;
+  t: TFunction<"chat">;
   workspaceId: string;
 }): ReactNode {
   if (preview.targetRoles.length === 0) {
@@ -811,15 +823,15 @@ function renderReadyContactsPanel({
       <Box sx={{ ...glassPanelSx, textAlign: "center" }}>
         <Stack spacing={2} sx={{ alignItems: "center" }}>
           <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.15rem", fontWeight: 900 }}>
-            No Persona contacts yet
+            {t("contacts.emptyTitle")}
           </Typography>
-          <Typography sx={{ color: "text.secondary", lineHeight: 1.7 }}>Build a target persona before chatting.</Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.7 }}>{t("contacts.emptyHint")}</Typography>
           <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "center" }}>
             <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/roles`} variant="outlined">
-              Open Roles
+              {t("contacts.openRoles")}
             </Button>
             <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} variant="contained">
-              Open Profile Build
+              {t("contacts.openProfileBuild")}
             </Button>
           </Box>
         </Stack>
@@ -837,13 +849,13 @@ function renderReadyContactsPanel({
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden" }}>
       <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0 }}>
         <Typography component="h2" data-testid="chat-contacts-title" sx={panelEyebrowSx}>
-          Persona contacts
+          {t("contacts.title")}
         </Typography>
         <TextField
           fullWidth
-          label="Search contacts"
+          label={t("contacts.searchLabel")}
           onChange={(event) => onContactSearchChange(event.target.value)}
-          placeholder="Search by name"
+          placeholder={t("contacts.searchPlaceholder")}
           size="small"
           slotProps={{
             input: {
@@ -857,12 +869,12 @@ function renderReadyContactsPanel({
           value={contactSearch}
         />
         {filteredTargets.length === 0 ? (
-          <Box sx={noticePanelSx}>No matching contacts found</Box>
+          <Box sx={noticePanelSx}>{t("contacts.noMatches")}</Box>
         ) : (
           <Box data-testid="chat-contact-scroll" sx={{ flex: 1, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
             <Stack spacing={1}>
               {filteredTargets.map((targetRole) => (
-                renderTargetRoleTile(targetRole, selectedTargetRoleId === targetRole.id, onSelectTarget)
+                renderTargetRoleTile(targetRole, selectedTargetRoleId === targetRole.id, onSelectTarget, t)
               ))}
             </Stack>
           </Box>
@@ -876,7 +888,8 @@ function renderReadyContactsPanel({
 function renderTargetRoleTile(
   targetRole: ProfilePreviewTargetRole,
   selected: boolean,
-  onSelectTarget: (targetRoleId: string) => void
+  onSelectTarget: (targetRoleId: string) => void,
+  t: TFunction<"chat">
 ): ReactNode {
   const isAvailable = isTargetChatReady(targetRole);
   const initials = initialsFromName(targetRole.displayName);
@@ -922,7 +935,7 @@ function renderTargetRoleTile(
           >
             {targetRole.displayName}
           </Typography>
-          <Chip label={isAvailable ? "Ready" : "No profile yet"} size="small" sx={isAvailable ? successChipSx : warningChipSx} />
+          <Chip label={isAvailable ? t("contacts.ready") : t("contacts.noProfileYet")} size="small" sx={isAvailable ? successChipSx : warningChipSx} />
         </Box>
       </Stack>
     </Box>
@@ -938,6 +951,7 @@ function renderConversationPanel({
   onSubmit,
   requestState,
   selectedTarget,
+  t,
   workspaceId
 }: {
   conversationState: PersonaChatConversationViewState;
@@ -947,12 +961,13 @@ function renderConversationPanel({
   onSubmit(event: FormEvent<HTMLFormElement>): void;
   requestState: PersonaChatConversationRequestState;
   selectedTarget: ProfilePreviewTargetRole | undefined;
+  t: TFunction<"chat">;
   workspaceId: string;
 }): ReactNode {
   if (selectedTarget === undefined) {
     return (
       <Box sx={{ ...glassPanelSx, alignItems: "center", display: "flex", height: { lg: "100%" }, justifyContent: "center", minHeight: { xs: 320, lg: 0 } }}>
-        <Typography sx={{ color: "text.secondary" }}>Select a persona to chat.</Typography>
+        <Typography sx={{ color: "text.secondary" }}>{t("conversation.selectPrompt")}</Typography>
       </Box>
     );
   }
@@ -962,13 +977,13 @@ function renderConversationPanel({
         <Stack spacing={2} sx={{ alignItems: "center", flex: 1, justifyContent: "center", textAlign: "center" }}>
           <Box sx={targetAvatarSx(false)}>{initialsFromName(selectedTarget.displayName)}</Box>
           <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.2rem", fontWeight: 900 }}>
-            Build this persona before chatting
+            {t("conversation.buildBeforeChatTitle")}
           </Typography>
           <Typography sx={{ color: "text.secondary", lineHeight: 1.6, maxWidth: 420 }}>
-            A saved profile version is required before this contact can reply from memory.
+            {t("conversation.buildBeforeChatHint")}
           </Typography>
           <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} variant="contained">
-            Open Profile Build
+            {t("conversation.openProfileBuild")}
           </Button>
         </Stack>
       </Box>
@@ -979,13 +994,13 @@ function renderConversationPanel({
       <Box sx={{ ...glassPanelSx, height: { lg: "100%" }, minHeight: { xs: 320, lg: 0 } }}>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
           <CircularProgress size={20} />
-          <Typography sx={{ color: "text.secondary" }}>Loading conversation</Typography>
+          <Typography sx={{ color: "text.secondary" }}>{t("conversation.loading")}</Typography>
         </Stack>
       </Box>
     );
   }
   if (conversationState.status === "error") {
-    return renderConversationErrorState(conversationState);
+    return renderConversationErrorState(conversationState, t);
   }
 
   const readyConversation =
@@ -1012,8 +1027,8 @@ function renderConversationPanel({
         targetName={selectedTarget.displayName}
         workspaceId={workspaceId}
       />
-      {requestState.status === "error" ? renderRequestError(requestState) : null}
-      {renderComposer({ canSubmit, messageText, onMessageTextChange, onSubmit, requestState, targetName: selectedTarget.displayName })}
+      {requestState.status === "error" ? renderRequestError(requestState, t) : null}
+      {renderComposer({ canSubmit, messageText, onMessageTextChange, onSubmit, requestState, t, targetName: selectedTarget.displayName })}
     </Box>
   );
 }
@@ -1036,6 +1051,7 @@ function MessageTimeline({
   targetName: string;
   workspaceId: string;
 }): ReactNode {
+  const { t } = useTranslation("chat");
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const previousMessageSignatureRef = useRef<string | undefined>(undefined);
   const wasNearBottomRef = useRef(true);
@@ -1078,8 +1094,8 @@ function MessageTimeline({
               {targetName}
             </Typography>
             <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap", mt: 0.4 }}>
-              <Typography sx={{ color: "#8a93a8", fontSize: "0.76rem" }}>Conversation</Typography>
-              {renderSessionIdentityBadges(identity)}
+              <Typography sx={{ color: "#8a93a8", fontSize: "0.76rem" }}>{t("conversation.header")}</Typography>
+              {renderSessionIdentityBadges(identity, t)}
             </Stack>
           </Box>
           <Button
@@ -1090,7 +1106,7 @@ function MessageTimeline({
             sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
             variant="outlined"
           >
-            新会话
+            {t("conversation.newSession")}
           </Button>
         </Stack>
       </Box>
@@ -1102,10 +1118,10 @@ function MessageTimeline({
       >
         {messages.length === 0 ? (
           <Box sx={{ alignItems: "center", color: "text.secondary", display: "flex", flex: 1, fontSize: "0.95rem", justifyContent: "center", textAlign: "center" }}>
-            Start chatting with this persona
+            {t("conversation.empty")}
           </Box>
         ) : (
-          messages.map((message) => renderMessage(message, responseStatuses[message.id], workspaceId, sessionId))
+          messages.map((message) => renderMessage(message, responseStatuses[message.id], workspaceId, sessionId, t))
         )}
       </Box>
     </Box>
@@ -1117,7 +1133,8 @@ function renderMessage(
   message: PersonaChatMessage,
   responseStatus: PersonaChatResponseStatus | undefined,
   workspaceId: string,
-  sessionId: string | undefined
+  sessionId: string | undefined,
+  t: TFunction<"chat">
 ): ReactNode {
   const isUserMessage = message.sender === "user";
 
@@ -1136,14 +1153,14 @@ function renderMessage(
         <Typography sx={{ whiteSpace: "pre-wrap" }}>{message.text}</Typography>
       </Box>
       <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap", justifyContent: isUserMessage ? "flex-end" : "flex-start", maxWidth: "76%" }}>
-        <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", fontWeight: 800 }}>{isUserMessage ? "You" : "Persona"}</Typography>
+        <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", fontWeight: 800 }}>{isUserMessage ? t("conversation.senderUser") : t("common:terms.persona")}</Typography>
         <Chip label={formatIsoDateTime(message.createdAt)} size="small" sx={neutralChipSx} />
         {message.replyStatus === undefined ? null : <Chip label={replyStatusLabel(message.replyStatus)} size="small" sx={replyStatusChipSx(message.replyStatus)} />}
       </Stack>
-      {isUserMessage && responseStatus !== undefined ? renderResponseStatus(responseStatus, workspaceId, sessionId) : null}
+      {isUserMessage && responseStatus !== undefined ? renderResponseStatus(responseStatus, workspaceId, sessionId, t) : null}
       {!isUserMessage && shouldWarnLongPersonaReply(message.text) ? (
         <Alert role="status" severity="warning" sx={{ ...inlineAlertSx, maxWidth: "76%" }}>
-          Reply is unusually long for one turn. Review Trace before relying on it.
+          {t("conversation.longReplyWarning")}
         </Alert>
       ) : null}
     </Box>
@@ -1151,11 +1168,11 @@ function renderMessage(
 }
 
 // Renders the durable reply-generation status for a user message.
-function renderResponseStatus(responseStatus: PersonaChatResponseStatus, workspaceId: string, sessionId: string | undefined): ReactNode {
+function renderResponseStatus(responseStatus: PersonaChatResponseStatus, workspaceId: string, sessionId: string | undefined, t: TFunction<"chat">): ReactNode {
   if (responseStatus.status === "completed") {
     return (
       <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-        <Chip label="Persona reply completed" size="small" sx={successChipSx} />
+        <Chip label={t("conversation.replyCompleted")} size="small" sx={successChipSx} />
         {responseStatus.traceId === undefined || sessionId === undefined ? null : (
           <Button
             LinkComponent={Link}
@@ -1163,7 +1180,7 @@ function renderResponseStatus(responseStatus: PersonaChatResponseStatus, workspa
             size="small"
             variant="outlined"
           >
-            Open Trace
+            {t("conversation.openTrace")}
           </Button>
         )}
       </Box>
@@ -1172,13 +1189,13 @@ function renderResponseStatus(responseStatus: PersonaChatResponseStatus, workspa
   if (responseStatus.status === "failed") {
     return (
       <Stack spacing={0.5} sx={{ alignItems: "flex-start" }}>
-        <Chip label="Persona reply failed" size="small" sx={errorChipSx} />
-        <Typography sx={{ color: "text.secondary" }}>Reply generation failed. Check Trace before sending another message.</Typography>
+        <Chip label={t("conversation.replyFailed")} size="small" sx={errorChipSx} />
+        <Typography sx={{ color: "text.secondary" }}>{t("conversation.replyFailedHint")}</Typography>
       </Stack>
     );
   }
 
-  return <Chip label="Persona reply pending" size="small" sx={{ ...warningChipSx, alignSelf: "flex-start" }} />;
+  return <Chip label={t("conversation.replyPending")} size="small" sx={{ ...warningChipSx, alignSelf: "flex-start" }} />;
 }
 
 // Renders the user message composer.
@@ -1188,6 +1205,7 @@ function renderComposer({
   onMessageTextChange,
   onSubmit,
   requestState,
+  t,
   targetName
 }: {
   canSubmit: boolean;
@@ -1195,6 +1213,7 @@ function renderComposer({
   onMessageTextChange(messageText: string): void;
   onSubmit(event: FormEvent<HTMLFormElement>): void;
   requestState: PersonaChatConversationRequestState;
+  t: TFunction<"chat">;
   targetName: string;
 }): ReactNode {
   return (
@@ -1204,15 +1223,15 @@ function renderComposer({
           disabled={requestState.status === "submitting"}
           fullWidth
           id="persona-chat-message"
-          label="Message"
+          label={t("composer.messageLabel")}
           minRows={2}
           multiline
           onChange={(event) => onMessageTextChange(event.target.value)}
-          placeholder={`Message ${targetName}...`}
+          placeholder={t("composer.messagePlaceholder", { name: targetName })}
           value={messageText}
         />
         <Button disabled={!canSubmit} endIcon={<SendOutlinedIcon />} sx={{ minHeight: 44, whiteSpace: "nowrap" }} type="submit" variant="contained">
-          {requestState.status === "submitting" ? "Sending" : "Send"}
+          {requestState.status === "submitting" ? t("composer.sending") : t("composer.send")}
         </Button>
       </Stack>
     </Box>
@@ -1237,8 +1256,8 @@ function deriveSessionIdentity(detail: PersonaChatSessionDetailResponse | undefi
 }
 
 // Renders the Conversation-header identity badges: roleplay shows the played counterpart, self shows a
-// 本人 badge plus the resolved counterpart name when the backend bound one.
-function renderSessionIdentityBadges(identity: SessionIdentityView): ReactNode {
+// self badge plus the resolved counterpart name when the backend bound one.
+function renderSessionIdentityBadges(identity: SessionIdentityView, t: TFunction<"chat">): ReactNode {
   if (identity.mode === undefined) {
     return null;
   }
@@ -1246,7 +1265,7 @@ function renderSessionIdentityBadges(identity: SessionIdentityView): ReactNode {
     return (
       <Chip
         data-testid="chat-session-identity-badge"
-        label={`扮演：${identity.counterpartRoleName ?? "未知角色"}`}
+        label={t("identityBadge.roleplay", { name: identity.counterpartRoleName ?? t("identityBadge.roleplayUnknown") })}
         size="small"
         sx={infoChipSx}
       />
@@ -1255,7 +1274,7 @@ function renderSessionIdentityBadges(identity: SessionIdentityView): ReactNode {
 
   return (
     <>
-      <Chip data-testid="chat-session-identity-badge" label="本人" size="small" sx={neutralChipSx} />
+      <Chip data-testid="chat-session-identity-badge" label={t("identityBadge.self")} size="small" sx={neutralChipSx} />
       {identity.counterpartRoleName === undefined ? null : (
         <Chip label={identity.counterpartRoleName} size="small" sx={neutralChipSx} />
       )}
@@ -1274,6 +1293,7 @@ function renderMemoryContextPanel({
   selectedImportOwnerRoleId,
   selectedTarget,
   sessionListState,
+  t,
   workspaceId
 }: {
   conversationState: PersonaChatConversationViewState;
@@ -1285,31 +1305,32 @@ function renderMemoryContextPanel({
   selectedImportOwnerRoleId: string;
   selectedTarget: ProfilePreviewTargetRole | undefined;
   sessionListState: PersonaChatSessionListViewState;
+  t: TFunction<"chat">;
   workspaceId: string;
 }): ReactNode {
   const readyConversation = conversationState.status === "ready" ? conversationState : undefined;
   const currentReply = deriveCurrentReplyContext(readyConversation);
   // Roleplay sessions never write memory (data layer returns 403 ROLEPLAY_SESSION_IMPORT_FORBIDDEN); the
-  // UX first layer removes the entire import entry so users are never offered a沉淀 action that would fail.
+  // UX first layer removes the entire import entry so users are never offered a memory-write action that would fail.
   const isRoleplaySession = readyConversation?.session?.interlocutorMode === "roleplay";
 
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", height: "100%", minHeight: 0, overflowY: "auto" }}>
       <Stack spacing={1.2}>
         <Typography component="h2" data-testid="chat-memory-context-title" sx={panelEyebrowSx}>
-          Memory context
+          {t("memoryContext.title")}
         </Typography>
         {sessionListState.status === "error" ? (
           <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
-            Conversation history is unavailable.
+            {t("memoryContext.historyUnavailable")}
           </Alert>
         ) : null}
-        {renderReplyStatusAccordion(currentReply.replyStatus)}
-        {renderMemoryUsedAccordion(currentReply.memorySections)}
-        {renderActiveVersionAccordion(selectedTarget ?? readyConversation?.targetRole)}
+        {renderReplyStatusAccordion(currentReply.replyStatus, t)}
+        {renderMemoryUsedAccordion(currentReply.memorySections, t)}
+        {renderActiveVersionAccordion(selectedTarget ?? readyConversation?.targetRole, t)}
         {isRoleplaySession ? (
           <Box data-testid="chat-roleplay-import-disabled" sx={noticePanelSx}>
-            角色扮演会话不会写入记忆库
+            {t("memoryContext.roleplayImportDisabled")}
           </Box>
         ) : (
           renderImportMemoryAccordion({
@@ -1321,6 +1342,7 @@ function renderMemoryContextPanel({
             onOpenImport,
             selectedImportOwnerRoleId,
             selectedTarget,
+            t,
             workspaceId
           })
         )}
@@ -1330,11 +1352,11 @@ function renderMemoryContextPanel({
 }
 
 // Renders the collapsible reply-status block.
-function renderReplyStatusAccordion(replyStatus: PersonaChatMessage["replyStatus"] | undefined): ReactNode {
+function renderReplyStatusAccordion(replyStatus: PersonaChatMessage["replyStatus"] | undefined, t: TFunction<"chat">): ReactNode {
   return (
-    <MemoryContextAccordion defaultExpanded id="reply-status" title="Reply status">
+    <MemoryContextAccordion defaultExpanded id="reply-status" title={t("memoryContext.replyStatusTitle")}>
       <Chip
-        label={replyStatus === undefined ? "No reply yet" : replyStatusLabel(replyStatus)}
+        label={replyStatus === undefined ? t("memoryContext.noReplyYet") : replyStatusLabel(replyStatus)}
         size="small"
         sx={replyStatus === undefined ? neutralChipSx : replyStatusChipSx(replyStatus)}
       />
@@ -1343,15 +1365,15 @@ function renderReplyStatusAccordion(replyStatus: PersonaChatMessage["replyStatus
 }
 
 // Renders the collapsible memory-section block.
-function renderMemoryUsedAccordion(memorySections: readonly MemorySectionKey[]): ReactNode {
+function renderMemoryUsedAccordion(memorySections: readonly MemorySectionKey[], t: TFunction<"chat">): ReactNode {
   return (
-    <MemoryContextAccordion defaultExpanded id="memory-used" title="Memory used">
+    <MemoryContextAccordion defaultExpanded id="memory-used" title={t("memoryContext.memoryUsedTitle")}>
       {memorySections.length === 0 ? (
-        <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>No memory sections used yet</Typography>
+        <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>{t("memoryContext.noMemoryUsed")}</Typography>
       ) : (
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.8 }}>
           {memorySections.map((section) => (
-            <Chip key={section} label={memorySectionLabel(section)} size="small" sx={infoChipSx} />
+            <Chip key={section} label={memorySectionLabel(section, t)} size="small" sx={infoChipSx} />
           ))}
         </Box>
       )}
@@ -1360,16 +1382,18 @@ function renderMemoryUsedAccordion(memorySections: readonly MemorySectionKey[]):
 }
 
 // Renders the collapsible active profile version block.
-function renderActiveVersionAccordion(targetRole: ProfilePreviewTargetRole | undefined): ReactNode {
+function renderActiveVersionAccordion(targetRole: ProfilePreviewTargetRole | undefined, t: TFunction<"chat">): ReactNode {
   return (
-    <MemoryContextAccordion defaultExpanded id="active-version" title="Active version">
+    <MemoryContextAccordion defaultExpanded id="active-version" title={t("memoryContext.activeVersionTitle")}>
       {targetRole?.activeCommitNumber === undefined ? (
-        <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>No active version yet.</Typography>
+        <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>{t("memoryContext.noActiveVersion")}</Typography>
       ) : (
         <Stack spacing={0.8}>
-          <Chip label={`Version #${targetRole.activeCommitNumber}`} size="small" sx={successChipSx} />
+          <Chip label={t("memoryContext.version", { number: targetRole.activeCommitNumber })} size="small" sx={successChipSx} />
           <Typography sx={{ color: "text.secondary", fontSize: "0.84rem" }}>
-            Updated {targetRole.activeCommitCreatedAt === undefined ? "unknown" : formatIsoDateTime(targetRole.activeCommitCreatedAt)}
+            {t("memoryContext.updated", {
+              value: targetRole.activeCommitCreatedAt === undefined ? t("memoryContext.updatedUnknown") : formatIsoDateTime(targetRole.activeCommitCreatedAt)
+            })}
           </Typography>
         </Stack>
       )}
@@ -1387,6 +1411,7 @@ function renderImportMemoryAccordion({
   onOpenImport,
   selectedImportOwnerRoleId,
   selectedTarget,
+  t,
   workspaceId
 }: {
   conversation: Extract<PersonaChatConversationViewState, { status: "ready" }> | undefined;
@@ -1397,6 +1422,7 @@ function renderImportMemoryAccordion({
   onOpenImport(): void;
   selectedImportOwnerRoleId: string;
   selectedTarget: ProfilePreviewTargetRole | undefined;
+  t: TFunction<"chat">;
   workspaceId: string;
 }): ReactNode {
   const canImport = conversation?.session !== undefined && conversation.messages.length > 0;
@@ -1405,11 +1431,11 @@ function renderImportMemoryAccordion({
   const selectedOwnerRole = eligibleOwnerRoles.find((role) => role.id === selectedImportOwnerRoleId);
 
   return (
-    <MemoryContextAccordion defaultExpanded id="import-memory" title="Import chat into memory">
+    <MemoryContextAccordion defaultExpanded id="import-memory" title={t("import.accordionTitle")}>
       <Stack spacing={1}>
         {!canImport ? (
           <Button disabled startIcon={<LibraryAddOutlinedIcon />} size="small" variant="contained">
-            Import chat into memory
+            {t("import.action")}
           </Button>
         ) : renderImportOwnerControl({
           eligibleOwnerRoles,
@@ -1419,12 +1445,13 @@ function renderImportMemoryAccordion({
           onImportOwnerRoleIdChange,
           onOpenImport,
           selectedImportOwnerRoleId,
-          selectedOwnerRole
+          selectedOwnerRole,
+          t
         })}
-        {!canImport ? <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>At least one message before importing.</Typography> : null}
-        {importState.status === "submitting" ? <Alert severity="info" sx={inlineAlertSx}>Importing this chat into memory.</Alert> : null}
-        {importState.status === "error" ? renderRequestError(importState) : null}
-        {importState.status === "succeeded" ? renderImportSuccess(importState.result, workspaceId) : null}
+        {!canImport ? <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>{t("import.needMessage")}</Typography> : null}
+        {importState.status === "submitting" ? <Alert severity="info" sx={inlineAlertSx}>{t("import.submitting")}</Alert> : null}
+        {importState.status === "error" ? renderRequestError(importState, t) : null}
+        {importState.status === "succeeded" ? renderImportSuccess(importState.result, workspaceId, t) : null}
       </Stack>
     </MemoryContextAccordion>
   );
@@ -1439,7 +1466,8 @@ function renderImportOwnerControl({
   onImportOwnerRoleIdChange,
   onOpenImport,
   selectedImportOwnerRoleId,
-  selectedOwnerRole
+  selectedOwnerRole,
+  t
 }: {
   eligibleOwnerRoles: WorkspaceRole[];
   importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
@@ -1449,23 +1477,24 @@ function renderImportOwnerControl({
   onOpenImport(): void;
   selectedImportOwnerRoleId: string;
   selectedOwnerRole: WorkspaceRole | undefined;
+  t: TFunction<"chat">;
 }): ReactNode {
   if (importOwnerRolesState.status === "loading") {
     return (
       <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
         <CircularProgress size={16} />
-        <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>Loading memory owners</Typography>
+        <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>{t("import.loadingOwners")}</Typography>
       </Stack>
     );
   }
   if (importOwnerRolesState.status === "error") {
-    return renderRequestError(importOwnerRolesState);
+    return renderRequestError(importOwnerRolesState, t);
   }
   if (eligibleOwnerRoles.length === 0) {
     return (
       <Stack spacing={1}>
         <Alert severity="warning" sx={inlineAlertSx}>
-          Select a separate user-owned profile before importing this chat.
+          {t("import.needSeparateOwner")}
         </Alert>
         {onCreatePerson === undefined ? null : (
           <Button
@@ -1475,7 +1504,7 @@ function renderImportOwnerControl({
             size="small"
             variant="contained"
           >
-            创建我的人物
+            {t("import.createPersonPrimary")}
           </Button>
         )}
       </Stack>
@@ -1485,19 +1514,19 @@ function renderImportOwnerControl({
   return (
     <Stack spacing={1}>
       {eligibleOwnerRoles.length === 1 ? (
-        <Chip label={`Memory owner: ${selectedOwnerRole?.displayName ?? eligibleOwnerRoles[0]?.displayName ?? "unknown"}`} size="small" sx={neutralChipSx} />
+        <Chip label={t("import.ownerChip", { name: selectedOwnerRole?.displayName ?? eligibleOwnerRoles[0]?.displayName ?? t("import.ownerUnknown") })} size="small" sx={neutralChipSx} />
       ) : (
         <FormControl size="small" sx={{ minWidth: "100%" }}>
-          <InputLabel id="chat-import-owner-label">Memory owner</InputLabel>
+          <InputLabel id="chat-import-owner-label">{t("import.ownerLabel")}</InputLabel>
           <Select
-            label="Memory owner"
+            label={t("import.ownerLabel")}
             labelId="chat-import-owner-label"
             onChange={(event: SelectChangeEvent) => onImportOwnerRoleIdChange(event.target.value)}
             value={selectedImportOwnerRoleId}
           >
             {eligibleOwnerRoles.map((role) => (
               <MenuItem key={role.id} value={role.id}>
-                {ownerRoleOptionLabel(role)}
+                {ownerRoleOptionLabel(role, t)}
               </MenuItem>
             ))}
           </Select>
@@ -1510,11 +1539,11 @@ function renderImportOwnerControl({
         size="small"
         variant="contained"
       >
-        Import chat into memory
+        {t("import.action")}
       </Button>
       {onCreatePerson === undefined ? null : (
         <Button data-testid="chat-create-owner-person" onClick={onCreatePerson} size="small" variant="text">
-          新建我的人物
+          {t("import.createPersonSecondary")}
         </Button>
       )}
     </Stack>
@@ -1522,8 +1551,8 @@ function renderImportOwnerControl({
 }
 
 // Labels a memory-owner option, marking the user's own self persona so it reads as the default choice.
-function ownerRoleOptionLabel(role: WorkspaceRole): string {
-  return role.identityKind === "user_self" ? `${role.displayName}（我本人）` : role.displayName;
+function ownerRoleOptionLabel(role: WorkspaceRole, t: TFunction<"chat">): string {
+  return role.identityKind === "user_self" ? t("import.selfOptionLabel", { name: role.displayName }) : role.displayName;
 }
 
 // Renders the confirmation dialog for the explicit memory import action.
@@ -1535,7 +1564,8 @@ function renderImportDialog({
   onCancelImport,
   onConfirmImport,
   selectedImportOwnerRoleId,
-  selectedTarget
+  selectedTarget,
+  t
 }: {
   conversationState: PersonaChatConversationViewState;
   disablePortalForServerRender: boolean;
@@ -1545,6 +1575,7 @@ function renderImportDialog({
   onConfirmImport(): void;
   selectedImportOwnerRoleId: string;
   selectedTarget: ProfilePreviewTargetRole | undefined;
+  t: TFunction<"chat">;
 }): ReactNode {
   const targetRoleId = conversationState.status === "ready" ? conversationState.targetRole.id : selectedTarget?.id;
   const eligibleOwnerRoles = importOwnerRolesState.status === "ready" ? getEligibleImportOwnerRoles(targetRoleId, importOwnerRolesState.roles) : [];
@@ -1576,38 +1607,40 @@ function renderImportDialog({
         }
       }}
     >
-      <DialogTitle>Import chat into memory?</DialogTitle>
+      <DialogTitle>{t("importDialog.title")}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.25} sx={{ pt: 1 }}>
-          <Typography>Ordinary chat does not update long-term memory automatically.</Typography>
-          <Typography>Only your side of this conversation becomes a new memory source.</Typography>
-          <Typography>The persona reply is context only and will not change that persona's profile.</Typography>
-          <Typography sx={{ color: "text.secondary" }}>Memory owner: {selectedOwnerRole?.displayName ?? "Select a memory owner"}</Typography>
+          <Typography>{t("importDialog.line1")}</Typography>
+          <Typography>{t("importDialog.line2")}</Typography>
+          <Typography>{t("importDialog.line3")}</Typography>
+          <Typography sx={{ color: "text.secondary" }}>{t("importDialog.memoryOwner", { name: selectedOwnerRole?.displayName ?? t("importDialog.selectOwnerFallback") })}</Typography>
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancelImport} variant="outlined">
-          Cancel
+          {t("importDialog.cancel")}
         </Button>
         <Button disabled={selectedImportOwnerRoleId.length === 0} onClick={onConfirmImport} variant="contained">
-          Confirm import
+          {t("importDialog.confirm")}
         </Button>
       </DialogActions>
     </Dialog>
   );
 }
 
-// Renders the zero-free-text session-identity dialog opened by the header 新会话 button. self speaks as the
-// user (backend binds user_self); roleplay makes the user play an existing role and requires a counterpart
-// pick (any registry role except the current target). Confirm starts the durable conversation.
+// Renders the zero-free-text session-identity dialog opened by the header new-conversation button. self
+// speaks as the user (backend binds user_self); roleplay makes the user play an existing role and requires a
+// counterpart pick (any registry role except the current target). Confirm starts the durable conversation.
 function renderIdentityDialog({
   disablePortalForServerRender,
   identity,
-  selectedTarget
+  selectedTarget,
+  t
 }: {
   disablePortalForServerRender: boolean;
   identity: PersonaChatIdentityControls;
   selectedTarget: ProfilePreviewTargetRole | undefined;
+  t: TFunction<"chat">;
 }): ReactNode {
   const eligibleCounterpartRoles = identity.rolesState.status === "ready" ? identity.rolesState.roles.filter((role) => role.id !== selectedTarget?.id) : [];
   const selfRole = identity.rolesState.status === "ready" ? identity.rolesState.roles.find((role) => role.identityKind === "user_self") : undefined;
@@ -1640,13 +1673,13 @@ function renderIdentityDialog({
         }
       }}
     >
-      <DialogTitle>开启新会话</DialogTitle>
+      <DialogTitle>{t("identityDialog.title")}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5} sx={{ pt: 1 }}>
-          <Typography sx={{ color: "text.secondary" }}>选择你在这段对话中的身份。</Typography>
+          <Typography sx={{ color: "text.secondary" }}>{t("identityDialog.subtitle")}</Typography>
           <FormControl>
             <FormLabel id="chat-identity-mode-label" sx={{ fontWeight: 800 }}>
-              会话身份
+              {t("identityDialog.modeLabel")}
             </FormLabel>
             <RadioGroup
               aria-labelledby="chat-identity-mode-label"
@@ -1658,9 +1691,9 @@ function renderIdentityDialog({
                 control={<Radio data-testid="chat-identity-mode-self" />}
                 label={
                   <Box>
-                    <Typography sx={{ fontWeight: 700 }}>以我自己的身份聊</Typography>
+                    <Typography sx={{ fontWeight: 700 }}>{t("identityDialog.selfOption")}</Typography>
                     {selfRole === undefined ? null : (
-                      <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>将以「{selfRole.displayName}」身份</Typography>
+                      <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>{t("identityDialog.selfHint", { name: selfRole.displayName })}</Typography>
                     )}
                   </Box>
                 }
@@ -1668,21 +1701,21 @@ function renderIdentityDialog({
               />
               <FormControlLabel
                 control={<Radio data-testid="chat-identity-mode-roleplay" />}
-                label={<Typography sx={{ fontWeight: 700 }}>扮演一个角色聊</Typography>}
+                label={<Typography sx={{ fontWeight: 700 }}>{t("identityDialog.roleplayOption")}</Typography>}
                 value="roleplay"
               />
             </RadioGroup>
           </FormControl>
-          {identity.mode === "roleplay" ? renderIdentityCounterpartControl({ eligibleCounterpartRoles, identity }) : null}
-          {identity.requestState.status === "error" ? renderRequestError(identity.requestState) : null}
+          {identity.mode === "roleplay" ? renderIdentityCounterpartControl({ eligibleCounterpartRoles, identity, t }) : null}
+          {identity.requestState.status === "error" ? renderRequestError(identity.requestState, t) : null}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button disabled={identity.requestState.status === "submitting"} onClick={identity.onClose} variant="outlined">
-          取消
+          {t("identityDialog.cancel")}
         </Button>
         <Button data-testid="chat-identity-confirm" disabled={confirmDisabled} onClick={identity.onConfirm} variant="contained">
-          {identity.requestState.status === "submitting" ? "创建中" : "开始会话"}
+          {identity.requestState.status === "submitting" ? t("identityDialog.creating") : t("identityDialog.start")}
         </Button>
       </DialogActions>
     </Dialog>
@@ -1692,36 +1725,38 @@ function renderIdentityDialog({
 // Renders the roleplay counterpart picker (loading/error/empty aware) for the identity dialog.
 function renderIdentityCounterpartControl({
   eligibleCounterpartRoles,
-  identity
+  identity,
+  t
 }: {
   eligibleCounterpartRoles: WorkspaceRole[];
   identity: PersonaChatIdentityControls;
+  t: TFunction<"chat">;
 }): ReactNode {
   if (identity.rolesState.status === "loading") {
     return (
       <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
         <CircularProgress size={16} />
-        <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>Loading roles</Typography>
+        <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{t("identityDialog.loadingRoles")}</Typography>
       </Stack>
     );
   }
   if (identity.rolesState.status === "error") {
-    return renderRequestError(identity.rolesState);
+    return renderRequestError(identity.rolesState, t);
   }
   if (eligibleCounterpartRoles.length === 0) {
     return (
       <Box data-testid="chat-identity-no-roles" sx={noticePanelSx}>
-        没有可扮演的其他角色，请先在角色注册表中创建角色。
+        {t("identityDialog.noRoles")}
       </Box>
     );
   }
 
   return (
     <FormControl size="small" sx={{ minWidth: "100%" }}>
-      <InputLabel id="chat-identity-counterpart-label">扮演角色</InputLabel>
+      <InputLabel id="chat-identity-counterpart-label">{t("identityDialog.counterpartLabel")}</InputLabel>
       <Select
         data-testid="chat-identity-counterpart-select"
-        label="扮演角色"
+        label={t("identityDialog.counterpartLabel")}
         labelId="chat-identity-counterpart-label"
         onChange={(event: SelectChangeEvent) => identity.onCounterpartChange(event.target.value)}
         value={identity.counterpartRoleId}
@@ -1737,30 +1772,30 @@ function renderIdentityCounterpartControl({
 }
 
 // Renders the durable source/profile-build result returned by explicit import.
-function renderImportSuccess(result: AgentChatTranscriptImportResult, workspaceId: string): ReactNode {
+function renderImportSuccess(result: AgentChatTranscriptImportResult, workspaceId: string, t: TFunction<"chat">): ReactNode {
   return (
     <Alert severity="success" sx={inlineAlertSx}>
       <Stack spacing={1}>
-        <Typography sx={{ fontWeight: 800 }}>Chat imported into memory</Typography>
+        <Typography sx={{ fontWeight: 800 }}>{t("importSuccess.title")}</Typography>
         {result.sessionSummary === undefined ? null : (
           <Box data-testid="chat-import-session-summary">
             <Typography sx={{ color: "text.secondary", fontSize: "0.72rem", fontWeight: 800, textTransform: "uppercase" }}>
-              将被记住的内容概要
+              {t("importSuccess.summaryLabel")}
             </Typography>
             <Typography sx={{ fontSize: "0.84rem" }}>{result.sessionSummary}</Typography>
           </Box>
         )}
         <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 0.8 }}>
-          <Chip label="New memory source" size="small" sx={successChipSx} />
-          <Chip label="Profile Build queued" size="small" sx={neutralChipSx} />
-          <Chip label={`${result.canonicalMessageCount} messages`} size="small" sx={neutralChipSx} />
+          <Chip label={t("importSuccess.newSource")} size="small" sx={successChipSx} />
+          <Chip label={t("importSuccess.profileBuildQueued")} size="small" sx={neutralChipSx} />
+          <Chip label={t("importSuccess.messageCount", { count: result.canonicalMessageCount })} size="small" sx={neutralChipSx} />
         </Box>
         <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 0.8 }}>
           <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/profile/build`} size="small" variant="outlined">
-            Open Profile Build
+            {t("importSuccess.openProfileBuild")}
           </Button>
           <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`} size="small" variant="outlined">
-            Open Trace
+            {t("importSuccess.openTrace")}
           </Button>
         </Box>
       </Stack>
@@ -1857,7 +1892,7 @@ function parseMemorySections(inputSummary: Record<string, unknown>, toolName: st
   } else if (toolName.includes("decision")) {
     sections.add("decision_action");
   }
-  // History tools (list_history_sessions/get_history_messages) are episodic and intentionally map to no五域 domain.
+  // History tools (list_history_sessions/get_history_messages) are episodic and intentionally map to none of the five memory domains.
 
   return [...sections];
 }
@@ -1874,24 +1909,24 @@ function isMemorySectionKey(value: unknown): value is MemorySectionKey {
 }
 
 // Converts memory section keys into product-facing labels.
-function memorySectionLabel(section: MemorySectionKey): string {
-  const labels: Record<MemorySectionKey, string> = {
-    role_profile: "Role & Identity",
-    dialogue_style: "Dialogue Style",
-    decision_action: "Decision-Action",
-    relationship_memory: "Relationships",
-    topic_memory: "Topics"
+function memorySectionLabel(section: MemorySectionKey, t: TFunction<"chat">): string {
+  const labelKeys: Record<MemorySectionKey, string> = {
+    role_profile: "memorySection.roleProfile",
+    dialogue_style: "memorySection.dialogueStyle",
+    decision_action: "memorySection.decisionAction",
+    relationship_memory: "memorySection.relationshipMemory",
+    topic_memory: "memorySection.topicMemory"
   };
 
-  return labels[section];
+  return t(labelKeys[section]);
 }
 
 // Renders a profile read error state.
-function renderProfileErrorState(state: ProfilePreviewApiErrorState): ReactNode {
+function renderProfileErrorState(state: ProfilePreviewApiErrorState, t: TFunction<"chat">): ReactNode {
   return (
     <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2 }}>
       <Stack spacing={0.5}>
-        <Typography sx={{ fontWeight: 800 }}>Chat contacts unavailable</Typography>
+        <Typography sx={{ fontWeight: 800 }}>{t("error.contactsUnavailable")}</Typography>
         <Typography>{userFacingErrorMessage(state.message)}</Typography>
       </Stack>
     </Alert>
@@ -1899,11 +1934,11 @@ function renderProfileErrorState(state: ProfilePreviewApiErrorState): ReactNode 
 }
 
 // Renders a conversation read error state.
-function renderConversationErrorState(state: PersonaChatApiErrorState): ReactNode {
+function renderConversationErrorState(state: PersonaChatApiErrorState, t: TFunction<"chat">): ReactNode {
   return (
     <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2 }}>
       <Stack spacing={0.5}>
-        <Typography sx={{ fontWeight: 800 }}>Conversation unavailable</Typography>
+        <Typography sx={{ fontWeight: 800 }}>{t("error.conversationUnavailable")}</Typography>
         <Typography>{userFacingErrorMessage(state.message)}</Typography>
       </Stack>
     </Alert>
@@ -1911,11 +1946,11 @@ function renderConversationErrorState(state: PersonaChatApiErrorState): ReactNod
 }
 
 // Renders a message-send error without hiding persisted page content.
-function renderRequestError(requestState: PersonaChatApiErrorState): ReactNode {
+function renderRequestError(requestState: PersonaChatApiErrorState, t: TFunction<"chat">): ReactNode {
   return (
     <Alert severity="error" sx={{ bgcolor: "transparent", border: "1px solid rgba(248, 113, 113, 0.34)", borderRadius: 2, my: 1 }}>
       <Stack spacing={0.5}>
-        <Typography sx={{ fontWeight: 800 }}>Action failed</Typography>
+        <Typography sx={{ fontWeight: 800 }}>{t("error.actionFailed")}</Typography>
         <Typography>{userFacingErrorMessage(requestState.message)}</Typography>
       </Stack>
     </Alert>

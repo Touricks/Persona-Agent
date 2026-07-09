@@ -45,25 +45,25 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).toContain("Version timeline");
   expect(html).toContain("Historical version");
   expect(html).toContain("Restore version");
-  expect(html).toContain("Role Profile");
+  expect(html).toContain("Role &amp; Identity");
   expect(html).toContain("Dialogue Style");
   expect(html).toContain("Decision / Action");
-  expect(html).toContain("Relationship Memory");
-  expect(html).toContain("Topic Memory");
+  expect(html).toContain("Relationships");
+  expect(html).toContain("Topics");
   expect(html).toContain("Alice Target -&gt; Bob Context");
   // Relationship memory renders file-style: currentSummary header plus append-only entries newest-first
-  // (段序 #2 before 段序 #1) with per-entry source-document provenance chips. Decision and topic domains
-  // now emit 段序 chips too, so the order check is scoped to the relationship scroll pane.
+  // (Segment #2 before Segment #1) with per-entry source-document provenance chips. Decision and topic
+  // domains now emit Segment chips too, so the order check is scoped to the relationship scroll pane.
   expect(html).toContain("Works with Bob Context.");
   const relationshipSection = html.slice(html.indexOf("profile-relationship-list-scroll"), html.indexOf("profile-topic-list-scroll"));
-  expect(relationshipSection).toContain("段序 #2");
-  expect(relationshipSection).toContain("段序 #1");
-  expect(relationshipSection.indexOf("段序 #2")).toBeLessThan(relationshipSection.indexOf("段序 #1"));
+  expect(relationshipSection).toContain("Segment #2");
+  expect(relationshipSection).toContain("Segment #1");
+  expect(relationshipSection.indexOf("Segment #2")).toBeLessThan(relationshipSection.indexOf("Segment #1"));
   expect(html).toContain("src_recent");
   expect(html).toContain("Bob contributes context.");
-  // perceivedCounterpartView renders each statement under 对方眼中的TA; the verbatim evidence quote is
-  // never rendered (the RAW_SOURCE_QUOTE redaction assertion below also covers it).
-  expect(html).toContain("对方眼中的TA");
+  // perceivedCounterpartView renders each statement under the "As seen by the counterpart" heading; the
+  // verbatim evidence quote is never rendered (the RAW_SOURCE_QUOTE redaction assertion below also covers it).
+  expect(html).toContain("As seen by the counterpart");
   expect(html).toContain("Bob sees Alice as the decision owner.");
   expect(html).toContain("Practical and concise.");
   expect(countOccurrences(html, "Alice owns the target profile.")).toBe(1);
@@ -71,13 +71,13 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).not.toContain("Tracks weekly implementation risk.");
   expect(html).toContain("View all 12");
   expect(html).toContain("Direct dialogue.");
-  // Decision domain renders a flat append-only record list newest-first (段序 #2 before 段序 #1), scoped
-  // to the decision scroll pane, with the deterministic currentSummary in the accordion header.
+  // Decision domain renders a flat append-only record list newest-first (Segment #2 before Segment #1),
+  // scoped to the decision scroll pane, with the deterministic currentSummary in the accordion header.
   expect(html).toContain("Evidence-oriented decisions across two build segments.");
   const decisionSection = html.slice(html.indexOf("profile-decision-record-list-scroll"), html.indexOf("profile-relationship-list-scroll"));
-  expect(decisionSection).toContain("段序 #2");
-  expect(decisionSection).toContain("段序 #1");
-  expect(decisionSection.indexOf("段序 #2")).toBeLessThan(decisionSection.indexOf("段序 #1"));
+  expect(decisionSection).toContain("Segment #2");
+  expect(decisionSection).toContain("Segment #1");
+  expect(decisionSection.indexOf("Segment #2")).toBeLessThan(decisionSection.indexOf("Segment #1"));
   expect(decisionSection).toContain("Release scope tradeoff");
   expect(decisionSection).toContain("Deferred the analytics panel so the release review kept its evidence checklist.");
   expect(html).toContain("Cares about concrete plans.");
@@ -86,45 +86,6 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).not.toContain("RAW_SOURCE_QUOTE");
   expect(html).not.toContain("sourceSummary");
   expect(html).not.toContain("examples");
-});
-
-test("profile preview domain badges render tri-state statuses with no-evidence tooltip", () => {
-  const html = renderProfilePreviewContent({
-    ...activePreviewResponse(),
-    sectionStatuses: {
-      role_profile: "extracted",
-      dialogue_style: "empty_no_evidence",
-      decision_action: "failed_provider",
-      relationship_memory: "failed_validation"
-    },
-    noEvidenceReasons: {
-      dialogue_style: "No dialogue style evidence in build scope."
-    }
-  });
-
-  expect(html).toContain("Domain extraction status");
-  expect(html).toContain("Role &amp; Identity: 有内容");
-  expect(html).toContain("Dialogue Style: 无证据");
-  expect(html).toContain("Decision / Action: 抽取失败");
-  expect(html).toContain("Relationships: 抽取失败");
-  // topic_memory absent from the map falls back to the neutral built-not state.
-  expect(html).toContain("Topics: 未构建");
-  // Persisted no-evidence reason is rendered as a native tooltip, never a raw source quote.
-  expect(html).toContain('title="No dialogue style evidence in build scope."');
-});
-
-test("profile preview domain badges fall back to neutral built-not state without run statuses", () => {
-  const html = renderProfilePreviewContent(activePreviewResponse());
-
-  expect(html).toContain("Domain extraction status");
-  expect(html).toContain("Role &amp; Identity: 未构建");
-  expect(html).toContain("Dialogue Style: 未构建");
-  expect(html).toContain("Decision / Action: 未构建");
-  expect(html).toContain("Relationships: 未构建");
-  expect(html).toContain("Topics: 未构建");
-  expect(html).not.toContain("有内容");
-  expect(html).not.toContain("无证据");
-  expect(html).not.toContain("抽取失败");
 });
 
 test("profile preview restore dialog explains safe head movement semantics", () => {
@@ -164,6 +125,45 @@ test("profile preview content renders API error state", () => {
 
   expect(html).toContain("API_DEPENDENCY_MISSING");
   expect(html).toContain("Profile Preview service is not configured.");
+});
+
+test("profile preview domain badges render tri-state statuses with no-evidence tooltip", () => {
+  const html = renderProfilePreviewContent({
+    ...activePreviewResponse(),
+    sectionStatuses: {
+      role_profile: "extracted",
+      dialogue_style: "empty_no_evidence",
+      decision_action: "failed_provider",
+      relationship_memory: "failed_validation"
+    },
+    noEvidenceReasons: {
+      dialogue_style: "No dialogue style evidence in build scope."
+    }
+  });
+
+  expect(html).toContain("Domain extraction status");
+  expect(html).toContain("Role &amp; Identity: Has content");
+  expect(html).toContain("Dialogue Style: No evidence");
+  expect(html).toContain("Decision / Action: Extraction failed");
+  expect(html).toContain("Relationships: Extraction failed");
+  // topic_memory absent from the map falls back to the neutral built-not state.
+  expect(html).toContain("Topics: Not built");
+  // Persisted no-evidence reason is rendered as a native tooltip, never a raw source quote.
+  expect(html).toContain('title="No dialogue style evidence in build scope."');
+});
+
+test("profile preview domain badges fall back to neutral built-not state without run statuses", () => {
+  const html = renderProfilePreviewContent(activePreviewResponse());
+
+  expect(html).toContain("Domain extraction status");
+  expect(html).toContain("Role &amp; Identity: Not built");
+  expect(html).toContain("Dialogue Style: Not built");
+  expect(html).toContain("Decision / Action: Not built");
+  expect(html).toContain("Relationships: Not built");
+  expect(html).toContain("Topics: Not built");
+  expect(html).not.toContain("Has content");
+  expect(html).not.toContain("No evidence");
+  expect(html).not.toContain("Extraction failed");
 });
 
 // Renders ready Profile Preview content with default callbacks.

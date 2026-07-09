@@ -54,22 +54,18 @@ interface JsonPostFailure {
 
 type JsonPostResult = JsonPostSuccess | JsonPostFailure;
 
+// Only the enum value and the file accept filter live here; the user-facing label and helper text
+// are translated at the render site keyed by `value` (i18n separation boundary, like transfer-client).
 export const sourceFormatOptions: ReadonlyArray<{
   value: SourceFormat;
-  label: string;
-  helperText: string;
   accept: string;
 }> = [
   {
     value: "feishu_text",
-    label: "Feishu text",
-    helperText: "Paste or upload Feishu transcript text.",
     accept: ".txt,text/plain"
   },
   {
     value: "canonical_jsonl",
-    label: "Canonical JSONL",
-    helperText: "Upload newline-delimited canonical message JSON.",
     accept: ".jsonl,application/x-ndjson,application/json"
   }
 ];

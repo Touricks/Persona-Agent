@@ -1,0 +1,133 @@
+{
+  "$comment": "i18n 完全分离验收的声明式绑定。验收对着本文件跑；模块迁移进度、CJK 基线、棘轮目标、六道门判据的单一真值。手工可审计，无 checksum 绑定（非数据集）。",
+  "module": "i18n",
+  "carrierDoc": "docs/core/architecture/modules/i18n/prd.md",
+  "goalPrompt": "docs/core/architecture/modules/i18n/i18n-execution-master-prompt.md",
+  "lastUpdated": "2026-07-07",
+  "localeRoot": "apps/web/src/i18n/locales",
+  "namespaces": ["common", "landing", "workbench", "workspace", "transfer", "chat", "roles", "profile", "trace", "import"],
+
+  "modules": {
+    "common_shell": {
+      "slice": 0,
+      "paths": ["apps/web/src/i18n/**/*.{ts,tsx}", "apps/web/app/layout.tsx", "apps/web/app/providers.tsx", "apps/web/src/shell/AppShell.tsx"],
+      "representativeComponents": ["src/shell/AppShell.tsx", "src/i18n/LanguageSwitcher.tsx"],
+      "mountPoints": ["ShellAccountFooter", "MobileWorkspaceNav", "CatalogHeaderBar", "LandingAuthFacadePage header"]
+    },
+    "transfer": {
+      "slice": 1,
+      "authoringDirection": "english-net-new",
+      "note": "transfer 出生即中文 (ADR-020 单提交 874c152)，无英文可恢复",
+      "paths": ["apps/web/src/transfer/**/*.tsx"],
+      "representativeComponents": ["src/transfer/TransferImportPage.tsx", "src/transfer/ImportWorkspaceDialog.tsx", "src/transfer/TransferPrivacyDialog.tsx", "src/transfer/TransferExportPage.tsx", "src/transfer/TransferRouteIndexPage.tsx"]
+    },
+    "chat": {
+      "slice": 1,
+      "authoringDirection": "english-net-new",
+      "paths": ["apps/web/src/chat/PersonaChatPage.tsx"],
+      "representativeComponents": ["src/chat/PersonaChatPage.tsx"]
+    },
+    "roles": {
+      "slice": 1,
+      "authoringDirection": "english-net-new",
+      "paths": ["apps/web/src/roles/**/*.tsx"],
+      "representativeComponents": ["src/roles/CreatePersonDialog.tsx", "src/roles/RoleRegistryPage.tsx"]
+    },
+    "profile": {
+      "slice": 1,
+      "authoringDirection": "english-net-new",
+      "paths": ["apps/web/src/profile/**/*.tsx"],
+      "representativeComponents": ["src/profile/ProfilePreviewPage.tsx", "src/profile/ProfileBuildPage.tsx", "src/profile/ProfileRouteIndexPage.tsx"]
+    },
+    "landing_workbench_workspace": {
+      "slice": 2,
+      "authoringDirection": "chinese-net-new",
+      "paths": ["apps/web/src/workspaces/**/*.tsx"],
+      "representativeComponents": ["src/workspaces/LandingAuthFacadePage.tsx", "src/workspaces/WorkbenchLandingPage.tsx", "src/workspaces/WorkspaceControlPage.tsx", "src/workspaces/WorkspaceModulePages.tsx", "src/workspaces/WorkspaceRequiredPage.tsx"]
+    },
+    "trace": {
+      "slice": 2,
+      "authoringDirection": "chinese-net-new",
+      "paths": ["apps/web/src/trace/**/*.tsx"],
+      "representativeComponents": ["src/trace/TraceConsoleChatDetailView.tsx", "src/trace/TraceConsoleProfileBuildDetailView.tsx", "src/trace/TraceConsoleWorkspaceView.tsx"]
+    },
+    "import": {
+      "slice": 2,
+      "authoringDirection": "chinese-net-new",
+      "paths": ["apps/web/src/import/ImportConversationPage.tsx"],
+      "representativeComponents": ["src/import/ImportConversationPage.tsx"]
+    }
+  },
+
+  "cjkBaseline": {
+    "$comment": "迁移前 CJK 行计数（rg -c，排除 locales/），门② --progress 的 before 基线。终局判据=全部归零。",
+    "capturedAt": "2026-07-07 pre-migration",
+    "excludeGlob": "**/i18n/locales/**",
+    "counts": {
+      "src/transfer/TransferImportPage.tsx": 47,
+      "src/profile/ProfilePreviewPage.test.tsx": 24,
+      "src/chat/PersonaChatPage.tsx": 23,
+      "src/chat/PersonaChatPage.test.tsx": 17,
+      "src/roles/CreatePersonDialog.tsx": 15,
+      "src/profile/ProfilePreviewPage.tsx": 13,
+      "src/transfer/ImportWorkspaceDialog.tsx": 12,
+      "src/transfer/TransferPrivacyDialog.tsx": 10,
+      "src/transfer/TransferExportPage.tsx": 9,
+      "src/roles/CreatePersonDialog.test.tsx": 7,
+      "src/import/import-client.test.ts": 6,
+      "src/transfer/transfer-client.ts": 2,
+      "src/roles/RoleRegistryPage.test.tsx": 2,
+      "src/workspaces/WorkbenchLandingPage.tsx": 1,
+      "src/roles/RoleRegistryPage.tsx": 1
+    }
+  },
+
+  "exemptions": {
+    "$comment": "命中 CJK 但需逐串判定；是逻辑串/测试夹具/注释则豁免，是 UI 文案则抽 key。实现轮在报告逐条结论。",
+    "candidates": [
+      "src/transfer/transfer-client.ts",
+      "src/roles/RoleRegistryPage.tsx",
+      "src/workspaces/WorkbenchLandingPage.tsx",
+      "src/import/import-client.test.ts"
+    ],
+    "rule": "聊天/persona 正文、sanitizeFilename/正则/object key/Intl 格式串、代码注释 CJK 不算违规；测试文件 CJK 断言随所测模块迁移改英文"
+  },
+
+  "ratchet": {
+    "$comment": "英文侧棘轮 glob 目标。当前 glob 见 eslint.config.mjs i18nRatchetFiles；终局=覆盖 acceptanceTarget。",
+    "config": "eslint.config.mjs",
+    "acceptanceTarget": "apps/web/**/*.tsx",
+    "currentGlobExpected": [
+      "apps/web/src/i18n/**/*.{ts,tsx}",
+      "apps/web/app/layout.tsx",
+      "apps/web/app/providers.tsx",
+      "apps/web/src/shell/AppShell.tsx"
+    ]
+  },
+
+  "gates": [
+    { "id": 1, "name": "static", "auto": true, "cmd": ["pnpm typecheck", "pnpm test", "pnpm lint", "git diff --check"], "pass": "all-green + no unexplained TODO/mock in impl files" },
+    { "id": 2, "name": "cjk-scan", "auto": true, "cmd": ["gates/gate-cjk-scan.sh --acceptance"], "pass": "zero CJK in apps/web tsx/ts excluding locales/" },
+    { "id": 3, "name": "ratchet", "auto": true, "cmd": ["gates/gate-ratchet.sh"], "pass": "lint 0 error AND glob covers apps/web/**/*.tsx" },
+    { "id": 4, "name": "key-parity", "auto": true, "cmd": ["pnpm test"], "pass": "en/zh flat key sets symmetric-diff empty per namespace" },
+    { "id": 5, "name": "hydration-matrix", "auto": "needs-server", "cmd": ["gates/gate-hydration-matrix.sh"], "pass": "4 combos no mismatch/pageErrors/body-emotion; zh combos htmlLang===zh" },
+    { "id": 6, "name": "behavior", "auto": true, "cmd": ["pnpm test"], "pass": "components assert default English; central language-switch test asserts zh render" }
+  ],
+
+  "hydrationMatrix": {
+    "$comment": "门⑤ 组合。landmark headings 与 check-hydration.ts routeExpectations 保持一致。",
+    "runner": "apps/web/scripts/check-hydration.ts (pnpm web:hydration-check)",
+    "combos": [
+      { "route": "workbench", "lang": "en", "expectHtmlLang": "en" },
+      { "route": "workbench", "lang": "zh", "expectHtmlLang": "zh" },
+      { "route": "landing", "lang": "en", "expectHtmlLang": "en" },
+      { "route": "landing", "lang": "zh", "expectHtmlLang": "zh" }
+    ]
+  },
+
+  "complianceDeclarations": {
+    "freeTextInput": "切换器是 toggle，无新增自由文本输入 → 不触根 CLAUDE.md 测试政策",
+    "postman": "无 API/契约/worker 变更 → 无 Postman",
+    "providerGate": "不触 provider → External Provider Gate N/A"
+  }
+}

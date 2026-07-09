@@ -18,6 +18,10 @@ import {
   type SpeakerDraftDecisionMap
 } from "./RoleRegistryPage";
 import type { RoleBindingReadyState } from "./role-binding-client";
+import i18n from "../i18n/config";
+
+// Fixed English roles TFunction for helper tests that thread t into pure functions.
+const rolesT = i18n.getFixedT("en", "roles");
 
 test("role registry renders target and context people with editable fields", () => {
   const html = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
@@ -56,7 +60,7 @@ test("people section shows the create-person button only when a create handler i
   const withoutHandler = renderRoleRegistry({ draftDecisions: completeDraftDecisions() });
 
   expect(withHandler).toContain("data-testid=\"create-person-button\"");
-  expect(withHandler).toContain("创建人物");
+  expect(withHandler).toContain("Create person");
   expect(withoutHandler).not.toContain("data-testid=\"create-person-button\"");
 });
 
@@ -197,7 +201,6 @@ test("speaker accordion summary shows name, message count, and draft state witho
   expect(html).not.toContain("Unknown");
   expect(html).not.toContain("Ignore");
   expect(html).not.toContain("Create other");
-  expect(html).not.toContain("Bind 说话人");
   expect(html).not.toContain("Bind Existing Role");
 });
 
@@ -276,20 +279,25 @@ test("duplicate create_new names render the registered-name error against roles 
 
   const roles = readyState().roles;
   expect(
-    duplicateDisplayNameError("speaker_one", { kind: "create_new_target", displayName: "Alice Persona", note: "" }, roles, {})
+    duplicateDisplayNameError("speaker_one", { kind: "create_new_target", displayName: "Alice Persona", note: "" }, roles, {}, rolesT)
   ).toBe("This name is already registered.");
   expect(
     duplicateDisplayNameError(
       "speaker_two",
       { kind: "create_new_target", displayName: "Fresh Person", note: "" },
       roles,
-      { speaker_one: { kind: "create_new_context", displayName: "Fresh Person", note: "" } }
+      { speaker_one: { kind: "create_new_context", displayName: "Fresh Person", note: "" } },
+      rolesT
     )
   ).toBe("This name is already registered.");
   expect(
-    duplicateDisplayNameError("speaker_one", { kind: "create_new_target", displayName: "Fresh Person", note: "" }, roles, {
-      speaker_one: { kind: "create_new_target", displayName: "Fresh Person", note: "" }
-    })
+    duplicateDisplayNameError(
+      "speaker_one",
+      { kind: "create_new_target", displayName: "Fresh Person", note: "" },
+      roles,
+      { speaker_one: { kind: "create_new_target", displayName: "Fresh Person", note: "" } },
+      rolesT
+    )
   ).toBeUndefined();
 });
 

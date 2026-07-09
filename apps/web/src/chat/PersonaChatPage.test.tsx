@@ -228,7 +228,7 @@ test("import panel offers a create-my-person entry when no separate owner exists
 
   expect(html).toContain("Select a separate user-owned profile before importing this chat.");
   expect(html).toContain("data-testid=\"chat-create-owner-person\"");
-  expect(html).toContain("创建我的人物");
+  expect(html).toContain("Create my person");
 });
 
 test("import panel keeps a secondary create entry when memory owners already exist", () => {
@@ -242,18 +242,18 @@ test("import panel keeps a secondary create entry when memory owners already exi
 
   expect(html).toContain("Import chat into memory");
   expect(html).toContain("data-testid=\"chat-create-owner-person\"");
-  expect(html).toContain("新建我的人物");
+  expect(html).toContain("New person of mine");
 });
 
 test("import success renders the session summary the import will remember", () => {
   const html = renderPersonaChatContent({
     conversationState: importReadyConversation(),
-    importState: { status: "succeeded", result: { ...chatTranscriptImportResult(), sessionSummary: "用户在此对话中确认了周末的搬家计划。" } },
+    importState: { status: "succeeded", result: { ...chatTranscriptImportResult(), sessionSummary: "The user confirmed the weekend moving plan in this conversation." } },
     state: { status: "ready", preview: activePreview() }
   });
 
-  expect(html).toContain("将被记住的内容概要");
-  expect(html).toContain("用户在此对话中确认了周末的搬家计划。");
+  expect(html).toContain("Summary of what will be remembered");
+  expect(html).toContain("The user confirmed the weekend moving plan in this conversation.");
 });
 
 test("conversation header renders the new-session button and a self identity badge for self sessions", () => {
@@ -271,11 +271,11 @@ test("conversation header renders the new-session button and a self identity bad
   });
 
   expect(html).toContain('data-testid="chat-new-session"');
-  expect(html).toContain("新会话");
+  expect(html).toContain("New conversation");
   expect(html).toContain('data-testid="chat-session-identity-badge"');
-  expect(html).toContain("本人");
+  expect(html).toContain("Self");
   expect(html).toContain("Import chat into memory");
-  expect(html).not.toContain("角色扮演会话不会写入记忆库");
+  expect(html).not.toContain("Roleplay conversations are not written to the memory library.");
 });
 
 test("self identity badge shows the resolved counterpart name when the backend bound one", () => {
@@ -292,7 +292,7 @@ test("self identity badge shows the resolved counterpart name when the backend b
     state: { status: "ready", preview: activePreview() }
   });
 
-  expect(html).toContain("本人");
+  expect(html).toContain("Self");
   expect(html).toContain("My Self");
 });
 
@@ -310,9 +310,9 @@ test("roleplay session hides the import entry, shows the disabled notice, and re
     state: { status: "ready", preview: activePreview() }
   });
 
-  expect(html).toContain("扮演：Boss Bob");
+  expect(html).toContain("Playing: Boss Bob");
   expect(html).toContain('data-testid="chat-roleplay-import-disabled"');
-  expect(html).toContain("角色扮演会话不会写入记忆库");
+  expect(html).toContain("Roleplay conversations are not written to the memory library.");
   expect(html).not.toContain("Import chat into memory");
 });
 
@@ -330,10 +330,10 @@ test("identity dialog renders self and roleplay choices and blocks confirm until
     state: { status: "ready", preview: activePreview() }
   });
 
-  expect(html).toContain("开启新会话");
-  expect(html).toContain("以我自己的身份聊");
-  expect(html).toContain("扮演一个角色聊");
-  expect(html).toContain("扮演角色");
+  expect(html).toContain("Start a new conversation");
+  expect(html).toContain("Chat as myself");
+  expect(html).toContain("Chat while playing a role");
+  expect(html).toContain("Role to play");
   expect(html).toContain('data-testid="chat-identity-counterpart-select"');
   const confirmButton = html.match(/<button[^>]*chat-identity-confirm[^>]*>/)?.[0] ?? "";
   expect(confirmButton).toContain("disabled");
@@ -357,7 +357,7 @@ test("identity dialog enables confirm for the default self identity and shows th
     state: { status: "ready", preview: activePreview() }
   });
 
-  expect(html).toContain("将以「My Self」身份");
+  expect(html).toContain("You will chat as “My Self”");
   const confirmButton = html.match(/<button[^>]*chat-identity-confirm[^>]*>/)?.[0] ?? "";
   expect(confirmButton).not.toContain("disabled");
 });
@@ -382,7 +382,7 @@ test("identity dialog shows an empty-roles notice when no counterpart role exist
   });
 
   expect(html).toContain('data-testid="chat-identity-no-roles"');
-  expect(html).toContain("没有可扮演的其他角色");
+  expect(html).toContain("No other roles are available to play");
   expect(html).not.toContain('data-testid="chat-identity-counterpart-select"');
 });
 

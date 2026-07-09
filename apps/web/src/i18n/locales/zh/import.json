@@ -1,0 +1,66 @@
+{
+  "page": {
+    "title": "导入对话"
+  },
+  "form": {
+    "sourceFormatLabel": "来源格式",
+    "sourceFormatAria": "来源解析格式",
+    "filenameLabel": "文件名",
+    "transcriptLabel": "粘贴对话文本",
+    "submit": "导入来源",
+    "importing": "导入中"
+  },
+  "format": {
+    "feishuText": {
+      "label": "飞书文本",
+      "helper": "粘贴或上传飞书对话文本。"
+    },
+    "canonicalJsonl": {
+      "label": "标准 JSONL",
+      "helper": "上传按行分隔的标准消息 JSON。"
+    }
+  },
+  "dropzone": {
+    "title": "将文件拖到此处，或在下方粘贴文本",
+    "hint": "上传 {{format}} 导出文件即可开始真实的来源导入。",
+    "uploadFile": "上传文件"
+  },
+  "canonical": {
+    "convertTitle": "用你的 AI 助手转换任意文件",
+    "convertHint": "把这段提示词连同你的材料一起复制给 Claude、ChatGPT 或任意助手，然后上传它返回的 JSONL。",
+    "copyPrompt": "复制转换提示词",
+    "copied": "已复制",
+    "fieldReference": "字段参考",
+    "oneJsonPerLine": "每行一个 JSON 对象",
+    "exampleLine": "示例行",
+    "copyFixit": "复制修复提示词",
+    "fixitHint": "把这段粘贴给你的 AI 助手来修复 JSONL，然后重新导入。"
+  },
+  "result": {
+    "eyebrow": "导入结果",
+    "empty": "尚未导入任何来源。请粘贴或上传对话文本，然后运行导入来源。",
+    "complete": "导入完成",
+    "row": {
+      "filename": "文件名",
+      "sourceStatus": "来源状态",
+      "parseStatus": "解析状态",
+      "messages": "消息",
+      "speakers": "发言人",
+      "quality": "质量"
+    },
+    "filenameUnavailable": "文件名不可用",
+    "canonicalMessages": "{{messageCount}} 条标准消息",
+    "speakersDetected": "检测到 {{speakerCount}} 位发言人",
+    "speakerUnavailable": "发言人检测不可用",
+    "qualitySummary": "{{status}}，{{warningCount}} 条警告",
+    "qualityWarnings": "质量警告",
+    "goToRoles": "前往角色",
+    "openTrace": "打开追踪"
+  },
+  "error": {
+    "dependencyMissing": "缺少 API 依赖",
+    "failed": "导入失败",
+    "rowCode": "代码",
+    "rowStatus": "状态"
+  }
+}

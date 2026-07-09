@@ -1,0 +1,32 @@
+# ADR-017: Chat 工具面 v2 与 fixed-plan-parity 解冻范围
+
+Status: accepted 2026-07-05
+
+## Decision
+
+1. 解冻 `packages/deepagent-runtime/src/fixed-plan-parity.test.ts` 的三项 characterization 断言，范围逐项限定：
+   - **final provider input 形状**：允许新增 `personaIdentity` 字段（Voice-Core 常开注入），其余字段语义不变；
+   - **exact ordered tool plan**：允许针对工具面 v2 **重写** fixed 路径的固定检索计划（工具集合变更所致，非放松奇偶校验纪律——重写后的新计划重新冻结）；
+   - **status decision**：允许两处判定修订（见第 3 条），8 枚举与 reasonCode 集合不变。
+2. Persona Chat 检索工具面收敛为 **v2（7 工具）**：`list_workspace_roles`、`get_decision_block`、`search_relationship_memory`、`search_topic_memory`、`list_history_sessions`、`get_history_messages`、`emit_persona_reply_signals`。`role_profile` 与 `dialogue_style` 从工具面移除，由 orchestrator 在检索循环外确定性直取并注入 system 位（P7 L1）。
+3. status 判定函数两处修订：
+   - core 缺失判定前移到检索循环之前（直取失败 → `insufficient_profile`，跳过循环）；
+   - `retrievedProfileBlockIds.length === 0` 不再判 `insufficient_profile`，改判 `answered`（voice-only）——寒暄轮零记忆命中是合法状态。
+
+## Evidence
+
+- 设计与校验：`docs/archive/chat-module/p7-voice-core-and-memory-recall-design.md`、`p8-memory-rag-and-tool-surface-v2.md` §1（五域供给形态三分的代码校验表）。
+- 病灶实录：`personaBuild-module/report/UX-test-account-20260705.md` §4（口头禅逐字复用、信息密度偏高）；ui-example.png 病灶期"你好，好久不见 → insufficient_profile 拒答"（零检索分支的结构残留，本 ADR 第 3.2 条即其修复）。
+- 用户批准记录：2026-07-05 两轮——第一轮批准 final-input 解冻 + 纯 LLM judge；第二轮批准扩大到 tool plan 重写与 status 两处修订。
+
+## Rationale
+
+voice 是人格的存在方式而非证据，必须走确定性通道常开；工具面因此收缩，fixed 路径的固定计划无法在旧工具集合上保持逐字奇偶。解冻是工具面变更的必然推论，不是对 characterization 纪律的放弃：S3v2 落地时以新计划、新 final-input 形状**重新冻结**，并新增负空间断言（`personaIdentity` 在有 commit 会话恒非空；寒暄轮零检索判 answered；identity 注入不改变 status 决策输入）。
+
+## Consequences
+
+- `fixed-plan-parity.test.ts` 按上述范围重写并重新冻结；超出三项范围的改动仍属禁区。
+- `assess_persona_reply_status` 的信号输入语义局部变化（core 缺失来源前移），trace 的 `usedProfileBlockIds` 如实记录 identity card 块。
+- 工具面 v2 的 registry surface 增删走 `packages/ai` 注册通道；旧 surface（`profile.read.role_block.v1` 的 role_profile/dialogue_style section）废止。
+- 后续 ADR-019 生效后，`get_decision_block` 升级为 `search_decision_memory`（decision 域 Map 化后进入 RAG 域），属本 ADR 已解冻范围内的工具面演进。
+- **补注（2026-07-05 晚）**：因 ADR-019 Addendum 将 v12 迁移插入 chat 执行流 E2（先于工具面 v2 的 E3），`get_decision_block` 过渡形态**直接取消**——工具面 v2 一次性以三个统一 `search_*_memory({对象键?, query})` 工具出货，v2 的七工具清单相应为：`list_workspace_roles`、`search_relationship_memory`、`search_topic_memory`、`search_decision_memory`、`list_history_sessions`、`get_history_messages`、`emit_persona_reply_signals`。

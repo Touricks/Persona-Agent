@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 
 interface WorkspaceRequiredPageProps {
@@ -22,6 +23,7 @@ interface WorkspaceRequiredPageProps {
 
 // Renders a root-level module blocker that sends users back to the Workbench.
 export function WorkspaceRequiredPage({ surfaceName }: WorkspaceRequiredPageProps): ReactNode {
+  const { t } = useTranslation("workspace");
   return (
     <AppShell activeRoute="workbench">
       <Card>
@@ -29,15 +31,13 @@ export function WorkspaceRequiredPage({ surfaceName }: WorkspaceRequiredPageProp
           <Stack spacing={2}>
             <Alert severity="info">
               <Stack spacing={0.5}>
-                <Typography sx={{ fontWeight: 800 }}>Select a workspace first</Typography>
-                <Typography>{surfaceName} is only available inside a durable workspace.</Typography>
+                <Typography sx={{ fontWeight: 800 }}>{t("required.title")}</Typography>
+                <Typography>{t("required.body", { surface: surfaceName })}</Typography>
               </Stack>
             </Alert>
-            <Typography sx={{ color: "text.secondary", maxWidth: 720 }}>
-              Open a workspace from the Workbench catalog, then use the workspace-scoped navigation for Import, Roles, Profile, Chat, and Trace.
-            </Typography>
+            <Typography sx={{ color: "text.secondary", maxWidth: 720 }}>{t("required.hint")}</Typography>
             <Button LinkComponent={Link} href="/workbench" startIcon={<ArrowBackIcon />} sx={{ alignSelf: "flex-start" }} variant="contained">
-              Back to Workbench
+              {t("common:nav.backToWorkbench")}
             </Button>
           </Stack>
         </CardContent>

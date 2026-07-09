@@ -1,0 +1,107 @@
+{
+  "brand": {
+    "name": "PersonaHub"
+  },
+  "redirecting": "正在跳转…",
+  "language": {
+    "switchAriaLabel": "切换语言",
+    "toEnglish": "English",
+    "toChinese": "中文"
+  },
+  "nav": {
+    "backToWorkbench": "返回工作台",
+    "workbench": "工作台",
+    "workspace": "工作区",
+    "import": "导入",
+    "roles": "角色",
+    "profileBuild": "画像构建",
+    "profilePreview": "画像预览",
+    "chat": "对话",
+    "trace": "追踪",
+    "transferExport": "迁移导出",
+    "transferImport": "迁移导入"
+  },
+  "status": {
+    "ready": "就绪",
+    "waiting": "等待中",
+    "blocked": "受阻",
+    "unknown": "未知"
+  },
+  "account": {
+    "signedOut": "未登录",
+    "logOut": "退出登录"
+  },
+  "shell": {
+    "disclaimer": "Persona 智能体是基于来源材料的呈现，并非真实本人。",
+    "workspaceUnavailable": "工作区不可用"
+  },
+  "terms": {
+    "workspace": "工作区",
+    "persona": "人物",
+    "import": "导入",
+    "source": "来源",
+    "snapshot": "快照",
+    "trace": "追踪"
+  },
+  "personaDomain": {
+    "roleProfile": "角色与身份",
+    "dialogueStyle": "对话风格",
+    "decisionAction": "决策 / 行动",
+    "relationshipMemory": "关系",
+    "topicMemory": "话题"
+  },
+  "list": {
+    "total": "共 {{count}} 条",
+    "expand": "展开"
+  },
+  "buildStep": {
+    "prepareBuild": {
+      "label": "准备构建",
+      "description": "在排队任务开始前，校验来源就绪度、说话人绑定、目标角色与构建策略。"
+    },
+    "extractProfilePatch": {
+      "label": "抽取五域画像候选",
+      "description": "在不写入产品记忆的前提下，跨五个 Persona 画像域收集候选画像观察。"
+    },
+    "extractRoleProfile": {
+      "label": "抽取角色与身份候选",
+      "description": "在独立的单域抽取通道中，为目标角色收集角色与身份候选观察。"
+    },
+    "extractDialogueStyle": {
+      "label": "抽取对话风格候选",
+      "description": "在独立的单域抽取通道中，为目标角色收集对话风格候选观察。"
+    },
+    "extractDecisionAction": {
+      "label": "抽取决策 / 行动候选",
+      "description": "在独立的单域抽取通道中，为目标角色收集决策 / 行动候选观察。"
+    },
+    "extractRelationshipMemory": {
+      "label": "抽取关系记忆候选",
+      "description": "在独立的单域抽取通道中，按每个关系对象收集关系记忆候选观察。"
+    },
+    "extractTopicMemory": {
+      "label": "抽取话题记忆候选",
+      "description": "在独立的单域抽取通道中，按每个话题收集话题记忆候选观察。"
+    },
+    "verifyCandidateSignals": {
+      "label": "校验候选信号",
+      "description": "对照规范证据、说话人绑定、角色类别与产品策略校验候选观察。"
+    },
+    "mergeProfilePatch": {
+      "label": "合并画像变更",
+      "description": "将已校验的观察合并为各目标角色的后端所有画像变更。"
+    },
+    "savePersonaVersion": {
+      "label": "保存 Persona 版本",
+      "description": "持久化已变更的 Persona 画像版本、画像块、当前活跃头以及头移动审计。"
+    },
+    "retentionCleanup": {
+      "label": "应用来源保留策略",
+      "description": "在合并成功后，按来源保留策略丢弃或脱敏原始来源材料。"
+    },
+    "writeTrace": {
+      "label": "完成构建追踪",
+      "description": "完成持久化的追踪摘要、警告与问题，以便审计本次运行。"
+    }
+  }
+}

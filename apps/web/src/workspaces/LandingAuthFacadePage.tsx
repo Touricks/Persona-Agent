@@ -5,8 +5,11 @@
 import { Box, Button, Divider, Stack, TextField, Typography } from "@mui/material";
 import type { ChangeEvent, CSSProperties, FormEvent, ReactNode } from "react";
 import { useState } from "react";
+import { Trans } from "react-i18next";
 import { authPasswordMinLength } from "@persona-memory/contracts";
 import { registerAccount, loginAccount } from "../auth/auth-client";
+import { useTranslation } from "../i18n/config";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 
 type AuthFacadeMode = "signup" | "signin";
 type AuthNotice = { severity: "error" | "info"; text: string } | undefined;
@@ -21,80 +24,59 @@ interface LandingStar {
 }
 
 interface LandingFeature {
-  body: string;
-  chip: string;
   chipBg: string;
   chipColor: string;
   iconBg: string;
   iconColor: string;
   iconKey: "import" | "bind" | "build" | "preview" | "chat";
-  title: string;
 }
 
 const landingStars = buildLandingStars(70);
 
-const trustChips = [
-  "Workspace-scoped memory",
-  "Versioned Persona profiles",
-  "Read-only trace history",
-  "No raw chat shown by default after retention cleanup"
-] as const;
+// i18n keys for the hero trust chips, in display order (values live in the `landing` namespace).
+const trustChipKeys = ["trust.scopedMemory", "trust.versionedProfiles", "trust.traceHistory", "trust.noRawChat"] as const;
 
 const landingFeatures: readonly LandingFeature[] = [
   {
-    body: "Bring in Feishu text or canonical JSONL conversations.",
-    chip: "Memory source",
     chipBg: "rgba(34,211,238,0.12)",
     chipColor: "#67e8f9",
     iconBg: "rgba(34,211,238,0.14)",
     iconColor: "#67e8f9",
-    iconKey: "import",
-    title: "Import conversations"
+    iconKey: "import"
   },
   {
-    body: "Resolve source speakers into target and context roles.",
-    chip: "Action required",
     chipBg: "rgba(251,191,36,0.12)",
     chipColor: "#fcd34d",
     iconBg: "rgba(196,181,253,0.14)",
     iconColor: "#d8b4fe",
-    iconKey: "bind",
-    title: "Bind speakers"
+    iconKey: "bind"
   },
   {
-    body: "Generate five-domain Persona profiles for target people.",
-    chip: "Memory build",
     chipBg: "rgba(167,139,250,0.12)",
     chipColor: "#c4b5fd",
     iconBg: "rgba(167,139,250,0.14)",
     iconColor: "#c4b5fd",
-    iconKey: "build",
-    title: "Build persona memory"
+    iconKey: "build"
   },
   {
-    body: "Inspect Role, Dialogue, Decision, Relationship, and Topic memory.",
-    chip: "Review",
     chipBg: "rgba(148,163,184,0.14)",
     chipColor: "#cbd5e1",
     iconBg: "rgba(244,114,182,0.14)",
     iconColor: "#f9a8d4",
-    iconKey: "preview",
-    title: "Preview the profile"
+    iconKey: "preview"
   },
   {
-    body: "Talk to a profile-grounded contact powered by stored memory.",
-    chip: "Uses memory",
     chipBg: "rgba(74,222,128,0.12)",
     chipColor: "#86efac",
     iconBg: "rgba(74,222,128,0.14)",
     iconColor: "#86efac",
-    iconKey: "chat",
-    title: "Chat with a Persona Agent"
+    iconKey: "chat"
   }
 ];
 
 // Renders the Landing/Auth page, submitting register/login to the Product API and redirecting on success.
 export function LandingAuthFacadePage(): ReactNode {
+  const { t } = useTranslation("landing");
   const [mode, setMode] = useState<AuthFacadeMode>("signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -124,15 +106,15 @@ export function LandingAuthFacadePage(): ReactNode {
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (!email.includes("@")) {
-      setNotice({ severity: "error", text: "Enter a valid email address to continue." });
+      setNotice({ severity: "error", text: t("auth.notice.invalidEmail") });
       return;
     }
     if (password.length < authPasswordMinLength) {
-      setNotice({ severity: "error", text: `Password must be at least ${authPasswordMinLength} characters.` });
+      setNotice({ severity: "error", text: t("auth.notice.passwordTooShort", { n: authPasswordMinLength }) });
       return;
     }
     if (mode === "signup" && password !== confirmPassword) {
-      setNotice({ severity: "error", text: "Passwords do not match." });
+      setNotice({ severity: "error", text: t("auth.notice.passwordMismatch") });
       return;
     }
 
@@ -160,11 +142,13 @@ export function LandingAuthFacadePage(): ReactNode {
     <Box
       data-screen-label="Landing Auth Facade"
       sx={{
+        "@supports (height: 100dvh)": { height: "100dvh" },
         background: "linear-gradient(135deg, #05070F 0%, #090B18 55%, #0E1024 100%)",
         color: "#F5F7FB",
         fontFamily: "Manrope, ui-sans-serif, system-ui, sans-serif",
-        minHeight: "100vh",
+        height: "100vh",
         overflowX: "hidden",
+        overflowY: "auto",
         position: "relative"
       }}
     >
@@ -173,7 +157,8 @@ export function LandingAuthFacadePage(): ReactNode {
       <Box sx={{ boxSizing: "border-box", p: { xs: "20px", md: "24px 64px" }, position: "relative", width: "100%", zIndex: 5 }}>
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "14px", justifyContent: "space-between" }}>
           <LandingBrandMark />
-          <Stack direction="row" spacing="10px" useFlexGap>
+          <Stack direction="row" spacing="10px" sx={{ alignItems: "center" }} useFlexGap>
+            <LanguageSwitcher />
             <Button
               onClick={() => {
                 handleModeChange("signin");
@@ -181,7 +166,7 @@ export function LandingAuthFacadePage(): ReactNode {
               sx={navButtonSx}
               variant="outlined"
             >
-              Sign In
+              {t("nav.signIn")}
             </Button>
             <Button
               onClick={() => {
@@ -190,7 +175,7 @@ export function LandingAuthFacadePage(): ReactNode {
               sx={navPrimaryButtonSx}
               variant="contained"
             >
-              Sign Up
+              {t("nav.signUp")}
             </Button>
           </Stack>
         </Box>
@@ -226,14 +211,13 @@ export function LandingAuthFacadePage(): ReactNode {
                   maxWidth: "560px"
                 }}
               >
-                Turn conversations into living Persona Agents
+                {t("hero.title")}
               </Typography>
               <Typography sx={{ color: "#c7cede", fontSize: { xs: "14px", md: "16px" }, lineHeight: 1.6, mb: "14px", maxWidth: "520px" }}>
-                Upload chats, bind speakers, build five-domain memory, and chat with the people your conversations remember.
+                {t("hero.subtitle")}
               </Typography>
               <Typography sx={{ color: "#8a93a8", fontSize: { xs: "13px", md: "13.5px" }, lineHeight: 1.65, mb: { xs: "22px", md: "26px" }, maxWidth: "520px" }}>
-                PersonaHub helps you transform real conversation history into structured, versioned persona memory. Each target role can become a profile-grounded chat
-                contact you can inspect, update, and audit.
+                {t("hero.description", { brand: t("common:brand.name") })}
               </Typography>
               <Stack direction={{ xs: "column", sm: "row" }} spacing="12px" sx={{ mb: "12px" }} useFlexGap>
                 <Button
@@ -243,7 +227,7 @@ export function LandingAuthFacadePage(): ReactNode {
                   sx={heroPrimaryButtonSx}
                   variant="contained"
                 >
-                  Sign Up
+                  {t("nav.signUp")}
                 </Button>
                 <Button
                   onClick={() => {
@@ -252,18 +236,20 @@ export function LandingAuthFacadePage(): ReactNode {
                   sx={heroButtonSx}
                   variant="outlined"
                 >
-                  Sign In
+                  {t("nav.signIn")}
                 </Button>
               </Stack>
               <Typography sx={{ color: "#5a6478", fontSize: { xs: "11.5px", md: "12px" }, lineHeight: { xs: 1.6, md: 1.7 }, mb: { xs: "24px", md: "28px" } }}>
-                No workspace yet? Create one after signing up.
-                <Box component="br" sx={{ display: { xs: "none", md: "block" } }} />
-                Your conversations stay workspace-scoped.
+                <Trans
+                  components={{ br: <Box component="br" sx={{ display: { xs: "none", md: "block" } }} /> }}
+                  i18nKey="hero.noWorkspace"
+                  t={t}
+                />
               </Typography>
               <Stack direction="row" spacing="8px" sx={{ flexWrap: "wrap", mb: { xs: "32px", md: 0 } }} useFlexGap>
-                {trustChips.map((chip) => (
-                  <Box component="span" key={chip} sx={trustChipSx}>
-                    {chip}
+                {trustChipKeys.map((chipKey) => (
+                  <Box component="span" key={chipKey} sx={trustChipSx}>
+                    {t(chipKey)}
                   </Box>
                 ))}
               </Stack>
@@ -299,11 +285,11 @@ export function LandingAuthFacadePage(): ReactNode {
               textTransform: "uppercase"
             }}
           >
-            What PersonaHub does
+            {t("features.sectionTitle", { brand: t("common:brand.name") })}
           </Typography>
           <Box sx={{ display: "grid", gap: { xs: "10px", md: "14px" }, gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(5, 1fr)" } }}>
             {landingFeatures.map((feature) => (
-              <FeatureCard feature={feature} key={feature.title} />
+              <FeatureCard feature={feature} key={feature.iconKey} />
             ))}
           </Box>
         </Box>
@@ -374,6 +360,7 @@ function LandingBackdrop(): ReactNode {
 
 // Renders the landing brand lockup from the design source.
 function LandingBrandMark(): ReactNode {
+  const { t } = useTranslation("landing");
   return (
     <Box sx={{ alignItems: "center", display: "flex", gap: "10px" }}>
       <Box
@@ -401,7 +388,7 @@ function LandingBrandMark(): ReactNode {
           whiteSpace: "nowrap"
         }}
       >
-        PersonaHub
+        {t("common:brand.name")}
       </Typography>
     </Box>
   );
@@ -435,11 +422,12 @@ function AuthFacadeCard({
   password,
   submitting
 }: AuthFacadeCardProps): ReactNode {
+  const { t } = useTranslation("landing");
   const isSignup = mode === "signup";
-  const authTitle = isSignup ? "Sign up" : "Sign in";
-  const authSubtitle = isSignup ? "Create your PersonaHub account." : "Welcome back.";
-  const switchLinkText = isSignup ? "Already have an account? Sign in" : "Need a workspace account? Sign up";
-  const submitLabel = isSignup ? "Create account" : "Sign in";
+  const authTitle = isSignup ? t("auth.title.signup") : t("auth.title.signin");
+  const authSubtitle = isSignup ? t("auth.subtitle.signup", { brand: t("common:brand.name") }) : t("auth.subtitle.signin");
+  const switchLinkText = isSignup ? t("auth.switch.toSignin") : t("auth.switch.toSignup");
+  const submitLabel = isSignup ? t("auth.submit.signup") : t("auth.submit.signin");
 
   return (
     <Box
@@ -468,7 +456,7 @@ function AuthFacadeCard({
         )}
 
         <Typography component="label" htmlFor="landing-auth-email" sx={{ color: "#8a93a8", display: "block", fontSize: "11px", fontWeight: 700, mb: "6px" }}>
-          Email
+          {t("auth.label.email")}
         </Typography>
         <TextField
           autoComplete="email"
@@ -476,7 +464,7 @@ function AuthFacadeCard({
           hiddenLabel
           id="landing-auth-email"
           onChange={onEmailChange}
-          placeholder="you@email.com"
+          placeholder={t("auth.placeholder.email")}
           size="small"
           sx={emailFieldSx}
           type="email"
@@ -485,7 +473,7 @@ function AuthFacadeCard({
         />
 
         <Typography component="label" htmlFor="landing-auth-password" sx={{ color: "#8a93a8", display: "block", fontSize: "11px", fontWeight: 700, mb: "6px" }}>
-          Password
+          {t("auth.label.password")}
         </Typography>
         <TextField
           autoComplete={isSignup ? "new-password" : "current-password"}
@@ -493,7 +481,7 @@ function AuthFacadeCard({
           hiddenLabel
           id="landing-auth-password"
           onChange={onPasswordChange}
-          placeholder="At least 8 characters"
+          placeholder={t("auth.placeholder.password")}
           size="small"
           sx={emailFieldSx}
           type="password"
@@ -508,7 +496,7 @@ function AuthFacadeCard({
               htmlFor="landing-auth-confirm-password"
               sx={{ color: "#8a93a8", display: "block", fontSize: "11px", fontWeight: 700, mb: "6px" }}
             >
-              Confirm password
+              {t("auth.label.confirmPassword")}
             </Typography>
             <TextField
               autoComplete="new-password"
@@ -516,7 +504,7 @@ function AuthFacadeCard({
               hiddenLabel
               id="landing-auth-confirm-password"
               onChange={onConfirmPasswordChange}
-              placeholder="Re-enter your password"
+              placeholder={t("auth.placeholder.confirmPassword")}
               size="small"
               sx={emailFieldSx}
               type="password"
@@ -531,11 +519,11 @@ function AuthFacadeCard({
         </Button>
 
         <Divider aria-hidden="true" component="div" role="presentation" sx={dividerSx}>
-          or
+          {t("auth.divider.or")}
         </Divider>
 
         <Button disabled fullWidth startIcon={<GoogleGlyph />} sx={googleButtonSx} type="button" variant="outlined">
-          Continue with Google (coming soon)
+          {t("auth.google")}
         </Button>
 
         <Box sx={{ fontSize: "12.5px", textAlign: "center" }}>
@@ -557,6 +545,7 @@ function AuthFacadeCard({
 
 // Renders one visual feature summary card from static marketing copy.
 function FeatureCard({ feature }: { feature: LandingFeature }): ReactNode {
+  const { t } = useTranslation("landing");
   return (
     <Box
       sx={{
@@ -583,8 +572,8 @@ function FeatureCard({ feature }: { feature: LandingFeature }): ReactNode {
       >
         <FeatureGlyph iconKey={feature.iconKey} />
       </Box>
-      <Typography sx={{ fontSize: "13.5px", fontWeight: 700, lineHeight: 1.3, mb: "6px" }}>{feature.title}</Typography>
-      <Typography sx={{ color: "#AAB2C3", fontSize: "12px", lineHeight: 1.55, mb: "10px" }}>{feature.body}</Typography>
+      <Typography sx={{ fontSize: "13.5px", fontWeight: 700, lineHeight: 1.3, mb: "6px" }}>{t(`features.${feature.iconKey}.title`)}</Typography>
+      <Typography sx={{ color: "#AAB2C3", fontSize: "12px", lineHeight: 1.55, mb: "10px" }}>{t(`features.${feature.iconKey}.body`)}</Typography>
       <Box
         component="span"
         sx={{
@@ -598,7 +587,7 @@ function FeatureCard({ feature }: { feature: LandingFeature }): ReactNode {
           whiteSpace: "nowrap"
         }}
       >
-        {feature.chip}
+        {t(`features.${feature.iconKey}.chip`)}
       </Box>
     </Box>
   );

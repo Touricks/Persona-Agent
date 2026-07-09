@@ -143,7 +143,13 @@ export interface TransferPackagePreview {
   personDisplayName?: string;
 }
 
-export type TransferPackagePreviewResult = { status: "ready"; preview: TransferPackagePreview } | { status: "invalid"; message: string };
+// Reason codes for client-side pre-validation failures; the UI maps them to translated copy so this
+// logic module stays free of user-facing strings (i18n separation boundary).
+export type TransferPreviewInvalidReason = "invalid_json" | "invalid_package";
+
+export type TransferPackagePreviewResult =
+  | { status: "ready"; preview: TransferPackagePreview }
+  | { status: "invalid"; reason: TransferPreviewInvalidReason };
 
 // Client-side zod pre-validation for upload steps: builds the package summary (role count, snapshot
 // count, schema version) without any network call. The server re-verifies everything.
@@ -152,11 +158,11 @@ export function previewTransferPackage(fileContent: string): TransferPackagePrev
   try {
     parsedJson = JSON.parse(fileContent);
   } catch {
-    return { status: "invalid", message: "文件不是有效的 JSON。" };
+    return { status: "invalid", reason: "invalid_json" };
   }
   const parsed = personaTransferPackageSchema.safeParse(parsedJson);
   if (!parsed.success) {
-    return { status: "invalid", message: "文件不是有效的 persona transfer 包。" };
+    return { status: "invalid", reason: "invalid_package" };
   }
   const pkg = parsed.data;
   const mainDocumentRoleId = pkg.kind === "person" ? pkg.documents[0]?.roleId : undefined;

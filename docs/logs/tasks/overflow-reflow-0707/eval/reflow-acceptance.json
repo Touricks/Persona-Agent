@@ -1,0 +1,87 @@
+
+> @persona-memory/web@0.0.0 viewport:accept /Users/carrick/ResearchWorkspace/Project_PersonaAgent/person-agent/apps/web
+> tsx scripts/reflow-acceptance.ts
+
+{
+  "base": "http://127.0.0.1:3000",
+  "checked": 6,
+  "failures": 0,
+  "results": [
+    {
+      "component": "AC-C1",
+      "documentScrollDeltaX": 0,
+      "documentScrollDeltaY": 0,
+      "failures": [],
+      "kind": "desktop",
+      "label": "workspace-home",
+      "mainScrollDeltaY": 0,
+      "pass": true,
+      "viewport": "1440x900"
+    },
+    {
+      "component": "AC-C1",
+      "documentScrollDeltaX": 0,
+      "documentScrollDeltaY": 0,
+      "failures": [],
+      "kind": "desktop",
+      "label": "workspace-home",
+      "mainScrollDeltaY": 0,
+      "pass": true,
+      "viewport": "1280x800"
+    },
+    {
+      "component": "AC-C2",
+      "documentScrollDeltaX": 0,
+      "documentScrollDeltaY": 0,
+      "failures": [],
+      "kind": "reflow",
+      "label": "workspace-home",
+      "mainScrollDeltaY": 1611,
+      "pass": true,
+      "viewport": "320x900"
+    },
+    {
+      "component": "AC-B1/AC-B3",
+      "documentScrollDeltaX": 0,
+      "documentScrollDeltaY": 0,
+      "failures": [],
+      "kind": "desktop",
+      "label": "trace",
+      "mainScrollDeltaY": 0,
+      "pass": true,
+      "traceDetail": {
+        "maxScrollDelta": 0,
+        "overflowed": false,
+        "reachedBottom": true
+      },
+      "viewport": "1440x900"
+    },
+    {
+      "component": "AC-B1/AC-B3",
+      "documentScrollDeltaX": 0,
+      "documentScrollDeltaY": 0,
+      "failures": [],
+      "kind": "desktop",
+      "label": "trace",
+      "mainScrollDeltaY": 0,
+      "pass": true,
+      "traceDetail": {
+        "maxScrollDelta": 0,
+        "overflowed": false,
+        "reachedBottom": true
+      },
+      "viewport": "1280x800"
+    },
+    {
+      "component": "AC-B2",
+      "documentScrollDeltaX": 0,
+      "documentScrollDeltaY": 0,
+      "failures": [],
+      "kind": "reflow",
+      "label": "trace",
+      "mainScrollDeltaY": 772,
+      "pass": true,
+      "viewport": "320x900"
+    }
+  ]
+}

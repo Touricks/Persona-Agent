@@ -1,0 +1,117 @@
+{
+  "contacts": {
+    "loading": "Loading contacts",
+    "emptyTitle": "No Persona contacts yet",
+    "emptyHint": "Build a target persona before chatting.",
+    "openRoles": "Open Roles",
+    "openProfileBuild": "Open Profile Build",
+    "title": "Persona contacts",
+    "searchLabel": "Search contacts",
+    "searchPlaceholder": "Search by name",
+    "noMatches": "No matching contacts found",
+    "ready": "Ready",
+    "noProfileYet": "No profile yet"
+  },
+  "conversation": {
+    "selectPrompt": "Select a persona to chat.",
+    "buildBeforeChatTitle": "Build this persona before chatting",
+    "buildBeforeChatHint": "A saved profile version is required before this contact can reply from memory.",
+    "openProfileBuild": "Open Profile Build",
+    "loading": "Loading conversation",
+    "header": "Conversation",
+    "newSession": "New conversation",
+    "empty": "Start chatting with this persona",
+    "senderUser": "You",
+    "longReplyWarning": "Reply is unusually long for one turn. Review Trace before relying on it.",
+    "replyCompleted": "Persona reply completed",
+    "openTrace": "Open Trace",
+    "replyFailed": "Persona reply failed",
+    "replyFailedHint": "Reply generation failed. Check Trace before sending another message.",
+    "replyPending": "Persona reply pending",
+    "targetNotReady": "Build this persona before chatting."
+  },
+  "composer": {
+    "messageLabel": "Message",
+    "messagePlaceholder": "Message {{name}}...",
+    "sending": "Sending",
+    "send": "Send"
+  },
+  "identityBadge": {
+    "roleplay": "Playing: {{name}}",
+    "roleplayUnknown": "Unknown role",
+    "self": "Self"
+  },
+  "memoryContext": {
+    "title": "Memory context",
+    "historyUnavailable": "Conversation history is unavailable.",
+    "roleplayImportDisabled": "Roleplay conversations are not written to the memory library.",
+    "replyStatusTitle": "Reply status",
+    "noReplyYet": "No reply yet",
+    "memoryUsedTitle": "Memory used",
+    "noMemoryUsed": "No memory sections used yet",
+    "activeVersionTitle": "Active version",
+    "noActiveVersion": "No active version yet.",
+    "version": "Version #{{number}}",
+    "updated": "Updated {{value}}",
+    "updatedUnknown": "unknown"
+  },
+  "memorySection": {
+    "roleProfile": "Role & Identity",
+    "dialogueStyle": "Dialogue Style",
+    "decisionAction": "Decision-Action",
+    "relationshipMemory": "Relationships",
+    "topicMemory": "Topics"
+  },
+  "import": {
+    "accordionTitle": "Import chat into memory",
+    "action": "Import chat into memory",
+    "needMessage": "At least one message before importing.",
+    "submitting": "Importing this chat into memory.",
+    "loadingOwners": "Loading memory owners",
+    "needSeparateOwner": "Select a separate user-owned profile before importing this chat.",
+    "createPersonPrimary": "Create my person",
+    "createPersonSecondary": "New person of mine",
+    "ownerChip": "Memory owner: {{name}}",
+    "ownerUnknown": "unknown",
+    "ownerLabel": "Memory owner",
+    "selfOptionLabel": "{{name}} (me)"
+  },
+  "importDialog": {
+    "title": "Import chat into memory?",
+    "line1": "Ordinary chat does not update long-term memory automatically.",
+    "line2": "Only your side of this conversation becomes a new memory source.",
+    "line3": "The persona reply is context only and will not change that persona's profile.",
+    "memoryOwner": "Memory owner: {{name}}",
+    "selectOwnerFallback": "Select a memory owner",
+    "cancel": "Cancel",
+    "confirm": "Confirm import"
+  },
+  "importSuccess": {
+    "title": "Chat imported into memory",
+    "summaryLabel": "Summary of what will be remembered",
+    "newSource": "New memory source",
+    "profileBuildQueued": "Profile Build queued",
+    "messageCount": "{{count}} messages",
+    "openProfileBuild": "Open Profile Build",
+    "openTrace": "Open Trace"
+  },
+  "identityDialog": {
+    "title": "Start a new conversation",
+    "subtitle": "Choose your identity in this conversation.",
+    "modeLabel": "Conversation identity",
+    "selfOption": "Chat as myself",
+    "selfHint": "You will chat as “{{name}}”",
+    "roleplayOption": "Chat while playing a role",
+    "loadingRoles": "Loading roles",
+    "cancel": "Cancel",
+    "creating": "Creating…",
+    "start": "Start conversation",
+    "noRoles": "No other roles are available to play. Create a role in the role registry first.",
+    "counterpartLabel": "Role to play"
+  },
+  "error": {
+    "contactsUnavailable": "Chat contacts unavailable",
+    "conversationUnavailable": "Conversation unavailable",
+    "actionFailed": "Action failed"
+  }
+}

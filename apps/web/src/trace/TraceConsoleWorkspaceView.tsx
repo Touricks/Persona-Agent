@@ -11,12 +11,16 @@ import {
   Stack,
   Typography
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import type { TraceConsoleOverviewResponse } from "@persona-memory/contracts";
 
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { DraggableDialog } from "../shell/DraggableDialog";
+import { PageScrollShell } from "../shell/PageScrollShell";
+import { ScrollFillPane } from "../shell/ScrollFillPane";
 import type { TraceConsoleOverviewState, TraceConsoleUnavailableState } from "./trace-console-client";
 
 interface TraceConsoleWorkspaceViewProps {
@@ -44,11 +48,6 @@ type TraceCategory =
 
 type TraceCategoryFilter = "all" | TraceCategory;
 
-interface TraceCategoryOption {
-  key: TraceCategory;
-  label: string;
-}
-
 interface TraceEvent {
   category: TraceCategory;
   chips: Array<{ label: string; tone?: "default" | "error" | "info" | "success" | "warning" }>;
@@ -62,74 +61,105 @@ interface TraceEvent {
   tone: "default" | "error" | "info" | "success" | "warning";
 }
 
-const traceCategoryOptions: TraceCategoryOption[] = [
-  { key: "import", label: "Import" },
-  { key: "binding", label: "Binding" },
-  { key: "role_classification", label: "Role classification" },
-  { key: "profile_build", label: "Profile build" },
-  { key: "provider_tool_calls", label: "Provider/tool calls" },
-  { key: "merge_version_head", label: "Merge/version/head" },
-  { key: "chat", label: "Chat" },
-  { key: "queue_worker", label: "Queue/worker" },
-  { key: "issues", label: "Issues" }
+const traceCategoryKeys: TraceCategory[] = [
+  "import",
+  "binding",
+  "role_classification",
+  "profile_build",
+  "provider_tool_calls",
+  "merge_version_head",
+  "chat",
+  "queue_worker",
+  "issues"
 ];
 
 // Renders a workspace-scoped Trace Console view.
 export function TraceConsoleWorkspaceView({ workspaceId, state, expandListsForServerRender = false }: TraceConsoleWorkspaceViewProps): ReactNode {
+  const { t } = useTranslation("trace");
+
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
-      <Box data-screen-label="Trace Console" sx={{ maxWidth: 1180 }}>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", mb: 2.25 }}>
-          <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-            Trace Console
-          </Typography>
-          <Chip label="Read-only" size="small" sx={neutralChipSx} />
-        </Stack>
-
-        {state.status === "ready" ? <ReadyTraceConsole data={state.data} expandListsForServerRender={expandListsForServerRender} workspaceId={workspaceId} /> : renderUnavailableTraceConsole(state)}
-      </Box>
+      <PageScrollShell
+        header={
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+            <Typography component="h1" data-testid="trace-console-title" sx={{ letterSpacing: 0 }} variant="h1">
+              {t("workspaceView.title")}
+            </Typography>
+            <Chip label={t("workspaceView.readOnly")} size="small" sx={neutralChipSx} />
+          </Stack>
+        }
+        maxWidth={1180}
+        screenLabel={t("workspaceView.title")}
+      >
+        {state.status === "ready" ? (
+          <ReadyTraceConsole data={state.data} expandListsForServerRender={expandListsForServerRender} workspaceId={workspaceId} />
+        ) : (
+          renderUnavailableTraceConsole(t, state)
+        )}
+      </PageScrollShell>
     </AppShell>
   );
 }
 
 // Renders the data-backed Trace Console overview.
 function ReadyTraceConsole({ data, workspaceId, expandListsForServerRender = false }: { data: TraceConsoleOverviewResponse; expandListsForServerRender?: boolean; workspaceId: string }): ReactNode {
-  const events = useMemo(() => buildTraceEvents(data, workspaceId), [data, workspaceId]);
+  const { t } = useTranslation("trace");
+  const events = useMemo(() => buildTraceEvents(t, data, workspaceId), [t, data, workspaceId]);
   const [categoryFilter, setCategoryFilter] = useState<TraceCategoryFilter>("all");
   const [selectedEvent, setSelectedEvent] = useState<TraceEvent | undefined>(events[0]);
   const visibleEvents = events.filter((event) => categoryFilter === "all" || event.category === categoryFilter);
   const latestEvent = events[0];
   const metrics = [
-    { label: "imports", value: data.imports.length, detail: "source events" },
-    { label: "profile builds", value: data.profileBuilds.length, detail: "run records" },
-    { label: "persona versions", value: events.filter((event) => event.category === "merge_version_head").length, detail: "saved or no-delta" },
-    { label: "chat traces", value: data.chatSessions.length, detail: "conversations" },
-    { label: "warnings", value: data.issues.length, detail: "investigation only" }
+    { key: "imports", label: t("workspaceView.metric.importsLabel"), value: data.imports.length, detail: t("workspaceView.metric.importsDetail") },
+    { key: "profileBuilds", label: t("workspaceView.metric.profileBuildsLabel"), value: data.profileBuilds.length, detail: t("workspaceView.metric.profileBuildsDetail") },
+    {
+      key: "personaVersions",
+      label: t("workspaceView.metric.personaVersionsLabel"),
+      value: events.filter((event) => event.category === "merge_version_head").length,
+      detail: t("workspaceView.metric.personaVersionsDetail")
+    },
+    { key: "chatTraces", label: t("workspaceView.metric.chatTracesLabel"), value: data.chatSessions.length, detail: t("workspaceView.metric.chatTracesDetail") },
+    { key: "warnings", label: t("workspaceView.metric.warningsLabel"), value: data.issues.length, detail: t("workspaceView.metric.warningsDetail") }
   ];
 
   return (
-    <Stack spacing={2.25}>
-      <Box sx={summaryStripSx}>
+    <Stack spacing={2.25} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+      <Box sx={{ ...summaryStripSx, flexShrink: 0 }}>
         {metrics.map((metric) => (
-          <MetricStat key={metric.label} label={metric.label} value={metric.value} detail={metric.detail} />
+          <MetricStat key={metric.key} label={metric.label} value={metric.value} detail={metric.detail} />
         ))}
         <Box sx={{ flex: 1 }} />
         <Typography sx={{ alignSelf: "center", color: "#5a6478", fontSize: "0.74rem", whiteSpace: "nowrap" }}>
-          Last updated {latestEvent === undefined ? "-" : formatDate(latestEvent.occurredAt)}
+          {t("workspaceView.lastUpdated", { date: latestEvent === undefined ? "-" : formatDate(latestEvent.occurredAt) })}
         </Typography>
       </Box>
 
-      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", lg: "196px minmax(0, 1fr) 340px" } }}>
-        <TraceCategoryFilters categoryFilter={categoryFilter} events={events} onChange={setCategoryFilter} />
-        <TraceEventTimeline events={visibleEvents} expandListsForServerRender={expandListsForServerRender} onSelect={setSelectedEvent} selectedEventId={selectedEvent?.id} />
-        <TraceEventDetailPanel event={selectedEvent} />
+      <Box
+        sx={{
+          display: "grid",
+          flex: { lg: 1 },
+          gap: 2,
+          gridTemplateColumns: { xs: "1fr", lg: "196px minmax(0, 1fr) 340px" },
+          gridTemplateRows: { lg: "minmax(0, 100%)" },
+          height: { xs: "auto", lg: "100%" },
+          minHeight: 0,
+          overflow: { xs: "visible", lg: "hidden" }
+        }}
+      >
+        <TraceCategoryFilters categoryFilter={categoryFilter} events={events} onChange={setCategoryFilter} t={t} />
+        <ScrollFillPane dataTestId="trace-timeline-pane" fillMode="height">
+          <TraceEventTimeline events={visibleEvents} expandListsForServerRender={expandListsForServerRender} onSelect={setSelectedEvent} selectedEventId={selectedEvent?.id} t={t} />
+        </ScrollFillPane>
+        <ScrollFillPane dataTestId="trace-detail-pane" fillMode="height">
+          <TraceEventDetailPanel event={selectedEvent} t={t} />
+        </ScrollFillPane>
       </Box>
     </Stack>
   );
 }
 
 // Renders an unavailable-state panel when the API cannot supply trace data.
-function renderUnavailableTraceConsole(state: TraceConsoleUnavailableState): ReactNode {
+function renderUnavailableTraceConsole(t: TFunction<"trace">, state: TraceConsoleUnavailableState): ReactNode {
   return (
     <Alert
       icon={<WarningAmberIcon fontSize="inherit" />}
@@ -137,9 +167,9 @@ function renderUnavailableTraceConsole(state: TraceConsoleUnavailableState): Rea
       sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}
     >
       <Stack spacing={0.5}>
-        <Typography sx={{ fontWeight: 800 }}>Trace data unavailable</Typography>
+        <Typography sx={{ fontWeight: 800 }}>{t("workspaceView.unavailableTitle")}</Typography>
         <Typography>{state.message}</Typography>
-        {state.statusCode === undefined ? null : <Typography>Status {state.statusCode}</Typography>}
+        {state.statusCode === undefined ? null : <Typography>{t("common.statusLine", { code: state.statusCode })}</Typography>}
       </Stack>
     </Alert>
   );
@@ -166,24 +196,26 @@ function MetricStat({ label, value, detail }: MetricStatProps): ReactNode {
 function TraceCategoryFilters({
   categoryFilter,
   events,
-  onChange
+  onChange,
+  t
 }: {
   categoryFilter: TraceCategoryFilter;
   events: TraceEvent[];
   onChange(nextFilter: TraceCategoryFilter): void;
+  t: TFunction<"trace">;
 }): ReactNode {
   const counts = countEventsByCategory(events);
 
   return (
-    <Box aria-label="Trace event category filters" sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}>
-      <TraceFilterButton active={categoryFilter === "all"} count={events.length} label="All" onClick={() => onChange("all")} />
-      {traceCategoryOptions.map((option) => (
+    <Box aria-label={t("workspaceView.filters.aria")} sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}>
+      <TraceFilterButton active={categoryFilter === "all"} count={events.length} label={t("workspaceView.filters.all")} onClick={() => onChange("all")} />
+      {traceCategoryKeys.map((key) => (
         <TraceFilterButton
-          active={categoryFilter === option.key}
-          count={counts.get(option.key) ?? 0}
-          key={option.key}
-          label={option.label}
-          onClick={() => onChange(option.key)}
+          active={categoryFilter === key}
+          count={counts.get(key) ?? 0}
+          key={key}
+          label={categoryLabel(t, key)}
+          onClick={() => onChange(key)}
         />
       ))}
     </Box>
@@ -227,12 +259,14 @@ function TraceEventTimeline({
   events,
   onSelect,
   selectedEventId,
-  expandListsForServerRender = false
+  expandListsForServerRender = false,
+  t
 }: {
   events: TraceEvent[];
   expandListsForServerRender?: boolean;
   onSelect(event: TraceEvent): void;
   selectedEventId: string | undefined;
+  t: TFunction<"trace">;
 }): ReactNode {
   const [expanded, setExpanded] = useState(expandListsForServerRender);
   const newestEvent = events[0];
@@ -240,7 +274,7 @@ function TraceEventTimeline({
   if (newestEvent === undefined) {
     return (
       <Box sx={{ ...glassPanelSx, minHeight: 260 }}>
-        <Typography sx={{ color: "text.secondary", textAlign: "center" }}>No trace events recorded for this category.</Typography>
+        <Typography sx={{ color: "text.secondary", textAlign: "center" }}>{t("workspaceView.timeline.empty")}</Typography>
       </Box>
     );
   }
@@ -248,25 +282,25 @@ function TraceEventTimeline({
   return (
     <Box sx={{ pr: 0.5 }}>
       <Typography component="h2" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.05rem", fontWeight: 900, mb: 1 }}>
-        Observatory event timeline
+        {t("workspaceView.timeline.heading")}
       </Typography>
       <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", mb: 1.5 }}>
-        Read-only detail drawer opens from timeline rows; links stay on workspace-scoped trace routes.
+        {t("workspaceView.timeline.description")}
       </Typography>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-        <Chip label={`${events.length} total`} size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.06)", color: "text.secondary", fontWeight: 700 }} />
+        <Chip label={t("workspaceView.timeline.total", { count: events.length })} size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.06)", color: "text.secondary", fontWeight: 700 }} />
         {events.length <= 1 ? null : (
           <Button onClick={() => setExpanded(true)} size="small" variant="outlined">
-            Expand
+            {t("workspaceView.timeline.expand")}
           </Button>
         )}
       </Stack>
-      <TraceEventTimelineItem event={newestEvent} onSelect={onSelect} selected={newestEvent.id === selectedEventId} />
+      <TraceEventTimelineItem event={newestEvent} onSelect={onSelect} selected={newestEvent.id === selectedEventId} t={t} />
       <DraggableDialog
         disablePortalForServerRender={expandListsForServerRender}
         onClose={() => setExpanded(false)}
         open={expanded}
-        title="Observatory event timeline"
+        title={t("workspaceView.timeline.heading")}
       >
         <Box sx={{ pr: 0.5 }}>
           {events.map((event) => (
@@ -278,6 +312,7 @@ function TraceEventTimeline({
                 setExpanded(false);
               }}
               selected={event.id === selectedEventId}
+              t={t}
             />
           ))}
         </Box>
@@ -287,14 +322,14 @@ function TraceEventTimeline({
 }
 
 // Renders one read-only timeline item with optional detail-route navigation.
-function TraceEventTimelineItem({ event, onSelect, selected }: { event: TraceEvent; onSelect(event: TraceEvent): void; selected: boolean }): ReactNode {
+function TraceEventTimelineItem({ event, onSelect, selected, t }: { event: TraceEvent; onSelect(event: TraceEvent): void; selected: boolean; t: TFunction<"trace"> }): ReactNode {
   return (
     <Box sx={{ borderLeft: "2px solid rgba(255, 255, 255, 0.09)", pb: 1.5, pl: 2.25, position: "relative" }}>
       <Box aria-hidden="true" sx={{ bgcolor: chipColor(event.tone), borderRadius: "999px", height: 10, left: -0.75, position: "absolute", top: 14, width: 10 }} />
       <Box component="button" onClick={() => onSelect(event)} sx={{ ...timelineItemSx, borderColor: selected ? "rgba(103, 232, 249, 0.42)" : eventBorderColor(event.tone) }} type="button">
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, mb: 0.75 }}>
           <Typography component="span" sx={{ color: "#9aa3b5", fontSize: "0.68rem", fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase" }}>
-            {categoryLabel(event.category)}
+            {categoryLabel(t, event.category)}
           </Typography>
           <Typography component="span" sx={{ color: "#5a6478", fontSize: "0.68rem" }}>
             {formatDate(event.occurredAt)}
@@ -308,7 +343,7 @@ function TraceEventTimelineItem({ event, onSelect, selected }: { event: TraceEve
         </Typography>
         <Typography sx={{ color: "#c7cede", fontSize: "0.76rem", lineHeight: 1.55, mb: 1, textAlign: "left" }}>{event.detailRows[0]?.value ?? event.subtitle}</Typography>
         <Typography component="span" sx={{ color: "#67e8f9", fontSize: "0.72rem", fontWeight: 800 }}>
-          Expand details →
+          {t("workspaceView.timeline.expandDetails")}
         </Typography>
         {event.href === undefined ? null : (
           <Button
@@ -330,27 +365,27 @@ function TraceEventTimelineItem({ event, onSelect, selected }: { event: TraceEve
 }
 
 // Renders the read-only side sheet for one selected timeline event.
-function TraceEventDetailPanel({ event }: { event: TraceEvent | undefined }): ReactNode {
+function TraceEventDetailPanel({ event, t }: { event: TraceEvent | undefined; t: TFunction<"trace"> }): ReactNode {
   return (
-    <Box aria-label="Read-only detail drawer" sx={{ ...glassPanelSx, alignSelf: "start", position: { lg: "sticky" }, top: 24 }}>
+    <Box aria-label={t("workspaceView.detail.heading")} sx={glassPanelSx}>
       <Stack spacing={1.5}>
         <Stack spacing={0.5}>
           <Typography component="h2" sx={panelEyebrowSx}>
-            Read-only detail drawer
+            {t("workspaceView.detail.heading")}
           </Typography>
           <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
-            {event === undefined ? "Select a timeline event to inspect structured trace facts." : categoryLabel(event.category)}
+            {event === undefined ? t("workspaceView.detail.placeholder") : categoryLabel(t, event.category)}
           </Typography>
         </Stack>
         {event === undefined ? (
-          <Box sx={emptyPanelSx}>No trace event selected.</Box>
+          <Box sx={emptyPanelSx}>{t("workspaceView.detail.empty")}</Box>
         ) : (
           <>
             <Stack spacing={0.8}>
               <Typography sx={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 900 }}>{event.title}</Typography>
               <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>{event.subtitle}</Typography>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                <Chip label={categoryLabel(event.category)} size="small" sx={chipSx(event.tone)} />
+                <Chip label={categoryLabel(t, event.category)} size="small" sx={chipSx(event.tone)} />
                 {event.chips.map((chip) => (
                   <Chip key={chip.label} label={chip.label} size="small" sx={chipSx(chip.tone ?? "default")} />
                 ))}
@@ -384,218 +419,227 @@ function TraceDetailRow({ label, value }: { label: string; value: string }): Rea
 }
 
 // Builds a chronological event list from persisted Trace Console overview rows.
-function buildTraceEvents(data: TraceConsoleOverviewResponse, workspaceId: string): TraceEvent[] {
+function buildTraceEvents(t: TFunction<"trace">, data: TraceConsoleOverviewResponse, workspaceId: string): TraceEvent[] {
   const events: TraceEvent[] = [];
 
   data.imports.forEach((item) => {
-    events.push(importEvent(item));
+    events.push(importEvent(t, item));
     if (item.speakerCount > 0) {
-      events.push(bindingEvent(item));
+      events.push(bindingEvent(t, item));
     }
   });
   data.profileBuilds.forEach((item) => {
-    events.push(roleClassificationEvent(item));
-    events.push(profileBuildEvent(item, workspaceId));
+    events.push(roleClassificationEvent(t, item));
+    events.push(profileBuildEvent(t, item, workspaceId));
     if (item.workflowToolCallCount > 0 || item.providerTraceCount > 0) {
-      events.push(providerToolEvent(item, workspaceId));
+      events.push(providerToolEvent(t, item, workspaceId));
     }
     if (item.status === "completed" || item.status === "completed_no_delta" || item.status === "completed_partial") {
-      events.push(mergeVersionHeadEvent(item, workspaceId));
+      events.push(mergeVersionHeadEvent(t, item, workspaceId));
     }
   });
   data.chatSessions.forEach((item) => {
-    events.push(chatEvent(item, workspaceId));
+    events.push(chatEvent(t, item, workspaceId));
   });
   data.queueOutbox.forEach((item) => {
-    events.push(queueOutboxEvent(item));
+    events.push(queueOutboxEvent(t, item));
   });
   data.workerRuns.forEach((item) => {
-    events.push(workerRunEvent(item));
+    events.push(workerRunEvent(t, item));
   });
   data.issues.forEach((item) => {
-    events.push(issueEvent(item, workspaceId));
+    events.push(issueEvent(t, item, workspaceId));
   });
 
   return events.sort((left, right) => new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime());
 }
 
 // Builds an import timeline event from a persisted source summary.
-function importEvent(item: TraceConsoleOverviewResponse["imports"][number]): TraceEvent {
+function importEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["imports"][number]): TraceEvent {
   return {
     id: `import:${item.sourceDocumentId}`,
     category: "import",
-    title: sourceKindLabel(item.sourceKind),
-    subtitle: `${item.canonicalMessageCount} canonical messages recorded from persisted source metadata.`,
+    title: sourceKindLabel(t, item.sourceKind),
+    subtitle: t("workspaceView.event.importSubtitle", { count: item.canonicalMessageCount }),
     occurredAt: item.createdAt,
     tone: item.parseStatus === "failed" ? "error" : item.parseStatus === "warning" ? "warning" : "success",
     chips: [
       { label: item.parseStatus, tone: item.parseStatus === "failed" ? "error" : item.parseStatus === "warning" ? "warning" : "success" },
       { label: item.lifecycleStatus },
-      { label: `${item.speakerCount} speakers` }
+      { label: t("workspaceView.event.speakers", { count: item.speakerCount }) }
     ],
     detailRows: [
-      { label: "Source", value: shortId(item.sourceDocumentId) },
-      { label: "Parse status", value: item.parseStatus },
-      { label: "Lifecycle", value: item.lifecycleStatus },
-      { label: "Import quality", value: item.importQualityStatus ?? "not recorded" }
+      { label: t("workspaceView.row.source"), value: shortId(item.sourceDocumentId) },
+      { label: t("workspaceView.row.parseStatus"), value: item.parseStatus },
+      { label: t("workspaceView.row.lifecycle"), value: item.lifecycleStatus },
+      { label: t("workspaceView.row.importQuality"), value: item.importQualityStatus ?? t("common.notRecorded") }
     ]
   };
 }
 
 // Builds a speaker-binding event from source import counts.
-function bindingEvent(item: TraceConsoleOverviewResponse["imports"][number]): TraceEvent {
+function bindingEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["imports"][number]): TraceEvent {
   return {
     id: `binding:${item.sourceDocumentId}`,
     category: "binding",
-    title: "Speaker binding recorded",
-    subtitle: `${item.speakerCount} source speakers are available for role binding audit.`,
+    title: t("workspaceView.event.bindingTitle"),
+    subtitle: t("workspaceView.event.bindingSubtitle", { count: item.speakerCount }),
     occurredAt: item.createdAt,
     tone: "info",
-    chips: [{ label: `${item.speakerCount} speakers` }, { label: item.lifecycleStatus }],
+    chips: [{ label: t("workspaceView.event.speakers", { count: item.speakerCount }) }, { label: item.lifecycleStatus }],
     detailRows: [
-      { label: "Source", value: shortId(item.sourceDocumentId) },
-      { label: "Canonical messages", value: String(item.canonicalMessageCount) }
+      { label: t("workspaceView.row.source"), value: shortId(item.sourceDocumentId) },
+      { label: t("workspaceView.row.canonicalMessages"), value: String(item.canonicalMessageCount) }
     ]
   };
 }
 
 // Builds a role-classification event from a Profile Build run scope.
-function roleClassificationEvent(item: TraceConsoleOverviewResponse["profileBuilds"][number]): TraceEvent {
+function roleClassificationEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["profileBuilds"][number]): TraceEvent {
   return {
     id: `role-classification:${item.profileBuildRunId}`,
     category: "role_classification",
-    title: "Target role class entered build scope",
-    subtitle: `${item.targetRoleIds.length} target role${item.targetRoleIds.length === 1 ? "" : "s"} recorded by the run scope.`,
+    title: t("workspaceView.event.roleClassificationTitle"),
+    subtitle: t(
+      item.targetRoleIds.length === 1 ? "workspaceView.event.roleClassificationSubtitleOne" : "workspaceView.event.roleClassificationSubtitleOther",
+      { count: item.targetRoleIds.length }
+    ),
     occurredAt: item.createdAt,
     tone: item.targetRoleIds.length > 0 ? "success" : "warning",
-    chips: [{ label: `${item.targetRoleIds.length} targets` }, { label: `${item.sourceDocumentIds.length} sources` }],
+    chips: [
+      { label: t("workspaceView.event.targets", { count: item.targetRoleIds.length }) },
+      { label: t("workspaceView.event.sources", { count: item.sourceDocumentIds.length }) }
+    ],
     detailRows: [
-      { label: "Profile Build", value: shortId(item.profileBuildRunId) },
-      { label: "Target role count", value: String(item.targetRoleIds.length) },
-      { label: "Source count", value: String(item.sourceDocumentIds.length) }
+      { label: t("workspaceView.row.profileBuild"), value: shortId(item.profileBuildRunId) },
+      { label: t("workspaceView.row.targetRoleCount"), value: String(item.targetRoleIds.length) },
+      { label: t("workspaceView.row.sourceCount"), value: String(item.sourceDocumentIds.length) }
     ]
   };
 }
 
 // Builds a Profile Build run event with a detail-page link.
-function profileBuildEvent(item: TraceConsoleOverviewResponse["profileBuilds"][number], workspaceId: string): TraceEvent {
+function profileBuildEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["profileBuilds"][number], workspaceId: string): TraceEvent {
   return {
     id: `profile-build:${item.profileBuildRunId}`,
     category: "profile_build",
-    title: "Profile Build run",
-    subtitle: `${item.stepCount} steps persisted for this workflow run.`,
+    title: t("workspaceView.event.profileBuildTitle"),
+    subtitle: t("workspaceView.event.profileBuildSubtitle", { count: item.stepCount }),
     occurredAt: item.updatedAt,
     tone: profileBuildTone(item.status),
     href: `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(item.profileBuildRunId)}`,
-    linkLabel: "Open profile-build trace",
-    chips: [{ label: item.status, tone: profileBuildTone(item.status) }, { label: `${item.stepCount} steps` }],
+    linkLabel: t("workspaceView.link.openProfileBuildTrace"),
+    chips: [{ label: item.status, tone: profileBuildTone(item.status) }, { label: t("workspaceView.event.steps", { count: item.stepCount }) }],
     detailRows: [
-      { label: "Profile Build", value: shortId(item.profileBuildRunId) },
-      { label: "Status", value: item.status },
-      { label: "Workflow tool calls", value: String(item.workflowToolCallCount) },
-      { label: "Provider traces", value: String(item.providerTraceCount) }
+      { label: t("workspaceView.row.profileBuild"), value: shortId(item.profileBuildRunId) },
+      { label: t("workspaceView.row.status"), value: item.status },
+      { label: t("workspaceView.row.workflowToolCalls"), value: String(item.workflowToolCallCount) },
+      { label: t("workspaceView.row.providerTraces"), value: String(item.providerTraceCount) }
     ]
   };
 }
 
 // Builds a provider/tool-call event from Profile Build counters.
-function providerToolEvent(item: TraceConsoleOverviewResponse["profileBuilds"][number], workspaceId: string): TraceEvent {
+function providerToolEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["profileBuilds"][number], workspaceId: string): TraceEvent {
   return {
     id: `provider-tool:${item.profileBuildRunId}`,
     category: "provider_tool_calls",
-    title: "Provider/tool calls redacted summary",
-    subtitle: `${item.workflowToolCallCount} workflow tools and ${item.providerTraceCount} provider traces recorded.`,
+    title: t("workspaceView.event.providerToolTitle"),
+    subtitle: t("workspaceView.event.providerToolSubtitle", { tools: item.workflowToolCallCount, providers: item.providerTraceCount }),
     occurredAt: item.updatedAt,
     tone: "info",
     href: `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(item.profileBuildRunId)}`,
-    linkLabel: "Open profile-build trace",
-    chips: [{ label: `${item.workflowToolCallCount} tools` }, { label: `${item.providerTraceCount} providers` }],
+    linkLabel: t("workspaceView.link.openProfileBuildTrace"),
+    chips: [
+      { label: t("workspaceView.event.tools", { count: item.workflowToolCallCount }) },
+      { label: t("workspaceView.event.providers", { count: item.providerTraceCount }) }
+    ],
     detailRows: [
-      { label: "Profile Build", value: shortId(item.profileBuildRunId) },
-      { label: "Workflow tool calls", value: String(item.workflowToolCallCount) },
-      { label: "Provider traces", value: String(item.providerTraceCount) }
+      { label: t("workspaceView.row.profileBuild"), value: shortId(item.profileBuildRunId) },
+      { label: t("workspaceView.row.workflowToolCalls"), value: String(item.workflowToolCallCount) },
+      { label: t("workspaceView.row.providerTraces"), value: String(item.providerTraceCount) }
     ]
   };
 }
 
 // Builds a merge/version/head event from completed build state.
-function mergeVersionHeadEvent(item: TraceConsoleOverviewResponse["profileBuilds"][number], workspaceId: string): TraceEvent {
+function mergeVersionHeadEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["profileBuilds"][number], workspaceId: string): TraceEvent {
   return {
     id: `merge-version-head:${item.profileBuildRunId}`,
     category: "merge_version_head",
-    title: "Merge/version/head state finalized",
-    subtitle: `Run finished as ${item.status}; open detail for merge, version, retention, and head movement rows.`,
+    title: t("workspaceView.event.mergeVersionHeadTitle"),
+    subtitle: t("workspaceView.event.mergeVersionHeadSubtitle", { status: item.status }),
     occurredAt: item.updatedAt,
     tone: item.status === "completed" ? "success" : "info",
     href: `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(item.profileBuildRunId)}`,
-    linkLabel: "Open profile-build trace",
+    linkLabel: t("workspaceView.link.openProfileBuildTrace"),
     chips: [{ label: item.status, tone: item.status === "completed" ? "success" : "info" }],
     detailRows: [
-      { label: "Profile Build", value: shortId(item.profileBuildRunId) },
-      { label: "Updated", value: formatDate(item.updatedAt) }
+      { label: t("workspaceView.row.profileBuild"), value: shortId(item.profileBuildRunId) },
+      { label: t("workspaceView.row.updated"), value: formatDate(item.updatedAt) }
     ]
   };
 }
 
 // Builds a Persona Chat event with a trace detail link.
-function chatEvent(item: TraceConsoleOverviewResponse["chatSessions"][number], workspaceId: string): TraceEvent {
+function chatEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["chatSessions"][number], workspaceId: string): TraceEvent {
   return {
     id: `chat:${item.sessionId}`,
     category: "chat",
-    title: "Persona Chat conversation",
-    subtitle: `${item.messageCount} messages, ${item.toolCallCount} tool calls, and ${item.traceCount} trace rows recorded.`,
+    title: t("workspaceView.event.chatTitle"),
+    subtitle: t("workspaceView.event.chatSubtitle", { messages: item.messageCount, tools: item.toolCallCount, traces: item.traceCount }),
     occurredAt: item.updatedAt,
     tone: item.traceCount > 0 ? "success" : "info",
     href: `/workspaces/${encodeURIComponent(workspaceId)}/trace/chat/${encodeURIComponent(item.sessionId)}`,
-    linkLabel: "Open chat trace",
-    chips: [{ label: item.status }, { label: `${item.traceCount} traces` }],
+    linkLabel: t("workspaceView.link.openChatTrace"),
+    chips: [{ label: item.status }, { label: t("workspaceView.event.traces", { count: item.traceCount }) }],
     detailRows: [
-      { label: "Conversation", value: shortId(item.sessionId) },
-      { label: "Target role", value: shortId(item.targetRoleId) },
-      { label: "Updated", value: formatDate(item.updatedAt) }
+      { label: t("workspaceView.row.conversation"), value: shortId(item.sessionId) },
+      { label: t("workspaceView.row.targetRole"), value: shortId(item.targetRoleId) },
+      { label: t("workspaceView.row.updated"), value: formatDate(item.updatedAt) }
     ]
   };
 }
 
 // Builds a durable queue outbox event.
-function queueOutboxEvent(item: TraceConsoleOverviewResponse["queueOutbox"][number]): TraceEvent {
+function queueOutboxEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["queueOutbox"][number]): TraceEvent {
   return {
     id: `queue:${item.outboxId}`,
     category: "queue_worker",
     title: item.jobName,
-    subtitle: `${item.queueName} outbox row with ${item.attemptCount} attempts.`,
+    subtitle: t("workspaceView.event.queueSubtitle", { queue: item.queueName, count: item.attemptCount }),
     occurredAt: item.createdAt,
     tone: item.status === "sent" ? "success" : item.status === "pending" ? "info" : "warning",
     chips: [{ label: item.status }, { label: item.queueName }],
     detailRows: [
-      { label: "Outbox", value: shortId(item.outboxId) },
-      { label: "Queue", value: item.queueName },
-      { label: "Attempts", value: String(item.attemptCount) }
+      { label: t("workspaceView.row.outbox"), value: shortId(item.outboxId) },
+      { label: t("workspaceView.row.queue"), value: item.queueName },
+      { label: t("workspaceView.row.attempts"), value: String(item.attemptCount) }
     ]
   };
 }
 
 // Builds a worker runtime event.
-function workerRunEvent(item: TraceConsoleOverviewResponse["workerRuns"][number]): TraceEvent {
+function workerRunEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["workerRuns"][number]): TraceEvent {
   return {
     id: `worker:${item.workerRunId}`,
     category: "queue_worker",
     title: item.workerName,
-    subtitle: `${item.queueName} worker attempt ${item.attemptNumber}.`,
+    subtitle: t("workspaceView.event.workerSubtitle", { queue: item.queueName, attempt: item.attemptNumber }),
     occurredAt: item.finishedAt ?? item.startedAt,
     tone: item.status === "succeeded" ? "success" : item.status === "running" ? "warning" : "error",
     chips: [{ label: item.status }, { label: item.queueName }],
     detailRows: [
-      { label: "Worker run", value: shortId(item.workerRunId) },
-      { label: "Job", value: item.jobId },
-      { label: "Started", value: formatDate(item.startedAt) },
-      { label: "Finished", value: item.finishedAt === undefined ? "still running" : formatDate(item.finishedAt) }
+      { label: t("workspaceView.row.workerRun"), value: shortId(item.workerRunId) },
+      { label: t("workspaceView.row.job"), value: item.jobId },
+      { label: t("workspaceView.row.started"), value: formatDate(item.startedAt) },
+      { label: t("workspaceView.row.finished"), value: item.finishedAt === undefined ? t("workspaceView.event.stillRunning") : formatDate(item.finishedAt) }
     ]
   };
 }
 
 // Builds an investigation-only TraceIssue event.
-function issueEvent(item: TraceConsoleOverviewResponse["issues"][number], workspaceId: string): TraceEvent {
+function issueEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["issues"][number], workspaceId: string): TraceEvent {
   const href =
     item.traceScope === "chat"
       ? undefined
@@ -610,13 +654,13 @@ function issueEvent(item: TraceConsoleOverviewResponse["issues"][number], worksp
     subtitle: item.message,
     occurredAt: item.createdAt,
     tone: item.severity,
-    ...(href === undefined ? {} : { href, linkLabel: "Open profile-build trace" }),
+    ...(href === undefined ? {} : { href, linkLabel: t("workspaceView.link.openProfileBuildTrace") }),
     chips: [{ label: item.severity, tone: item.severity }, { label: item.traceScope }],
     detailRows: [
-      { label: "Issue", value: shortId(item.id) },
-      { label: "Scope", value: item.traceScope },
-      { label: "Scope id", value: shortId(item.scopeId) },
-      { label: "Message", value: item.message }
+      { label: t("workspaceView.row.issue"), value: shortId(item.id) },
+      { label: t("workspaceView.row.scope"), value: item.traceScope },
+      { label: t("workspaceView.row.scopeId"), value: shortId(item.scopeId) },
+      { label: t("workspaceView.row.message"), value: item.message }
     ]
   };
 }
@@ -632,8 +676,8 @@ function countEventsByCategory(events: TraceEvent[]): Map<TraceCategory, number>
 }
 
 // Maps internal category keys to filter labels.
-function categoryLabel(category: TraceCategory): string {
-  return traceCategoryOptions.find((option) => option.key === category)?.label ?? category;
+function categoryLabel(t: TFunction<"trace">, category: TraceCategory): string {
+  return t(`workspaceView.category.${category}`);
 }
 
 // Maps Profile Build status to chip color tone.
@@ -678,8 +722,8 @@ function eventBorderColor(tone: TraceEvent["tone"]): string {
 }
 
 // Formats source kind enums as product-facing labels.
-function sourceKindLabel(sourceKind: TraceConsoleOverviewResponse["imports"][number]["sourceKind"]): string {
-  return sourceKind === "agent_chat_transcript" ? "Agent chat transcript import" : "Conversation source import";
+function sourceKindLabel(t: TFunction<"trace">, sourceKind: TraceConsoleOverviewResponse["imports"][number]["sourceKind"]): string {
+  return sourceKind === "agent_chat_transcript" ? t("workspaceView.event.importTitleAgent") : t("workspaceView.event.importTitleConversation");
 }
 
 // Formats an ISO timestamp for dense trace lists.

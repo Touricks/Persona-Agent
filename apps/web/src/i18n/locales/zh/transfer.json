@@ -1,0 +1,118 @@
+{
+  "import": {
+    "subtitle": "上传单人物导出文件，人物将以新角色（或升格已有 context 角色）落地为可绑定、可构建、可聊天的一等公民。",
+    "step": {
+      "upload": "上传与校验",
+      "decision": "落地裁决",
+      "done": "完成"
+    },
+    "upload": {
+      "chooseTitle": "选择单人物导出文件（.persona-transfer.json）",
+      "chooseHint": "选择文件后自动校验：格式、schema 版本与内容完整性（hash）。文件大小上限 20MB。",
+      "verifying": "校验中…",
+      "chooseFile": "选择文件",
+      "fileErrorHeadline": "{{fileName}}：{{detail}}",
+      "codeDetail": "{{code}}: {{message}}"
+    },
+    "blocked": "人物「{{name}}」已作为 target 角色存在于本工作区（person_already_exists）。v1 不支持向已有人物合并记忆 —— 请换一个文件，或在另一个工作区导入。",
+    "changeFile": "换文件",
+    "person": {
+      "sectionTitle": "人物落地",
+      "wasUserSelf": "此人物是原工作区导出者本人（user_self）。导入后将作为普通人物落地，请确认或修改名称。",
+      "upgradeSuggested": "升格已有角色（同源匹配）：在同一角色上接通记忆，关系记忆自动对齐",
+      "upgradeSameName": "升格同名 context 角色（请确认确为同一人）",
+      "createNew": "新建人物（可改名）",
+      "nameLabel": "人物名称",
+      "nameHelper": "落地后的人物名称；与已有角色同名时须修改。",
+      "nameConflictHint": "该名字与本工作区已有角色同名，请修改后再导入。",
+      "nameServerConflict": "该名字已被本工作区其他角色占用，请换一个。"
+    },
+    "counterpart": {
+      "sectionTitle": "关系对象（counterpart）落地审阅",
+      "none": "该人物没有携带关系对象。",
+      "conflictNote": "同名仅是建议，绑定会把包内人物的关系记忆挂到所选已有角色上 —— 请确认是否同一人。",
+      "originMatch": "已自动接通（同源角色复用）",
+      "autoCreate": "将自动新建 context 角色",
+      "conflictChip": "同名建议，请确认是否同一人",
+      "bindExisting": "绑定已有同名角色（默认建议）",
+      "createRenamed": "改名新建 context 角色",
+      "renameLabel": "新名称",
+      "renameHelper": "新建 context 角色的名称。"
+    },
+    "start": "开始导入",
+    "importing": "导入中…",
+    "replanNotice": "情况已变化：工作区角色在分析后发生了变动，请复核并补充决策。",
+    "result": {
+      "successUpgraded": "导入完成：人物已升格并接通记忆（roleId: {{roleId}}），memory_import commit：{{commitId}}。",
+      "successCreated": "导入完成：人物已落地为新角色（roleId: {{roleId}}），memory_import commit：{{commitId}}。",
+      "counterpartTitle": "关系对象落地结果",
+      "counterpartLine": "{{roleId}} — {{outcome}}",
+      "embeddingQueued": "记忆检索预热中：短时间内召回可能不完整，聊天与画像不受影响。",
+      "embeddingUnconfigured": "本部署未配置检索索引（EMBEDDING/QDRANT）：人物可聊，但没有记忆召回。",
+      "viewRoles": "查看角色注册表",
+      "goChat": "去聊天"
+    }
+  },
+  "fileError": {
+    "schemaVersionMismatch": "schema 版本不匹配，请用当前版本系统重新导出。",
+    "documentHashMismatch": "内容完整性校验失败，文件在导出后被修改过。",
+    "fileTooLarge": "文件过大。",
+    "invalidTransferFile": "文件无效或类型不符。",
+    "default": "校验失败。",
+    "oversizeDetail": "文件超过 20MB 传输上限。"
+  },
+  "counterpartOutcome": {
+    "reusedOrigin": "已复用同源角色",
+    "boundExisting": "已绑定既有角色",
+    "createdRenamed": "已改名新建 context 角色",
+    "createdNew": "已新建 context 角色"
+  },
+  "export": {
+    "subtitle": "把人物记忆（当前快照）以单个 JSON 文件带出系统；不含证据链、源文档与聊天记录。",
+    "workspaceCardTitle": "导出整个工作区",
+    "workspaceCardHint": "完整角色注册表 + 全部人物记忆快照（含无记忆的登记角色）。",
+    "workspaceButton": "导出工作区",
+    "exportablesTitle": "可导出的人物",
+    "exportablesHint": "拥有当前记忆快照（active PersonaDocument）的人物才可单独导出。",
+    "empty": "暂无可导出的人物 —— 先在 Profile Build 完成一次构建，产生当前记忆快照。",
+    "exportPerson": "导出此人",
+    "success": "已导出 {{fileName}}（{{count}} 份记忆快照）。请自行妥善保管该明文文件。",
+    "commitChip": "commit #{{number}}"
+  },
+  "privacy": {
+    "titleWorkspace": "导出整个工作区",
+    "titlePerson": "导出人物「{{name}}」",
+    "warning": "导出文件为<strong>明文 JSON</strong>，包含从私人对话中提炼的真实人物画像（含对方视角记忆 perceivedCounterpartView），敏感度不低于原始聊天记录。",
+    "bodyWorkspace": "将导出本工作区的完整角色注册表与所有人物的当前记忆快照。",
+    "bodyPerson": "将导出该人物的当前记忆快照及其关系对象目录。",
+    "bodyTail": "文件与导出时的 PersonaDocument schema 版本绑定，系统升级后旧文件可能无法导入，<strong>不承诺跨版本长期可用</strong>。",
+    "acknowledge": "我了解导出内容的敏感性，并将自行妥善保管该文件",
+    "cancel": "取消",
+    "exporting": "导出中…",
+    "confirm": "确认导出"
+  },
+  "workspaceDialog": {
+    "oversize": "文件超过 20MB 传输上限（file_too_large）。",
+    "notWorkspaceFile": "这是单人物导出文件，请在目标工作区的 Transfer Import 页导入。",
+    "step0Title": "从文件导入工作区",
+    "step0Hint": "上传工作区导出文件（.persona-transfer.json），系统将创建一个新工作区并恢复全部角色与记忆快照。",
+    "chooseFile": "选择文件",
+    "cancel": "取消",
+    "confirmTitle": "确认导入",
+    "roleCount": "{{count}} 个角色",
+    "snapshotCount": "{{count}} 份记忆快照",
+    "nameLabel": "工作区名称",
+    "changeFile": "换文件",
+    "importing": "导入中…",
+    "createAndRestore": "创建并恢复"
+  },
+  "preview": {
+    "invalidJson": "文件不是有效的 JSON。",
+    "invalidPackage": "文件不是有效的 persona transfer 包。"
+  },
+  "routeIndex": {
+    "title": "迁移",
+    "openExport": "打开迁移导出",
+    "openImport": "打开迁移导入"
+  }
+}

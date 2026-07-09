@@ -14,6 +14,7 @@ import {
   Stack,
   Typography
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type {
@@ -23,6 +24,7 @@ import type {
   TraceConsoleChatDetailResponse
 } from "@persona-memory/contracts";
 
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { PageScrollShell } from "../shell/PageScrollShell";
@@ -55,6 +57,9 @@ export function TraceConsoleChatDetailView({
   userMessageId,
   workspaceId
 }: TraceConsoleChatDetailViewProps): ReactNode {
+  const { t } = useTranslation("trace");
+  const pageTitle = detailLevel === "message" ? t("chatDetail.titleMessage") : t("chatDetail.titleConversation");
+
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
       <PageScrollShell
@@ -62,10 +67,10 @@ export function TraceConsoleChatDetailView({
           <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
             <Stack spacing={0.75}>
               <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-                {detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"}
+                {pageTitle}
               </Typography>
               <Typography sx={{ color: "text.secondary", lineHeight: 1.65, maxWidth: 820 }}>
-                Read-only audit of role resolution, profile retrieval, reply-status assessment, final response, and saved chat state.
+                {t("chatDetail.subtitle")}
               </Typography>
             </Stack>
             <Button
@@ -75,20 +80,20 @@ export function TraceConsoleChatDetailView({
               sx={{ alignSelf: "flex-start" }}
               variant="outlined"
             >
-              Back to Trace
+              {t("common.backToTrace")}
             </Button>
           </Box>
         }
-        screenLabel={detailLevel === "message" ? "Persona Chat Message Trace" : "Persona Chat Conversation Trace"}
+        screenLabel={pageTitle}
       >
         {state.status === "ready"
-          ? renderReadyDetail(state.data, {
+          ? renderReadyDetail(t, state.data, {
               detailLevel,
               sessionId,
               workspaceId,
               ...(userMessageId === undefined ? {} : { userMessageId })
             })
-          : renderUnavailableDetail(state)}
+          : renderUnavailableDetail(t, state)}
       </PageScrollShell>
     </AppShell>
   );
@@ -96,6 +101,7 @@ export function TraceConsoleChatDetailView({
 
 // Renders the loaded trace detail state.
 function renderReadyDetail(
+  t: TFunction<"trace">,
   data: TraceConsoleChatDetailResponse,
   context: { detailLevel: "message" | "session"; sessionId: string; userMessageId?: string; workspaceId: string }
 ): ReactNode {
@@ -119,39 +125,39 @@ function renderReadyDetail(
       <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sx={{ pr: 0.5 }}>
         <Grid container spacing={2}>
           <Grid size={{ xs: 12, lg: 6 }}>
-            {renderMessagePanel("User message", userMessage)}
+            {renderMessagePanel(t, t("chatDetail.message.userTitle"), userMessage)}
           </Grid>
           <Grid size={{ xs: 12, lg: 6 }}>
-            {renderMessagePanel("Persona Agent reply", personaMessage)}
+            {renderMessagePanel(t, t("chatDetail.message.personaTitle"), personaMessage)}
           </Grid>
         </Grid>
-        {renderToolCalls(data.toolCalls)}
+        {renderToolCalls(t, data.toolCalls)}
       </ScrollFillPane>
       <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sticky sx={{ maxHeight: "100%", overflowY: "auto", pr: 0.5 }}>
-        {renderSessionSummary(data, context.detailLevel)}
-        {renderProofPanel(proof, data.replyStatusAudit)}
-        {renderTraceFacts(selectedTrace)}
-        {renderIssues(data.issues)}
+        {renderSessionSummary(t, data, context.detailLevel)}
+        {renderProofPanel(t, proof, data.replyStatusAudit)}
+        {renderTraceFacts(t, selectedTrace)}
+        {renderIssues(t, data.issues)}
       </ScrollFillPane>
     </Box>
   );
 }
 
 // Renders a typed unavailable state.
-function renderUnavailableDetail(state: TraceConsoleUnavailableState): ReactNode {
+function renderUnavailableDetail(t: TFunction<"trace">, state: TraceConsoleUnavailableState): ReactNode {
   return (
     <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2, mt: 3 }}>
       <Stack spacing={0.5}>
-        <Typography sx={{ fontWeight: 800 }}>Trace detail unavailable</Typography>
+        <Typography sx={{ fontWeight: 800 }}>{t("chatDetail.unavailableTitle")}</Typography>
         <Typography>{state.message}</Typography>
-        {state.statusCode === undefined ? null : <Typography>Status {state.statusCode}</Typography>}
+        {state.statusCode === undefined ? null : <Typography>{t("common.statusLine", { code: state.statusCode })}</Typography>}
       </Stack>
     </Alert>
   );
 }
 
 // Renders high-level conversation metadata and counts.
-function renderSessionSummary(data: TraceConsoleChatDetailResponse, detailLevel: "message" | "session"): ReactNode {
+function renderSessionSummary(t: TFunction<"trace">, data: TraceConsoleChatDetailResponse, detailLevel: "message" | "session"): ReactNode {
   const fallbackTraceCount = data.traces.filter((trace) => trace.fallbackReason !== undefined && trace.fallbackReason !== null).length;
   const fallbackRate = data.traces.length === 0 ? "0%" : `${Math.round((fallbackTraceCount / data.traces.length) * 100)}%`;
 
@@ -161,32 +167,38 @@ function renderSessionSummary(data: TraceConsoleChatDetailResponse, detailLevel:
         <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5}>
             <Typography component="h2" sx={panelEyebrowSx}>
-              Conversation metadata
+              {t("chatDetail.summary.heading")}
             </Typography>
             <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
-              Durable chat trace read from saved records; message text is redacted on this audit surface.
+              {t("chatDetail.summary.description")}
             </Typography>
           </Stack>
-          <Chip label={detailLevel === "message" ? "message detail" : "conversation detail"} size="small" sx={neutralChipSx} />
+          <Chip
+            label={detailLevel === "message" ? t("chatDetail.summary.chipMessageDetail") : t("chatDetail.summary.chipConversationDetail")}
+            size="small"
+            sx={neutralChipSx}
+          />
         </Box>
         <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-          <Chip label={`${data.messages.length} messages`} size="small" sx={infoChipSx} />
-          <Chip label={`${data.toolCalls.length} tool calls`} size="small" sx={infoChipSx} />
-          <Chip label={`${data.traces.length} traces`} size="small" sx={infoChipSx} />
-          <Chip label={`${fallbackRate} fallback rate`} size="small" sx={fallbackTraceCount === 0 ? successChipSx : warningChipSx} />
+          <Chip label={t("chatDetail.summary.messages", { count: data.messages.length })} size="small" sx={infoChipSx} />
+          <Chip label={t("chatDetail.summary.toolCalls", { count: data.toolCalls.length })} size="small" sx={infoChipSx} />
+          <Chip label={t("chatDetail.summary.traces", { count: data.traces.length })} size="small" sx={infoChipSx} />
+          <Chip label={t("chatDetail.summary.fallbackRate", { rate: fallbackRate })} size="small" sx={fallbackTraceCount === 0 ? successChipSx : warningChipSx} />
           <Chip label={data.session.status} size="small" sx={successChipSx} />
         </Box>
         <Stack spacing={0.75}>
-          <Typography sx={{ fontWeight: 900 }}>Conversation identifiers</Typography>
+          <Typography sx={{ fontWeight: 900 }}>{t("chatDetail.summary.identifiersTitle")}</Typography>
           <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-            <Chip label={`conversation ${shortId(data.session.id)}`} size="small" sx={neutralChipSx} />
-            <Chip label={`target ${shortId(data.session.targetRoleId)}`} size="small" sx={neutralChipSx} />
-            {data.session.defaultCommitId === undefined ? null : <Chip label={`commit ${shortId(data.session.defaultCommitId)}`} size="small" sx={neutralChipSx} />}
+            <Chip label={t("chatDetail.summary.conversationId", { id: shortId(data.session.id) })} size="small" sx={neutralChipSx} />
+            <Chip label={t("chatDetail.summary.targetId", { id: shortId(data.session.targetRoleId) })} size="small" sx={neutralChipSx} />
+            {data.session.defaultCommitId === undefined ? null : (
+              <Chip label={t("chatDetail.summary.commitId", { id: shortId(data.session.defaultCommitId) })} size="small" sx={neutralChipSx} />
+            )}
           </Box>
         </Stack>
         <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
-          <Chip label="read-only" size="small" sx={infoChipSx} />
-          <Chip label="conversation text redacted" size="small" sx={warningChipSx} />
+          <Chip label={t("chatDetail.summary.readOnly")} size="small" sx={infoChipSx} />
+          <Chip label={t("chatDetail.summary.textRedacted")} size="small" sx={warningChipSx} />
         </Box>
       </Stack>
     </Box>
@@ -194,7 +206,7 @@ function renderSessionSummary(data: TraceConsoleChatDetailResponse, detailLevel:
 }
 
 // Renders the reply-status order and equality proof.
-function renderProofPanel(proof: StatusProof, audit: TraceConsoleChatDetailResponse["replyStatusAudit"]): ReactNode {
+function renderProofPanel(t: TFunction<"trace">, proof: StatusProof, audit: TraceConsoleChatDetailResponse["replyStatusAudit"]): ReactNode {
   const statusesMatch =
     proof.statusToolOutput !== undefined &&
     proof.savedReplyStatus !== undefined &&
@@ -206,31 +218,35 @@ function renderProofPanel(proof: StatusProof, audit: TraceConsoleChatDetailRespo
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)" }}>
       <Stack spacing={1.4}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          Reply-status proof
+          {t("chatDetail.proof.heading")}
         </Typography>
         <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
           <Chip
             icon={proof.statusBeforeFinal ? <CheckCircleIcon /> : <WarningAmberIcon />}
-            label={proof.statusBeforeFinal ? "Status before final response" : "Status order incomplete"}
+            label={proof.statusBeforeFinal ? t("chatDetail.proof.statusBeforeFinal") : t("chatDetail.proof.statusOrderIncomplete")}
             size="small"
             sx={proof.statusBeforeFinal ? successChipSx : errorChipSx}
           />
           <Chip
             icon={statusesMatch ? <CheckCircleIcon /> : <WarningAmberIcon />}
-            label={statusesMatch ? "Saved replyStatus matches tool output" : "Saved replyStatus needs review"}
+            label={statusesMatch ? t("chatDetail.proof.savedMatches") : t("chatDetail.proof.savedNeedsReview")}
             size="small"
             sx={statusesMatch ? successChipSx : warningChipSx}
           />
-          <Chip label={`${audit.statusToolCallCount} status tool calls`} size="small" sx={neutralChipSx} />
-          <Chip label={`${audit.personaMessageCount} persona replies`} size="small" sx={neutralChipSx} />
+          <Chip label={t("chatDetail.proof.statusToolCalls", { count: audit.statusToolCallCount })} size="small" sx={neutralChipSx} />
+          <Chip label={t("chatDetail.proof.personaReplies", { count: audit.personaMessageCount })} size="small" sx={neutralChipSx} />
         </Box>
         <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" } }}>
-          <TraceFact label="status tool output" value={proof.statusToolOutput ?? "not recorded"} />
-          <TraceFact label="trace replyStatus" value={proof.traceReplyStatus ?? "not recorded"} />
-          <TraceFact label="saved persona message replyStatus" value={proof.savedReplyStatus ?? "not recorded"} />
+          <TraceFact label={t("chatDetail.proof.statusToolOutputLabel")} value={proof.statusToolOutput ?? t("common.notRecorded")} />
+          <TraceFact label={t("chatDetail.proof.traceReplyStatusLabel")} value={proof.traceReplyStatus ?? t("common.notRecorded")} />
+          <TraceFact label={t("chatDetail.proof.savedReplyStatusLabel")} value={proof.savedReplyStatus ?? t("common.notRecorded")} />
           <TraceFact
-            label="ordered tool calls"
-            value={`assess_persona_reply_status index ${formatIndex(proof.statusToolIndex)} / ${proof.finalToolCallName ?? "final response"} index ${formatIndex(proof.finalToolIndex)}`}
+            label={t("chatDetail.proof.orderedToolCallsLabel")}
+            value={t("chatDetail.proof.orderedToolCallsValue", {
+              statusIndex: formatIndex(t, proof.statusToolIndex),
+              finalName: proof.finalToolCallName ?? t("chatDetail.proof.finalResponseFallback"),
+              finalIndex: formatIndex(t, proof.finalToolIndex)
+            })}
           />
         </Box>
       </Stack>
@@ -239,7 +255,7 @@ function renderProofPanel(proof: StatusProof, audit: TraceConsoleChatDetailRespo
 }
 
 // Renders one chat message card.
-function renderMessagePanel(title: string, message: PersonaChatMessage | undefined): ReactNode {
+function renderMessagePanel(t: TFunction<"trace">, title: string, message: PersonaChatMessage | undefined): ReactNode {
   return (
     <Box sx={{ ...glassPanelSx, height: "100%" }}>
       <Stack spacing={1}>
@@ -247,7 +263,7 @@ function renderMessagePanel(title: string, message: PersonaChatMessage | undefin
           {title}
         </Typography>
         {message === undefined ? (
-          <Box sx={emptyPanelSx}>No message row recorded.</Box>
+          <Box sx={emptyPanelSx}>{t("chatDetail.message.noRow")}</Box>
         ) : (
           <>
             <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
@@ -256,7 +272,7 @@ function renderMessagePanel(title: string, message: PersonaChatMessage | undefin
               {message.replyStatus === undefined ? null : <Chip label={message.replyStatus} size="small" sx={successChipSx} />}
             </Box>
             <Typography sx={{ color: "text.secondary" }}>{formatDate(message.createdAt)}</Typography>
-            <Box sx={emptyPanelSx}>{title} row recorded; raw conversation text is redacted in Trace Console.</Box>
+            <Box sx={emptyPanelSx}>{t("chatDetail.message.rowRecorded", { title })}</Box>
           </>
         )}
       </Stack>
@@ -265,40 +281,46 @@ function renderMessagePanel(title: string, message: PersonaChatMessage | undefin
 }
 
 // Renders trace ids and persisted evidence refs for the selected message/session.
-function renderTraceFacts(trace: PersonaChatTrace | undefined): ReactNode {
+function renderTraceFacts(t: TFunction<"trace">, trace: PersonaChatTrace | undefined): ReactNode {
   return (
     <Box sx={glassPanelSx}>
       <Stack spacing={1.3}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          ProfileBlocks and trace facts
+          {t("chatDetail.traceFacts.heading")}
         </Typography>
         {trace === undefined ? (
-          <Box sx={emptyPanelSx}>No chat trace row recorded.</Box>
+          <Box sx={emptyPanelSx}>{t("chatDetail.traceFacts.noRow")}</Box>
         ) : (
           <Grid container spacing={1.5}>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TraceFact label="Target roles" value={`${trace.targetRoleIds.length} resolved`} />
+              <TraceFact label={t("chatDetail.traceFacts.targetRolesLabel")} value={t("chatDetail.traceFacts.targetRolesValue", { count: trace.targetRoleIds.length })} />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TraceFact label="Persona commits" value={`${trace.usedPersonaCommitIds.length} used`} />
+              <TraceFact label={t("chatDetail.traceFacts.personaCommitsLabel")} value={t("chatDetail.traceFacts.personaCommitsValue", { count: trace.usedPersonaCommitIds.length })} />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TraceFact label="ProfileBlocks" value={`${trace.usedProfileBlockIds.length} block${trace.usedProfileBlockIds.length === 1 ? "" : "s"} retrieved`} />
+              <TraceFact
+                label={t("chatDetail.traceFacts.profileBlocksLabel")}
+                value={t(
+                  trace.usedProfileBlockIds.length === 1 ? "chatDetail.traceFacts.profileBlocksValueOne" : "chatDetail.traceFacts.profileBlocksValueOther",
+                  { count: trace.usedProfileBlockIds.length }
+                )}
+              />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TraceFact label="Tool order" value={`${trace.toolCallTraceIds.length} ordered tool traces`} />
+              <TraceFact label={t("chatDetail.traceFacts.toolOrderLabel")} value={t("chatDetail.traceFacts.toolOrderValue", { count: trace.toolCallTraceIds.length })} />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TraceFact label="Agent strategy" value={trace.strategy ?? "not recorded"} />
+              <TraceFact label={t("chatDetail.traceFacts.strategyLabel")} value={trace.strategy ?? t("common.notRecorded")} />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TraceFact label="Agent rounds" value={trace.rounds === undefined ? "not recorded" : String(trace.rounds)} />
+              <TraceFact label={t("chatDetail.traceFacts.roundsLabel")} value={trace.rounds === undefined ? t("common.notRecorded") : String(trace.rounds)} />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TraceFact label="Stop reason" value={trace.stopReason ?? "not recorded"} />
+              <TraceFact label={t("chatDetail.traceFacts.stopReasonLabel")} value={trace.stopReason ?? t("common.notRecorded")} />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TraceFact label="Fallback reason" value={trace.fallbackReason ?? "none"} />
+              <TraceFact label={t("chatDetail.traceFacts.fallbackReasonLabel")} value={trace.fallbackReason ?? t("common.none")} />
             </Grid>
           </Grid>
         )}
@@ -308,18 +330,18 @@ function renderTraceFacts(trace: PersonaChatTrace | undefined): ReactNode {
 }
 
 // Renders ordered tool call rows with bounded summaries.
-function renderToolCalls(toolCalls: PersonaChatToolCall[]): ReactNode {
+function renderToolCalls(t: TFunction<"trace">, toolCalls: PersonaChatToolCall[]): ReactNode {
   return (
     <Box sx={glassPanelSx}>
       <Stack spacing={1.5}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          Tool calls in order
+          {t("chatDetail.toolCalls.heading")}
         </Typography>
         {toolCalls.length === 0 ? (
-          <Box sx={emptyPanelSx}>No tool calls recorded.</Box>
+          <Box sx={emptyPanelSx}>{t("chatDetail.toolCalls.empty")}</Box>
         ) : (
           <BoundedScrollPane dataTestId="trace-chat-tool-call-list" maxHeight={480}>
-            <Stack spacing={1.25}>{toolCalls.map((toolCall, index) => renderToolCall(toolCall, index))}</Stack>
+            <Stack spacing={1.25}>{toolCalls.map((toolCall, index) => renderToolCall(t, toolCall, index))}</Stack>
           </BoundedScrollPane>
         )}
       </Stack>
@@ -328,7 +350,7 @@ function renderToolCalls(toolCalls: PersonaChatToolCall[]): ReactNode {
 }
 
 // Renders one ordered tool call row.
-function renderToolCall(toolCall: PersonaChatToolCall, index: number): ReactNode {
+function renderToolCall(t: TFunction<"trace">, toolCall: PersonaChatToolCall, index: number): ReactNode {
   return (
     <Stack key={toolCall.id} spacing={0.8} sx={{ borderTop: index === 0 ? 0 : "1px solid rgba(255, 255, 255, 0.08)", pt: index === 0 ? 0 : 1.25 }}>
       <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
@@ -340,10 +362,10 @@ function renderToolCall(toolCall: PersonaChatToolCall, index: number): ReactNode
       <Typography sx={{ color: "text.secondary" }}>{formatDate(toolCall.createdAt)}</Typography>
       <Grid container spacing={1.2}>
         <Grid size={{ xs: 12, md: 6 }}>
-          <SummaryBox label="input summary" value={toolCall.inputSummary} />
+          <SummaryBox label={t("chatDetail.toolCalls.inputSummary")} value={toolCall.inputSummary} />
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <SummaryBox label="output summary" value={toolCall.outputSummary} />
+          <SummaryBox label={t("chatDetail.toolCalls.outputSummary")} value={toolCall.outputSummary} />
         </Grid>
       </Grid>
     </Stack>
@@ -351,7 +373,7 @@ function renderToolCall(toolCall: PersonaChatToolCall, index: number): ReactNode
 }
 
 // Renders trace issues for the current chat scope.
-function renderIssues(issues: TraceConsoleChatDetailResponse["issues"]): ReactNode {
+function renderIssues(t: TFunction<"trace">, issues: TraceConsoleChatDetailResponse["issues"]): ReactNode {
   if (issues.length === 0) {
     return null;
   }
@@ -359,11 +381,9 @@ function renderIssues(issues: TraceConsoleChatDetailResponse["issues"]): ReactNo
   return (
     <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
       <Stack spacing={0.8}>
-        <Typography sx={{ fontWeight: 800 }}>Issues</Typography>
+        <Typography sx={{ fontWeight: 800 }}>{t("chatDetail.issues.heading")}</Typography>
         {issues.map((issue) => (
-          <Typography key={issue.id}>
-            {issue.issueCode}: {issue.message}
-          </Typography>
+          <Typography key={issue.id}>{t("common.codeMessage", { code: issue.issueCode, message: issue.message })}</Typography>
         ))}
       </Stack>
     </Alert>
@@ -450,8 +470,8 @@ function readSummaryStatus(summary: Record<string, unknown> | undefined): string
 }
 
 // Formats a zero-based index for UI proof text.
-function formatIndex(index: number): string {
-  return index === -1 ? "missing" : String(index + 1);
+function formatIndex(t: TFunction<"trace">, index: number): string {
+  return index === -1 ? t("chatDetail.proof.indexMissing") : String(index + 1);
 }
 
 // Formats an ISO timestamp for dense trace detail rows.

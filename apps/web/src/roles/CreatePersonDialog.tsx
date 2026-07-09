@@ -21,8 +21,10 @@ import {
   Typography,
   type SelectChangeEvent
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { CreateWorkspaceRoleRequest, WorkspaceRole } from "@persona-memory/contracts";
+import { useTranslation } from "../i18n/config";
 import { createWorkspaceRole, type CreateWorkspaceRoleResult, type RoleBindingApiErrorState } from "./role-binding-client";
 
 type RegistryRoleProfileClass = WorkspaceRole["profileClass"];
@@ -63,6 +65,7 @@ export function CreatePersonDialog({
   disablePortalForServerRender = false,
   createRole = createWorkspaceRole
 }: CreatePersonDialogProps): ReactNode {
+  const { t } = useTranslation("roles");
   const [form, setForm] = useState<CreatePersonFormState>(() => initialFormState(defaultIsSelf));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
@@ -85,7 +88,7 @@ export function CreatePersonDialog({
 
     setIsSubmitting(true);
     setErrorMessage(undefined);
-    const result = await submitCreatePerson({ workspaceId, form, createRole });
+    const result = await submitCreatePerson({ workspaceId, form, createRole, t });
     if (!result.ok) {
       setErrorMessage(result.message);
       setIsSubmitting(false);
@@ -115,7 +118,7 @@ export function CreatePersonDialog({
       open={open}
     >
       <form onSubmit={handleSubmit}>
-        <DialogTitle>创建人物</DialogTitle>
+        <DialogTitle>{t("createPerson.title")}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             {errorMessage === undefined ? null : (
@@ -126,7 +129,7 @@ export function CreatePersonDialog({
             <TextField
               autoFocus
               data-testid="create-person-display-name"
-              label="人物名称"
+              label={t("createPerson.nameLabel")}
               onChange={(event) => {
                 setForm((current) => ({ ...current, displayName: event.target.value }));
                 setErrorMessage(undefined);
@@ -136,25 +139,25 @@ export function CreatePersonDialog({
             />
             <TextField
               data-testid="create-person-note"
-              label="备注（可选）"
+              label={t("createPerson.noteLabel")}
               multiline
               minRows={2}
               onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))}
               value={form.note}
             />
             <FormControl disabled={form.isSelf} size="small">
-              <InputLabel id="create-person-profile-class-label">人物类型</InputLabel>
+              <InputLabel id="create-person-profile-class-label">{t("createPerson.typeLabel")}</InputLabel>
               <Select
                 data-testid="create-person-profile-class"
-                label="人物类型"
+                label={t("createPerson.typeLabel")}
                 labelId="create-person-profile-class-label"
                 onChange={(event: SelectChangeEvent) => setForm((current) => ({ ...current, profileClass: normalizeProfileClass(event.target.value) }))}
                 value={form.profileClass}
               >
-                <MenuItem value="target">Target（可建人格并对话）</MenuItem>
-                <MenuItem value="context">Context（仅作为关系背景出现）</MenuItem>
+                <MenuItem value="target">{t("createPerson.typeTargetOption")}</MenuItem>
+                <MenuItem value="context">{t("createPerson.typeContextOption")}</MenuItem>
               </Select>
-              {form.isSelf ? <FormHelperText>“我本人”固定为 Target 人物。</FormHelperText> : null}
+              {form.isSelf ? <FormHelperText>{t("createPerson.selfLockedHelper")}</FormHelperText> : null}
             </FormControl>
             <FormControlLabel
               control={
@@ -164,19 +167,19 @@ export function CreatePersonDialog({
                   onChange={(event) => handleIsSelfChange(event.target.checked)}
                 />
               }
-              label="这是我本人"
+              label={t("createPerson.isSelfLabel")}
             />
             <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
-              勾选后，这个人物会成为本工作区唯一的“我本人”人格，聊天沉淀时默认由它承载记忆。
+              {t("createPerson.selfDescription")}
             </Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button disabled={isSubmitting} onClick={onClose} variant="outlined">
-            取消
+            {t("createPerson.cancel")}
           </Button>
           <Button data-testid="create-person-submit" disabled={isSubmitting || form.displayName.trim().length === 0} type="submit" variant="contained">
-            创建
+            {t("createPerson.submit")}
           </Button>
         </DialogActions>
       </form>
@@ -201,13 +204,13 @@ export function buildCreatePersonRequest(form: CreatePersonFormState): CreateWor
   return request;
 }
 
-// Maps a create-person API failure to an inline Chinese message for the dialog.
-export function createPersonErrorMessage(error: RoleBindingApiErrorState): string {
+// Maps a create-person API failure to an inline localized message for the dialog.
+export function createPersonErrorMessage(t: TFunction<"roles">, error: RoleBindingApiErrorState): string {
   if (error.errorCode === "USER_SELF_ROLE_ALREADY_EXISTS") {
-    return "这个工作区已经登记过“我本人”人物了，无需重复创建。";
+    return t("createPerson.error.selfAlreadyExists");
   }
   if (error.errorCode === "DRAFT_DISPLAY_NAME_TAKEN") {
-    return "这个人物名称已被登记，请换一个名称。";
+    return t("createPerson.error.displayNameTaken");
   }
 
   return error.message;
@@ -217,19 +220,21 @@ export function createPersonErrorMessage(error: RoleBindingApiErrorState): strin
 export async function submitCreatePerson({
   workspaceId,
   form,
-  createRole
+  createRole,
+  t
 }: {
   workspaceId: string;
   form: CreatePersonFormState;
   createRole: (workspaceId: string, request: CreateWorkspaceRoleRequest) => Promise<CreateWorkspaceRoleResult>;
+  t: TFunction<"roles">;
 }): Promise<SubmitCreatePersonResult> {
   if (form.displayName.trim().length === 0) {
-    return { ok: false, message: "请填写人物名称。" };
+    return { ok: false, message: t("createPerson.error.displayNameRequired") };
   }
 
   const result = await createRole(workspaceId, buildCreatePersonRequest(form));
   if (isRoleBindingError(result)) {
-    return { ok: false, message: createPersonErrorMessage(result) };
+    return { ok: false, message: createPersonErrorMessage(t, result) };
   }
 
   return { ok: true, role: result.role };

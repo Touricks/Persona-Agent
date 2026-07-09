@@ -1,0 +1,832 @@
+{
+ "info": {
+  "_postman_id": "1ab9c7f7-5d50-4c1e-bd8c-4ee501757d10",
+  "name": "PersonaMemory Speaker Binding Drafts",
+  "description": "Versioned smoke collection for per-speaker binding draft saves and the draft-based commit: draft upsert success, duplicate display name, invalid draft-person origin, incomplete-commit rejection, empty-body commit, and processed-source lock. Based on root.json; no provider secrets are stored in this collection.",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "variable": [
+  {
+   "key": "baseUrl",
+   "value": "http://127.0.0.1:8787"
+  },
+  {
+   "key": "workspaceId",
+   "value": ""
+  },
+  {
+   "key": "sourceDocumentId",
+   "value": ""
+  },
+  {
+   "key": "speakerOneId",
+   "value": ""
+  },
+  {
+   "key": "speakerTwoId",
+   "value": ""
+  },
+  {
+   "key": "speakerThreeId",
+   "value": ""
+  },
+  {
+   "key": "targetRoleId",
+   "value": ""
+  },
+  {
+   "key": "contextRoleId",
+   "value": ""
+  },
+  {
+   "key": "profileBuildRunId",
+   "value": ""
+  },
+  {
+   "key": "personaCommitId",
+   "value": ""
+  },
+  {
+   "key": "chatSessionId",
+   "value": ""
+  }
+ ],
+ "item": [
+  {
+   "name": "01 System",
+   "item": [
+    {
+     "name": "Health",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/system/health?verbose=false"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('health is ok', function () {",
+         "  pm.response.to.have.status(200);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Ready",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/system/ready"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('readiness is ok', function () {",
+         "  pm.expect(pm.response.code).to.be.oneOf([200, 503]);",
+         "});"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "02 Workspace",
+   "item": [
+    {
+     "name": "Create Workspace",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"displayName\": \"Postman Main Flow {{$timestamp}}\"\n}"
+      },
+      "url": "{{baseUrl}}/api/workspaces"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('workspace created', function () {",
+         "  pm.response.to.have.status(201);",
+         "  const json = pm.response.json();",
+         "  pm.expect(json.workspace.id).to.be.a('string');",
+         "  pm.collectionVariables.set('workspaceId', json.workspace.id);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "List Workspaces",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('workspace catalog returned', function () {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().workspaces).to.be.an('array');",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Get Workspace",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('workspace detail returned', function () {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().workspace.id).to.eql(pm.collectionVariables.get('workspaceId'));",
+         "});"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "03 Source Import And Binding",
+   "item": [
+    {
+     "name": "Import Canonical JSONL Source",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"sourceKind\": \"uploaded_conversation\",\n  \"sourceFormat\": \"canonical_jsonl\",\n  \"filename\": \"postman_main_flow.jsonl\",\n  \"rawText\": \"{\\\"sourceMessageId\\\":\\\"m1\\\",\\\"sourceSpeakerLabel\\\":\\\"Candidate\\\",\\\"text\\\":\\\"I prefer concise status updates and I build TypeScript product systems.\\\"}\\n{\\\"sourceMessageId\\\":\\\"m2\\\",\\\"sourceSpeakerLabel\\\":\\\"Interviewer\\\",\\\"text\\\":\\\"Please explain the tradeoffs and decisions.\\\"}\\n{\\\"sourceMessageId\\\":\\\"m3\\\",\\\"sourceSpeakerLabel\\\":\\\"System note\\\",\\\"text\\\":\\\"This speaker should be discarded as other.\\\"}\",\n  \"retentionPolicy\": \"discard_after_successful_merge\"\n}"
+      },
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('source imported', function () {",
+         "  pm.response.to.have.status(201);",
+         "  const json = pm.response.json();",
+         "  pm.expect(json.sourceDocument.id).to.be.a('string');",
+         "  pm.collectionVariables.set('sourceDocumentId', json.sourceDocument.id);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "List Sources",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('source summary returned', function () {",
+         "  pm.response.to.have.status(200);",
+         "  const source = pm.response.json().sources.find((item) => item.sourceDocumentId === pm.collectionVariables.get('sourceDocumentId'));",
+         "  pm.expect(source).to.not.eql(undefined);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Get Source Speakers",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('source speakers returned', function () {",
+         "  pm.response.to.have.status(200);",
+         "  const speakers = pm.response.json().sourceSpeakers;",
+         "  pm.expect(speakers.length).to.be.at.least(3);",
+         "  pm.collectionVariables.set('speakerOneId', speakers[0].id);",
+         "  pm.collectionVariables.set('speakerTwoId', speakers[1].id);",
+         "  pm.collectionVariables.set('speakerThreeId', speakers[2].id);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Save Binding Draft - New Target (speaker one)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerOneId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"create_new_target\",\n  \"displayName\": \"Postman Target\",\n  \"note\": \"Target Persona Agent from Postman main flow.\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('draft saved', function () {",
+         "  pm.response.to.have.status(200);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Save Binding Draft - New Context (speaker two)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerTwoId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"create_new_context\",\n  \"displayName\": \"Postman Context\",\n  \"note\": \"Context counterpart from Postman main flow.\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('draft saved', function () {",
+         "  pm.response.to.have.status(200);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Save Binding Draft - Other (speaker three)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerThreeId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"other\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('draft saved', function () {",
+         "  pm.response.to.have.status(200);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Commit Saved Binding Drafts",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{}"
+      },
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speaker-bindings"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('binding decisions committed', function () {",
+         "  pm.response.to.have.status(200);",
+         "  const roles = pm.response.json().workspaceRoles;",
+         "  const target = roles.find((role) => role.displayName === 'Postman Target');",
+         "  const context = roles.find((role) => role.displayName === 'Postman Context');",
+         "  pm.expect(target.profileClass).to.eql('target');",
+         "  pm.expect(context.profileClass).to.eql('context');",
+         "  pm.collectionVariables.set('targetRoleId', target.id);",
+         "  pm.collectionVariables.set('contextRoleId', context.id);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "List Roles",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/roles"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('target and context roles returned', function () {",
+         "  pm.response.to.have.status(200);",
+         "  const roles = pm.response.json().roles;",
+         "  pm.expect(roles.some((role) => role.id === pm.collectionVariables.get('targetRoleId'))).to.eql(true);",
+         "  pm.expect(roles.some((role) => role.profileClass === 'other')).to.eql(false);",
+         "});"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "04 Profile Build Preview Chat Trace",
+   "item": [
+    {
+     "name": "Start Profile Build",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"sourceDocumentIds\": [\"{{sourceDocumentId}}\"],\n  \"targetRoleIds\": [\"{{targetRoleId}}\"],\n  \"contextRoleIds\": [\"{{contextRoleId}}\"],\n  \"otherRoleIds\": [],\n  \"policyVersion\": \"persona-memory-v10-p0\",\n  \"promptVersion\": \"profile-build-p0\"\n}"
+      },
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/profile-builds"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('profile build queued', function () {",
+         "  pm.response.to.have.status(201);",
+         "  const json = pm.response.json();",
+         "  pm.collectionVariables.set('profileBuildRunId', json.run.id);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Get Profile Build Trace Detail",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/profile-build/{{profileBuildRunId}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('profile build trace detail returned', function () {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().run.id).to.eql(pm.collectionVariables.get('profileBuildRunId'));",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Get Profile Preview",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/profile-preview?targetRoleId={{targetRoleId}}"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('profile preview route responds', function () {",
+         "  pm.response.to.have.status(200);",
+         "  const json = pm.response.json();",
+         "  if (json.activeCommit && json.activeCommit.personaCommitId) {",
+         "    pm.collectionVariables.set('personaCommitId', json.activeCommit.personaCommitId);",
+         "  }",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Start Persona Chat Session",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"targetRoleId\": \"{{targetRoleId}}\"\n}"
+      },
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('chat session start is gated by active PersonaDocument', function () {",
+         "  pm.expect(pm.response.code).to.be.oneOf([201, 400]);",
+         "  if (pm.response.code === 201) {",
+         "    pm.collectionVariables.set('chatSessionId', pm.response.json().session.id);",
+         "  } else {",
+         "    pm.expect(pm.response.json().error.code).to.eql('PERSONA_CHAT_TARGET_NOT_READY');",
+         "  }",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Get Workspace Trace Overview",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('workspace trace overview returned', function () {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().workspaceId).to.eql(pm.collectionVariables.get('workspaceId'));",
+         "});"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "05 Speaker Binding Drafts",
+   "item": [
+    {
+     "name": "Save draft - create new target (speaker one)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerOneId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"create_new_target\",\n  \"displayName\": \"Draft Person A\",\n  \"note\": \"created from draft flow\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('draft saved', function () {",
+         "  pm.response.to.have.status(200);",
+         "  const body = pm.response.json();",
+         "  pm.expect(body.bindingDraft.decision).to.eql('create_new_target');",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Save draft - duplicate display name rejected (speaker two)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerTwoId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"create_new_target\",\n  \"displayName\": \"Draft Person A\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('duplicate name rejected', function () {",
+         "  pm.response.to.have.status(400);",
+         "  pm.expect(pm.response.json().error.code).to.eql('DRAFT_DISPLAY_NAME_TAKEN');",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Save draft - bind draft person (speaker two)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerTwoId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"bind_draft_person\",\n  \"originSourceSpeakerId\": \"{{speakerOneId}}\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('draft person bound', function () {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().bindingDraft.decision).to.eql('bind_draft_person');",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Save draft - invalid origin rejected (speaker three)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerThreeId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"bind_draft_person\",\n  \"originSourceSpeakerId\": \"{{speakerThreeId}}\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('self origin rejected', function () {",
+         "  pm.response.to.have.status(400);",
+         "  pm.expect(pm.response.json().error.code).to.eql('DRAFT_ORIGIN_INVALID');",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Commit rejected while drafts incomplete",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speaker-bindings",
+      "body": {
+       "mode": "raw",
+       "raw": "{}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('incomplete drafts block commit', function () {",
+         "  pm.response.to.have.status(400);",
+         "  pm.expect(pm.response.json().error.code).to.eql('BINDING_DECISION_INVALID');",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Save draft - other (speaker three)",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerThreeId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"other\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('other draft saved', function () {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().bindingDraft.decision).to.eql('other');",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Read speakers includes saved drafts",
+     "request": {
+      "method": "GET",
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers"
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('drafts persisted for refresh', function () {",
+         "  pm.response.to.have.status(200);",
+         "  pm.expect(pm.response.json().bindingDrafts.length).to.be.above(0);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Commit saved drafts with empty body",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speaker-bindings",
+      "body": {
+       "mode": "raw",
+       "raw": "{}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('commit creates one merged role for aliased speakers', function () {",
+         "  pm.response.to.have.status(201);",
+         "  const body = pm.response.json();",
+         "  const created = body.workspaceRoles.filter(function (role) { return role.displayName === 'Draft Person A'; });",
+         "  pm.expect(created.length).to.eql(1);",
+         "});"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "Save draft rejected after source processed",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers/{{speakerOneId}}/binding-draft",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"decision\": \"other\"\n}"
+      }
+     },
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test('processed source locks drafts', function () {",
+         "  pm.response.to.have.status(409);",
+         "  pm.expect(pm.response.json().error.code).to.eql('SOURCE_ALREADY_PROCESSED');",
+         "});"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "description": "Run against a FRESH pending source (set sourceDocumentId and speaker id variables after a new import). Covers draft upsert, duplicate display name rejection, draft-person origin validation, incomplete-commit rejection, alias-merged commit, and the processed-source draft lock. Folder 03 covers the plain happy path; do not run both against the same source."
+  }
+ ]
+}

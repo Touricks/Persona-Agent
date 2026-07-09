@@ -2,6 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { WorkspaceRole } from "@persona-memory/contracts";
+import i18n from "../i18n/config";
 import {
   buildCreatePersonRequest,
   createPersonErrorMessage,
@@ -10,6 +11,9 @@ import {
   type CreatePersonFormState
 } from "./CreatePersonDialog";
 import type { CreateWorkspaceRoleResult, RoleBindingApiErrorState } from "./role-binding-client";
+
+// Default-English translator for the roles namespace (mirrors the provider-less render defaults).
+const t = i18n.getFixedT("en", "roles");
 
 test("build request forces self persons to target class with the user_self identity kind", () => {
   expect(buildCreatePersonRequest(formState({ displayName: "  Me  ", note: "  ", profileClass: "context", isSelf: true }))).toEqual({
@@ -25,9 +29,9 @@ test("build request forces self persons to target class with the user_self ident
 });
 
 test("create-person error message maps the self conflict and duplicate name codes", () => {
-  expect(createPersonErrorMessage(errorState("USER_SELF_ROLE_ALREADY_EXISTS"))).toContain("我本人");
-  expect(createPersonErrorMessage(errorState("DRAFT_DISPLAY_NAME_TAKEN"))).toContain("已被登记");
-  expect(createPersonErrorMessage({ status: "error", errorCode: "API_UNAVAILABLE", message: "boom" })).toBe("boom");
+  expect(createPersonErrorMessage(t, errorState("USER_SELF_ROLE_ALREADY_EXISTS"))).toContain("no need to create another");
+  expect(createPersonErrorMessage(t, errorState("DRAFT_DISPLAY_NAME_TAKEN"))).toContain("already registered");
+  expect(createPersonErrorMessage(t, { status: "error", errorCode: "API_UNAVAILABLE", message: "boom" })).toBe("boom");
 });
 
 test("submit create person returns the created role on success", async () => {
@@ -35,7 +39,8 @@ test("submit create person returns the created role on success", async () => {
   const result = await submitCreatePerson({
     workspaceId: "workspace_role_test",
     form: formState({ displayName: "Me", note: "", profileClass: "target", isSelf: true }),
-    createRole
+    createRole,
+    t
   });
 
   expect(createRole).toHaveBeenCalledWith("workspace_role_test", { displayName: "Me", profileClass: "target", identityKind: "user_self" });
@@ -47,11 +52,12 @@ test("submit create person surfaces a 409 self conflict as an inline message", a
   const result = await submitCreatePerson({
     workspaceId: "workspace_role_test",
     form: formState({ displayName: "Me", note: "", profileClass: "target", isSelf: true }),
-    createRole
+    createRole,
+    t
   });
 
   expect(result.ok).toBe(false);
-  expect(result.ok ? "" : result.message).toContain("我本人");
+  expect(result.ok ? "" : result.message).toContain("no need to create another");
 });
 
 test("submit create person rejects a blank display name before calling the API", async () => {
@@ -59,11 +65,12 @@ test("submit create person rejects a blank display name before calling the API",
   const result = await submitCreatePerson({
     workspaceId: "workspace_role_test",
     form: formState({ displayName: "   ", note: "", profileClass: "target", isSelf: false }),
-    createRole
+    createRole,
+    t
   });
 
   expect(createRole).not.toHaveBeenCalled();
-  expect(result).toEqual({ ok: false, message: "请填写人物名称。" });
+  expect(result).toEqual({ ok: false, message: "Please enter a person name." });
 });
 
 test("dialog renders the create form fields and self toggle when open", () => {
@@ -71,12 +78,12 @@ test("dialog renders the create form fields and self toggle when open", () => {
     <CreatePersonDialog disablePortalForServerRender onClose={vi.fn()} onCreated={vi.fn()} open workspaceId="workspace_role_test" />
   );
 
-  expect(html).toContain("创建人物");
+  expect(html).toContain("Create person");
   expect(html).toContain("data-testid=\"create-person-display-name\"");
   expect(html).toContain("data-testid=\"create-person-note\"");
   expect(html).toContain("data-testid=\"create-person-profile-class\"");
   expect(html).toContain("data-testid=\"create-person-is-self\"");
-  expect(html).toContain("这是我本人");
+  expect(html).toContain("This is me");
 });
 
 test("dialog defaulted to self checks the toggle and locks profile class to target", () => {
@@ -85,7 +92,7 @@ test("dialog defaulted to self checks the toggle and locks profile class to targ
   );
   const selfCheckboxChunk = html.slice(html.indexOf("create-person-is-self"));
 
-  expect(html).toContain("固定为 Target");
+  expect(html).toContain("fixed to a Target person");
   expect(selfCheckboxChunk).toContain("checked");
 });
 

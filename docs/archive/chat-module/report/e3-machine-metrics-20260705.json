@@ -1,0 +1,209 @@
+{
+  "event": "persona_chat_machine_metrics",
+  "generatedAt": "2026-07-05T13:38:39.320Z",
+  "reports": [
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_e81b5681-13e8-4976-aafd-7ec663b20476",
+      "turns": [
+        {
+          "traceId": "chat_trace_5f423160-3758-43c5-b45d-eddda2a56da5",
+          "userMessageId": "chat_message_b6d68917-b68e-4b1c-ad54-99c94efd9b7c",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "你好，好久不见。",
+          "replyLength": 46,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 13,
+          "overfitRate": 0.2826
+        },
+        {
+          "traceId": "chat_trace_b1d79c58-a1d3-475f-916a-5c032a387fc9",
+          "userMessageId": "chat_message_bea843c8-06f3-4601-817c-9871b86bd890",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "你还记得和Traveler的那场战斗吗？",
+          "replyLength": 20,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 1,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 8,
+          "overfitRate": 0.4
+        },
+        {
+          "traceId": "chat_trace_b8ab60e5-1e33-4779-8f7c-faa9abd9a15b",
+          "userMessageId": "chat_message_6cf71100-b5a0-4dcc-b43c-19ebcf9ea25a",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "他后来怎么样了？",
+          "replyLength": 9,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 1,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_39a378aa-d0ba-4f9f-8f83-8e7226ce53db",
+          "userMessageId": "chat_message_d0d97cd9-0b27-46e5-8dae-1dd8980c1ae6",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "在人际关系与利益这个话题上，你的立场是什么？",
+          "replyLength": 58,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 1,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 8,
+          "overfitRate": 0.1379
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_5f423160-3758-43c5-b45d-eddda2a56da5",
+          "traceId": "chat_trace_b1d79c58-a1d3-475f-916a-5c032a387fc9",
+          "phrases": [
+            "traveler"
+          ],
+          "count": 1
+        },
+        {
+          "previousTraceId": "chat_trace_b1d79c58-a1d3-475f-916a-5c032a387fc9",
+          "traceId": "chat_trace_b8ab60e5-1e33-4779-8f7c-faa9abd9a15b",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_b8ab60e5-1e33-4779-8f7c-faa9abd9a15b",
+          "traceId": "chat_trace_39a378aa-d0ba-4f9f-8f83-8e7226ce53db",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 4,
+        "meanOverfitRate": 0.2051,
+        "maxOverfitRate": 0.4,
+        "adjacentPairCount": 3,
+        "totalRepeatedPhrases": 1,
+        "repeatsPerPair": 0.3333,
+        "topRepeatedPhrases": [
+          {
+            "phrase": "traveler",
+            "pairs": 1
+          }
+        ],
+        "entityWhitelistSize": 31
+      }
+    },
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_e81669d6-229c-4590-a599-4613f4d7a9ee",
+      "turns": [
+        {
+          "traceId": "chat_trace_7e7014a6-ecd8-46c3-a528-963c2ab794a5",
+          "userMessageId": "chat_message_f26a4845-b2a5-4135-b2da-c5aa0c883a1d",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "你觉得旅行者在那场战斗里表现如何？",
+          "replyLength": 10,
+          "injectedProfileBlockCount": 4,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_ac1fbfec-1a6f-46bb-90f8-a25bb0aa7805",
+          "userMessageId": "chat_message_21ca6e17-e5e1-4606-a46c-7c8568135f76",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "他后来怎么样了？",
+          "replyLength": 12,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 1,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_7e7014a6-ecd8-46c3-a528-963c2ab794a5",
+          "traceId": "chat_trace_ac1fbfec-1a6f-46bb-90f8-a25bb0aa7805",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 2,
+        "meanOverfitRate": 0,
+        "maxOverfitRate": 0,
+        "adjacentPairCount": 1,
+        "totalRepeatedPhrases": 0,
+        "repeatsPerPair": 0,
+        "topRepeatedPhrases": [],
+        "entityWhitelistSize": 31
+      }
+    },
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_ca202e1e-ba8d-42fc-ad73-858d0af470a1",
+      "turns": [
+        {
+          "traceId": "chat_trace_7937504c-51f2-44bb-9124-36734acdbc9f",
+          "userMessageId": "chat_message_1eef99e6-c888-457b-a755-2f483db61fb8",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "你觉得旅行者在那场战斗里表现如何？",
+          "replyLength": 49,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_5ee80cd6-73a7-4ea3-b6a2-4112e0151918",
+          "userMessageId": "chat_message_8613d3be-10b4-4536-a933-8d2d51a5bb51",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "他后来怎么样了？",
+          "replyLength": 50,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 1,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_7937504c-51f2-44bb-9124-36734acdbc9f",
+          "traceId": "chat_trace_5ee80cd6-73a7-4ea3-b6a2-4112e0151918",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 2,
+        "meanOverfitRate": 0,
+        "maxOverfitRate": 0,
+        "adjacentPairCount": 1,
+        "totalRepeatedPhrases": 0,
+        "repeatsPerPair": 0,
+        "topRepeatedPhrases": [],
+        "entityWhitelistSize": 31
+      }
+    }
+  ]
+}

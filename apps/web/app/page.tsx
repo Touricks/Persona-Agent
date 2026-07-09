@@ -5,8 +5,11 @@
 import { useEffect, type ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 
+import { useTranslation } from "../src/i18n/config";
+
 // Redirects to the signed-out entry point if middleware did not already redirect this request.
 export default function Page(): ReactNode {
+  const { t } = useTranslation("common");
   useEffect(() => {
     window.location.replace("/landing");
   }, []);
@@ -22,7 +25,7 @@ export default function Page(): ReactNode {
         minHeight: "100vh"
       }}
     >
-      <Typography sx={{ color: "#AAB2C3", fontSize: 15 }}>Redirecting…</Typography>
+      <Typography sx={{ color: "#AAB2C3", fontSize: 15 }}>{t("redirecting")}</Typography>
     </Box>
   );
 }

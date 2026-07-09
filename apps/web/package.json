@@ -7,6 +7,7 @@
     "dev": "next dev --hostname 127.0.0.1",
     "hydration:check": "tsx scripts/check-hydration.ts",
     "viewport:check": "tsx scripts/check-viewport-fit.ts",
+    "viewport:accept": "tsx scripts/reflow-acceptance.ts",
     "web:check": "next build"
   },
   "dependencies": {
@@ -17,10 +18,12 @@
     "@mui/material": "^9.1.2",
     "@mui/material-nextjs": "9.1.1",
     "@persona-memory/contracts": "workspace:*",
+    "i18next": "^26.3.4",
     "jose": "^6.2.3",
     "next": "^16.2.9",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "react-i18next": "^17.0.8"
   },
   "devDependencies": {
     "@types/react": "^19.2.17",

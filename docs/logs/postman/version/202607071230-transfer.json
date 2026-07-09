@@ -1,0 +1,894 @@
+{
+  "info": {
+    "_postman_id": "1ab9c7f7-5d50-4c1e-bd8c-4ee501757d10",
+    "name": "PersonaMemory Main Business Flow + Transfer",
+    "description": "Local developer smoke collection for workspace, source import, role binding, profile build, profile preview, persona chat session start, and trace reads. No provider secrets are stored in this collection. Versioned copy 202607071230-transfer: adds the Transfer (ADR-020) folder covering the 4 transfer routes and all six typed error envelopes. No provider secrets.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8787"
+    },
+    {
+      "key": "workspaceId",
+      "value": ""
+    },
+    {
+      "key": "sourceDocumentId",
+      "value": ""
+    },
+    {
+      "key": "speakerOneId",
+      "value": ""
+    },
+    {
+      "key": "speakerTwoId",
+      "value": ""
+    },
+    {
+      "key": "speakerThreeId",
+      "value": ""
+    },
+    {
+      "key": "targetRoleId",
+      "value": ""
+    },
+    {
+      "key": "contextRoleId",
+      "value": ""
+    },
+    {
+      "key": "profileBuildRunId",
+      "value": ""
+    },
+    {
+      "key": "personaCommitId",
+      "value": ""
+    },
+    {
+      "key": "chatSessionId",
+      "value": ""
+    },
+    {
+      "key": "transferFileContent",
+      "value": ""
+    },
+    {
+      "key": "transferPersonRoleId",
+      "value": ""
+    },
+    {
+      "key": "importedWorkspaceId",
+      "value": ""
+    },
+    {
+      "key": "packageRoleId",
+      "value": ""
+    },
+    {
+      "key": "existingRoleId",
+      "value": ""
+    },
+    {
+      "key": "upgradeRoleId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 System",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/system/health?verbose=false"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('health is ok', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ready",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/system/ready"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('readiness is ok', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 503]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Workspace",
+      "item": [
+        {
+          "name": "Create Workspace",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Postman Main Flow {{$timestamp}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.workspace.id).to.be.a('string');",
+                  "  pm.collectionVariables.set('workspaceId', json.workspace.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Workspaces",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace catalog returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().workspaces).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Workspace",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace detail returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().workspace.id).to.eql(pm.collectionVariables.get('workspaceId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Source Import And Binding",
+      "item": [
+        {
+          "name": "Import Canonical JSONL Source",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceKind\": \"uploaded_conversation\",\n  \"sourceFormat\": \"canonical_jsonl\",\n  \"filename\": \"postman_main_flow.jsonl\",\n  \"rawText\": \"{\\\"sourceMessageId\\\":\\\"m1\\\",\\\"sourceSpeakerLabel\\\":\\\"Candidate\\\",\\\"text\\\":\\\"I prefer concise status updates and I build TypeScript product systems.\\\"}\\n{\\\"sourceMessageId\\\":\\\"m2\\\",\\\"sourceSpeakerLabel\\\":\\\"Interviewer\\\",\\\"text\\\":\\\"Please explain the tradeoffs and decisions.\\\"}\\n{\\\"sourceMessageId\\\":\\\"m3\\\",\\\"sourceSpeakerLabel\\\":\\\"System note\\\",\\\"text\\\":\\\"This speaker should be discarded as other.\\\"}\",\n  \"retentionPolicy\": \"discard_after_successful_merge\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('source imported', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.sourceDocument.id).to.be.a('string');",
+                  "  pm.collectionVariables.set('sourceDocumentId', json.sourceDocument.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Sources",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('source summary returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const source = pm.response.json().sources.find((item) => item.sourceDocumentId === pm.collectionVariables.get('sourceDocumentId'));",
+                  "  pm.expect(source).to.not.eql(undefined);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Source Speakers",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('source speakers returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const speakers = pm.response.json().sourceSpeakers;",
+                  "  pm.expect(speakers.length).to.be.at.least(3);",
+                  "  pm.collectionVariables.set('speakerOneId', speakers[0].id);",
+                  "  pm.collectionVariables.set('speakerTwoId', speakers[1].id);",
+                  "  pm.collectionVariables.set('speakerThreeId', speakers[2].id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Commit Speaker Binding Decisions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decisions\": [\n    {\n      \"sourceSpeakerId\": \"{{speakerOneId}}\",\n      \"decision\": \"create_new_target\",\n      \"displayName\": \"Postman Target\",\n      \"note\": \"Target Persona Agent from Postman main flow.\"\n    },\n    {\n      \"sourceSpeakerId\": \"{{speakerTwoId}}\",\n      \"decision\": \"create_new_context\",\n      \"displayName\": \"Postman Context\",\n      \"note\": \"Context counterpart from Postman main flow.\"\n    },\n    {\n      \"sourceSpeakerId\": \"{{speakerThreeId}}\",\n      \"decision\": \"other\"\n    }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speaker-bindings"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('binding decisions committed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const roles = pm.response.json().workspaceRoles;",
+                  "  const target = roles.find((role) => role.displayName === 'Postman Target');",
+                  "  const context = roles.find((role) => role.displayName === 'Postman Context');",
+                  "  pm.expect(target.profileClass).to.eql('target');",
+                  "  pm.expect(context.profileClass).to.eql('context');",
+                  "  pm.collectionVariables.set('targetRoleId', target.id);",
+                  "  pm.collectionVariables.set('contextRoleId', context.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Roles",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/roles"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('target and context roles returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const roles = pm.response.json().roles;",
+                  "  pm.expect(roles.some((role) => role.id === pm.collectionVariables.get('targetRoleId'))).to.eql(true);",
+                  "  pm.expect(roles.some((role) => role.profileClass === 'other')).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 Profile Build Preview Chat Trace",
+      "item": [
+        {
+          "name": "Start Profile Build",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceDocumentIds\": [\"{{sourceDocumentId}}\"],\n  \"targetRoleIds\": [\"{{targetRoleId}}\"],\n  \"contextRoleIds\": [\"{{contextRoleId}}\"],\n  \"otherRoleIds\": [],\n  \"policyVersion\": \"persona-memory-v10-p0\",\n  \"promptVersion\": \"profile-build-p0\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/profile-builds"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('profile build queued', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('profileBuildRunId', json.run.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Profile Build Trace Detail",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/profile-build/{{profileBuildRunId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('profile build trace detail returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().run.id).to.eql(pm.collectionVariables.get('profileBuildRunId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Profile Preview",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/profile-preview?targetRoleId={{targetRoleId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('profile preview route responds', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  if (json.activeCommit && json.activeCommit.personaCommitId) {",
+                  "    pm.collectionVariables.set('personaCommitId', json.activeCommit.personaCommitId);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Start Persona Chat Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetRoleId\": \"{{targetRoleId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('chat session start is gated by active PersonaDocument', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([201, 400]);",
+                  "  if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('chatSessionId', pm.response.json().session.id);",
+                  "  } else {",
+                  "    pm.expect(pm.response.json().error.code).to.eql('PERSONA_CHAT_TARGET_NOT_READY');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Workspace Trace Overview",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace trace overview returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().workspaceId).to.eql(pm.collectionVariables.get('workspaceId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09 Transfer (ADR-020)",
+      "description": "Persona memory export/import smoke: 4 routes success paths plus all six typed error envelopes. fileContent variables hold exported package JSON strings; regenerate them by calling the export routes first (packages are build-specific, never static).",
+      "item": [
+        {
+          "name": "Export workspace package (200)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/export",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "export"
+              ]
+            },
+            "description": "Success path: pure JSON workspace package (kind=workspace). Save the response JSON string into {{transferFileContent}} for import calls."
+          }
+        },
+        {
+          "name": "Export person package (200)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/export?roleId={{targetRoleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "roleId",
+                  "value": "{{targetRoleId}}"
+                }
+              ]
+            },
+            "description": "Success path: person package (kind=person) for a role with an active PersonaDocument."
+          }
+        },
+        {
+          "name": "Export person without active document (404 TRANSFER_EXPORT_NO_ACTIVE_DOCUMENT)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/export?roleId=role_without_document",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "roleId",
+                  "value": "role_without_document"
+                }
+              ]
+            },
+            "description": "Error path: exporting a role without an active PersonaDocument head."
+          }
+        },
+        {
+          "name": "Import workspace package (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{{transferFileContent}}\",\n  \"workspaceName\": \"恢复工作区\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "import"
+              ]
+            },
+            "description": "Success path: creates a new workspace and restores the registry + memory_import chains. Response carries embeddingIndexing queued|unavailable."
+          }
+        },
+        {
+          "name": "Person import-plan (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{{transferFileContent}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import-plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import-plan"
+              ]
+            },
+            "description": "Success path: read-only analysis, zero writes. Plan carries person resolution + counterpart resolutions + wasUserSelf."
+          }
+        },
+        {
+          "name": "Person import execute — create (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{{transferFileContent}}\",\n  \"personDecision\": {\n    \"kind\": \"create\",\n    \"displayName\": \"导入的人物\"\n  },\n  \"counterpartDecisions\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import"
+              ]
+            },
+            "description": "Success path: person lands as a new target role; counterparts auto-create/reuse per plan."
+          }
+        },
+        {
+          "name": "Person import execute — upgrade (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{{transferFileContent}}\",\n  \"personDecision\": {\n    \"kind\": \"upgrade\",\n    \"roleId\": \"{{upgradeRoleId}}\"\n  },\n  \"counterpartDecisions\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import"
+              ]
+            },
+            "description": "Success path: origin-matched context role upgrades to target on the SAME roleId (memory_import commit #1 opens the chain; relationship memories auto-connect)."
+          }
+        },
+        {
+          "name": "Error: invalid_transfer_file (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"not-json{{\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import-plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import-plan"
+              ]
+            },
+            "description": "Error envelope: unparsable JSON. A workspace-kind package sent here returns the same code with a routing hint (kind mismatch)."
+          }
+        },
+        {
+          "name": "Error: schema_version_mismatch (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{\\\"formatVersion\\\":\\\"persona-transfer.v1\\\",\\\"personaSchemaVersion\\\":\\\"persona-document.v9\\\",\\\"kind\\\":\\\"person\\\",\\\"manifest\\\":{\\\"packageHash\\\":\\\"x\\\",\\\"documents\\\":[]},\\\"roles\\\":[],\\\"documents\\\":[]}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import-plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import-plan"
+              ]
+            },
+            "description": "Error envelope: package exported under an older PersonaDocument schema version."
+          }
+        },
+        {
+          "name": "Error: document_hash_mismatch (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{{transferFileContent}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import-plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import-plan"
+              ]
+            },
+            "description": "Error envelope: run with {{transferFileContent}} whose document body or role catalog was edited after export (tamper any document field to reproduce)."
+          }
+        },
+        {
+          "name": "Error: role_name_conflict (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{{transferFileContent}}\",\n  \"personDecision\": {\n    \"kind\": \"create\",\n    \"displayName\": \"已存在的角色名\"\n  },\n  \"counterpartDecisions\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import"
+              ]
+            },
+            "description": "Error envelope: create decision whose displayName collides with an existing workspace role."
+          }
+        },
+        {
+          "name": "Error: person_already_exists (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{{transferFileContent}}\",\n  \"personDecision\": {\n    \"kind\": \"create\",\n    \"displayName\": \"任意名\"\n  },\n  \"counterpartDecisions\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import"
+              ]
+            },
+            "description": "Error envelope: the package person origin already landed as a TARGET role in this workspace (merge imports are blocked). Reproduce by importing the same person package twice."
+          }
+        },
+        {
+          "name": "Error: transfer_import_replan_required (409 + plan)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"{{transferFileContent}}\",\n  \"personDecision\": {\n    \"kind\": \"create\",\n    \"displayName\": \"导入的人物\"\n  },\n  \"counterpartDecisions\": [\n    {\n      \"packageRoleId\": \"{{packageRoleId}}\",\n      \"action\": \"bind_existing\",\n      \"existingRoleId\": \"{{existingRoleId}}\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import"
+              ]
+            },
+            "description": "Error envelope: decision set no longer matches the analysis (extra/missing/stale decisions). Response body carries the freshest plan beside the error envelope."
+          }
+        },
+        {
+          "name": "Error: file_too_large (413)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileContent\": \"<paste >20MB content to reproduce; the route bodyLimit answers the typed 413 envelope>\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/workspaces/{{workspaceId}}/transfer/import-plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspaces",
+                "{{workspaceId}}",
+                "transfer",
+                "import-plan"
+              ]
+            },
+            "description": "Error envelope: request body beyond the 20MB route bodyLimit maps to the typed file_too_large error instead of a bare 413."
+          }
+        }
+      ]
+    }
+  ]
+}

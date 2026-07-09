@@ -1,0 +1,107 @@
+{
+  "brand": {
+    "name": "PersonaHub"
+  },
+  "redirecting": "Redirecting…",
+  "language": {
+    "switchAriaLabel": "Switch language",
+    "toEnglish": "English",
+    "toChinese": "中文"
+  },
+  "nav": {
+    "backToWorkbench": "Back to Workbench",
+    "workbench": "Workbench",
+    "workspace": "Workspace",
+    "import": "Import",
+    "roles": "Roles",
+    "profileBuild": "Profile Build",
+    "profilePreview": "Profile Preview",
+    "chat": "Chat",
+    "trace": "Trace",
+    "transferExport": "Transfer Export",
+    "transferImport": "Transfer Import"
+  },
+  "status": {
+    "ready": "Ready",
+    "waiting": "Waiting",
+    "blocked": "Blocked",
+    "unknown": "Unknown"
+  },
+  "account": {
+    "signedOut": "Signed out",
+    "logOut": "Log out"
+  },
+  "shell": {
+    "disclaimer": "Persona Agents are source-grounded representations, not the real person.",
+    "workspaceUnavailable": "Workspace unavailable"
+  },
+  "terms": {
+    "workspace": "Workspace",
+    "persona": "Persona",
+    "import": "Import",
+    "source": "Source",
+    "snapshot": "Snapshot",
+    "trace": "Trace"
+  },
+  "personaDomain": {
+    "roleProfile": "Role & Identity",
+    "dialogueStyle": "Dialogue Style",
+    "decisionAction": "Decision / Action",
+    "relationshipMemory": "Relationships",
+    "topicMemory": "Topics"
+  },
+  "list": {
+    "total": "{{count}} total",
+    "expand": "Expand"
+  },
+  "buildStep": {
+    "prepareBuild": {
+      "label": "Prepare build",
+      "description": "Validate source readiness, speaker bindings, target roles, and build policy before queued work starts."
+    },
+    "extractProfilePatch": {
+      "label": "Extract five-domain profile candidates",
+      "description": "Collect candidate profile observations across the five Persona profile domains without writing product memory."
+    },
+    "extractRoleProfile": {
+      "label": "Extract Role & Identity candidates",
+      "description": "Collect Role & Identity candidate observations for the target role in an isolated per-domain extraction channel."
+    },
+    "extractDialogueStyle": {
+      "label": "Extract Dialogue Style candidates",
+      "description": "Collect Dialogue Style candidate observations for the target role in an isolated per-domain extraction channel."
+    },
+    "extractDecisionAction": {
+      "label": "Extract Decision / Action candidates",
+      "description": "Collect Decision / Action candidate observations for the target role in an isolated per-domain extraction channel."
+    },
+    "extractRelationshipMemory": {
+      "label": "Extract Relationship Memory candidates",
+      "description": "Collect Relationship Memory candidate observations per counterpart in an isolated per-domain extraction channel."
+    },
+    "extractTopicMemory": {
+      "label": "Extract Topic Memory candidates",
+      "description": "Collect Topic Memory candidate observations per topic in an isolated per-domain extraction channel."
+    },
+    "verifyCandidateSignals": {
+      "label": "Verify candidate signals",
+      "description": "Check candidate observations against canonical evidence, speaker bindings, role classes, and product policy."
+    },
+    "mergeProfilePatch": {
+      "label": "Merge profile changes",
+      "description": "Merge verified observations into backend-owned profile changes for each target role."
+    },
+    "savePersonaVersion": {
+      "label": "Save Persona version",
+      "description": "Persist a changed Persona profile version, profile blocks, active head, and head movement audit."
+    },
+    "retentionCleanup": {
+      "label": "Apply source retention",
+      "description": "Discard or redact raw source artifacts after a successful merge according to the source retention policy."
+    },
+    "writeTrace": {
+      "label": "Finalize build trace",
+      "description": "Finalize persisted trace summaries, warnings, and issues so the run can be audited."
+    }
+  }
+}

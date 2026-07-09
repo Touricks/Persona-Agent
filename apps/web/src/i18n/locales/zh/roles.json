@@ -1,0 +1,114 @@
+{
+  "createPerson": {
+    "title": "创建人物",
+    "nameLabel": "人物名称",
+    "noteLabel": "备注（可选）",
+    "typeLabel": "人物类型",
+    "typeTargetOption": "Target（可建人格并对话）",
+    "typeContextOption": "Context（仅作为关系背景出现）",
+    "selfLockedHelper": "“我本人”固定为 Target 人物。",
+    "isSelfLabel": "这是我本人",
+    "selfDescription": "勾选后，这个人物会成为本工作区唯一的“我本人”人格，聊天沉淀时默认由它承载记忆。",
+    "cancel": "取消",
+    "submit": "创建",
+    "error": {
+      "selfAlreadyExists": "这个工作区已经登记过“我本人”人物了，无需重复创建。",
+      "displayNameTaken": "这个人物名称已被登记，请换一个名称。",
+      "displayNameRequired": "请填写人物名称。"
+    }
+  },
+  "registry": {
+    "heading": "角色登记表",
+    "screenLabel": "角色 / 绑定",
+    "loading": "正在加载角色登记表"
+  },
+  "people": {
+    "title": "人物",
+    "targetPeople": "Target 人物",
+    "contextPeople": "Context 人物",
+    "noPeople": "暂无 {{profileClass}} 人物"
+  },
+  "card": {
+    "noNote": "暂无备注",
+    "roleActions": "角色操作",
+    "edit": "编辑"
+  },
+  "sourceQueue": {
+    "pendingTitle": "待处理来源队列",
+    "noPending": "暂无待处理来源。",
+    "processedTitle": "已处理来源历史",
+    "noProcessed": "暂无已处理来源。",
+    "allProcessed": "全部已处理来源",
+    "untitledSource": "未命名来源",
+    "imported": "导入于 {{date}}",
+    "bound": "已绑定 {{bound}}/{{total}}",
+    "messages": "{{count}} 条消息",
+    "selectSource": "选择来源",
+    "deletePendingSource": "删除待处理来源",
+    "bindingLocked": "绑定已锁定",
+    "viewHistory": "查看历史"
+  },
+  "binding": {
+    "title": "来源发言人绑定",
+    "selectPrompt": "选择一个待处理来源以绑定来源发言人。",
+    "locked": "来源绑定已锁定",
+    "speakersProcessed": "已处理 {{done}}/{{total}} 位发言人",
+    "processedNote": "已处理来源的元数据保留在历史中。此 P0 视图下绑定已锁定。",
+    "legendTarget": "Target = 获得完整的 Persona 画像并可对话。",
+    "legendContext": "Context = 仅出现在 target 的关系记忆中。",
+    "legendOther": "Other = 不参与画像构建。",
+    "legendSave": "保存每位发言人可在刷新后保留草稿；提交后绑定才会生效。",
+    "noSpeakers": "该来源未加载到来源发言人。",
+    "speakersSaved": "已保存 {{saved}}/{{total}} 位发言人",
+    "committing": "正在提交",
+    "commit": "提交绑定",
+    "unbound": "未绑定",
+    "history": {
+      "noSpeakers": "该来源未记录到来源发言人。",
+      "messages": "{{count}} 条消息",
+      "noConfirmedBinding": "无已确认绑定",
+      "otherExcluded": "Other · 已排除",
+      "personRemoved": "人物已删除"
+    }
+  },
+  "decision": {
+    "existingTarget": "已有 target",
+    "newTarget": "新建 target",
+    "existingContext": "已有 context",
+    "newContext": "新建 context",
+    "other": "其他",
+    "messages": "{{count}} 条消息",
+    "existingTargetPerson": "已有 target 人物",
+    "existingContextPerson": "已有 context 人物",
+    "draftUnavailable": "所引用的草稿人物已不可用。请重新选择决策。",
+    "saving": "正在保存草稿",
+    "save": "保存草稿",
+    "draftSaved": "草稿已保存",
+    "unsavedChanges": "有未保存的更改",
+    "notSaved": "未保存",
+    "workspacePeople": "工作区人物",
+    "draftPeople": "草稿人物（本来源）",
+    "draftPersonOption": "{{displayName}} · 草稿 · 来自 {{origin}}",
+    "selectBeforeCommit": "提交前请选择一个人物。",
+    "newDisplayName": "新建 {{profileClass}} displayName",
+    "newNote": "新建 {{profileClass}} 备注",
+    "nameRegistered": "该名称已被登记。"
+  },
+  "dialog": {
+    "editRole": {
+      "title": "编辑角色",
+      "displayName": "显示名称",
+      "note": "备注",
+      "cancel": "取消",
+      "saving": "正在保存",
+      "save": "保存角色"
+    },
+    "deleteSource": {
+      "title": "删除待处理来源",
+      "body": "待处理的未绑定来源元数据和已解析的行将被移除。已处理来源历史不会从此视图中删除。",
+      "cancel": "取消",
+      "deleting": "正在删除",
+      "confirm": "删除待处理来源"
+    }
+  }
+}

@@ -5,6 +5,7 @@
 import OpenInFullIcon from "@mui/icons-material/OpenInFull";
 import { Button, Chip, Stack } from "@mui/material";
 import { useState, type ReactNode } from "react";
+import { useTranslation } from "../i18n/config";
 import { DraggableDialog } from "./DraggableDialog";
 
 interface ExpandableListSectionProps {
@@ -23,17 +24,18 @@ export function ExpandableListSection({
   count,
   dialogTitle,
   disablePortalForServerRender = false,
-  expandLabel = "Expand",
+  expandLabel,
   initialExpanded = false,
   latest
 }: ExpandableListSectionProps): ReactNode {
+  const { t } = useTranslation("common");
   const [expanded, setExpanded] = useState(initialExpanded);
 
   return (
     <Stack spacing={1}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between" }}>
         <Chip
-          label={`${count} total`}
+          label={t("common:list.total", { count })}
           size="small"
           sx={{ bgcolor: "rgba(255, 255, 255, 0.06)", color: "text.secondary", fontWeight: 700 }}
         />
@@ -46,7 +48,7 @@ export function ExpandableListSection({
             startIcon={<OpenInFullIcon sx={{ fontSize: 14 }} />}
             variant="outlined"
           >
-            {expandLabel}
+            {expandLabel ?? t("common:list.expand")}
           </Button>
         )}
       </Stack>

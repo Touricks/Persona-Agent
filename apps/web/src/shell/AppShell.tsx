@@ -32,6 +32,8 @@ import Link from "next/link";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { User, WorkspaceActiveProfileSummary, WorkspaceHomeModule } from "@persona-memory/contracts";
 import { loadSession, logoutAccount } from "../auth/auth-client";
+import { useTranslation } from "../i18n/config";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { loadWorkspace } from "../workspaces/workspace-client";
 
 import {
@@ -99,6 +101,7 @@ interface AppShellProps {
 
 // Renders the application frame and active page content.
 export function AppShell({ activeRoute, children, moduleStates, workspaceDisplayName, workspaceId }: AppShellProps): ReactNode {
+  const { t } = useTranslation("common");
   const [loadedWorkspaceDisplayName, setLoadedWorkspaceDisplayName] = useState<string | undefined>(undefined);
   const [loadedActiveProfile, setLoadedActiveProfile] = useState<WorkspaceActiveProfileSummary | undefined>(undefined);
   const [workspaceNameLoadFailed, setWorkspaceNameLoadFailed] = useState(false);
@@ -148,7 +151,8 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
     };
   }, [workspaceId]);
 
-  const resolvedWorkspaceDisplayName = workspaceDisplayName ?? loadedWorkspaceDisplayName ?? (workspaceNameLoadFailed ? "Workspace unavailable" : undefined);
+  const resolvedWorkspaceDisplayName =
+    workspaceDisplayName ?? loadedWorkspaceDisplayName ?? (workspaceNameLoadFailed ? t("common:shell.workspaceUnavailable") : undefined);
   const readModel = getWorkspaceShellReadModel({
     ...(moduleStates === undefined ? {} : { moduleStates }),
     ...(resolvedWorkspaceDisplayName === undefined ? {} : { workspaceDisplayName: resolvedWorkspaceDisplayName }),
@@ -279,6 +283,7 @@ function DesktopWorkspaceSidebar({
   readModel: ShellReadModel;
   sessionUser: User | undefined;
 }): ReactNode {
+  const { t } = useTranslation("common");
   return (
     <Drawer
       slotProps={{
@@ -314,7 +319,7 @@ function DesktopWorkspaceSidebar({
           sx={{ alignSelf: "flex-start", color: "text.secondary", mb: 1.8, mt: 3.1, px: 0.5 }}
           variant="text"
         >
-          Back to Workbench
+          {t("common:nav.backToWorkbench")}
         </Button>
         <WorkspaceIdentityCard readModel={readModel} />
         <List sx={{ py: 1.7 }}>
@@ -342,7 +347,7 @@ function DesktopWorkspaceSidebar({
               >
                 <ListItemIcon sx={{ color: route.key === activeRoute.key ? routeAccents[route.key] : "#aab2c3", minWidth: 35 }}>{routeIcons[route.key]}</ListItemIcon>
                 <ListItemText
-                  primary={route.label}
+                  primary={t(`common:nav.${route.key}`)}
                   slotProps={{
                     primary: { sx: { fontSize: "0.86rem", fontWeight: 800, lineHeight: 1.15 } }
                   }}
@@ -352,8 +357,11 @@ function DesktopWorkspaceSidebar({
           ))}
         </List>
         <Box sx={{ flexGrow: 1 }} />
+        <Box sx={{ display: "flex", justifyContent: "flex-start", pb: 1.4, pt: 0.4 }}>
+          <LanguageSwitcher />
+        </Box>
         <Typography sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", color: "#6f788b", fontSize: "0.72rem", lineHeight: 1.6, pt: 1.6 }}>
-          Persona Agents are source-grounded representations, not the real person.
+          {t("common:shell.disclaimer")}
         </Typography>
         <ShellAccountFooter sessionUser={sessionUser} />
       </Box>
@@ -363,6 +371,7 @@ function DesktopWorkspaceSidebar({
 
 // Renders the compact mobile workspace navigation bar.
 function MobileWorkspaceNav({ activeRoute, readModel }: { activeRoute: WorkspaceShellRoute; readModel: ShellReadModel }): ReactNode {
+  const { t } = useTranslation("common");
   return (
     <Box
       sx={{
@@ -379,11 +388,14 @@ function MobileWorkspaceNav({ activeRoute, readModel }: { activeRoute: Workspace
     >
       <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between", px: 2, py: 1.25 }}>
         <BrandMark compact />
-        <StatusChip status={activeRoute.status} />
+        <Box sx={{ alignItems: "center", display: "flex", gap: 1 }}>
+          <LanguageSwitcher compact />
+          <StatusChip status={activeRoute.status} />
+        </Box>
       </Box>
       <Box sx={{ display: "flex", gap: 0.75, overflowX: "auto", px: 2, pb: 1.25 }}>
         <Button LinkComponent={Link} href="/workbench" size="small" startIcon={<ArrowBackOutlinedIcon />} variant="outlined">
-          Workbench
+          {t("common:nav.workbench")}
         </Button>
         {readModel.routes.map((route) => (
           <Button
@@ -395,7 +407,7 @@ function MobileWorkspaceNav({ activeRoute, readModel }: { activeRoute: Workspace
             sx={{ flexShrink: 0 }}
             variant={route.key === activeRoute.key ? "contained" : "outlined"}
           >
-            {route.label}
+            {t(`common:nav.${route.key}`)}
           </Button>
         ))}
       </Box>
@@ -419,6 +431,7 @@ function CatalogHeaderBar({ sessionUser }: { sessionUser: User | undefined }): R
     >
       <BrandMark compact={false} />
       <Box sx={{ alignItems: "center", display: "flex", gap: 1.1 }}>
+        <LanguageSwitcher />
         <Typography noWrap sx={{ color: "#8a93a8", display: { xs: "none", sm: "block" }, fontSize: "0.78rem" }}>
           {sessionUser?.email}
         </Typography>
@@ -430,15 +443,17 @@ function CatalogHeaderBar({ sessionUser }: { sessionUser: User | undefined }): R
 
 // Renders a route status only when it came from a loaded workspace module read model.
 function StatusChip({ status }: { status: ShellSurfaceStatus | undefined }): ReactNode {
+  const { t } = useTranslation("common");
   if (status === undefined) {
     return null;
   }
 
-  return <Chip label={status} size="small" sx={{ ...statusStyles[status], fontSize: "0.66rem", height: 22 }} />;
+  return <Chip label={t(`common:status.${status}`)} size="small" sx={{ ...statusStyles[status], fontSize: "0.66rem", height: 22 }} />;
 }
 
 // Renders the shared PersonaMemory brand lockup.
 export function BrandMark({ compact }: { compact: boolean }): ReactNode {
+  const { t } = useTranslation("common");
   return (
     <Box sx={{ alignItems: "center", display: "flex", gap: 1.15, minWidth: 0 }}>
       <Box
@@ -467,7 +482,7 @@ export function BrandMark({ compact }: { compact: boolean }): ReactNode {
             lineHeight: 1.1
           }}
         >
-          PersonaHub
+          {t("common:brand.name")}
         </Typography>
       </Box>
     </Box>
@@ -501,6 +516,7 @@ function WorkspaceIdentityCard({ readModel }: { readModel: ShellReadModel }): Re
 
 // Renders the signed-in account footer with a real session-revoking logout action.
 function ShellAccountFooter({ sessionUser }: { sessionUser: User | undefined }): ReactNode {
+  const { t } = useTranslation("common");
   const email = sessionUser?.email;
   const initials = email === undefined ? "?" : email.slice(0, 2).toUpperCase();
 
@@ -532,7 +548,7 @@ function ShellAccountFooter({ sessionUser }: { sessionUser: User | undefined }):
       </Avatar>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography noWrap sx={{ color: "#8a93a8", fontSize: "0.72rem", lineHeight: 1.35 }}>
-          {email ?? "Signed out"}
+          {email ?? t("common:account.signedOut")}
         </Typography>
       </Box>
       <LogoutIconButton />
@@ -542,6 +558,7 @@ function ShellAccountFooter({ sessionUser }: { sessionUser: User | undefined }):
 
 // Renders the shared logout action, revoking the session and returning to the signed-out entry point.
 function LogoutIconButton(): ReactNode {
+  const { t } = useTranslation("common");
   async function handleLogout(): Promise<void> {
     await logoutAccount();
     window.location.assign("/landing");
@@ -549,7 +566,7 @@ function LogoutIconButton(): ReactNode {
 
   return (
     <IconButton
-      aria-label="Log out"
+      aria-label={t("common:account.logOut")}
       onClick={() => {
         void handleLogout();
       }}
@@ -562,7 +579,7 @@ function LogoutIconButton(): ReactNode {
         height: 28,
         width: 28
       }}
-      title="Log out"
+      title={t("common:account.logOut")}
     >
       <LogoutOutlinedIcon sx={{ fontSize: 15 }} />
     </IconButton>

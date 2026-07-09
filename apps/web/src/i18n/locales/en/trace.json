@@ -1,0 +1,261 @@
+{
+  "common": {
+    "backToTrace": "Back to Trace",
+    "statusLine": "Status {{code}}",
+    "notRecorded": "not recorded",
+    "none": "none",
+    "codeMessage": "{{code}}: {{message}}"
+  },
+  "chatDetail": {
+    "titleMessage": "Persona Chat Message Trace",
+    "titleConversation": "Persona Chat Conversation Trace",
+    "subtitle": "Read-only audit of role resolution, profile retrieval, reply-status assessment, final response, and saved chat state.",
+    "unavailableTitle": "Trace detail unavailable",
+    "summary": {
+      "heading": "Conversation metadata",
+      "description": "Durable chat trace read from saved records; message text is redacted on this audit surface.",
+      "chipMessageDetail": "message detail",
+      "chipConversationDetail": "conversation detail",
+      "messages": "{{count}} messages",
+      "toolCalls": "{{count}} tool calls",
+      "traces": "{{count}} traces",
+      "fallbackRate": "{{rate}} fallback rate",
+      "identifiersTitle": "Conversation identifiers",
+      "conversationId": "conversation {{id}}",
+      "targetId": "target {{id}}",
+      "commitId": "commit {{id}}",
+      "readOnly": "read-only",
+      "textRedacted": "conversation text redacted"
+    },
+    "proof": {
+      "heading": "Reply-status proof",
+      "statusBeforeFinal": "Status before final response",
+      "statusOrderIncomplete": "Status order incomplete",
+      "savedMatches": "Saved replyStatus matches tool output",
+      "savedNeedsReview": "Saved replyStatus needs review",
+      "statusToolCalls": "{{count}} status tool calls",
+      "personaReplies": "{{count}} persona replies",
+      "statusToolOutputLabel": "status tool output",
+      "traceReplyStatusLabel": "trace replyStatus",
+      "savedReplyStatusLabel": "saved persona message replyStatus",
+      "orderedToolCallsLabel": "ordered tool calls",
+      "orderedToolCallsValue": "assess_persona_reply_status index {{statusIndex}} / {{finalName}} index {{finalIndex}}",
+      "finalResponseFallback": "final response",
+      "indexMissing": "missing"
+    },
+    "message": {
+      "userTitle": "User message",
+      "personaTitle": "Persona Agent reply",
+      "noRow": "No message row recorded.",
+      "rowRecorded": "{{title}} row recorded; raw conversation text is redacted in Trace Console."
+    },
+    "traceFacts": {
+      "heading": "ProfileBlocks and trace facts",
+      "noRow": "No chat trace row recorded.",
+      "targetRolesLabel": "Target roles",
+      "targetRolesValue": "{{count}} resolved",
+      "personaCommitsLabel": "Persona commits",
+      "personaCommitsValue": "{{count}} used",
+      "profileBlocksLabel": "ProfileBlocks",
+      "profileBlocksValueOne": "{{count}} block retrieved",
+      "profileBlocksValueOther": "{{count}} blocks retrieved",
+      "toolOrderLabel": "Tool order",
+      "toolOrderValue": "{{count}} ordered tool traces",
+      "strategyLabel": "Agent strategy",
+      "roundsLabel": "Agent rounds",
+      "stopReasonLabel": "Stop reason",
+      "fallbackReasonLabel": "Fallback reason"
+    },
+    "toolCalls": {
+      "heading": "Tool calls in order",
+      "empty": "No tool calls recorded.",
+      "inputSummary": "input summary",
+      "outputSummary": "output summary"
+    },
+    "issues": {
+      "heading": "Issues"
+    }
+  },
+  "profileBuild": {
+    "title": "Profile Build Trace",
+    "subtitle": "Read-only workflow audit for extraction, verification, merge, version save, retention, and head movement.",
+    "unavailableTitle": "Profile Build trace unavailable",
+    "runLine": "Run {{id}}",
+    "runSummary": {
+      "heading": "Run summary",
+      "runChip": "run {{id}}",
+      "sources": "{{count}} sources",
+      "targets": "{{count}} targets",
+      "contextRoles": "{{count}} context roles",
+      "updated": "updated {{date}}",
+      "description": "Product truth comes from persisted Profile Build run, step, tool, provider, version, head movement, and retention rows."
+    },
+    "steps": {
+      "heading": "Run steps",
+      "persistedRow": "persisted row",
+      "notPersisted": "not persisted",
+      "started": "started {{date}}",
+      "finished": "finished {{date}}",
+      "outputFields": "{{count}} output fields",
+      "redactedError": "Redacted error: {{count}} fields recorded.",
+      "roundOne": "{{count}} round",
+      "roundOther": "{{count}} rounds",
+      "stop": "stop: {{reason}}",
+      "fallback": "fallback: {{reason}}",
+      "redactions": "{{count}} redactions"
+    },
+    "domainProgress": {
+      "heading": "Five-domain progress",
+      "candidates": "{{count}} candidates",
+      "verified": "{{count}} verified",
+      "rejected": "{{count}} rejected"
+    },
+    "candidateSummary": {
+      "empty": "No candidate verification summaries have been recorded.",
+      "heading": "Candidate and rejection summary",
+      "candidates": "{{count}} candidates",
+      "accepted": "{{count}} accepted",
+      "rejected": "{{count}} rejected"
+    },
+    "provider": {
+      "heading": "Provider/tool calls",
+      "workflowTools": "{{count}} workflow tools",
+      "providerTraces": "{{count}} provider traces",
+      "parsed": "{{count}} parsed",
+      "rejected": "{{count}} rejected",
+      "failed": "{{count}} failed",
+      "empty": "No provider traces have been recorded.",
+      "dialogTitle": "Provider traces"
+    },
+    "workflow": {
+      "empty": "No workflow tool calls have been recorded.",
+      "dialogTitle": "Workflow tool calls",
+      "toolCallOne": "{{count}} tool call",
+      "toolCallOther": "{{count}} tool calls",
+      "rowValue": "{{toolKind}} / {{status}} / idempotency {{idempotencyKey}}"
+    },
+    "merge": {
+      "heading": "Merge/version/head",
+      "mergeFields": "{{count}} merge fields",
+      "versionCommits": "{{count}} version commits",
+      "headMovements": "{{count}} head movements",
+      "noVersion": "No Persona version commit was saved for this run.",
+      "dialogTitle": "Persona version commits",
+      "versionLabel": "version #{{number}}",
+      "pairValue": "{{left}} / {{right}}",
+      "noRetention": "No retention cleanup result has been recorded.",
+      "sourceDiscardedOne": "{{count}} source discarded",
+      "sourceDiscardedOther": "{{count}} sources discarded",
+      "canonicalRedacted": "{{count}} canonical messages redacted"
+    },
+    "issues": {
+      "heading": "Trace issues",
+      "warningsHeading": "Redacted warnings"
+    }
+  },
+  "workspaceView": {
+    "title": "Trace Console",
+    "readOnly": "Read-only",
+    "unavailableTitle": "Trace data unavailable",
+    "metric": {
+      "importsLabel": "imports",
+      "importsDetail": "source events",
+      "profileBuildsLabel": "profile builds",
+      "profileBuildsDetail": "run records",
+      "personaVersionsLabel": "persona versions",
+      "personaVersionsDetail": "saved or no-delta",
+      "chatTracesLabel": "chat traces",
+      "chatTracesDetail": "conversations",
+      "warningsLabel": "warnings",
+      "warningsDetail": "investigation only"
+    },
+    "lastUpdated": "Last updated {{date}}",
+    "category": {
+      "import": "Import",
+      "binding": "Binding",
+      "role_classification": "Role classification",
+      "profile_build": "Profile build",
+      "provider_tool_calls": "Provider/tool calls",
+      "merge_version_head": "Merge/version/head",
+      "chat": "Chat",
+      "queue_worker": "Queue/worker",
+      "issues": "Issues"
+    },
+    "filters": {
+      "aria": "Trace event category filters",
+      "all": "All"
+    },
+    "timeline": {
+      "empty": "No trace events recorded for this category.",
+      "heading": "Observatory event timeline",
+      "description": "Read-only detail drawer opens from timeline rows; links stay on workspace-scoped trace routes.",
+      "total": "{{count}} total",
+      "expand": "Expand",
+      "expandDetails": "Expand details →"
+    },
+    "detail": {
+      "heading": "Read-only detail drawer",
+      "placeholder": "Select a timeline event to inspect structured trace facts.",
+      "empty": "No trace event selected."
+    },
+    "link": {
+      "openProfileBuildTrace": "Open profile-build trace",
+      "openChatTrace": "Open chat trace"
+    },
+    "event": {
+      "importTitleAgent": "Agent chat transcript import",
+      "importTitleConversation": "Conversation source import",
+      "importSubtitle": "{{count}} canonical messages recorded from persisted source metadata.",
+      "bindingTitle": "Speaker binding recorded",
+      "bindingSubtitle": "{{count}} source speakers are available for role binding audit.",
+      "roleClassificationTitle": "Target role class entered build scope",
+      "roleClassificationSubtitleOne": "{{count}} target role recorded by the run scope.",
+      "roleClassificationSubtitleOther": "{{count}} target roles recorded by the run scope.",
+      "profileBuildTitle": "Profile Build run",
+      "profileBuildSubtitle": "{{count}} steps persisted for this workflow run.",
+      "providerToolTitle": "Provider/tool calls redacted summary",
+      "providerToolSubtitle": "{{tools}} workflow tools and {{providers}} provider traces recorded.",
+      "mergeVersionHeadTitle": "Merge/version/head state finalized",
+      "mergeVersionHeadSubtitle": "Run finished as {{status}}; open detail for merge, version, retention, and head movement rows.",
+      "chatTitle": "Persona Chat conversation",
+      "chatSubtitle": "{{messages}} messages, {{tools}} tool calls, and {{traces}} trace rows recorded.",
+      "queueSubtitle": "{{queue}} outbox row with {{count}} attempts.",
+      "workerSubtitle": "{{queue}} worker attempt {{attempt}}.",
+      "speakers": "{{count}} speakers",
+      "targets": "{{count}} targets",
+      "sources": "{{count}} sources",
+      "steps": "{{count}} steps",
+      "tools": "{{count}} tools",
+      "providers": "{{count}} providers",
+      "traces": "{{count}} traces",
+      "stillRunning": "still running"
+    },
+    "row": {
+      "source": "Source",
+      "parseStatus": "Parse status",
+      "lifecycle": "Lifecycle",
+      "importQuality": "Import quality",
+      "canonicalMessages": "Canonical messages",
+      "profileBuild": "Profile Build",
+      "targetRoleCount": "Target role count",
+      "sourceCount": "Source count",
+      "status": "Status",
+      "workflowToolCalls": "Workflow tool calls",
+      "providerTraces": "Provider traces",
+      "updated": "Updated",
+      "conversation": "Conversation",
+      "targetRole": "Target role",
+      "outbox": "Outbox",
+      "queue": "Queue",
+      "attempts": "Attempts",
+      "workerRun": "Worker run",
+      "job": "Job",
+      "started": "Started",
+      "finished": "Finished",
+      "issue": "Issue",
+      "scope": "Scope",
+      "scopeId": "Scope id",
+      "message": "Message"
+    }
+  }
+}

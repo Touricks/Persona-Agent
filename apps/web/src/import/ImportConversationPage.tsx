@@ -24,6 +24,7 @@ import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { useState } from "react";
 import type { SourceFormat } from "@persona-memory/contracts";
 
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import {
   buildCanonicalFixItPrompt,
@@ -42,12 +43,22 @@ import {
 
 type ImportRequestState = "idle" | "submitting";
 
+// Maps a source format enum to its translated label / helper key (labels live in the import namespace).
+function sourceFormatLabelKey(value: SourceFormat): string {
+  return value === "canonical_jsonl" ? "format.canonicalJsonl.label" : "format.feishuText.label";
+}
+
+function sourceFormatHelperKey(value: SourceFormat): string {
+  return value === "canonical_jsonl" ? "format.canonicalJsonl.helper" : "format.feishuText.helper";
+}
+
 interface ImportConversationPageProps {
   workspaceId: string;
 }
 
 // Renders the Import page workflow.
 export function ImportConversationPage({ workspaceId }: ImportConversationPageProps): ReactNode {
+  const { t } = useTranslation("import");
   const [form, setForm] = useState<ImportFormState>(() => createInitialImportFormState());
   const [requestState, setRequestState] = useState<ImportRequestState>("idle");
   const [result, setResult] = useState<ImportSubmissionResult | undefined>(undefined);
@@ -108,7 +119,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
     <AppShell activeRoute="import" workspaceId={workspaceId}>
       <Box data-screen-label="Import" sx={{ maxWidth: 1180 }}>
         <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-          Import Conversation
+          {t("page.title")}
         </Typography>
 
         <Grid container spacing={2.75} sx={{ mt: 3.5 }}>
@@ -117,9 +128,9 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
               <Stack spacing={2.2}>
                 <Grid container spacing={1.5}>
                   <Grid size={{ xs: 12, sm: 6 }}>
-                    <Typography sx={fieldLabelSx}>Source format</Typography>
+                    <Typography sx={fieldLabelSx}>{t("form.sourceFormatLabel")}</Typography>
                     <ToggleButtonGroup
-                      aria-label="Source parser format"
+                      aria-label={t("form.sourceFormatAria")}
                       exclusive
                       fullWidth
                       onChange={(_event, nextValue: string | null) => handleSourceFormatChange(nextValue)}
@@ -128,19 +139,19 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                       value={form.sourceFormat}
                     >
                       {sourceFormatOptions.map((option) => (
-                        <ToggleButton aria-label={option.label} key={option.value} value={option.value}>
-                          {option.label}
+                        <ToggleButton aria-label={t(sourceFormatLabelKey(option.value))} key={option.value} value={option.value}>
+                          {t(sourceFormatLabelKey(option.value))}
                         </ToggleButton>
                       ))}
                     </ToggleButtonGroup>
                   </Grid>
                   <Grid size={{ xs: 12, sm: 6 }}>
-                    <Typography sx={fieldLabelSx}>Filename</Typography>
+                    <Typography sx={fieldLabelSx}>{t("form.filenameLabel")}</Typography>
                     <TextField fullWidth onChange={handleFilenameChange} size="small" sx={textFieldSx} value={form.filename} />
                   </Grid>
                 </Grid>
 
-                <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{selectedFormat?.helperText}</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{t(sourceFormatHelperKey(form.sourceFormat))}</Typography>
 
                 {form.sourceFormat === "canonical_jsonl" ? <CanonicalConversionGuide /> : null}
 
@@ -174,13 +185,13 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                     <UploadFileIcon fontSize="small" />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: 210 }}>
-                    <Typography sx={{ fontWeight: 900 }}>Drag a file here, or paste text below</Typography>
+                    <Typography sx={{ fontWeight: 900 }}>{t("dropzone.title")}</Typography>
                     <Typography sx={{ color: "text.secondary", fontSize: "0.78rem", mt: 0.25 }}>
-                      Upload a {selectedFormat?.label ?? "source"} export to start a real source import.
+                      {t("dropzone.hint", { format: t(sourceFormatLabelKey(form.sourceFormat)) })}
                     </Typography>
                   </Box>
                   <Button component="label" startIcon={<UploadFileIcon />} sx={{ flexShrink: 0 }} variant="outlined">
-                    Upload file
+                    {t("dropzone.uploadFile")}
                     <Box
                       component="input"
                       hidden
@@ -195,7 +206,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
 
                 <TextField
                   fullWidth
-                  label="Paste transcript text"
+                  label={t("form.transcriptLabel")}
                   maxRows={16}
                   minRows={11}
                   multiline
@@ -212,7 +223,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                 >
                   <Chip label="uploaded_conversation" size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.06)", color: "text.secondary", width: "fit-content" }} />
                   <Button disabled={requestState === "submitting"} endIcon={<ArrowForwardIcon />} type="submit" variant="contained">
-                    {requestState === "submitting" ? "Importing" : "Import source"}
+                    {requestState === "submitting" ? t("form.importing") : t("form.submit")}
                   </Button>
                 </Stack>
               </Stack>
@@ -267,18 +278,19 @@ function CopyPromptButton({ label, copiedLabel, promptText, variant = "contained
 // converting arbitrary material with the user's own AI agent, plus a
 // collapsible field reference.
 export function CanonicalConversionGuide(): ReactNode {
+  const { t } = useTranslation("import");
   const [referenceOpen, setReferenceOpen] = useState(false);
 
   return (
     <Box data-testid="canonical-conversion-guide" sx={conversionGuideSx}>
       <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1.25 }}>
         <Box sx={{ flex: 1, minWidth: 200 }}>
-          <Typography sx={{ fontWeight: 800 }}>Convert any file with your AI agent</Typography>
+          <Typography sx={{ fontWeight: 800 }}>{t("canonical.convertTitle")}</Typography>
           <Typography sx={{ color: "text.secondary", fontSize: "0.78rem", mt: 0.25 }}>
-            Copy this prompt into Claude, ChatGPT, or any agent together with your material, then upload the JSONL it returns.
+            {t("canonical.convertHint")}
           </Typography>
         </Box>
-        <CopyPromptButton copiedLabel="Copied" label="Copy conversion prompt" promptText={CANONICAL_CONVERSION_PROMPT} />
+        <CopyPromptButton copiedLabel={t("canonical.copied")} label={t("canonical.copyPrompt")} promptText={CANONICAL_CONVERSION_PROMPT} />
       </Box>
       <Button
         endIcon={<ExpandMoreIcon sx={{ transform: referenceOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />}
@@ -288,11 +300,11 @@ export function CanonicalConversionGuide(): ReactNode {
         size="small"
         sx={{ color: "#8a93a8", mt: 0.75, width: "fit-content" }}
       >
-        Field reference
+        {t("canonical.fieldReference")}
       </Button>
       <Collapse in={referenceOpen}>
         <Stack spacing={1.25} sx={{ pt: 1 }}>
-          <Typography sx={fieldLabelSx}>One JSON object per line</Typography>
+          <Typography sx={fieldLabelSx}>{t("canonical.oneJsonPerLine")}</Typography>
           {CANONICAL_FIELD_REFERENCE.map((row) => (
             <Box key={row.field} sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: "168px minmax(0, 1fr)" } }}>
               <Typography sx={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.78rem" }}>
@@ -302,7 +314,7 @@ export function CanonicalConversionGuide(): ReactNode {
               <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>{row.rule}</Typography>
             </Box>
           ))}
-          <Typography sx={{ ...fieldLabelSx, mt: 0.5 }}>Example line</Typography>
+          <Typography sx={{ ...fieldLabelSx, mt: 0.5 }}>{t("canonical.exampleLine")}</Typography>
           <Box component="pre" sx={exampleLineSx}>
             {CANONICAL_EXAMPLE_LINE}
           </Box>
@@ -319,15 +331,16 @@ interface ImportResultPanelProps {
 
 // Renders success, error, and empty import result states.
 export function ImportResultPanel({ result, sourceFormat }: ImportResultPanelProps): ReactNode {
+  const { t } = useTranslation("import");
   if (result === undefined) {
     return (
       <Box data-testid="import-result-panel" sx={glassPanelSx}>
         <Stack spacing={1.2}>
           <Typography component="h2" sx={panelEyebrowSx}>
-            Import result
+            {t("result.eyebrow")}
           </Typography>
           <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
-            No source imported yet. Paste or upload a transcript, then run Import source.
+            {t("result.empty")}
           </Typography>
         </Stack>
       </Box>
@@ -342,8 +355,8 @@ export function ImportResultPanel({ result, sourceFormat }: ImportResultPanelPro
   const importQuality = result.importResponse.importQuality.report;
   const speakerLabel =
     result.importResponse.speakerCount > 0
-      ? `${result.importResponse.speakerCount} speakers detected`
-      : "speaker detection unavailable";
+      ? t("result.speakersDetected", { speakerCount: result.importResponse.speakerCount })
+      : t("result.speakerUnavailable");
   const qualityWarnings = importQuality.warnings;
 
   return (
@@ -351,24 +364,24 @@ export function ImportResultPanel({ result, sourceFormat }: ImportResultPanelPro
       <Stack spacing={1.5}>
         <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", gap: 1, justifyContent: "space-between" }}>
           <Typography component="h2" sx={panelEyebrowSx}>
-            Import result
+            {t("result.eyebrow")}
           </Typography>
           <Chip label={sourceDocument.parseStatus} size="small" sx={sourceDocument.parseStatus === "warning" ? warningChipSx : successChipSx} />
         </Box>
         <Typography component="h3" variant="h3">
-          Import complete
+          {t("result.complete")}
         </Typography>
-        <ResultRow label="Source" value={sourceDocument.id} />
-        <ResultRow label="Filename" value={sourceDocument.filename ?? "filename unavailable"} />
-        <ResultRow label="Source status" value={sourceDocument.lifecycleStatus} />
-        <ResultRow label="Parse status" value={sourceDocument.parseStatus} />
-        <ResultRow label="Messages" value={`${result.importResponse.canonicalMessageCount} canonical messages`} />
-        <ResultRow label="Speakers" value={speakerLabel} />
-        <ResultRow label="Quality" value={`${importQuality.status}, ${qualityWarnings.length} warnings`} />
+        <ResultRow label={t("common:terms.source")} value={sourceDocument.id} />
+        <ResultRow label={t("result.row.filename")} value={sourceDocument.filename ?? t("result.filenameUnavailable")} />
+        <ResultRow label={t("result.row.sourceStatus")} value={sourceDocument.lifecycleStatus} />
+        <ResultRow label={t("result.row.parseStatus")} value={sourceDocument.parseStatus} />
+        <ResultRow label={t("result.row.messages")} value={t("result.canonicalMessages", { messageCount: result.importResponse.canonicalMessageCount })} />
+        <ResultRow label={t("result.row.speakers")} value={speakerLabel} />
+        <ResultRow label={t("result.row.quality")} value={t("result.qualitySummary", { status: importQuality.status, warningCount: qualityWarnings.length })} />
         {qualityWarnings.length === 0 ? null : (
           <Alert severity="warning">
             <Typography component="p" sx={{ fontWeight: 800 }}>
-              Quality warnings
+              {t("result.qualityWarnings")}
             </Typography>
             <Box component="ul" sx={{ mb: 0, mt: 0.75, pl: 2.5 }}>
               {qualityWarnings.map((warning) => (
@@ -386,10 +399,10 @@ export function ImportResultPanel({ result, sourceFormat }: ImportResultPanelPro
             size="small"
             variant="contained"
           >
-            Go to Roles
+            {t("result.goToRoles")}
           </Button>
           <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(result.workspaceId)}/trace`} size="small" variant="outlined">
-            Open Trace
+            {t("result.openTrace")}
           </Button>
         </Stack>
       </Stack>
@@ -404,14 +417,15 @@ interface ImportErrorPanelProps {
 
 // Renders API dependency, validation, and import failure states.
 function ImportErrorPanel({ result, sourceFormat }: ImportErrorPanelProps): ReactNode {
-  const title = result.errorCode === "API_DEPENDENCY_MISSING" ? "API dependency missing" : "Import failed";
+  const { t } = useTranslation("import");
+  const title = result.errorCode === "API_DEPENDENCY_MISSING" ? t("error.dependencyMissing") : t("error.failed");
   const showFixItPrompt = result.errorCode === "SOURCE_IMPORT_PARSE_ERROR" && sourceFormat === "canonical_jsonl";
 
   return (
     <Box data-testid="import-result-panel" sx={glassPanelSx}>
       <Stack spacing={1.4}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          Import result
+          {t("result.eyebrow")}
         </Typography>
         <Alert severity={result.errorCode === "CLIENT_VALIDATION_ERROR" ? "warning" : "error"}>
           <Typography component="p" sx={{ fontWeight: 800 }}>
@@ -419,19 +433,19 @@ function ImportErrorPanel({ result, sourceFormat }: ImportErrorPanelProps): Reac
           </Typography>
           <Typography component="p">{result.message}</Typography>
         </Alert>
-        <ResultRow label="code" value={result.errorCode} />
-        {result.statusCode !== undefined ? <ResultRow label="status" value={String(result.statusCode)} /> : null}
+        <ResultRow label={t("error.rowCode")} value={result.errorCode} />
+        {result.statusCode !== undefined ? <ResultRow label={t("error.rowStatus")} value={String(result.statusCode)} /> : null}
         {result.issues?.map((issue) => <ResultRow key={`${issue.path}:${issue.message}`} label={issue.path} value={issue.message} />)}
         {showFixItPrompt ? (
           <Stack data-testid="canonical-fixit-prompt" spacing={0.75} sx={{ pt: 0.5 }}>
             <CopyPromptButton
-              copiedLabel="Copied"
-              label="Copy fix-it prompt"
+              copiedLabel={t("canonical.copied")}
+              label={t("canonical.copyFixit")}
               promptText={buildCanonicalFixItPrompt({ message: result.message, issues: result.issues })}
               variant="outlined"
             />
             <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
-              Paste this into your AI agent to fix the JSONL, then re-import.
+              {t("canonical.fixitHint")}
             </Typography>
           </Stack>
         ) : null}

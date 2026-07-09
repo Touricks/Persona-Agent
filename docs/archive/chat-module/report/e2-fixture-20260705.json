@@ -1,0 +1,18 @@
+{
+  "createdAt": "2026-07-05T11:47:13.345Z",
+  "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+  "sourceDocumentId": "source_b8bc24e5-1285-40c1-afe0-8e8c281a81e7",
+  "profileBuildRunId": "profile_build_run_787cd831-2839-4071-8108-55e8bafd5da7",
+  "buildStatus": "completed",
+  "targetRoles": [
+    {
+      "roleId": "role_33f7c0b8-93d7-48ae-9905-dfa14cb39c85",
+      "displayName": "「博士」"
+    },
+    {
+      "roleId": "role_6ce43a39-d6c4-4664-bccc-617537614b31",
+      "displayName": "少女"
+    }
+  ],
+  "contextRoleCount": 24
+}

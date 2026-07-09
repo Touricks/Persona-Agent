@@ -1,0 +1,66 @@
+{
+  "page": {
+    "title": "Import Conversation"
+  },
+  "form": {
+    "sourceFormatLabel": "Source format",
+    "sourceFormatAria": "Source parser format",
+    "filenameLabel": "Filename",
+    "transcriptLabel": "Paste transcript text",
+    "submit": "Import source",
+    "importing": "Importing"
+  },
+  "format": {
+    "feishuText": {
+      "label": "Feishu text",
+      "helper": "Paste or upload Feishu transcript text."
+    },
+    "canonicalJsonl": {
+      "label": "Canonical JSONL",
+      "helper": "Upload newline-delimited canonical message JSON."
+    }
+  },
+  "dropzone": {
+    "title": "Drag a file here, or paste text below",
+    "hint": "Upload a {{format}} export to start a real source import.",
+    "uploadFile": "Upload file"
+  },
+  "canonical": {
+    "convertTitle": "Convert any file with your AI agent",
+    "convertHint": "Copy this prompt into Claude, ChatGPT, or any agent together with your material, then upload the JSONL it returns.",
+    "copyPrompt": "Copy conversion prompt",
+    "copied": "Copied",
+    "fieldReference": "Field reference",
+    "oneJsonPerLine": "One JSON object per line",
+    "exampleLine": "Example line",
+    "copyFixit": "Copy fix-it prompt",
+    "fixitHint": "Paste this into your AI agent to fix the JSONL, then re-import."
+  },
+  "result": {
+    "eyebrow": "Import result",
+    "empty": "No source imported yet. Paste or upload a transcript, then run Import source.",
+    "complete": "Import complete",
+    "row": {
+      "filename": "Filename",
+      "sourceStatus": "Source status",
+      "parseStatus": "Parse status",
+      "messages": "Messages",
+      "speakers": "Speakers",
+      "quality": "Quality"
+    },
+    "filenameUnavailable": "filename unavailable",
+    "canonicalMessages": "{{messageCount}} canonical messages",
+    "speakersDetected": "{{speakerCount}} speakers detected",
+    "speakerUnavailable": "speaker detection unavailable",
+    "qualitySummary": "{{status}}, {{warningCount}} warnings",
+    "qualityWarnings": "Quality warnings",
+    "goToRoles": "Go to Roles",
+    "openTrace": "Open Trace"
+  },
+  "error": {
+    "dependencyMissing": "API dependency missing",
+    "failed": "Import failed",
+    "rowCode": "code",
+    "rowStatus": "status"
+  }
+}

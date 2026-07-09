@@ -7,6 +7,7 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { Button, Card, CardContent, Stack, Typography } from "@mui/material";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 
 interface TransferRouteIndexPageProps {
@@ -15,13 +16,14 @@ interface TransferRouteIndexPageProps {
 
 // Renders compatibility links for the split Transfer Export and Transfer Import routes.
 export function TransferRouteIndexPage({ workspaceId }: TransferRouteIndexPageProps): ReactNode {
+  const { t } = useTranslation("transfer");
   const encodedWorkspaceId = encodeURIComponent(workspaceId);
 
   return (
     <AppShell activeRoute="transferExport" workspaceId={workspaceId}>
       <Stack spacing={3}>
         <Typography component="h2" variant="h1">
-          Transfer
+          {t("routeIndex.title")}
         </Typography>
 
         <Card>
@@ -33,7 +35,7 @@ export function TransferRouteIndexPage({ workspaceId }: TransferRouteIndexPagePr
                 href={`/workspaces/${encodedWorkspaceId}/transfer/export`}
                 variant="contained"
               >
-                Open Transfer Export
+                {t("routeIndex.openExport")}
               </Button>
               <Button
                 LinkComponent={Link}
@@ -41,7 +43,7 @@ export function TransferRouteIndexPage({ workspaceId }: TransferRouteIndexPagePr
                 href={`/workspaces/${encodedWorkspaceId}/transfer/import`}
                 variant="outlined"
               >
-                Open Transfer Import
+                {t("routeIndex.openImport")}
               </Button>
             </Stack>
           </CardContent>

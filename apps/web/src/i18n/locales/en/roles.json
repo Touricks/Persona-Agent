@@ -1,0 +1,114 @@
+{
+  "createPerson": {
+    "title": "Create person",
+    "nameLabel": "Person name",
+    "noteLabel": "Note (optional)",
+    "typeLabel": "Person type",
+    "typeTargetOption": "Target (buildable persona, chattable)",
+    "typeContextOption": "Context (appears only as relationship background)",
+    "selfLockedHelper": "“Me” is fixed to a Target person.",
+    "isSelfLabel": "This is me",
+    "selfDescription": "Once checked, this person becomes the workspace's only “me” persona and carries chat memory by default.",
+    "cancel": "Cancel",
+    "submit": "Create",
+    "error": {
+      "selfAlreadyExists": "This workspace already has a “me” person registered; there is no need to create another.",
+      "displayNameTaken": "This person name is already registered; please choose another name.",
+      "displayNameRequired": "Please enter a person name."
+    }
+  },
+  "registry": {
+    "heading": "Role Registry",
+    "screenLabel": "Roles / Binding",
+    "loading": "Loading role registry"
+  },
+  "people": {
+    "title": "People",
+    "targetPeople": "Target people",
+    "contextPeople": "Context people",
+    "noPeople": "No {{profileClass}} people"
+  },
+  "card": {
+    "noNote": "No note",
+    "roleActions": "Role actions",
+    "edit": "Edit"
+  },
+  "sourceQueue": {
+    "pendingTitle": "Pending source queue",
+    "noPending": "No pending sources.",
+    "processedTitle": "Processed source history",
+    "noProcessed": "No processed sources.",
+    "allProcessed": "All processed sources",
+    "untitledSource": "Untitled source",
+    "imported": "Imported {{date}}",
+    "bound": "{{bound}}/{{total}} bound",
+    "messages": "{{count}} messages",
+    "selectSource": "Select source",
+    "deletePendingSource": "Delete pending source",
+    "bindingLocked": "Binding locked",
+    "viewHistory": "View history"
+  },
+  "binding": {
+    "title": "Source Speaker Binding",
+    "selectPrompt": "Select a pending source to bind source speakers.",
+    "locked": "Source binding locked",
+    "speakersProcessed": "{{done}}/{{total}} speakers processed",
+    "processedNote": "Processed source metadata remains in history. Binding locked for this P0 view.",
+    "legendTarget": "Target = gets a full Persona profile and can chat.",
+    "legendContext": "Context = appears only inside a target's relationship memory.",
+    "legendOther": "Other = excluded from profile building.",
+    "legendSave": "Save each speaker to keep drafts across refresh; Commit makes bindings effective.",
+    "noSpeakers": "No source speakers loaded for this source.",
+    "speakersSaved": "{{saved}}/{{total}} speakers saved",
+    "committing": "Committing",
+    "commit": "Commit bindings",
+    "unbound": "Unbound",
+    "history": {
+      "noSpeakers": "No source speakers recorded for this source.",
+      "messages": "{{count}} messages",
+      "noConfirmedBinding": "No confirmed binding",
+      "otherExcluded": "Other · excluded",
+      "personRemoved": "Person removed"
+    }
+  },
+  "decision": {
+    "existingTarget": "Existing target",
+    "newTarget": "New target",
+    "existingContext": "Existing context",
+    "newContext": "New context",
+    "other": "Other",
+    "messages": "{{count}} messages",
+    "existingTargetPerson": "Existing target person",
+    "existingContextPerson": "Existing context person",
+    "draftUnavailable": "The referenced draft person is no longer available. Choose a decision again.",
+    "saving": "Saving draft",
+    "save": "Save draft",
+    "draftSaved": "Draft saved",
+    "unsavedChanges": "Unsaved changes",
+    "notSaved": "Not saved",
+    "workspacePeople": "Workspace people",
+    "draftPeople": "Draft people (this source)",
+    "draftPersonOption": "{{displayName}} · draft · from {{origin}}",
+    "selectBeforeCommit": "Select one person before commit.",
+    "newDisplayName": "New {{profileClass}} displayName",
+    "newNote": "New {{profileClass}} note",
+    "nameRegistered": "This name is already registered."
+  },
+  "dialog": {
+    "editRole": {
+      "title": "Edit role",
+      "displayName": "displayName",
+      "note": "note",
+      "cancel": "Cancel",
+      "saving": "Saving",
+      "save": "Save role"
+    },
+    "deleteSource": {
+      "title": "Delete pending source",
+      "body": "Pending unbound source metadata and parsed rows will be removed. Processed source history is not deleted from this view.",
+      "cancel": "Cancel",
+      "deleting": "Deleting",
+      "confirm": "Delete pending source"
+    }
+  }
+}

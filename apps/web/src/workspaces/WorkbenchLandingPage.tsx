@@ -26,11 +26,14 @@ import {
   Tooltip,
   Typography
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import Link from "next/link";
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { Trans } from "react-i18next";
 import { workspaceDisplayNameMaxLength, type WorkspaceSummary } from "@persona-memory/contracts";
 
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { ImportWorkspaceDialog } from "../transfer/ImportWorkspaceDialog";
 import {
@@ -51,6 +54,7 @@ interface WorkbenchLandingPageProps {
 
 // Renders the root Workbench Landing catalog surface.
 export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps): ReactNode {
+  const { t } = useTranslation("workbench");
   const [catalogState, setCatalogState] = useState<WorkspaceCatalogState>(initialState ?? { status: "loading" });
   const [displayName, setDisplayName] = useState("");
   const [renameWorkspaceId, setRenameWorkspaceId] = useState<string | undefined>(undefined);
@@ -229,7 +233,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
       setSelectedWorkspaceIds([]);
       setBulkDeleteDialogOpen(false);
       setSelectMode(false);
-      setSuccessMessage(`${result.deletedWorkspaceIds.length} workspaces deleted.`);
+      setSuccessMessage(t("success.workspacesDeleted", { count: result.deletedWorkspaceIds.length }));
     } else {
       setMutationError(result);
       if (result.errorCode === "WORKSPACE_NOT_FOUND") {
@@ -295,10 +299,10 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
           >
             <Stack spacing={0.8}>
               <Typography component="h1" sx={{ fontSize: { xs: "2rem", md: "32px" }, maxWidth: 680 }} variant="h1">
-                Your workspaces
+                {t("heading.title")}
               </Typography>
               <Typography sx={{ color: "text.secondary", fontSize: "14px", lineHeight: 1.48, maxWidth: 560 }}>
-                Each workspace holds its own constellation of remembered people, built from the conversations you bring in.
+                {t("heading.subtitle")}
               </Typography>
             </Stack>
             <Stack
@@ -318,7 +322,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
                 onClick={handleToggleSelectMode}
                 variant={selectMode ? "contained" : "outlined"}
               >
-                {selectMode ? "Done" : "Select"}
+                {selectMode ? t("actions.done") : t("actions.select")}
               </Button>
               <Button
                 data-testid="workbench-import-workspace"
@@ -330,10 +334,10 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
                 startIcon={<FileUploadOutlinedIcon />}
                 variant="outlined"
               >
-                从文件导入
+                {t("actions.importFromFile")}
               </Button>
               <Button onClick={handleOpenCreateDialog} startIcon={<AddIcon />} variant="contained">
-                New workspace
+                {t("actions.newWorkspace")}
               </Button>
             </Stack>
           </Box>
@@ -342,6 +346,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
           {successMessage === undefined ? null : <Alert severity="success">{successMessage}</Alert>}
           <Box data-testid="workbench-catalog-scroll" sx={{ flex: 1, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
             {renderCatalogState({
+              t,
               catalogState,
               isMutating,
               renameDisplayName,
@@ -405,6 +410,7 @@ export function WorkbenchLandingPage({ initialState }: WorkbenchLandingPageProps
 }
 
 interface RenderCatalogStateInput {
+  t: TFunction<"workbench">;
   catalogState: WorkspaceCatalogState;
   isMutating: boolean;
   renameDisplayName: string;
@@ -449,10 +455,10 @@ function renderCatalogState(input: RenderCatalogStateInput): ReactNode {
       <Box sx={{ maxWidth: 480, mx: "auto", py: { xs: 4, md: 7 }, textAlign: "center" }}>
         <Stack spacing={1.1}>
           <Typography component="h2" variant="h2">
-            Create your first workspace
+            {input.t("empty.title")}
           </Typography>
           <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
-            A workspace holds the conversations, people, and memory for one constellation. You can make more later for other groups.
+            {input.t("empty.body")}
           </Typography>
         </Stack>
       </Box>
@@ -475,6 +481,7 @@ interface WorkspaceCatalogCardProps extends RenderCatalogStateInput {
 
 // Renders one workspace catalog item with metadata and actions.
 function WorkspaceCatalogCard({
+  t,
   isMutating,
   onCancelRename,
   onDeleteWorkspace,
@@ -491,10 +498,10 @@ function WorkspaceCatalogCard({
   const isRenaming = renameWorkspaceId === workspace.id;
   const workspaceHref = `/workspaces/${encodeURIComponent(workspace.id)}`;
   const isSelected = selectedWorkspaceIds.includes(workspace.id);
-  const sourceCount = formatOptionalWorkspaceCount(workspace.counts?.sourceDocumentCount, "source", "sources");
-  const personaCount = formatOptionalWorkspaceCount(workspace.counts?.targetRoleCount, "persona", "personas");
-  const chatCount = formatOptionalWorkspaceCount(workspace.counts?.chatSessionCount, "chat", "chats");
-  const activeProfileLabel = formatActiveProfileCommitLabel(workspace.activeProfile);
+  const sourceCount = formatOptionalWorkspaceCount(t, workspace.counts?.sourceDocumentCount, "source");
+  const personaCount = formatOptionalWorkspaceCount(t, workspace.counts?.targetRoleCount, "persona");
+  const chatCount = formatOptionalWorkspaceCount(t, workspace.counts?.chatSessionCount, "chat");
+  const activeProfileLabel = formatActiveProfileCommitLabel(t, workspace.activeProfile);
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
   const isMenuOpen = menuAnchorEl !== null;
 
@@ -525,12 +532,12 @@ function WorkspaceCatalogCard({
   const workspaceActionMenu =
     selectMode || isRenaming ? null : (
       <>
-        <Tooltip title="Workspace actions">
+        <Tooltip title={t("card.actionsTooltip")}>
           <IconButton
             aria-controls={isMenuOpen ? `workspace-menu-${workspace.id}` : undefined}
             aria-expanded={isMenuOpen ? "true" : undefined}
             aria-haspopup="menu"
-            aria-label={`Workspace actions for ${workspace.displayName}`}
+            aria-label={t("card.actionsAriaLabel", { name: workspace.displayName })}
             data-testid={`workspace-actions-${workspace.id}`}
             disabled={isMutating}
             onClick={handleOpenWorkspaceMenu}
@@ -573,7 +580,7 @@ function WorkspaceCatalogCard({
         >
           <MenuItem data-testid={`workspace-menu-rename-${workspace.id}`} disabled={isMutating} onClick={handleRenameFromMenu} sx={{ fontWeight: 800 }}>
             <EditOutlinedIcon fontSize="small" sx={{ mr: 1.2 }} />
-            Rename
+            {t("card.rename")}
           </MenuItem>
           <MenuItem
             data-testid={`workspace-menu-delete-${workspace.id}`}
@@ -582,7 +589,7 @@ function WorkspaceCatalogCard({
             sx={{ color: "#ff6b6b", fontWeight: 800 }}
           >
             <DeleteOutlineOutlinedIcon fontSize="small" sx={{ mr: 1.2 }} />
-            Delete
+            {t("card.delete")}
           </MenuItem>
         </Menu>
       </>
@@ -611,7 +618,7 @@ function WorkspaceCatalogCard({
               }}
               slotProps={{
                 input: {
-                  "aria-label": `Select workspace ${workspace.displayName}`
+                  "aria-label": t("card.selectAriaLabel", { name: workspace.displayName })
                 }
               }}
               sx={{
@@ -648,8 +655,8 @@ function WorkspaceCatalogCard({
       </Box>
 
       <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.09)", display: "flex", flexWrap: "wrap", gap: 1.5, justifyContent: "space-between", pt: 1.3 }}>
-        <Typography sx={{ color: "text.secondary", fontSize: "0.74rem" }}>Created {formatDisplayDate(workspace.createdAt)}</Typography>
-        <Typography sx={{ color: "text.secondary", fontSize: "0.74rem" }}>Edited {formatDisplayDate(workspace.updatedAt)}</Typography>
+        <Typography sx={{ color: "text.secondary", fontSize: "0.74rem" }}>{t("card.created", { date: formatDisplayDate(t, workspace.createdAt) })}</Typography>
+        <Typography sx={{ color: "text.secondary", fontSize: "0.74rem" }}>{t("card.edited", { date: formatDisplayDate(t, workspace.updatedAt) })}</Typography>
       </Box>
     </Stack>
   );
@@ -680,7 +687,7 @@ function WorkspaceCatalogCard({
               <TextField
                 fullWidth
                 helperText={`${renameDisplayName.trim().length}/${workspaceDisplayNameMaxLength}`}
-                label="Display name"
+                label={t("card.displayNameLabel")}
                 onChange={(event) => {
                   onRenameDisplayNameChange(event.target.value);
                 }}
@@ -693,10 +700,10 @@ function WorkspaceCatalogCard({
                 type="submit"
                 variant="contained"
               >
-                Save
+                {t("card.save")}
               </Button>
               <Button disabled={isMutating} onClick={onCancelRename} variant="outlined">
-                Cancel
+                {t("card.cancel")}
               </Button>
             </Stack>
           </Box>
@@ -729,7 +736,7 @@ function WorkspaceCatalogCard({
       ) : (
         <>
           <Box
-            aria-label={`Open workspace ${workspace.displayName}`}
+            aria-label={t("card.openAriaLabel", { name: workspace.displayName })}
             component={Link}
             data-testid={`workspace-card-action-${workspace.id}`}
             href={workspaceHref}
@@ -744,9 +751,11 @@ function WorkspaceCatalogCard({
 
 // Renders a visual-only guide so one-workspace catalogs keep the Observatory constellation rhythm.
 function ConstellationGuidePanel(): ReactNode {
+  const { t } = useTranslation("workbench");
+
   return (
     <Box
-      aria-label="Workspace constellation guide"
+      aria-label={t("guide.ariaLabel")}
       sx={{
         ...glassPanelSx,
         alignItems: "center",
@@ -786,10 +795,10 @@ function ConstellationGuidePanel(): ReactNode {
       />
       <Stack spacing={1} sx={{ position: "relative", textAlign: "center", width: "100%" }}>
         <Typography component="h3" variant="h3">
-          More constellations fit here
+          {t("guide.title")}
         </Typography>
         <Typography sx={{ color: "text.secondary", lineHeight: 1.55 }}>
-          Build another workspace when a different group needs its own memory boundary.
+          {t("guide.body")}
         </Typography>
       </Stack>
     </Box>
@@ -797,21 +806,39 @@ function ConstellationGuidePanel(): ReactNode {
 }
 
 // Formats optional API counts without turning absent counts into product claims.
-function formatOptionalWorkspaceCount(count: number | undefined, singular: string, plural: string): string {
+function formatOptionalWorkspaceCount(
+  t: TFunction<"workbench">,
+  count: number | undefined,
+  type: "source" | "persona" | "chat"
+): string {
   if (count === undefined) {
-    return `${plural} unknown`;
+    if (type === "source") {
+      return t("count.sourceUnknown");
+    }
+    if (type === "persona") {
+      return t("count.personaUnknown");
+    }
+
+    return t("count.chatUnknown");
   }
 
-  return `${count} ${count === 1 ? singular : plural}`;
+  if (type === "source") {
+    return count === 1 ? t("count.sourceSingular", { count }) : t("count.sourcePlural", { count });
+  }
+  if (type === "persona") {
+    return count === 1 ? t("count.personaSingular", { count }) : t("count.personaPlural", { count });
+  }
+
+  return count === 1 ? t("count.chatSingular", { count }) : t("count.chatPlural", { count });
 }
 
 // Formats the catalog subtitle from API-owned active PersonaHead state.
-function formatActiveProfileCommitLabel(activeProfile: WorkspaceSummary["activeProfile"]): string {
+function formatActiveProfileCommitLabel(t: TFunction<"workbench">, activeProfile: WorkspaceSummary["activeProfile"]): string {
   if (activeProfile === undefined) {
-    return "No active profile";
+    return t("profile.none");
   }
 
-  return `Profile commit #${activeProfile.commitNumber}`;
+  return t("profile.commit", { number: activeProfile.commitNumber });
 }
 
 interface CreateWorkspaceDialogProps {
@@ -825,18 +852,20 @@ interface CreateWorkspaceDialogProps {
 
 // Renders the create workspace dialog backed by the Product API create route.
 function CreateWorkspaceDialog({ displayName, isMutating, onCancel, onChange, onSubmit, open }: CreateWorkspaceDialogProps): ReactNode {
+  const { t } = useTranslation("workbench");
+
   return (
     <Dialog fullWidth maxWidth="xs" onClose={isMutating ? undefined : onCancel} open={open}>
       <Box component="form" onSubmit={onSubmit}>
-        <DialogTitle>New workspace</DialogTitle>
+        <DialogTitle>{t("createDialog.title")}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.4}>
-            <Typography sx={{ color: "text.secondary" }}>Create a workspace-scoped memory constellation.</Typography>
+            <Typography sx={{ color: "text.secondary" }}>{t("createDialog.description")}</Typography>
             <TextField
               autoFocus
               fullWidth
               helperText={`${displayName.trim().length}/${workspaceDisplayNameMaxLength}`}
-              label="Workspace name"
+              label={t("createDialog.nameLabel")}
               onChange={(event) => {
                 onChange(event.target.value);
               }}
@@ -848,14 +877,14 @@ function CreateWorkspaceDialog({ displayName, isMutating, onCancel, onChange, on
         </DialogContent>
         <DialogActions>
           <Button disabled={isMutating} onClick={onCancel} variant="outlined">
-            Cancel
+            {t("createDialog.cancel")}
           </Button>
           <Button
             disabled={isMutating || displayName.trim().length === 0 || displayName.trim().length > workspaceDisplayNameMaxLength}
             type="submit"
             variant="contained"
           >
-            Create Workspace
+            {t("createDialog.create")}
           </Button>
         </DialogActions>
       </Box>
@@ -874,6 +903,8 @@ interface BulkSelectionBarProps {
 
 // Renders the floating Workbench bulk selection command bar.
 function BulkSelectionBar({ isMutating, onClearSelection, onDeleteSelected, onSelectAll, readyCount, selectedCount }: BulkSelectionBarProps): ReactNode {
+  const { t } = useTranslation("workbench");
+
   return (
     <Box
       sx={{
@@ -894,15 +925,15 @@ function BulkSelectionBar({ isMutating, onClearSelection, onDeleteSelected, onSe
         zIndex: 8
       }}
     >
-      <Typography sx={{ color: "text.secondary", fontWeight: 800 }}>{selectedCount} selected</Typography>
+      <Typography sx={{ color: "text.secondary", fontWeight: 800 }}>{t("bulkBar.selectedCount", { count: selectedCount })}</Typography>
       <Button disabled={readyCount === 0 || isMutating} onClick={onSelectAll} size="small" variant="outlined">
-        Select all
+        {t("bulkBar.selectAll")}
       </Button>
       <Button disabled={selectedCount === 0 || isMutating} onClick={onClearSelection} size="small" variant="outlined">
-        Clear selection
+        {t("bulkBar.clearSelection")}
       </Button>
       <Button color="error" disabled={selectedCount === 0 || isMutating} onClick={onDeleteSelected} size="small" variant="contained">
-        Delete selected
+        {t("bulkBar.deleteSelected")}
       </Button>
     </Box>
   );
@@ -925,15 +956,17 @@ interface DeleteWorkspaceConfirmationDialogProps {
 
 // Renders the confirmed single-workspace delete dialog.
 function DeleteWorkspaceConfirmationDialog({ isMutating, onCancel, onConfirm, workspace }: DeleteWorkspaceConfirmationDialogProps): ReactNode {
+  const { t } = useTranslation("workbench");
+
   return (
     <Dialog fullWidth maxWidth="sm" onClose={isMutating ? undefined : onCancel} open={workspace !== undefined}>
       {workspace === undefined ? null : <DeleteWorkspaceConfirmationContent workspace={workspace} />}
       <DialogActions>
         <Button disabled={isMutating} onClick={onCancel} variant="outlined">
-          Cancel
+          {t("deleteDialog.cancel")}
         </Button>
         <Button color="error" disabled={isMutating || workspace === undefined} onClick={onConfirm} variant="contained">
-          Confirm delete
+          {t("deleteDialog.confirm")}
         </Button>
       </DialogActions>
     </Dialog>
@@ -946,15 +979,17 @@ interface DeleteWorkspaceConfirmationContentProps {
 
 // Renders single-workspace delete confirmation copy without raw identifiers.
 export function DeleteWorkspaceConfirmationContent({ workspace }: DeleteWorkspaceConfirmationContentProps): ReactNode {
+  const { t } = useTranslation("workbench");
+
   return (
     <>
-      <DialogTitle>Delete workspace</DialogTitle>
+      <DialogTitle>{t("deleteDialog.title")}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
           <Typography>
-            Delete <strong>{workspace.displayName}</strong>?
+            <Trans components={{ strong: <strong /> }} i18nKey="deleteDialog.confirmName" t={t} values={{ name: workspace.displayName }} />
           </Typography>
-          <Alert severity="warning">Deletion removes workspace-scoped product data, including sources, roles, profiles, chats, and traces.</Alert>
+          <Alert severity="warning">{t("deleteDialog.warning")}</Alert>
         </Stack>
       </DialogContent>
     </>
@@ -969,15 +1004,17 @@ export function BulkDeleteConfirmationDialog({
   open,
   selectedWorkspaces
 }: BulkDeleteConfirmationDialogProps): ReactNode {
+  const { t } = useTranslation("workbench");
+
   return (
     <Dialog fullWidth maxWidth="sm" onClose={isMutating ? undefined : onCancel} open={open}>
       <BulkDeleteConfirmationContent selectedWorkspaces={selectedWorkspaces} />
       <DialogActions>
         <Button disabled={isMutating} onClick={onCancel} variant="outlined">
-          Cancel
+          {t("deleteDialog.cancel")}
         </Button>
         <Button color="error" disabled={isMutating || selectedWorkspaces.length === 0} onClick={onConfirm} variant="contained">
-          Confirm delete
+          {t("deleteDialog.confirm")}
         </Button>
       </DialogActions>
     </Dialog>
@@ -990,15 +1027,16 @@ interface BulkDeleteConfirmationContentProps {
 
 // Renders the reusable bulk delete confirmation copy.
 export function BulkDeleteConfirmationContent({ selectedWorkspaces }: BulkDeleteConfirmationContentProps): ReactNode {
+  const { t } = useTranslation("workbench");
   const selectedCount = selectedWorkspaces.length;
   const shouldShowNames = selectedCount > 0 && selectedCount <= 5;
 
   return (
     <>
-      <DialogTitle>Delete selected workspaces</DialogTitle>
+      <DialogTitle>{t("bulkDeleteDialog.title")}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
-          <Typography>{selectedCount} workspaces selected.</Typography>
+          <Typography>{t("bulkDeleteDialog.selectedCount", { count: selectedCount })}</Typography>
           {shouldShowNames ? (
             <Box component="ul" sx={{ m: 0, pl: 3 }}>
               {selectedWorkspaces.map((workspace) => (
@@ -1008,7 +1046,7 @@ export function BulkDeleteConfirmationContent({ selectedWorkspaces }: BulkDelete
               ))}
             </Box>
           ) : null}
-          <Alert severity="warning">Deletion removes workspace-scoped product data, including sources, roles, profiles, chats, and traces.</Alert>
+          <Alert severity="warning">{t("deleteDialog.warning")}</Alert>
         </Stack>
       </DialogContent>
     </>
@@ -1040,12 +1078,14 @@ interface WorkspaceErrorAlertProps {
 
 // Renders a compact Workspace API error state.
 function WorkspaceErrorAlert({ error }: WorkspaceErrorAlertProps): ReactNode {
+  const { t } = useTranslation("workbench");
+
   return (
     <Alert severity="error">
       <Stack spacing={0.5}>
         <Typography sx={{ fontWeight: 800 }}>{error.errorCode}</Typography>
         <Typography>{error.message}</Typography>
-        {error.statusCode === undefined ? null : <Typography>Status {error.statusCode}</Typography>}
+        {error.statusCode === undefined ? null : <Typography>{t("error.status", { statusCode: error.statusCode })}</Typography>}
       </Stack>
     </Alert>
   );
@@ -1114,10 +1154,10 @@ function workspaceInitials(name: string): string {
 }
 
 // Formats ISO timestamps as stable UTC display dates.
-function formatDisplayDate(value: string): string {
+function formatDisplayDate(t: TFunction<"workbench">, value: string): string {
   const timestamp = Date.parse(value);
   if (Number.isNaN(timestamp)) {
-    return "Unknown";
+    return t("card.dateUnknown");
   }
 
   return new Intl.DateTimeFormat("en-US", {

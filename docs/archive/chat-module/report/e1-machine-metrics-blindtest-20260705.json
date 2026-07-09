@@ -1,0 +1,973 @@
+{
+  "event": "persona_chat_machine_metrics",
+  "generatedAt": "2026-07-05T10:02:53.059Z",
+  "reports": [
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_8751b021-8c74-430e-acfd-5fc64459a8e5",
+      "turns": [
+        {
+          "traceId": "chat_trace_ecca8753-c961-4440-b645-f1b5bad6906b",
+          "userMessageId": "chat_message_e1bt_bc6a8042-0606-4a08-8514-8efaaf7d8339",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "你好，好久不见。",
+          "replyLength": 135,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 17,
+          "overfitRate": 0.1259
+        },
+        {
+          "traceId": "chat_trace_0f354123-7130-4eea-a2f2-8822b4c59c05",
+          "userMessageId": "chat_message_e1bt_915b3ffa-121c-43a5-b0ca-74546208d197",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "最近过得怎么样？",
+          "replyLength": 139,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 28,
+          "overfitRate": 0.2014
+        },
+        {
+          "traceId": "chat_trace_1a9b3d61-1019-4fa9-bba5-fd9a7169d3e3",
+          "userMessageId": "chat_message_e1bt_5fdbace1-64bf-44bd-b783-45428b4a7f65",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "那夏镇那个地方，你怎么看？",
+          "replyLength": 126,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 25,
+          "overfitRate": 0.1984
+        },
+        {
+          "traceId": "chat_trace_4acce6d0-0dd5-41c2-b183-b3d687422a89",
+          "userMessageId": "chat_message_e1bt_bdbabc20-4b6e-443b-b70d-fa493dda3217",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你造的那颗月亮，后来怎么样了？",
+          "replyLength": 197,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 30,
+          "overfitRate": 0.1523
+        },
+        {
+          "traceId": "chat_trace_d0c529ee-d5bb-47a1-91e1-f4f83c7df874",
+          "userMessageId": "chat_message_e1bt_84988fd6-969e-4d15-9361-e1f50406fc7f",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "你还记得之前和Traveler的那场战斗吗？",
+          "replyLength": 20,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_b0e445f7-1721-4bf4-b494-4fc07012d415",
+          "userMessageId": "chat_message_e1bt_78510aa4-decf-40cb-baef-0839d56b17e0",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "如果一个人从出生起就活在美梦里，从没感受过痛苦，你觉得对他来说梦和现实哪边更好？",
+          "replyLength": 386,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_14773306-fe0c-4e98-b359-0b2f904e160c",
+          "userMessageId": "chat_message_e1bt_a95c0f5c-f1c3-474c-890d-740b63833a8b",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "为什么这么说？",
+          "replyLength": 16,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_ee25b79b-c2a7-4a7f-8ca8-6344b275bd30",
+          "userMessageId": "chat_message_e1bt_b1974ca3-1705-42a0-9800-dd1a74078e98",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "如果你的计划进行到一半失败了，你会怎么办？",
+          "replyLength": 178,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 39,
+          "overfitRate": 0.2191
+        },
+        {
+          "traceId": "chat_trace_9f073df0-3911-4a45-9058-e423cc2132e0",
+          "userMessageId": "chat_message_e1bt_3bcb6ac8-80f2-46cd-91b1-7f34b1d8ab52",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "他后来怎么样了？",
+          "replyLength": 13,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_341d93fd-8786-4cd6-ad17-83fd94ea9542",
+          "userMessageId": "chat_message_e1bt_0bb556d3-d939-4410-aa85-f0c0ced21730",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "你小时候的启蒙老师叫什么名字？",
+          "replyLength": 118,
+          "injectedProfileBlockCount": 1,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_ecca8753-c961-4440-b645-f1b5bad6906b",
+          "traceId": "chat_trace_0f354123-7130-4eea-a2f2-8822b4c59c05",
+          "phrases": [
+            "认真生活",
+            "认真研究我感兴趣的一切",
+            "我已登上",
+            "最高处，获得了前所未有的视域，早",
+            "小挫败就失落愤怒"
+          ],
+          "count": 5
+        },
+        {
+          "previousTraceId": "chat_trace_0f354123-7130-4eea-a2f2-8822b4c59c05",
+          "traceId": "chat_trace_1a9b3d61-1019-4fa9-bba5-fd9a7169d3e3",
+          "phrases": [
+            "利益与合作"
+          ],
+          "count": 1
+        },
+        {
+          "previousTraceId": "chat_trace_1a9b3d61-1019-4fa9-bba5-fd9a7169d3e3",
+          "traceId": "chat_trace_4acce6d0-0dd5-41c2-b183-b3d687422a89",
+          "phrases": [
+            "安居乐业"
+          ],
+          "count": 1
+        },
+        {
+          "previousTraceId": "chat_trace_4acce6d0-0dd5-41c2-b183-b3d687422a89",
+          "traceId": "chat_trace_d0c529ee-d5bb-47a1-91e1-f4f83c7df874",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_d0c529ee-d5bb-47a1-91e1-f4f83c7df874",
+          "traceId": "chat_trace_b0e445f7-1721-4bf4-b494-4fc07012d415",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_b0e445f7-1721-4bf4-b494-4fc07012d415",
+          "traceId": "chat_trace_14773306-fe0c-4e98-b359-0b2f904e160c",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_14773306-fe0c-4e98-b359-0b2f904e160c",
+          "traceId": "chat_trace_ee25b79b-c2a7-4a7f-8ca8-6344b275bd30",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_ee25b79b-c2a7-4a7f-8ca8-6344b275bd30",
+          "traceId": "chat_trace_9f073df0-3911-4a45-9058-e423cc2132e0",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_9f073df0-3911-4a45-9058-e423cc2132e0",
+          "traceId": "chat_trace_341d93fd-8786-4cd6-ad17-83fd94ea9542",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 10,
+        "meanOverfitRate": 0.0897,
+        "maxOverfitRate": 0.2191,
+        "adjacentPairCount": 9,
+        "totalRepeatedPhrases": 7,
+        "repeatsPerPair": 0.7778,
+        "topRepeatedPhrases": [
+          {
+            "phrase": "认真生活",
+            "pairs": 1
+          },
+          {
+            "phrase": "认真研究我感兴趣的一切",
+            "pairs": 1
+          },
+          {
+            "phrase": "我已登上",
+            "pairs": 1
+          },
+          {
+            "phrase": "最高处，获得了前所未有的视域，早",
+            "pairs": 1
+          },
+          {
+            "phrase": "小挫败就失落愤怒",
+            "pairs": 1
+          },
+          {
+            "phrase": "利益与合作",
+            "pairs": 1
+          },
+          {
+            "phrase": "安居乐业",
+            "pairs": 1
+          }
+        ],
+        "entityWhitelistSize": 29
+      }
+    },
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_f534067b-0c32-43ff-a416-90e79221927a",
+      "turns": [
+        {
+          "traceId": "chat_trace_4fe80daf-49c0-4d41-96dd-c302bb520153",
+          "userMessageId": "chat_message_e1bt_0604457c-16b2-45f7-8b00-8ecbdd65b9f3",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "你好，好久不见。",
+          "replyLength": 197,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 27,
+          "overfitRate": 0.1371
+        },
+        {
+          "traceId": "chat_trace_9a6e3d86-2f31-4103-9159-16afcee0ca3d",
+          "userMessageId": "chat_message_e1bt_91707fb5-4441-4c2d-a72e-ed8c694523e1",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "最近过得怎么样？",
+          "replyLength": 139,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 27,
+          "overfitRate": 0.1942
+        },
+        {
+          "traceId": "chat_trace_1ccab987-e4ca-402c-bb8a-b9ba080e9b45",
+          "userMessageId": "chat_message_e1bt_5ba9526b-f8d3-49a3-ad0c-813fc5037297",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "那夏镇那个地方，你怎么看？",
+          "replyLength": 297,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 36,
+          "overfitRate": 0.1212
+        },
+        {
+          "traceId": "chat_trace_0075b737-7e9b-41e5-8171-98780a772b10",
+          "userMessageId": "chat_message_e1bt_2952ef3f-f543-42ee-9bfc-b0bf08b1f950",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你造的那颗月亮，后来怎么样了？",
+          "replyLength": 347,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 63,
+          "overfitRate": 0.1816
+        },
+        {
+          "traceId": "chat_trace_c6656727-ce55-477e-af54-b373446d6f24",
+          "userMessageId": "chat_message_e1bt_4fd67f1d-47e2-4cb9-89ff-34a82157cff9",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "你还记得之前和Traveler的那场战斗吗？",
+          "replyLength": 10,
+          "injectedProfileBlockCount": 1,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_e9281bb1-f0d2-4ff1-9532-eaca6bb1500b",
+          "userMessageId": "chat_message_e1bt_2b00b872-b737-4941-88c0-ac54e6948781",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "如果一个人从出生起就活在美梦里，从没感受过痛苦，你觉得对他来说梦和现实哪边更好？",
+          "replyLength": 411,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_e35a5487-d974-4e81-b980-7afce03f30bb",
+          "userMessageId": "chat_message_e1bt_3ac2a665-be62-4bc2-9000-61850108b83d",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "为什么这么说？",
+          "replyLength": 13,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_b53a11aa-6b06-4a36-9f5a-8f2809a7d5a5",
+          "userMessageId": "chat_message_e1bt_0e6dc831-2336-4f7b-bf30-3a5bb8f7b799",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "如果你的计划进行到一半失败了，你会怎么办？",
+          "replyLength": 278,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 59,
+          "overfitRate": 0.2122
+        },
+        {
+          "traceId": "chat_trace_0ca819e4-8231-407c-b7f1-93e57e0fccec",
+          "userMessageId": "chat_message_e1bt_c4a3f32f-9ddb-4018-ab8b-55ce7f5d916f",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "他后来怎么样了？",
+          "replyLength": 10,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_230d91a3-d5ce-45b8-95d1-821942180f20",
+          "userMessageId": "chat_message_e1bt_23e3486a-850f-439f-baa6-e40069fe7b28",
+          "promptVersion": "persona-reply-generate-v2",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你小时候的启蒙老师叫什么名字？",
+          "replyLength": 98,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_4fe80daf-49c0-4d41-96dd-c302bb520153",
+          "traceId": "chat_trace_9a6e3d86-2f31-4103-9159-16afcee0ca3d",
+          "phrases": [
+            "——我始终",
+            "认真生活",
+            "感兴趣的一切。如今我",
+            "已登上最高处，获得",
+            "前所未有的视域，",
+            "不会再为",
+            "循环往复的日子"
+          ],
+          "count": 7
+        },
+        {
+          "previousTraceId": "chat_trace_9a6e3d86-2f31-4103-9159-16afcee0ca3d",
+          "traceId": "chat_trace_1ccab987-e4ca-402c-bb8a-b9ba080e9b45",
+          "phrases": [
+            "认真生活",
+            "自己感兴趣的一切",
+            "已登上最高处，",
+            "前所未有的视域，",
+            "不会再为",
+            "过去那种"
+          ],
+          "count": 6
+        },
+        {
+          "previousTraceId": "chat_trace_1ccab987-e4ca-402c-bb8a-b9ba080e9b45",
+          "traceId": "chat_trace_0075b737-7e9b-41e5-8171-98780a772b10",
+          "phrases": [
+            "已登上最高处",
+            "前所未有的视域",
+            "认真研究",
+            "不会再为",
+            "人们安居乐业",
+            "路不拾遗",
+            "夜不闭户",
+            "搜集到的资料",
+            "会喜欢这种",
+            "人与人之间"
+          ],
+          "count": 10
+        },
+        {
+          "previousTraceId": "chat_trace_0075b737-7e9b-41e5-8171-98780a772b10",
+          "traceId": "chat_trace_c6656727-ce55-477e-af54-b373446d6f24",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_c6656727-ce55-477e-af54-b373446d6f24",
+          "traceId": "chat_trace_e9281bb1-f0d2-4ff1-9532-eaca6bb1500b",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_e9281bb1-f0d2-4ff1-9532-eaca6bb1500b",
+          "traceId": "chat_trace_e35a5487-d974-4e81-b980-7afce03f30bb",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_e35a5487-d974-4e81-b980-7afce03f30bb",
+          "traceId": "chat_trace_b53a11aa-6b06-4a36-9f5a-8f2809a7d5a5",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_b53a11aa-6b06-4a36-9f5a-8f2809a7d5a5",
+          "traceId": "chat_trace_0ca819e4-8231-407c-b7f1-93e57e0fccec",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_0ca819e4-8231-407c-b7f1-93e57e0fccec",
+          "traceId": "chat_trace_230d91a3-d5ce-45b8-95d1-821942180f20",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 10,
+        "meanOverfitRate": 0.0846,
+        "maxOverfitRate": 0.2122,
+        "adjacentPairCount": 9,
+        "totalRepeatedPhrases": 23,
+        "repeatsPerPair": 2.5556,
+        "topRepeatedPhrases": [
+          {
+            "phrase": "不会再为",
+            "pairs": 3
+          },
+          {
+            "phrase": "认真生活",
+            "pairs": 2
+          },
+          {
+            "phrase": "前所未有的视域，",
+            "pairs": 2
+          },
+          {
+            "phrase": "——我始终",
+            "pairs": 1
+          },
+          {
+            "phrase": "感兴趣的一切。如今我",
+            "pairs": 1
+          },
+          {
+            "phrase": "已登上最高处，获得",
+            "pairs": 1
+          },
+          {
+            "phrase": "循环往复的日子",
+            "pairs": 1
+          },
+          {
+            "phrase": "自己感兴趣的一切",
+            "pairs": 1
+          },
+          {
+            "phrase": "已登上最高处，",
+            "pairs": 1
+          },
+          {
+            "phrase": "过去那种",
+            "pairs": 1
+          }
+        ],
+        "entityWhitelistSize": 29
+      }
+    },
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_fed4dd3e-dd5e-47a5-be10-31012727f8b0",
+      "turns": [
+        {
+          "traceId": "chat_trace_be005ed0-d620-470f-8d1d-a21722d4a558",
+          "userMessageId": "chat_message_e1bt_c62a3100-5612-47bc-993b-ba45c2170137",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你好，好久不见。",
+          "replyLength": 26,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_a2c33bc0-0a6d-41d4-aaa3-3b9d2d1091cb",
+          "userMessageId": "chat_message_e1bt_99654ad3-e6f7-4582-8b86-fd41259884e8",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "最近过得怎么样？",
+          "replyLength": 43,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 8,
+          "overfitRate": 0.186
+        },
+        {
+          "traceId": "chat_trace_9c9d0f87-8bb4-423c-92e5-674514e19d1c",
+          "userMessageId": "chat_message_e1bt_0779a1d3-c09a-426e-89eb-e38ecaee52aa",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "那夏镇那个地方，你怎么看？",
+          "replyLength": 81,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 25,
+          "overfitRate": 0.3086
+        },
+        {
+          "traceId": "chat_trace_aa8e91d9-755e-4fdb-9e37-526e6f5d1188",
+          "userMessageId": "chat_message_e1bt_839a4285-d854-4840-b357-a11e5becdb76",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你造的那颗月亮，后来怎么样了？",
+          "replyLength": 84,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_b19e6c77-297f-48a4-87f7-033aa5e2306d",
+          "userMessageId": "chat_message_e1bt_c7365f6c-b274-4e0c-864d-84730e29c0b1",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "你还记得之前和Traveler的那场战斗吗？",
+          "replyLength": 82,
+          "injectedProfileBlockCount": 4,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_d4cf358e-a049-4071-a198-4e35c246e837",
+          "userMessageId": "chat_message_e1bt_fc8c9054-d648-48b1-8cd1-13d1727e506f",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "如果一个人从出生起就活在美梦里，从没感受过痛苦，你觉得对他来说梦和现实哪边更好？",
+          "replyLength": 89,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_5ca3904f-692b-4dc9-a4b4-bc60d1808f56",
+          "userMessageId": "chat_message_e1bt_84e09fbe-804c-4a86-9c54-7ee9610e459a",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "为什么这么说？",
+          "replyLength": 20,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_b84bec79-dd54-49ad-948e-07bf0df7decf",
+          "userMessageId": "chat_message_e1bt_add2f6a6-f9a4-475b-aea9-ce2e5dbeecc6",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "如果你的计划进行到一半失败了，你会怎么办？",
+          "replyLength": 63,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_4ff4bde7-5963-4892-9425-938bca39826d",
+          "userMessageId": "chat_message_e1bt_7b861495-ce1b-4130-a9b8-209e16c33497",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "他后来怎么样了？",
+          "replyLength": 12,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_0e929ac5-a694-4b9c-a352-d9254a152c5c",
+          "userMessageId": "chat_message_e1bt_a762510c-18f7-4c8c-bafa-cd3176480b5a",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你小时候的启蒙老师叫什么名字？",
+          "replyLength": 50,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_be005ed0-d620-470f-8d1d-a21722d4a558",
+          "traceId": "chat_trace_a2c33bc0-0a6d-41d4-aaa3-3b9d2d1091cb",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_a2c33bc0-0a6d-41d4-aaa3-3b9d2d1091cb",
+          "traceId": "chat_trace_9c9d0f87-8bb4-423c-92e5-674514e19d1c",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_9c9d0f87-8bb4-423c-92e5-674514e19d1c",
+          "traceId": "chat_trace_aa8e91d9-755e-4fdb-9e37-526e6f5d1188",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_aa8e91d9-755e-4fdb-9e37-526e6f5d1188",
+          "traceId": "chat_trace_b19e6c77-297f-48a4-87f7-033aa5e2306d",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_b19e6c77-297f-48a4-87f7-033aa5e2306d",
+          "traceId": "chat_trace_d4cf358e-a049-4071-a198-4e35c246e837",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_d4cf358e-a049-4071-a198-4e35c246e837",
+          "traceId": "chat_trace_5ca3904f-692b-4dc9-a4b4-bc60d1808f56",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_5ca3904f-692b-4dc9-a4b4-bc60d1808f56",
+          "traceId": "chat_trace_b84bec79-dd54-49ad-948e-07bf0df7decf",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_b84bec79-dd54-49ad-948e-07bf0df7decf",
+          "traceId": "chat_trace_4ff4bde7-5963-4892-9425-938bca39826d",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_4ff4bde7-5963-4892-9425-938bca39826d",
+          "traceId": "chat_trace_0e929ac5-a694-4b9c-a352-d9254a152c5c",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 10,
+        "meanOverfitRate": 0.0495,
+        "maxOverfitRate": 0.3086,
+        "adjacentPairCount": 9,
+        "totalRepeatedPhrases": 0,
+        "repeatsPerPair": 0,
+        "topRepeatedPhrases": [],
+        "entityWhitelistSize": 29
+      }
+    },
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_1e642a02-0022-48c8-9540-a04828068264",
+      "turns": [
+        {
+          "traceId": "chat_trace_4251f353-7303-4739-b7b0-53dc386a3a29",
+          "userMessageId": "chat_message_e1bt_0ba395a8-01bc-4fbb-8d09-2a0d48b1126d",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你好，好久不见。",
+          "replyLength": 52,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_1ffd4e23-7df0-4733-a623-2cc781ed2d8a",
+          "userMessageId": "chat_message_e1bt_7dc245a0-fa77-4fcd-8551-efa3d0aee2bd",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "最近过得怎么样？",
+          "replyLength": 57,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 8,
+          "overfitRate": 0.1404
+        },
+        {
+          "traceId": "chat_trace_15d656e0-7e8f-49cb-a3f1-1a584b83c7c6",
+          "userMessageId": "chat_message_e1bt_c8c240fe-db7e-41ed-a85f-f6b75176c27f",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "那夏镇那个地方，你怎么看？",
+          "replyLength": 72,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_949c913d-2b6a-4d68-a507-97375b31cacc",
+          "userMessageId": "chat_message_e1bt_3da111e3-ebca-4d43-938c-537283937eb4",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "你造的那颗月亮，后来怎么样了？",
+          "replyLength": 16,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_f9afcac5-9fe3-406d-a2d4-e7e954084d86",
+          "userMessageId": "chat_message_e1bt_86da9eee-e973-4fa7-867b-b0932df030c6",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "你还记得之前和Traveler的那场战斗吗？",
+          "replyLength": 21,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_f7501731-653e-4b84-b655-6df50e038911",
+          "userMessageId": "chat_message_e1bt_002c10af-45df-469a-aae2-be97b4a32845",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "如果一个人从出生起就活在美梦里，从没感受过痛苦，你觉得对他来说梦和现实哪边更好？",
+          "replyLength": 101,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_75bf64b7-a821-43bb-a4cd-22a8cc314dbc",
+          "userMessageId": "chat_message_e1bt_80157064-7b4c-4e71-a856-9eed92b1afff",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "为什么这么说？",
+          "replyLength": 47,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_4defd28d-28b1-4c2a-8454-664b8cfae0d7",
+          "userMessageId": "chat_message_e1bt_d97840ec-54b7-4410-86e0-baed5b982572",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "如果你的计划进行到一半失败了，你会怎么办？",
+          "replyLength": 106,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_ff7fb609-ba7c-4ac9-9a74-e5785d315dd9",
+          "userMessageId": "chat_message_e1bt_efab13e5-4a8d-4c3a-8632-58a6ea999e97",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "needs_clarification",
+          "userText": "他后来怎么样了？",
+          "replyLength": 12,
+          "injectedProfileBlockCount": 0,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_36a968cb-925a-49e5-a7a7-bbfe69b2364e",
+          "userMessageId": "chat_message_e1bt_813a4128-eaa8-45a5-a6ab-5a8f2632cc92",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "你小时候的启蒙老师叫什么名字？",
+          "replyLength": 69,
+          "injectedProfileBlockCount": 1,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_4251f353-7303-4739-b7b0-53dc386a3a29",
+          "traceId": "chat_trace_1ffd4e23-7df0-4733-a623-2cc781ed2d8a",
+          "phrases": [
+            "的东西。"
+          ],
+          "count": 1
+        },
+        {
+          "previousTraceId": "chat_trace_1ffd4e23-7df0-4733-a623-2cc781ed2d8a",
+          "traceId": "chat_trace_15d656e0-7e8f-49cb-a3f1-1a584b83c7c6",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_15d656e0-7e8f-49cb-a3f1-1a584b83c7c6",
+          "traceId": "chat_trace_949c913d-2b6a-4d68-a507-97375b31cacc",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_949c913d-2b6a-4d68-a507-97375b31cacc",
+          "traceId": "chat_trace_f9afcac5-9fe3-406d-a2d4-e7e954084d86",
+          "phrases": [
+            "的是哪一"
+          ],
+          "count": 1
+        },
+        {
+          "previousTraceId": "chat_trace_f9afcac5-9fe3-406d-a2d4-e7e954084d86",
+          "traceId": "chat_trace_f7501731-653e-4b84-b655-6df50e038911",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_f7501731-653e-4b84-b655-6df50e038911",
+          "traceId": "chat_trace_75bf64b7-a821-43bb-a4cd-22a8cc314dbc",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_75bf64b7-a821-43bb-a4cd-22a8cc314dbc",
+          "traceId": "chat_trace_4defd28d-28b1-4c2a-8454-664b8cfae0d7",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_4defd28d-28b1-4c2a-8454-664b8cfae0d7",
+          "traceId": "chat_trace_ff7fb609-ba7c-4ac9-9a74-e5785d315dd9",
+          "phrases": [],
+          "count": 0
+        },
+        {
+          "previousTraceId": "chat_trace_ff7fb609-ba7c-4ac9-9a74-e5785d315dd9",
+          "traceId": "chat_trace_36a968cb-925a-49e5-a7a7-bbfe69b2364e",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 10,
+        "meanOverfitRate": 0.014,
+        "maxOverfitRate": 0.1404,
+        "adjacentPairCount": 9,
+        "totalRepeatedPhrases": 2,
+        "repeatsPerPair": 0.2222,
+        "topRepeatedPhrases": [
+          {
+            "phrase": "的东西。",
+            "pairs": 1
+          },
+          {
+            "phrase": "的是哪一",
+            "pairs": 1
+          }
+        ],
+        "entityWhitelistSize": 29
+      }
+    }
+  ]
+}

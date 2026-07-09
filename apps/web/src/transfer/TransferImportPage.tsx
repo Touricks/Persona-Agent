@@ -1,4 +1,4 @@
-// Transfer Import page: 3-step Stepper「上传与校验 → 落地裁决 → 完成」 (frontend decision #7).
+// Transfer Import page: 3-step Stepper (upload & verify -> landing decisions -> done) (frontend decision #7).
 // File-level errors stay on step 1; person_already_exists blocks step 2 with an error StepLabel;
 // a 409 replan re-renders step 2 in place with the fresh plan while keeping still-valid choices;
 // the result step renders embeddingIndexing statically and never polls (frontend decision #8).
@@ -24,6 +24,7 @@ import {
   TextField,
   Typography
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import Link from "next/link";
 import type { ChangeEvent, ReactNode } from "react";
 import { useState } from "react";
@@ -35,6 +36,7 @@ import type {
   TransferPersonImportResponse
 } from "@persona-memory/contracts";
 
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { validateRoleDisplayName } from "../roles/RoleRegistryPage";
 import {
@@ -66,8 +68,6 @@ interface ImportWizardState {
   result: TransferPersonImportResponse | undefined;
 }
 
-const stepLabels = ["上传与校验", "落地裁决", "完成"] as const;
-
 const initialWizardState: ImportWizardState = {
   step: 0,
   fileName: undefined,
@@ -86,7 +86,9 @@ const initialWizardState: ImportWizardState = {
 
 // Renders the person transfer import wizard for one workspace.
 export function TransferImportPage({ workspaceId }: TransferImportPageProps): ReactNode {
+  const { t } = useTranslation("transfer");
   const [state, setState] = useState<ImportWizardState>(initialWizardState);
+  const stepLabels = [t("import.step.upload"), t("import.step.decision"), t("import.step.done")] as const;
 
   // Reads the chosen file with the 20MB pre-check and runs the read-only plan analysis.
   async function handleFileSelected(event: ChangeEvent<HTMLInputElement>): Promise<void> {
@@ -102,7 +104,7 @@ export function TransferImportPage({ workspaceId }: TransferImportPageProps): Re
         fileError: {
           status: "error",
           errorCode: "file_too_large",
-          message: "文件超过 20MB 传输上限。"
+          message: t("fileError.oversizeDetail")
         },
         counterpartChoices: current.step === 0 ? {} : {}
       }));
@@ -140,13 +142,13 @@ export function TransferImportPage({ workspaceId }: TransferImportPageProps): Re
     if (result.status === "replan") {
       // In-place step-2 rerender with the freshest plan; still-valid choices survive (frontend §2).
       setState((current) =>
-        applyPlan({ ...current, isBusy: false, replanNotice: "情况已变化：工作区角色在分析后发生了变动，请复核并补充决策。" }, result.plan, false)
+        applyPlan({ ...current, isBusy: false, replanNotice: t("import.replanNotice") }, result.plan, false)
       );
       return;
     }
     if (result.status === "error") {
       if (result.errorCode === "role_name_conflict") {
-        setState((current) => ({ ...current, isBusy: false, personNameServerError: "该名字已被本工作区其他角色占用，请换一个。" }));
+        setState((current) => ({ ...current, isBusy: false, personNameServerError: t("import.person.nameServerConflict") }));
         return;
       }
       setState((current) => ({ ...current, isBusy: false, executeError: result }));
@@ -163,11 +165,9 @@ export function TransferImportPage({ workspaceId }: TransferImportPageProps): Re
       <Stack spacing={3}>
         <Stack spacing={0.8}>
           <Typography component="h2" variant="h1">
-            Transfer Import
+            {t("common:nav.transferImport")}
           </Typography>
-          <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
-            上传单人物导出文件，人物将以新角色（或升格已有 context 角色）落地为可绑定、可构建、可聊天的一等公民。
-          </Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: 14 }}>{t("import.subtitle")}</Typography>
         </Stack>
 
         <Stepper activeStep={state.step} data-testid="transfer-import-stepper">
@@ -178,9 +178,10 @@ export function TransferImportPage({ workspaceId }: TransferImportPageProps): Re
           ))}
         </Stepper>
 
-        {state.step === 0 ? renderUploadStep(state, handleFileSelected) : null}
+        {state.step === 0 ? renderUploadStep(t, state, handleFileSelected) : null}
         {state.step === 1 && state.plan !== undefined
           ? renderDecisionStep({
+              t,
               state,
               plan: state.plan,
               onPersonChoiceChange: (personChoice) => {
@@ -203,7 +204,7 @@ export function TransferImportPage({ workspaceId }: TransferImportPageProps): Re
               }
             })
           : null}
-        {state.step === 2 && state.result !== undefined ? renderResultStep(workspaceId, state.result) : null}
+        {state.step === 2 && state.result !== undefined ? renderResultStep(t, workspaceId, state.result) : null}
       </Stack>
     </AppShell>
   );
@@ -296,18 +297,20 @@ function counterpartChoicesValid(state: ImportWizardState): boolean {
 }
 
 // Renders step 1: file picker with the 20MB pre-check and inline file-level error envelopes.
-function renderUploadStep(state: ImportWizardState, onFileSelected: (event: ChangeEvent<HTMLInputElement>) => Promise<void>): ReactNode {
+function renderUploadStep(
+  t: TFunction<"transfer">,
+  state: ImportWizardState,
+  onFileSelected: (event: ChangeEvent<HTMLInputElement>) => Promise<void>
+): ReactNode {
   return (
     <Card data-testid="transfer-import-upload-step">
       <CardContent>
         <Stack spacing={2}>
-          <Typography sx={{ fontWeight: 600 }}>选择单人物导出文件（.persona-transfer.json）</Typography>
-          <Typography sx={{ color: "text.secondary", fontSize: 13.5 }}>
-            选择文件后自动校验：格式、schema 版本与内容完整性（hash）。文件大小上限 20MB。
-          </Typography>
+          <Typography sx={{ fontWeight: 600 }}>{t("import.upload.chooseTitle")}</Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: 13.5 }}>{t("import.upload.chooseHint")}</Typography>
           <Box>
             <Button component="label" disabled={state.isBusy} startIcon={<FileUploadOutlinedIcon />} variant="contained">
-              {state.isBusy ? "校验中…" : "选择文件"}
+              {state.isBusy ? t("import.upload.verifying") : t("import.upload.chooseFile")}
               <input
                 accept="application/json,.json"
                 data-testid="transfer-import-file-input"
@@ -322,10 +325,10 @@ function renderUploadStep(state: ImportWizardState, onFileSelected: (event: Chan
           {state.fileError === undefined ? null : (
             <Alert data-testid="transfer-import-file-error" severity="error">
               <Typography sx={{ fontWeight: 600, fontSize: 13.5 }}>
-                {state.fileName ?? ""}：{describeFileError(state.fileError)}
+                {t("import.upload.fileErrorHeadline", { fileName: state.fileName ?? "", detail: describeFileError(t, state.fileError) })}
               </Typography>
               <Typography sx={{ fontSize: 13 }}>
-                {state.fileError.errorCode}: {state.fileError.message}
+                {t("import.upload.codeDetail", { code: state.fileError.errorCode, message: state.fileError.message })}
               </Typography>
             </Alert>
           )}
@@ -336,6 +339,7 @@ function renderUploadStep(state: ImportWizardState, onFileSelected: (event: Chan
 }
 
 interface RenderDecisionStepInput {
+  t: TFunction<"transfer">;
   state: ImportWizardState;
   plan: TransferImportPlan;
   onPersonChoiceChange: (choice: "create" | "upgrade") => void;
@@ -347,20 +351,17 @@ interface RenderDecisionStepInput {
 
 // Renders step 2: person landing decision, wasUserSelf hint, and the counterpart review list.
 function renderDecisionStep(input: RenderDecisionStepInput): ReactNode {
-  const { state, plan } = input;
+  const { t, state, plan } = input;
   const resolution = plan.person.resolution;
   if (resolution.kind === "blocked_person_already_exists") {
     return (
       <Card data-testid="transfer-import-blocked">
         <CardContent>
           <Stack spacing={2}>
-            <Alert severity="error">
-              人物「{plan.person.displayName}」已作为 target 角色存在于本工作区（person_already_exists）。 v1
-              不支持向已有人物合并记忆 —— 请换一个文件，或在另一个工作区导入。
-            </Alert>
+            <Alert severity="error">{t("import.blocked", { name: plan.person.displayName })}</Alert>
             <Box>
               <Button onClick={input.onChangeFile} variant="outlined">
-                换文件
+                {t("import.changeFile")}
               </Button>
             </Box>
           </Stack>
@@ -373,7 +374,7 @@ function renderDecisionStep(input: RenderDecisionStepInput): ReactNode {
   const nameValidationError = state.personChoice === "create" ? validateRoleDisplayName(state.personName) : undefined;
   const nameConflictHint =
     state.personChoice === "create" && resolution.kind === "name_conflict" && state.personName.trim() === plan.person.displayName.trim()
-      ? "该名字与本工作区已有角色同名，请修改后再导入。"
+      ? t("import.person.nameConflictHint")
       : undefined;
   const personNameError = state.personNameServerError ?? nameValidationError ?? nameConflictHint;
   const submitDisabled =
@@ -391,17 +392,17 @@ function renderDecisionStep(input: RenderDecisionStepInput): ReactNode {
       )}
       {state.executeError === undefined ? null : (
         <Alert data-testid="transfer-import-execute-error" severity="error">
-          {state.executeError.errorCode}: {state.executeError.message}
+          {t("import.upload.codeDetail", { code: state.executeError.errorCode, message: state.executeError.message })}
         </Alert>
       )}
 
       <Card>
         <CardContent>
           <Stack spacing={2}>
-            <Typography sx={{ fontWeight: 600 }}>人物落地</Typography>
+            <Typography sx={{ fontWeight: 600 }}>{t("import.person.sectionTitle")}</Typography>
             {plan.person.wasUserSelf ? (
               <Alert data-testid="transfer-import-was-user-self" severity="info">
-                此人物是原工作区导出者本人（user_self）。导入后将作为普通人物落地，请确认或修改名称。
+                {t("import.person.wasUserSelf")}
               </Alert>
             ) : null}
 
@@ -415,14 +416,10 @@ function renderDecisionStep(input: RenderDecisionStepInput): ReactNode {
                 <FormControlLabel
                   control={<Radio size="small" />}
                   data-testid="transfer-import-person-upgrade"
-                  label={
-                    resolution.kind === "upgrade_suggested"
-                      ? `升格已有角色（同源匹配）：在同一角色上接通记忆，关系记忆自动对齐`
-                      : `升格同名 context 角色（请确认确为同一人）`
-                  }
+                  label={resolution.kind === "upgrade_suggested" ? t("import.person.upgradeSuggested") : t("import.person.upgradeSameName")}
                   value="upgrade"
                 />
-                <FormControlLabel control={<Radio size="small" />} label="新建人物（可改名）" value="create" />
+                <FormControlLabel control={<Radio size="small" />} label={t("import.person.createNew")} value="create" />
               </RadioGroup>
             )}
 
@@ -431,8 +428,8 @@ function renderDecisionStep(input: RenderDecisionStepInput): ReactNode {
                 data-testid="transfer-import-person-name"
                 error={personNameError !== undefined}
                 fullWidth
-                helperText={personNameError ?? "落地后的人物名称；与已有角色同名时须修改。"}
-                label="人物名称"
+                helperText={personNameError ?? t("import.person.nameHelper")}
+                label={t("import.person.nameLabel")}
                 onChange={(event) => {
                   input.onPersonNameChange(event.target.value);
                 }}
@@ -447,9 +444,9 @@ function renderDecisionStep(input: RenderDecisionStepInput): ReactNode {
       <Card>
         <CardContent>
           <Stack spacing={1.5}>
-            <Typography sx={{ fontWeight: 600 }}>关系对象（counterpart）落地审阅</Typography>
+            <Typography sx={{ fontWeight: 600 }}>{t("import.counterpart.sectionTitle")}</Typography>
             {plan.counterparts.length === 0 ? (
-              <Typography sx={{ color: "text.secondary", fontSize: 13.5 }}>该人物没有携带关系对象。</Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 13.5 }}>{t("import.counterpart.none")}</Typography>
             ) : (
               <Stack divider={<Divider flexItem />} spacing={1.5} data-testid="transfer-import-counterpart-list">
                 {plan.counterparts.map((counterpart) => (
@@ -465,9 +462,7 @@ function renderDecisionStep(input: RenderDecisionStepInput): ReactNode {
               </Stack>
             )}
             {conflictCounterparts.length > 0 ? (
-              <Typography sx={{ color: "text.secondary", fontSize: 12.5 }}>
-                同名仅是建议，绑定会把包内人物的关系记忆挂到所选已有角色上 —— 请确认是否同一人。
-              </Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 12.5 }}>{t("import.counterpart.conflictNote")}</Typography>
             ) : null}
           </Stack>
         </CardContent>
@@ -475,10 +470,10 @@ function renderDecisionStep(input: RenderDecisionStepInput): ReactNode {
 
       <Stack direction="row" spacing={1.25}>
         <Button data-testid="transfer-import-start" disabled={submitDisabled} onClick={input.onStartImport} variant="contained">
-          {state.isBusy ? "导入中…" : "开始导入"}
+          {state.isBusy ? t("import.importing") : t("import.start")}
         </Button>
         <Button disabled={state.isBusy} onClick={input.onChangeFile} variant="outlined">
-          换文件
+          {t("import.changeFile")}
         </Button>
       </Stack>
     </Stack>
@@ -493,11 +488,12 @@ interface CounterpartRowProps {
 
 // Renders one counterpart review row: read-only for auto_create/origin_match, radio for conflicts.
 function CounterpartRow({ counterpart, choice, onChoiceChange }: CounterpartRowProps): ReactNode {
+  const { t } = useTranslation("transfer");
   if (counterpart.resolution.kind === "origin_match") {
     return (
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", justifyContent: "space-between" }}>
         <Typography sx={{ fontWeight: 600 }}>{counterpart.displayName}</Typography>
-        <Chip color="success" label="已自动接通（同源角色复用）" size="small" variant="outlined" />
+        <Chip color="success" label={t("import.counterpart.originMatch")} size="small" variant="outlined" />
       </Stack>
     );
   }
@@ -505,7 +501,7 @@ function CounterpartRow({ counterpart, choice, onChoiceChange }: CounterpartRowP
     return (
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", justifyContent: "space-between" }}>
         <Typography sx={{ fontWeight: 600 }}>{counterpart.displayName}</Typography>
-        <Chip label="将自动新建 context 角色" size="small" variant="outlined" />
+        <Chip label={t("import.counterpart.autoCreate")} size="small" variant="outlined" />
       </Stack>
     );
   }
@@ -516,7 +512,7 @@ function CounterpartRow({ counterpart, choice, onChoiceChange }: CounterpartRowP
     <Stack spacing={1}>
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", justifyContent: "space-between" }}>
         <Typography sx={{ fontWeight: 600 }}>{counterpart.displayName}</Typography>
-        <Chip color="warning" label="同名建议，请确认是否同一人" size="small" variant="outlined" />
+        <Chip color="warning" label={t("import.counterpart.conflictChip")} size="small" variant="outlined" />
       </Stack>
       <RadioGroup
         onChange={(event) => {
@@ -527,18 +523,18 @@ function CounterpartRow({ counterpart, choice, onChoiceChange }: CounterpartRowP
         <FormControlLabel
           control={<Radio size="small" />}
           data-testid={`transfer-import-counterpart-bind-${counterpart.packageRoleId}`}
-          label="绑定已有同名角色（默认建议）"
+          label={t("import.counterpart.bindExisting")}
           value="bind_existing"
         />
-        <FormControlLabel control={<Radio size="small" />} label="改名新建 context 角色" value="create_renamed" />
+        <FormControlLabel control={<Radio size="small" />} label={t("import.counterpart.createRenamed")} value="create_renamed" />
       </RadioGroup>
       {choice.action === "create_renamed" ? (
         <TextField
           data-testid={`transfer-import-counterpart-rename-${counterpart.packageRoleId}`}
           error={renameError !== undefined}
           fullWidth
-          helperText={renameError ?? "新建 context 角色的名称。"}
-          label="新名称"
+          helperText={renameError ?? t("import.counterpart.renameHelper")}
+          label={t("import.counterpart.renameLabel")}
           onChange={(event) => {
             onChoiceChange({ action: "create_renamed", newName: event.target.value });
           }}
@@ -551,7 +547,7 @@ function CounterpartRow({ counterpart, choice, onChoiceChange }: CounterpartRowP
 }
 
 // Renders step 3: static import result with the typed embedding indexing message.
-function renderResultStep(workspaceId: string, result: TransferPersonImportResponse): ReactNode {
+function renderResultStep(t: TFunction<"transfer">, workspaceId: string, result: TransferPersonImportResponse): ReactNode {
   const encodedWorkspaceId = encodeURIComponent(workspaceId);
 
   return (
@@ -559,30 +555,30 @@ function renderResultStep(workspaceId: string, result: TransferPersonImportRespo
       <CardContent>
         <Stack spacing={2}>
           <Alert data-testid="transfer-import-success" severity="success">
-            导入完成：人物已{result.personAction === "upgraded" ? "升格并接通记忆" : "落地为新角色"}（roleId: {result.personRoleId}
-            ），memory_import commit：{result.commitId}。
+            {t(result.personAction === "upgraded" ? "import.result.successUpgraded" : "import.result.successCreated", {
+              roleId: result.personRoleId,
+              commitId: result.commitId
+            })}
           </Alert>
           {result.counterparts.length > 0 ? (
             <Stack spacing={0.75}>
-              <Typography sx={{ fontWeight: 600, fontSize: 14 }}>关系对象落地结果</Typography>
+              <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{t("import.result.counterpartTitle")}</Typography>
               {result.counterparts.map((counterpart) => (
                 <Typography key={counterpart.packageRoleId} sx={{ color: "text.secondary", fontSize: 13.5 }}>
-                  {counterpart.roleId} — {describeCounterpartOutcome(counterpart.outcome)}
+                  {t("import.result.counterpartLine", { roleId: counterpart.roleId, outcome: describeCounterpartOutcome(t, counterpart.outcome) })}
                 </Typography>
               ))}
             </Stack>
           ) : null}
           <Alert data-testid="transfer-import-embedding" severity={result.embeddingIndexing === "queued" ? "info" : "warning"}>
-            {result.embeddingIndexing === "queued"
-              ? "记忆检索预热中：短时间内召回可能不完整，聊天与画像不受影响。"
-              : "本部署未配置检索索引（EMBEDDING/QDRANT）：人物可聊，但没有记忆召回。"}
+            {result.embeddingIndexing === "queued" ? t("import.result.embeddingQueued") : t("import.result.embeddingUnconfigured")}
           </Alert>
           <Stack direction="row" spacing={1.25}>
             <Button LinkComponent={Link} href={`/workspaces/${encodedWorkspaceId}/roles`} variant="contained">
-              查看角色注册表
+              {t("import.result.viewRoles")}
             </Button>
             <Button LinkComponent={Link} href={`/workspaces/${encodedWorkspaceId}/chat`} variant="outlined">
-              去聊天
+              {t("import.result.goChat")}
             </Button>
           </Stack>
         </Stack>
@@ -592,31 +588,31 @@ function renderResultStep(workspaceId: string, result: TransferPersonImportRespo
 }
 
 // Maps typed file-level error codes to the step-1 headline text.
-function describeFileError(error: TransferApiErrorState): string {
+function describeFileError(t: TFunction<"transfer">, error: TransferApiErrorState): string {
   switch (error.errorCode) {
     case "schema_version_mismatch":
-      return "schema 版本不匹配，请用当前版本系统重新导出。";
+      return t("fileError.schemaVersionMismatch");
     case "document_hash_mismatch":
-      return "内容完整性校验失败，文件在导出后被修改过。";
+      return t("fileError.documentHashMismatch");
     case "file_too_large":
-      return "文件过大。";
+      return t("fileError.fileTooLarge");
     case "invalid_transfer_file":
-      return "文件无效或类型不符。";
+      return t("fileError.invalidTransferFile");
     default:
-      return "校验失败。";
+      return t("fileError.default");
   }
 }
 
 // Maps counterpart landing outcomes to review text.
-function describeCounterpartOutcome(outcome: TransferPersonImportResponse["counterparts"][number]["outcome"]): string {
+function describeCounterpartOutcome(t: TFunction<"transfer">, outcome: TransferPersonImportResponse["counterparts"][number]["outcome"]): string {
   switch (outcome) {
     case "reused_origin":
-      return "已复用同源角色";
+      return t("counterpartOutcome.reusedOrigin");
     case "bound_existing":
-      return "已绑定既有角色";
+      return t("counterpartOutcome.boundExisting");
     case "created_renamed":
-      return "已改名新建 context 角色";
+      return t("counterpartOutcome.createdRenamed");
     default:
-      return "已新建 context 角色";
+      return t("counterpartOutcome.createdNew");
   }
 }

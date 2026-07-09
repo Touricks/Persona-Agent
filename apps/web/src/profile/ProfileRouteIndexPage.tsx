@@ -11,6 +11,7 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 
 interface ProfileRouteIndexPageProps {
@@ -19,13 +20,14 @@ interface ProfileRouteIndexPageProps {
 
 // Renders compatibility links for the split Profile Build and Profile Preview routes.
 export function ProfileRouteIndexPage({ workspaceId }: ProfileRouteIndexPageProps): ReactNode {
+  const { t } = useTranslation("profile");
   const encodedWorkspaceId = encodeURIComponent(workspaceId);
 
   return (
     <AppShell activeRoute="profileBuild" workspaceId={workspaceId}>
       <Stack spacing={3}>
         <Typography component="h2" variant="h1">
-          Profile
+          {t("routeIndex.title")}
         </Typography>
 
         <Card>
@@ -37,7 +39,7 @@ export function ProfileRouteIndexPage({ workspaceId }: ProfileRouteIndexPageProp
                 href={`/workspaces/${encodedWorkspaceId}/profile/build`}
                 variant="contained"
               >
-                Open Profile Build
+                {t("routeIndex.openBuild")}
               </Button>
               <Button
                 LinkComponent={Link}
@@ -45,7 +47,7 @@ export function ProfileRouteIndexPage({ workspaceId }: ProfileRouteIndexPageProp
                 href={`/workspaces/${encodedWorkspaceId}/profile/preview`}
                 variant="outlined"
               >
-                Open Profile Preview
+                {t("routeIndex.openPreview")}
               </Button>
             </Stack>
           </CardContent>

@@ -1,0 +1,117 @@
+{
+  "contacts": {
+    "loading": "正在加载联系人",
+    "emptyTitle": "还没有 Persona 联系人",
+    "emptyHint": "开始聊天前请先构建一个目标 persona。",
+    "openRoles": "打开角色",
+    "openProfileBuild": "打开画像构建",
+    "title": "Persona 联系人",
+    "searchLabel": "搜索联系人",
+    "searchPlaceholder": "按名称搜索",
+    "noMatches": "未找到匹配的联系人",
+    "ready": "就绪",
+    "noProfileYet": "尚无画像"
+  },
+  "conversation": {
+    "selectPrompt": "请选择一个 persona 开始聊天。",
+    "buildBeforeChatTitle": "开始聊天前请先构建此 persona",
+    "buildBeforeChatHint": "此联系人需要一个已保存的画像版本，才能基于记忆进行回复。",
+    "openProfileBuild": "打开画像构建",
+    "loading": "正在加载对话",
+    "header": "对话",
+    "newSession": "新会话",
+    "empty": "开始与此 persona 聊天",
+    "senderUser": "你",
+    "longReplyWarning": "本轮回复异常地长。在依赖它之前请先查看 Trace。",
+    "replyCompleted": "Persona 回复已完成",
+    "openTrace": "打开 Trace",
+    "replyFailed": "Persona 回复失败",
+    "replyFailedHint": "回复生成失败。在发送下一条消息前请先查看 Trace。",
+    "replyPending": "Persona 回复生成中",
+    "targetNotReady": "开始聊天前请先构建此 persona。"
+  },
+  "composer": {
+    "messageLabel": "消息",
+    "messagePlaceholder": "给 {{name}} 发消息…",
+    "sending": "发送中",
+    "send": "发送"
+  },
+  "identityBadge": {
+    "roleplay": "扮演：{{name}}",
+    "roleplayUnknown": "未知角色",
+    "self": "本人"
+  },
+  "memoryContext": {
+    "title": "记忆上下文",
+    "historyUnavailable": "对话历史暂不可用。",
+    "roleplayImportDisabled": "角色扮演会话不会写入记忆库",
+    "replyStatusTitle": "回复状态",
+    "noReplyYet": "尚无回复",
+    "memoryUsedTitle": "已使用的记忆",
+    "noMemoryUsed": "尚未使用任何记忆分区",
+    "activeVersionTitle": "生效版本",
+    "noActiveVersion": "尚无生效版本。",
+    "version": "版本 #{{number}}",
+    "updated": "更新于 {{value}}",
+    "updatedUnknown": "未知"
+  },
+  "memorySection": {
+    "roleProfile": "角色与身份",
+    "dialogueStyle": "对话风格",
+    "decisionAction": "决策-行动",
+    "relationshipMemory": "关系",
+    "topicMemory": "话题"
+  },
+  "import": {
+    "accordionTitle": "将聊天导入记忆",
+    "action": "将聊天导入记忆",
+    "needMessage": "至少需要一条消息才能导入。",
+    "submitting": "正在将本次聊天导入记忆。",
+    "loadingOwners": "正在加载记忆归属人",
+    "needSeparateOwner": "导入本次聊天前，请先选择一个独立的、由用户拥有的画像。",
+    "createPersonPrimary": "创建我的人物",
+    "createPersonSecondary": "新建我的人物",
+    "ownerChip": "记忆归属人：{{name}}",
+    "ownerUnknown": "未知",
+    "ownerLabel": "记忆归属人",
+    "selfOptionLabel": "{{name}}（我本人）"
+  },
+  "importDialog": {
+    "title": "将聊天导入记忆？",
+    "line1": "普通聊天不会自动更新长期记忆。",
+    "line2": "只有你这一侧的对话内容会成为新的记忆来源。",
+    "line3": "Persona 的回复仅作为上下文，不会改变该 persona 的画像。",
+    "memoryOwner": "记忆归属人：{{name}}",
+    "selectOwnerFallback": "请选择记忆归属人",
+    "cancel": "取消",
+    "confirm": "确认导入"
+  },
+  "importSuccess": {
+    "title": "聊天已导入记忆",
+    "summaryLabel": "将被记住的内容概要",
+    "newSource": "新的记忆来源",
+    "profileBuildQueued": "画像构建已排队",
+    "messageCount": "{{count}} 条消息",
+    "openProfileBuild": "打开画像构建",
+    "openTrace": "打开 Trace"
+  },
+  "identityDialog": {
+    "title": "开启新会话",
+    "subtitle": "选择你在这段对话中的身份。",
+    "modeLabel": "会话身份",
+    "selfOption": "以我自己的身份聊",
+    "selfHint": "将以「{{name}}」身份",
+    "roleplayOption": "扮演一个角色聊",
+    "loadingRoles": "正在加载角色",
+    "cancel": "取消",
+    "creating": "创建中",
+    "start": "开始会话",
+    "noRoles": "没有可扮演的其他角色，请先在角色注册表中创建角色。",
+    "counterpartLabel": "扮演角色"
+  },
+  "error": {
+    "contactsUnavailable": "聊天联系人不可用",
+    "conversationUnavailable": "对话不可用",
+    "actionFailed": "操作失败"
+  }
+}

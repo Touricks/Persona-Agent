@@ -17,10 +17,12 @@ import {
   Stack,
   Typography
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import type { ProfilePreviewTargetRole } from "@persona-memory/contracts";
 
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { loadProfilePreview, type ProfilePreviewViewState } from "../profile/profile-preview-client";
 import { loadWorkspace, type WorkspaceDetailState } from "../workspaces/workspace-client";
@@ -44,6 +46,7 @@ interface PendingExport {
 
 // Renders the Transfer Export surface for one workspace.
 export function TransferExportPage({ workspaceId }: TransferExportPageProps): ReactNode {
+  const { t } = useTranslation("transfer");
   const [previewState, setPreviewState] = useState<ProfilePreviewViewState>({ status: "loading" });
   const [workspaceState, setWorkspaceState] = useState<WorkspaceDetailState>({ status: "loading" });
   const [pendingExport, setPendingExport] = useState<PendingExport | undefined>(undefined);
@@ -93,7 +96,7 @@ export function TransferExportPage({ workspaceId }: TransferExportPageProps): Re
 
     const fileName = buildTransferFileName(pendingExport.subjectName, pendingExport.kind);
     downloadTransferPackage(result.pkg, fileName);
-    setSuccessMessage(`已导出 ${fileName}（${result.pkg.documents.length} 份记忆快照）。请自行妥善保管该明文文件。`);
+    setSuccessMessage(t("export.success", { fileName, count: result.pkg.documents.length }));
     setIsExporting(false);
     setPendingExport(undefined);
   }
@@ -103,16 +106,14 @@ export function TransferExportPage({ workspaceId }: TransferExportPageProps): Re
       <Stack spacing={3}>
         <Stack spacing={0.8}>
           <Typography component="h2" variant="h1">
-            Transfer Export
+            {t("common:nav.transferExport")}
           </Typography>
-          <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
-            把人物记忆（当前快照）以单个 JSON 文件带出系统；不含证据链、源文档与聊天记录。
-          </Typography>
+          <Typography sx={{ color: "text.secondary", fontSize: 14 }}>{t("export.subtitle")}</Typography>
         </Stack>
 
         {exportError === undefined ? null : (
           <Alert severity="error" data-testid="transfer-export-error">
-            {exportError.errorCode}: {exportError.message}
+            {t("import.upload.codeDetail", { code: exportError.errorCode, message: exportError.message })}
           </Alert>
         )}
         {successMessage === undefined ? null : (
@@ -125,10 +126,8 @@ export function TransferExportPage({ workspaceId }: TransferExportPageProps): Re
           <CardContent>
             <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}>
               <Stack spacing={0.5}>
-                <Typography sx={{ fontWeight: 600 }}>导出整个工作区</Typography>
-                <Typography sx={{ color: "text.secondary", fontSize: 13.5 }}>
-                  完整角色注册表 + 全部人物记忆快照（含无记忆的登记角色）。
-                </Typography>
+                <Typography sx={{ fontWeight: 600 }}>{t("export.workspaceCardTitle")}</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 13.5 }}>{t("export.workspaceCardHint")}</Typography>
               </Stack>
               <Button
                 data-testid="transfer-export-workspace-button"
@@ -139,7 +138,7 @@ export function TransferExportPage({ workspaceId }: TransferExportPageProps): Re
                 startIcon={<FileDownloadOutlinedIcon />}
                 variant="contained"
               >
-                导出工作区
+                {t("export.workspaceButton")}
               </Button>
             </Stack>
           </CardContent>
@@ -148,12 +147,11 @@ export function TransferExportPage({ workspaceId }: TransferExportPageProps): Re
         <Card>
           <CardContent>
             <Stack spacing={1.5}>
-              <Typography sx={{ fontWeight: 600 }}>可导出的人物</Typography>
-              <Typography sx={{ color: "text.secondary", fontSize: 13.5 }}>
-                拥有当前记忆快照（active PersonaDocument）的人物才可单独导出。
-              </Typography>
+              <Typography sx={{ fontWeight: 600 }}>{t("export.exportablesTitle")}</Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 13.5 }}>{t("export.exportablesHint")}</Typography>
               <Divider />
               {renderExportableRoles({
+                t,
                 previewState,
                 exportableRoles,
                 isExporting,
@@ -183,6 +181,7 @@ export function TransferExportPage({ workspaceId }: TransferExportPageProps): Re
 }
 
 interface RenderExportableRolesInput {
+  t: TFunction<"transfer">;
   previewState: ProfilePreviewViewState;
   exportableRoles: readonly ProfilePreviewTargetRole[];
   isExporting: boolean;
@@ -191,6 +190,7 @@ interface RenderExportableRolesInput {
 
 // Renders loading, error, empty, and list states for the exportable-person list.
 function renderExportableRoles(input: RenderExportableRolesInput): ReactNode {
+  const { t } = input;
   if (input.previewState.status === "loading") {
     return (
       <Box sx={{ display: "flex", justifyContent: "center", py: 3 }}>
@@ -201,14 +201,14 @@ function renderExportableRoles(input: RenderExportableRolesInput): ReactNode {
   if (input.previewState.status === "error") {
     return (
       <Alert severity="error">
-        {input.previewState.errorCode}: {input.previewState.message}
+        {t("import.upload.codeDetail", { code: input.previewState.errorCode, message: input.previewState.message })}
       </Alert>
     );
   }
   if (input.exportableRoles.length === 0) {
     return (
       <Typography data-testid="transfer-export-empty" sx={{ color: "text.secondary", fontSize: 13.5, py: 1 }}>
-        暂无可导出的人物 —— 先在 Profile Build 完成一次构建，产生当前记忆快照。
+        {t("export.empty")}
       </Typography>
     );
   }
@@ -220,7 +220,7 @@ function renderExportableRoles(input: RenderExportableRolesInput): ReactNode {
           <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
             <Typography sx={{ fontWeight: 600 }}>{role.displayName}</Typography>
             {role.activeCommitNumber === undefined ? null : (
-              <Chip label={`commit #${role.activeCommitNumber}`} size="small" variant="outlined" />
+              <Chip label={t("export.commitChip", { number: role.activeCommitNumber })} size="small" variant="outlined" />
             )}
           </Stack>
           <Button
@@ -233,7 +233,7 @@ function renderExportableRoles(input: RenderExportableRolesInput): ReactNode {
             startIcon={<FileDownloadOutlinedIcon />}
             variant="outlined"
           >
-            导出此人
+            {t("export.exportPerson")}
           </Button>
         </Stack>
       ))}

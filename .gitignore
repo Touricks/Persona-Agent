@@ -23,10 +23,6 @@ runtime/dev-state/
 .playwright-mcp/
 .claude/worktrees/
 
-# Local-only docs area; only docs/customers/ ships with the repo
-docs/*
-!docs/customers/
-docs_archived/
 specs/
 .specify/
 

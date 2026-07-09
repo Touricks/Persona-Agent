@@ -1,0 +1,836 @@
+{
+  "info": {
+    "_postman_id": "1ab9c7f7-5d50-4c1e-bd8c-4ee501757d10",
+    "name": "PersonaMemory Chat LangChain Runtime Smoke",
+    "description": "Local developer smoke collection for workspace, source import, role binding, profile build, profile preview, persona chat session start, and trace reads. No provider secrets are stored in this collection. P5 copy adds Persona Chat LangChain default-runtime API smoke cases: happy path, clarification envelope, missing-profile typed envelope, history-tool trace read, and cross-session typed error. No provider keys or bearer tokens are stored.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8787"
+    },
+    {
+      "key": "workspaceId",
+      "value": ""
+    },
+    {
+      "key": "sourceDocumentId",
+      "value": ""
+    },
+    {
+      "key": "speakerOneId",
+      "value": ""
+    },
+    {
+      "key": "speakerTwoId",
+      "value": ""
+    },
+    {
+      "key": "speakerThreeId",
+      "value": ""
+    },
+    {
+      "key": "targetRoleId",
+      "value": ""
+    },
+    {
+      "key": "contextRoleId",
+      "value": ""
+    },
+    {
+      "key": "profileBuildRunId",
+      "value": ""
+    },
+    {
+      "key": "personaCommitId",
+      "value": ""
+    },
+    {
+      "key": "chatSessionId",
+      "value": ""
+    },
+    {
+      "key": "userMessageId",
+      "value": ""
+    },
+    {
+      "key": "personaMessageId",
+      "value": ""
+    },
+    {
+      "key": "traceId",
+      "value": ""
+    },
+    {
+      "key": "ambiguousUserMessageId",
+      "value": ""
+    },
+    {
+      "key": "ambiguousTraceId",
+      "value": ""
+    },
+    {
+      "key": "historyUserMessageId",
+      "value": ""
+    },
+    {
+      "key": "crossSessionId",
+      "value": ""
+    },
+    {
+      "key": "historySessionId",
+      "value": ""
+    },
+    {
+      "key": "ambiguousSessionId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 System",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/system/health?verbose=false"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('health is ok', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ready",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/system/ready"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('readiness is ok', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 503]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Workspace",
+      "item": [
+        {
+          "name": "Create Workspace",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Postman Main Flow {{$timestamp}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.workspace.id).to.be.a('string');",
+                  "  pm.collectionVariables.set('workspaceId', json.workspace.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Workspaces",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace catalog returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().workspaces).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Workspace",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace detail returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().workspace.id).to.eql(pm.collectionVariables.get('workspaceId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Source Import And Binding",
+      "item": [
+        {
+          "name": "Import Canonical JSONL Source",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceKind\": \"uploaded_conversation\",\n  \"sourceFormat\": \"canonical_jsonl\",\n  \"filename\": \"postman_main_flow.jsonl\",\n  \"rawText\": \"{\\\"sourceMessageId\\\":\\\"m1\\\",\\\"sourceSpeakerLabel\\\":\\\"Candidate\\\",\\\"text\\\":\\\"I prefer concise status updates and I build TypeScript product systems.\\\"}\\n{\\\"sourceMessageId\\\":\\\"m2\\\",\\\"sourceSpeakerLabel\\\":\\\"Interviewer\\\",\\\"text\\\":\\\"Please explain the tradeoffs and decisions.\\\"}\\n{\\\"sourceMessageId\\\":\\\"m3\\\",\\\"sourceSpeakerLabel\\\":\\\"System note\\\",\\\"text\\\":\\\"This speaker should be discarded as other.\\\"}\",\n  \"retentionPolicy\": \"discard_after_successful_merge\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('source imported', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.sourceDocument.id).to.be.a('string');",
+                  "  pm.collectionVariables.set('sourceDocumentId', json.sourceDocument.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Sources",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('source summary returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const source = pm.response.json().sources.find((item) => item.sourceDocumentId === pm.collectionVariables.get('sourceDocumentId'));",
+                  "  pm.expect(source).to.not.eql(undefined);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Source Speakers",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speakers"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('source speakers returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const speakers = pm.response.json().sourceSpeakers;",
+                  "  pm.expect(speakers.length).to.be.at.least(3);",
+                  "  pm.collectionVariables.set('speakerOneId', speakers[0].id);",
+                  "  pm.collectionVariables.set('speakerTwoId', speakers[1].id);",
+                  "  pm.collectionVariables.set('speakerThreeId', speakers[2].id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Commit Speaker Binding Decisions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decisions\": [\n    {\n      \"sourceSpeakerId\": \"{{speakerOneId}}\",\n      \"decision\": \"create_new_target\",\n      \"displayName\": \"Postman Target\",\n      \"note\": \"Target Persona Agent from Postman main flow.\"\n    },\n    {\n      \"sourceSpeakerId\": \"{{speakerTwoId}}\",\n      \"decision\": \"create_new_context\",\n      \"displayName\": \"Postman Context\",\n      \"note\": \"Context counterpart from Postman main flow.\"\n    },\n    {\n      \"sourceSpeakerId\": \"{{speakerThreeId}}\",\n      \"decision\": \"other\"\n    }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/sources/{{sourceDocumentId}}/speaker-bindings"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('binding decisions committed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const roles = pm.response.json().workspaceRoles;",
+                  "  const target = roles.find((role) => role.displayName === 'Postman Target');",
+                  "  const context = roles.find((role) => role.displayName === 'Postman Context');",
+                  "  pm.expect(target.profileClass).to.eql('target');",
+                  "  pm.expect(context.profileClass).to.eql('context');",
+                  "  pm.collectionVariables.set('targetRoleId', target.id);",
+                  "  pm.collectionVariables.set('contextRoleId', context.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Roles",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/roles"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('target and context roles returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const roles = pm.response.json().roles;",
+                  "  pm.expect(roles.some((role) => role.id === pm.collectionVariables.get('targetRoleId'))).to.eql(true);",
+                  "  pm.expect(roles.some((role) => role.profileClass === 'other')).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 Profile Build Preview Chat Trace",
+      "item": [
+        {
+          "name": "Start Profile Build",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceDocumentIds\": [\"{{sourceDocumentId}}\"],\n  \"targetRoleIds\": [\"{{targetRoleId}}\"],\n  \"contextRoleIds\": [\"{{contextRoleId}}\"],\n  \"otherRoleIds\": [],\n  \"policyVersion\": \"persona-memory-v10-p0\",\n  \"promptVersion\": \"profile-build-p0\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/profile-builds"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('profile build queued', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('profileBuildRunId', json.run.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Profile Build Trace Detail",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/profile-build/{{profileBuildRunId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('profile build trace detail returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().run.id).to.eql(pm.collectionVariables.get('profileBuildRunId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Profile Preview",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/profile-preview?targetRoleId={{targetRoleId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('profile preview route responds', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  if (json.activeCommit && json.activeCommit.personaCommitId) {",
+                  "    pm.collectionVariables.set('personaCommitId', json.activeCommit.personaCommitId);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Start Persona Chat Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetRoleId\": \"{{targetRoleId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('chat session start is gated by active PersonaDocument', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([201, 400]);",
+                  "  if (pm.response.code === 201) {",
+                  "    pm.collectionVariables.set('chatSessionId', pm.response.json().session.id);",
+                  "  } else {",
+                  "    pm.expect(pm.response.json().error.code).to.eql('PERSONA_CHAT_TARGET_NOT_READY');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Workspace Trace Overview",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace trace overview returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().workspaceId).to.eql(pm.collectionVariables.get('workspaceId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 Persona Chat LangChain Runtime P5",
+      "item": [
+        {
+          "name": "P5 Start LangChain Chat Session",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetRoleId\": \"{{targetRoleId}}\",\n  \"title\": \"Postman P5 LangChain Runtime\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('session starts for active profile', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.session.id).to.be.a('string');",
+                  "  pm.collectionVariables.set('chatSessionId', json.session.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Send Chinese Topic Message",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/{{chatSessionId}}/messages",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"messageText\": \"请结合我的项目节奏，聊聊如何安排下一步？\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('topic message accepted and queued', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.message.id).to.be.a('string');",
+                  "  pm.collectionVariables.set('userMessageId', json.message.id);",
+                  "  pm.expect(json.responseStatus.status).to.eql('pending');",
+                  "  pm.expect(json.outbox.queueName).to.eql('chat-response');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Poll Topic Reply Status",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/{{chatSessionId}}/messages/{{userMessageId}}/response-status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const attempts = Number(pm.collectionVariables.get('topicPollAttempts') || '0');",
+                  "pm.test('topic response status is typed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(json.status).to.be.oneOf(['pending', 'completed', 'failed']);",
+                  "});",
+                  "if (json.status === 'pending' && attempts < 12) {",
+                  "  pm.collectionVariables.set('topicPollAttempts', String(attempts + 1));",
+                  "  postman.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset('topicPollAttempts');",
+                  "  pm.test('topic response completed', function () { pm.expect(json.status).to.eql('completed'); });",
+                  "  if (json.traceId) pm.collectionVariables.set('traceId', json.traceId);",
+                  "  if (json.personaMessageId) pm.collectionVariables.set('personaMessageId', json.personaMessageId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Read Topic Message Trace",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/chat/{{chatSessionId}}/{{userMessageId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('topic trace shows LangChain default runtime', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  const trace = json.traces[0];",
+                  "  pm.expect(trace.strategy).to.eql('langchain');",
+                  "  pm.expect(trace.fallbackReason).to.be.oneOf([null, undefined]);",
+                  "  pm.expect(trace.rounds).to.be.a('number');",
+                  "  const names = json.toolCalls.map((toolCall) => toolCall.toolName);",
+                  "  pm.expect(names).to.include('emit_persona_reply_signals');",
+                  "  pm.expect(names).to.include('assess_persona_reply_status');",
+                  "  pm.expect(names).to.include('generate_persona_reply');",
+                  "  pm.expect(names.indexOf('assess_persona_reply_status')).to.be.below(names.indexOf('generate_persona_reply'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Start Clarification Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetRoleId\": \"{{targetRoleId}}\",\n  \"title\": \"Postman P5 Clarification Session\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('fresh clarification session starts', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.session.id).to.be.a('string');",
+                  "  pm.collectionVariables.set('ambiguousSessionId', json.session.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Send Ambiguous Chinese Message",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/{{ambiguousSessionId}}/messages",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"messageText\": \"那件事你怎么看？\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ambiguous message accepted and queued', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('ambiguousUserMessageId', json.message.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Poll Ambiguous Reply Status",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/{{ambiguousSessionId}}/messages/{{ambiguousUserMessageId}}/response-status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const attempts = Number(pm.collectionVariables.get('ambiguousPollAttempts') || '0');",
+                  "pm.test('ambiguous response status is typed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(json.status).to.be.oneOf(['pending', 'completed', 'failed']);",
+                  "});",
+                  "if (json.status === 'pending' && attempts < 12) {",
+                  "  pm.collectionVariables.set('ambiguousPollAttempts', String(attempts + 1));",
+                  "  postman.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset('ambiguousPollAttempts');",
+                  "  pm.test('ambiguous response completed', function () { pm.expect(json.status).to.eql('completed'); });",
+                  "  if (json.traceId) pm.collectionVariables.set('ambiguousTraceId', json.traceId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Read Clarification Trace Envelope",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/chat/{{ambiguousSessionId}}/{{ambiguousUserMessageId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ambiguous trace records clarification envelope', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  const trace = json.traces[0];",
+                  "  pm.expect(trace.strategy).to.eql('langchain');",
+                  "  pm.expect(trace.replyStatus).to.eql('needs_clarification');",
+                  "  pm.expect(trace.fallbackReason).to.be.oneOf([null, undefined]);",
+                  "  const statusCall = json.toolCalls.find((toolCall) => toolCall.toolName === 'assess_persona_reply_status');",
+                  "  pm.expect(statusCall.outputSummary.reasonCode).to.eql('ambiguous_topic');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Missing Profile Typed Envelope",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetRoleId\": \"role_missing_for_chat\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('missing profile request returns typed error envelope', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([400, 404]);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.error.code).to.be.oneOf(['TARGET_ROLE_NOT_FOUND', 'PERSONA_CHAT_TARGET_NOT_READY']);",
+                  "  pm.expect(json.error.requestId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Read History Tool Trace",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/chat/{{historySessionId}}/{{historyUserMessageId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('history trace exposes get_chat_history_block when historyUserMessageId is seeded', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const names = pm.response.json().toolCalls.map((toolCall) => toolCall.toolName);",
+                  "  pm.expect(names).to.include('get_chat_history_block');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "P5 Cross Session Message Status Typed Error",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/{{crossSessionId}}/messages/{{userMessageId}}/response-status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('cross-session status lookup returns typed envelope', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.error.code).to.be.oneOf(['CHAT_SESSION_NOT_FOUND', 'CHAT_MESSAGE_NOT_FOUND']);",
+                  "  pm.expect(json.error.requestId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

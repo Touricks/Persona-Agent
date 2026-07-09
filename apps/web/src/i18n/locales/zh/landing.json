@@ -1,0 +1,83 @@
+{
+  "nav": {
+    "signIn": "登录",
+    "signUp": "注册"
+  },
+  "hero": {
+    "title": "把对话变成鲜活的 Persona 智能体",
+    "subtitle": "上传聊天记录、绑定说话人、构建五域记忆，并与对话所记住的人对话。",
+    "description": "{{brand}} 帮助你把真实的对话历史转化为结构化、可版本化的 persona 记忆。每个目标角色都能成为一个基于档案的聊天联系人，供你查看、更新与审计。",
+    "noWorkspace": "还没有工作区？注册后即可创建。<br />你的对话将保持在工作区范围内。"
+  },
+  "trust": {
+    "scopedMemory": "工作区隔离的记忆",
+    "versionedProfiles": "可版本化的 Persona 档案",
+    "traceHistory": "只读的追溯历史",
+    "noRawChat": "保留期清理后默认不展示原始聊天"
+  },
+  "features": {
+    "sectionTitle": "{{brand}} 能做什么",
+    "import": {
+      "title": "导入对话",
+      "chip": "记忆来源",
+      "body": "导入飞书文本或规范化的 JSONL 对话。"
+    },
+    "bind": {
+      "title": "绑定说话人",
+      "chip": "需要操作",
+      "body": "将来源说话人解析为目标角色与上下文角色。"
+    },
+    "build": {
+      "title": "构建 persona 记忆",
+      "chip": "记忆构建",
+      "body": "为目标人物生成五域 Persona 档案。"
+    },
+    "preview": {
+      "title": "预览档案",
+      "chip": "审阅",
+      "body": "查看角色、对话、决策、关系与话题记忆。"
+    },
+    "chat": {
+      "title": "与 Persona 智能体对话",
+      "chip": "使用记忆",
+      "body": "与由存储记忆驱动的、基于档案的联系人对话。"
+    }
+  },
+  "auth": {
+    "title": {
+      "signup": "注册",
+      "signin": "登录"
+    },
+    "subtitle": {
+      "signup": "创建你的 {{brand}} 账户。",
+      "signin": "欢迎回来。"
+    },
+    "switch": {
+      "toSignin": "已有账户？去登录",
+      "toSignup": "需要工作区账户？去注册"
+    },
+    "submit": {
+      "signup": "创建账户",
+      "signin": "登录"
+    },
+    "label": {
+      "email": "邮箱",
+      "password": "密码",
+      "confirmPassword": "确认密码"
+    },
+    "placeholder": {
+      "email": "you@email.com",
+      "password": "至少 8 个字符",
+      "confirmPassword": "再次输入密码"
+    },
+    "divider": {
+      "or": "或"
+    },
+    "google": "使用 Google 继续（即将推出）",
+    "notice": {
+      "invalidEmail": "请输入有效的邮箱地址以继续。",
+      "passwordTooShort": "密码至少需要 {{n}} 个字符。",
+      "passwordMismatch": "两次输入的密码不一致。"
+    }
+  }
+}

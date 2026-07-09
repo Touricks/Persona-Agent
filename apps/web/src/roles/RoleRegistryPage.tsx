@@ -35,6 +35,7 @@ import {
   TextField,
   Typography
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import { useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import type {
   SaveSpeakerBindingDraftRequest,
@@ -44,6 +45,7 @@ import type {
   SpeakerRoleBinding,
   WorkspaceRole
 } from "@persona-memory/contracts";
+import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
@@ -120,16 +122,20 @@ interface SplitSourceBindingSummaries {
   processedSources: SourceBindingSummary[];
 }
 
-const decisionOptions: ReadonlyArray<{ kind: SpeakerDraftDecision["kind"]; label: string }> = [
-  { kind: "bind_existing_target", label: "Existing target" },
-  { kind: "create_new_target", label: "New target" },
-  { kind: "bind_existing_context", label: "Existing context" },
-  { kind: "create_new_context", label: "New context" },
-  { kind: "other", label: "Other" }
-];
+// Builds the speaker decision option labels; must run inside a component so t() is resolvable.
+function buildDecisionOptions(t: TFunction<"roles">): ReadonlyArray<{ kind: SpeakerDraftDecision["kind"]; label: string }> {
+  return [
+    { kind: "bind_existing_target", label: t("decision.existingTarget") },
+    { kind: "create_new_target", label: t("decision.newTarget") },
+    { kind: "bind_existing_context", label: t("decision.existingContext") },
+    { kind: "create_new_context", label: t("decision.newContext") },
+    { kind: "other", label: t("decision.other") }
+  ];
+}
 
 // Renders the stateful Role Registry page inside the workspace shell.
 export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleRegistryPageProps): ReactNode {
+  const { t } = useTranslation("roles");
   const [requestedSourceDocumentId, setRequestedSourceDocumentId] = useState(initialSourceDocumentId);
   const [viewState, setViewState] = useState<RoleBindingViewState>({ status: "loading" });
   const [draftDecisions, setDraftDecisions] = useState<SpeakerDraftDecisionMap>({});
@@ -370,10 +376,10 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
         }
         header={
           <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-            Role Registry
+            {t("registry.heading")}
           </Typography>
         }
-        screenLabel="Roles / Binding"
+        screenLabel={t("registry.screenLabel")}
       >
         <RoleRegistryContent
           draftDecisions={draftDecisions}
@@ -452,12 +458,13 @@ export function RoleRegistryContent({
   onRequestDeleteSource,
   expandListsForServerRender = false
 }: RoleRegistryContentProps): ReactNode {
+  const { t } = useTranslation("roles");
   if (state.status === "loading") {
     return (
       <Box sx={{ ...glassPanelSx, mt: 3, maxWidth: 520 }}>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
           <CircularProgress size={20} />
-          <Typography>Loading role registry</Typography>
+          <Typography>{t("registry.loading")}</Typography>
         </Stack>
       </Box>
     );
@@ -586,6 +593,7 @@ function RolePeopleSection({
   onCreatePerson?: (() => void) | undefined;
   onStartRoleEdit(role: WorkspaceRole): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   const targetRoles = rolesByProfileClass(roles, "target");
   const contextRoles = rolesByProfileClass(roles, "context");
 
@@ -593,20 +601,20 @@ function RolePeopleSection({
     <Stack spacing={1.5}>
       <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between" }}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          People
+          {t("people.title")}
         </Typography>
         {onCreatePerson === undefined ? null : (
           <Button data-testid="create-person-button" onClick={onCreatePerson} size="small" variant="contained">
-            创建人物
+            {t("createPerson.title")}
           </Button>
         )}
       </Box>
       <Grid container spacing={2.25}>
         <Grid size={{ xs: 12, md: 6 }}>
-          <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="target" roles={targetRoles} title="Target people" />
+          <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="target" roles={targetRoles} title={t("people.targetPeople")} />
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="context" roles={contextRoles} title="Context people" />
+          <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="context" roles={contextRoles} title={t("people.contextPeople")} />
         </Grid>
       </Grid>
     </Stack>
@@ -625,6 +633,7 @@ function RoleClassPanel({
   roles: WorkspaceRole[];
   onStartRoleEdit(role: WorkspaceRole): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   return (
     <Box sx={{ ...glassPanelSx, borderColor: roleClassBorder(profileClass), display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <Stack spacing={1.5} sx={{ minHeight: 0 }}>
@@ -635,7 +644,7 @@ function RoleClassPanel({
           <Chip label={roles.length} size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.08)", color: "text.secondary", fontWeight: 800 }} />
         </Box>
         {roles.length === 0 ? (
-          <Typography sx={{ color: "text.secondary" }}>No {profileClass} people</Typography>
+          <Typography sx={{ color: "text.secondary" }}>{t("people.noPeople", { profileClass })}</Typography>
         ) : (
           <BoundedScrollPane
             dataTestId={`role-class-list-${profileClass}`}
@@ -672,6 +681,7 @@ export function RoleClassChip({ profileClass }: { profileClass: WorkspaceRole["p
 
 // Renders one target or context role row with editable user-owned fields.
 function RoleListItem({ role, onStartRoleEdit }: { role: WorkspaceRole; onStartRoleEdit(role: WorkspaceRole): void }): ReactNode {
+  const { t } = useTranslation("roles");
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
   const isMenuOpen = menuAnchorEl !== null;
 
@@ -702,7 +712,7 @@ function RoleListItem({ role, onStartRoleEdit }: { role: WorkspaceRole; onStartR
             <Stack spacing={0.55} sx={{ minWidth: 0 }}>
               <Typography sx={{ fontWeight: 900, wordBreak: "break-word" }}>{role.displayName}</Typography>
               <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", lineHeight: 1.5, overflowWrap: "anywhere" }}>
-                {role.note.length === 0 ? "No note" : role.note}
+                {role.note.length === 0 ? t("card.noNote") : role.note}
               </Typography>
             </Stack>
           </Box>
@@ -710,7 +720,7 @@ function RoleListItem({ role, onStartRoleEdit }: { role: WorkspaceRole; onStartR
             aria-controls={isMenuOpen ? `role-actions-${role.id}` : undefined}
             aria-expanded={isMenuOpen ? "true" : undefined}
             aria-haspopup="menu"
-            aria-label="Role actions"
+            aria-label={t("card.roleActions")}
             onClick={handleOpenRoleActions}
             size="small"
             sx={{ color: "text.secondary", flexShrink: 0 }}
@@ -735,7 +745,7 @@ function RoleListItem({ role, onStartRoleEdit }: { role: WorkspaceRole; onStartR
           >
             <MuiMenuItem onClick={handleEditRole} sx={{ fontWeight: 800 }}>
               <EditOutlinedIcon fontSize="small" sx={{ mr: 1.2 }} />
-              Edit
+              {t("card.edit")}
             </MuiMenuItem>
           </Menu>
         </Box>
@@ -762,6 +772,7 @@ function SourceLists({
   onSelectSource(sourceDocumentId: string): void;
   onRequestDeleteSource(source: SourceBindingSummary): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   const newestProcessedSource = [...processedSources].sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
 
   return (
@@ -770,12 +781,12 @@ function SourceLists({
         <Stack spacing={1.4}>
           <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
             <Typography component="h2" data-testid="pending-sources-title" sx={panelEyebrowSx}>
-              Pending source queue
+              {t("sourceQueue.pendingTitle")}
             </Typography>
             <Chip label={pendingSources.length} size="small" sx={{ bgcolor: "rgba(245, 158, 11, 0.16)", color: "#fcd34d" }} />
           </Box>
           {pendingSources.length === 0 ? (
-            <Typography sx={{ color: "text.secondary" }}>No pending sources.</Typography>
+            <Typography sx={{ color: "text.secondary" }}>{t("sourceQueue.noPending")}</Typography>
           ) : (
             <BoundedScrollPane dataTestId="pending-sources-list" gateAtLg maxHeight="clamp(160px, 24vh, 280px)">
               <Stack spacing={0.75}>
@@ -799,16 +810,16 @@ function SourceLists({
         <Stack spacing={1.4}>
           <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
             <Typography component="h2" data-testid="processed-sources-title" sx={panelEyebrowSx}>
-              Processed source history
+              {t("sourceQueue.processedTitle")}
             </Typography>
             <Chip label={processedSources.length} size="small" sx={{ bgcolor: "rgba(45, 212, 191, 0.14)", color: "#5eead4" }} />
           </Box>
           {newestProcessedSource === undefined ? (
-            <Typography sx={{ color: "text.secondary" }}>No processed sources.</Typography>
+            <Typography sx={{ color: "text.secondary" }}>{t("sourceQueue.noProcessed")}</Typography>
           ) : (
             <ExpandableListSection
               count={processedSources.length}
-              dialogTitle="All processed sources"
+              dialogTitle={t("sourceQueue.allProcessed")}
               disablePortalForServerRender={expandListsForServerRender}
               initialExpanded={expandListsForServerRender}
               latest={
@@ -851,8 +862,9 @@ export function SourceListItem({
   onSelectSource(sourceDocumentId: string): void;
   onRequestDeleteSource?: (source: SourceBindingSummary) => void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   const progress = source.speakerCount === 0 ? 0 : (source.confirmedBindingCount / source.speakerCount) * 100;
-  const sourceLabel = source.filename ?? "Untitled source";
+  const sourceLabel = source.filename ?? t("sourceQueue.untitledSource");
 
   return (
     <Box
@@ -872,7 +884,7 @@ export function SourceListItem({
             <Stack spacing={0.5} sx={{ minWidth: 0 }}>
               <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{sourceLabel}</Typography>
               <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
-                Imported {source.createdAt}
+                {t("sourceQueue.imported", { date: source.createdAt })}
               </Typography>
             </Stack>
             <Chip label={source.bindingStatus} size="small" sx={source.bindingStatus === "processed" ? successChipSx : warningChipSx} />
@@ -880,12 +892,12 @@ export function SourceListItem({
           <LinearProgress value={progress} variant="determinate" />
           <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
             <Chip label={source.parseStatus} size="small" />
-            <Chip label={`${source.confirmedBindingCount}/${source.speakerCount} bound`} size="small" />
-            <Chip label={`${source.canonicalMessageCount} messages`} size="small" />
+            <Chip label={t("sourceQueue.bound", { bound: source.confirmedBindingCount, total: source.speakerCount })} size="small" />
+            <Chip label={t("sourceQueue.messages", { count: source.canonicalMessageCount })} size="small" />
           </Box>
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
             <Button onClick={() => onSelectSource(source.sourceDocumentId)} size="small" variant={selected ? "contained" : "outlined"}>
-              Select source
+              {t("sourceQueue.selectSource")}
             </Button>
             {source.bindingStatus === "pending" && source.canDelete && onRequestDeleteSource !== undefined ? (
               <Button
@@ -895,7 +907,7 @@ export function SourceListItem({
                 startIcon={<DeleteOutlineOutlinedIcon />}
                 variant="outlined"
               >
-                Delete pending source
+                {t("sourceQueue.deletePendingSource")}
               </Button>
             ) : null}
           </Box>
@@ -927,6 +939,7 @@ export function ProcessedSourcePanel({
   selected: boolean;
   onSelectSource(sourceDocumentId: string): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   const progress = source.speakerCount === 0 ? 0 : (source.confirmedBindingCount / source.speakerCount) * 100;
 
   return (
@@ -943,9 +956,9 @@ export function ProcessedSourcePanel({
       <Stack spacing={1}>
         <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? "Untitled source"}</Typography>
+            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? t("sourceQueue.untitledSource")}</Typography>
             <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
-              Imported {source.createdAt}
+              {t("sourceQueue.imported", { date: source.createdAt })}
             </Typography>
           </Stack>
           <Chip label="processed" size="small" sx={successChipSx} />
@@ -953,12 +966,12 @@ export function ProcessedSourcePanel({
         <LinearProgress value={progress} variant="determinate" />
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
           <Chip label={source.parseStatus} size="small" />
-          <Chip label={`${source.confirmedBindingCount}/${source.speakerCount} bound`} size="small" />
-          <Chip label={`${source.canonicalMessageCount} messages`} size="small" />
-          <Chip label="Binding locked" size="small" />
+          <Chip label={t("sourceQueue.bound", { bound: source.confirmedBindingCount, total: source.speakerCount })} size="small" />
+          <Chip label={t("sourceQueue.messages", { count: source.canonicalMessageCount })} size="small" />
+          <Chip label={t("sourceQueue.bindingLocked")} size="small" />
         </Box>
         <Button onClick={() => onSelectSource(source.sourceDocumentId)} size="small" variant={selected ? "contained" : "outlined"}>
-          View history
+          {t("sourceQueue.viewHistory")}
         </Button>
       </Stack>
     </Box>
@@ -1001,13 +1014,14 @@ function SpeakerBindingPanel({
   onSaveSpeakerDraft(sourceSpeakerId: string): void;
   onCommitBindings(): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   if (activeSource === undefined) {
     return (
       <Box sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.26)", height: "100%" }}>
         <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
-          Source Speaker Binding
+          {t("binding.title")}
         </Typography>
-        <Typography sx={{ color: "text.secondary", mt: 1.2 }}>Select a pending source to bind source speakers.</Typography>
+        <Typography sx={{ color: "text.secondary", mt: 1.2 }}>{t("binding.selectPrompt")}</Typography>
       </Box>
     );
   }
@@ -1017,13 +1031,13 @@ function SpeakerBindingPanel({
       <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
         <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0 }}>
           <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
-            Source binding locked
+            {t("binding.locked")}
           </Typography>
           <Typography component="h3" variant="h3">
-            {activeSource.filename ?? "Untitled source"}
+            {activeSource.filename ?? t("sourceQueue.untitledSource")}
           </Typography>
-          <Chip label={`${activeSource.confirmedBindingCount}/${activeSource.speakerCount} speakers processed`} size="small" sx={{ ...successChipSx, width: "fit-content" }} />
-          <Typography sx={{ color: "text.secondary" }}>Processed source metadata remains in history. Binding locked for this P0 view.</Typography>
+          <Chip label={t("binding.speakersProcessed", { done: activeSource.confirmedBindingCount, total: activeSource.speakerCount })} size="small" sx={{ ...successChipSx, width: "fit-content" }} />
+          <Typography sx={{ color: "text.secondary" }}>{t("binding.processedNote")}</Typography>
           <BindingHistoryList
             bindings={bindings}
             roles={targetRoles.concat(contextRoles)}
@@ -1040,24 +1054,24 @@ function SpeakerBindingPanel({
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5}>
             <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
-              Source Speaker Binding
+              {t("binding.title")}
             </Typography>
             <Typography component="h3" variant="h3">
               {activeSource.filename ?? activeSource.sourceDocumentId}
             </Typography>
           </Stack>
-          <Chip label={`${savedSpeakerCount}/${totalSpeakerCount} speakers saved`} size="small" sx={warningChipSx} />
+          <Chip label={t("binding.speakersSaved", { saved: savedSpeakerCount, total: totalSpeakerCount })} size="small" sx={warningChipSx} />
         </Box>
 
         <Box sx={{ background: "rgba(139, 92, 246, 0.08)", border: "1px solid rgba(139, 92, 246, 0.25)", borderRadius: 2.5, color: "#e0d4fc", p: 1.5 }}>
-          <Typography component="p">Target = gets a full Persona profile and can chat.</Typography>
-          <Typography component="p">Context = appears only inside a target&apos;s relationship memory.</Typography>
-          <Typography component="p">Other = excluded from profile building.</Typography>
-          <Typography component="p">Save each speaker to keep drafts across refresh; Commit makes bindings effective.</Typography>
+          <Typography component="p">{t("binding.legendTarget")}</Typography>
+          <Typography component="p">{t("binding.legendContext")}</Typography>
+          <Typography component="p">{t("binding.legendOther")}</Typography>
+          <Typography component="p">{t("binding.legendSave")}</Typography>
         </Box>
 
         {sourceSpeakers.length === 0 ? (
-          <Typography sx={{ color: "text.secondary" }}>No source speakers loaded for this source.</Typography>
+          <Typography sx={{ color: "text.secondary" }}>{t("binding.noSpeakers")}</Typography>
         ) : (
           <Box data-testid="speaker-binding-decision-list" sx={{ flex: 1, maxHeight: { xs: 420, lg: "none" }, minHeight: 0, overflowY: "auto", pr: 0.5 }}>
             <Stack spacing={1.2}>
@@ -1072,7 +1086,7 @@ function SpeakerBindingPanel({
                   isSaving={savingSpeakerId === sourceSpeaker.id}
                   onDecisionChange={(decision) => onDraftDecisionChange(sourceSpeaker.id, decision)}
                   onSaveDraft={() => onSaveSpeakerDraft(sourceSpeaker.id)}
-                  registeredNameError={duplicateDisplayNameError(sourceSpeaker.id, draftDecisions[sourceSpeaker.id], targetRoles.concat(contextRoles), draftDecisions)}
+                  registeredNameError={duplicateDisplayNameError(sourceSpeaker.id, draftDecisions[sourceSpeaker.id], targetRoles.concat(contextRoles), draftDecisions, t)}
                   serverDraft={bindingDrafts.find((draft) => draft.sourceSpeakerId === sourceSpeaker.id)}
                   sourceSpeaker={sourceSpeaker}
                   targetRoles={targetRoles}
@@ -1084,10 +1098,10 @@ function SpeakerBindingPanel({
 
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Typography sx={{ color: "text.secondary" }}>
-            {savedSpeakerCount}/{totalSpeakerCount} speakers saved
+            {t("binding.speakersSaved", { saved: savedSpeakerCount, total: totalSpeakerCount })}
           </Typography>
           <Button disabled={!commitEnabled || isCommitting} onClick={onCommitBindings} variant="contained">
-            {isCommitting ? "Committing" : "Commit bindings"}
+            {isCommitting ? t("binding.committing") : t("binding.commit")}
           </Button>
         </Box>
       </Stack>
@@ -1105,8 +1119,9 @@ export function BindingHistoryList({
   bindings: SpeakerRoleBinding[];
   roles: WorkspaceRole[];
 }): ReactNode {
+  const { t } = useTranslation("roles");
   if (sourceSpeakers.length === 0) {
-    return <Typography sx={{ color: "text.secondary" }}>No source speakers recorded for this source.</Typography>;
+    return <Typography sx={{ color: "text.secondary" }}>{t("binding.history.noSpeakers")}</Typography>;
   }
 
   return (
@@ -1125,15 +1140,15 @@ export function BindingHistoryList({
               <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
                 <Stack spacing={0.25} sx={{ minWidth: 0 }}>
                   <Typography sx={{ fontWeight: 900 }}>{sourceSpeaker.sourceSpeakerLabel}</Typography>
-                  <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{sourceSpeaker.messageCount} messages</Typography>
+                  <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{t("binding.history.messages", { count: sourceSpeaker.messageCount })}</Typography>
                 </Stack>
                 <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap" }}>
                   {binding === undefined ? (
-                    <Chip label="No confirmed binding" size="small" sx={warningChipSx} />
+                    <Chip label={t("binding.history.noConfirmedBinding")} size="small" sx={warningChipSx} />
                   ) : binding.action === "other" ? (
-                    <Chip label="Other · excluded" size="small" sx={{ bgcolor: "rgba(148, 163, 184, 0.12)", color: "#cbd5e1" }} />
+                    <Chip label={t("binding.history.otherExcluded")} size="small" sx={{ bgcolor: "rgba(148, 163, 184, 0.12)", color: "#cbd5e1" }} />
                   ) : boundRole === undefined ? (
-                    <Chip label="Person removed" size="small" sx={warningChipSx} />
+                    <Chip label={t("binding.history.personRemoved")} size="small" sx={warningChipSx} />
                   ) : (
                     <>
                       <Typography sx={{ fontWeight: 800 }}>{boundRole.displayName}</Typography>
@@ -1178,6 +1193,8 @@ export function BindingDecisionControl({
   onDecisionChange(decision: SpeakerDraftDecision): void;
   onSaveDraft(): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
+  const decisionOptions = buildDecisionOptions(t);
   const draftStatus = speakerDraftStatus(decision, serverDraft);
   const targetDraftPersons = draftPersonOptions.filter((option) => option.profileClass === "target");
   const contextDraftPersons = draftPersonOptions.filter((option) => option.profileClass === "context");
@@ -1209,10 +1226,10 @@ export function BindingDecisionControl({
         <Box sx={{ alignItems: "center", display: "flex", flex: 1, flexWrap: "wrap", gap: 1, justifyContent: "space-between", minWidth: 0, pr: 1 }}>
           <Stack spacing={0.25} sx={{ minWidth: 0 }}>
             <Typography sx={{ fontWeight: 900 }}>{sourceSpeaker.sourceSpeakerLabel}</Typography>
-            <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{sourceSpeaker.messageCount} messages</Typography>
+            <Typography sx={{ color: "text.secondary", fontSize: "0.82rem" }}>{t("decision.messages", { count: sourceSpeaker.messageCount })}</Typography>
           </Stack>
           <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-            <Chip label={bindingStatusLabel(binding)} size="small" sx={binding === undefined ? warningChipSx : successChipSx} />
+            <Chip label={bindingStatusLabel(binding, t)} size="small" sx={binding === undefined ? warningChipSx : successChipSx} />
             <SpeakerDraftStatusChip status={draftStatus} />
           </Stack>
         </Box>
@@ -1245,7 +1262,7 @@ export function BindingDecisionControl({
           {selectedButtonKind === "bind_existing_target" ? (
             <KnownPersonSelect
               draftPersons={targetDraftPersons}
-              label="Existing target person"
+              label={t("decision.existingTargetPerson")}
               onSelect={(encoded) => onDecisionChange(knownPersonDecision("target", encoded))}
               roles={targetRoles}
               selectId={`known-person-${sourceSpeaker.id}-target`}
@@ -1256,7 +1273,7 @@ export function BindingDecisionControl({
           {selectedButtonKind === "bind_existing_context" ? (
             <KnownPersonSelect
               draftPersons={contextDraftPersons}
-              label="Existing context person"
+              label={t("decision.existingContextPerson")}
               onSelect={(encoded) => onDecisionChange(knownPersonDecision("context", encoded))}
               roles={contextRoles}
               selectId={`known-person-${sourceSpeaker.id}-context`}
@@ -1284,7 +1301,7 @@ export function BindingDecisionControl({
 
           {draftOriginInvalid ? (
             <Typography sx={{ color: "#fca5a5", fontSize: "0.8rem" }}>
-              The referenced draft person is no longer available. Choose a decision again.
+              {t("decision.draftUnavailable")}
             </Typography>
           ) : null}
 
@@ -1305,7 +1322,7 @@ export function BindingDecisionControl({
               size="small"
               variant="outlined"
             >
-              {isSaving ? "Saving draft" : "Save draft"}
+              {isSaving ? t("decision.saving") : t("decision.save")}
             </Button>
           </Box>
         </Stack>
@@ -1316,14 +1333,15 @@ export function BindingDecisionControl({
 
 // Renders the per-speaker saved/unsaved draft state chip.
 function SpeakerDraftStatusChip({ status }: { status: SpeakerDraftStatus }): ReactNode {
+  const { t } = useTranslation("roles");
   if (status === "saved") {
-    return <Chip label="Draft saved" size="small" sx={successChipSx} />;
+    return <Chip label={t("decision.draftSaved")} size="small" sx={successChipSx} />;
   }
   if (status === "unsaved") {
-    return <Chip label="Unsaved changes" size="small" sx={warningChipSx} />;
+    return <Chip label={t("decision.unsavedChanges")} size="small" sx={warningChipSx} />;
   }
 
-  return <Chip label="Not saved" size="small" sx={{ bgcolor: "rgba(148, 163, 184, 0.12)", color: "#cbd5e1" }} />;
+  return <Chip label={t("decision.notSaved")} size="small" sx={{ bgcolor: "rgba(148, 163, 184, 0.12)", color: "#cbd5e1" }} />;
 }
 
 // Maps one merged known-person selection back into a local draft decision.
@@ -1406,24 +1424,25 @@ function KnownPersonSelect({
   draftPersons: DraftPersonOption[];
   onSelect(encoded: string): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   return (
     <FormControl fullWidth error={value.length === 0} size="small">
       <InputLabel id={`${selectId}-label`}>{label}</InputLabel>
       <Select label={label} labelId={`${selectId}-label`} onChange={(event) => onSelect(String(event.target.value))} value={value}>
-        {roles.length === 0 ? null : <ListSubheader>Workspace people</ListSubheader>}
+        {roles.length === 0 ? null : <ListSubheader>{t("decision.workspacePeople")}</ListSubheader>}
         {roles.map((role) => (
           <MenuItem key={role.id} value={`role:${role.id}`}>
             {role.displayName}
           </MenuItem>
         ))}
-        {draftPersons.length === 0 ? null : <ListSubheader>Draft people (this source)</ListSubheader>}
+        {draftPersons.length === 0 ? null : <ListSubheader>{t("decision.draftPeople")}</ListSubheader>}
         {draftPersons.map((option) => (
           <MenuItem key={option.originSourceSpeakerId} value={`draft:${option.originSourceSpeakerId}`}>
-            {option.displayName} · draft · from {option.originSpeakerLabel}
+            {t("decision.draftPersonOption", { displayName: option.displayName, origin: option.originSpeakerLabel })}
           </MenuItem>
         ))}
       </Select>
-      {value.length === 0 ? <FormHelperText>Select one person before commit.</FormHelperText> : null}
+      {value.length === 0 ? <FormHelperText>{t("decision.selectBeforeCommit")}</FormHelperText> : null}
     </FormControl>
   );
 }
@@ -1440,6 +1459,7 @@ function NewRoleFields({
   registeredNameError: string | undefined;
   onChange(decision: CreateNewDraftDecision): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   const displayNameError = validateRoleDisplayName(decision.displayName) ?? registeredNameError;
 
   return (
@@ -1448,14 +1468,14 @@ function NewRoleFields({
         error={displayNameError !== undefined}
         fullWidth
         helperText={displayNameError}
-        label={`New ${profileClass} displayName`}
+        label={t("decision.newDisplayName", { profileClass })}
         onChange={(event) => onChange({ ...decision, displayName: event.target.value })}
         size="small"
         value={decision.displayName}
       />
       <TextField
         fullWidth
-        label={`New ${profileClass} note`}
+        label={t("decision.newNote", { profileClass })}
         multiline
         onChange={(event) => onChange({ ...decision, note: event.target.value })}
         size="small"
@@ -1483,23 +1503,24 @@ function RoleEditDialog({
   onNoteChange(note: string): void;
   onSubmit(event: FormEvent<HTMLFormElement>): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   return (
     <Dialog fullWidth maxWidth="sm" onClose={onClose} open={draft !== undefined}>
       <Box component="form" onSubmit={onSubmit}>
-        <DialogTitle>Edit role</DialogTitle>
+        <DialogTitle>{t("dialog.editRole.title")}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
               error={validationError !== undefined}
               fullWidth
               helperText={validationError}
-              label="displayName"
+              label={t("dialog.editRole.displayName")}
               onChange={(event) => onDisplayNameChange(event.target.value)}
               value={draft?.displayName ?? ""}
             />
             <TextField
               fullWidth
-              label="note"
+              label={t("dialog.editRole.note")}
               multiline
               minRows={3}
               onChange={(event) => onNoteChange(event.target.value)}
@@ -1509,10 +1530,10 @@ function RoleEditDialog({
         </DialogContent>
         <DialogActions>
           <Button disabled={isSaving} onClick={onClose}>
-            Cancel
+            {t("dialog.editRole.cancel")}
           </Button>
           <Button disabled={isSaving} type="submit" variant="contained">
-            {isSaving ? "Saving" : "Save role"}
+            {isSaving ? t("dialog.editRole.saving") : t("dialog.editRole.save")}
           </Button>
         </DialogActions>
       </Box>
@@ -1532,23 +1553,24 @@ function DeleteSourceDialog({
   onClose(): void;
   onConfirm(): void;
 }): ReactNode {
+  const { t } = useTranslation("roles");
   return (
     <Dialog fullWidth maxWidth="sm" onClose={onClose} open={source !== undefined}>
-      <DialogTitle>Delete pending source</DialogTitle>
+      <DialogTitle>{t("dialog.deleteSource.title")}</DialogTitle>
       <DialogContent>
         <Stack spacing={1}>
           <Typography>{source?.filename ?? source?.sourceDocumentId}</Typography>
           <Typography sx={{ color: "text.secondary" }}>
-            Pending unbound source metadata and parsed rows will be removed. Processed source history is not deleted from this view.
+            {t("dialog.deleteSource.body")}
           </Typography>
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button disabled={isDeleting} onClick={onClose}>
-          Cancel
+          {t("dialog.deleteSource.cancel")}
         </Button>
         <Button color="error" disabled={isDeleting} onClick={onConfirm} variant="contained">
-          {isDeleting ? "Deleting" : "Delete pending source"}
+          {isDeleting ? t("dialog.deleteSource.deleting") : t("dialog.deleteSource.confirm")}
         </Button>
       </DialogActions>
     </Dialog>
@@ -1691,7 +1713,8 @@ export function duplicateDisplayNameError(
   sourceSpeakerId: string,
   decision: SpeakerDraftDecision | undefined,
   roles: readonly WorkspaceRole[],
-  draftDecisions: SpeakerDraftDecisionMap
+  draftDecisions: SpeakerDraftDecisionMap,
+  t: TFunction<"roles">
 ): string | undefined {
   if (decision === undefined || (decision.kind !== "create_new_target" && decision.kind !== "create_new_context")) {
     return undefined;
@@ -1702,7 +1725,7 @@ export function duplicateDisplayNameError(
   }
 
   if (roles.some((role) => role.displayName === displayName)) {
-    return "This name is already registered.";
+    return t("decision.nameRegistered");
   }
   const takenByOtherSpeaker = Object.entries(draftDecisions).some(([otherSpeakerId, otherDecision]) => {
     if (otherSpeakerId === sourceSpeakerId || otherDecision === undefined) {
@@ -1715,7 +1738,7 @@ export function duplicateDisplayNameError(
     );
   });
 
-  return takenByOtherSpeaker ? "This name is already registered." : undefined;
+  return takenByOtherSpeaker ? t("decision.nameRegistered") : undefined;
 }
 
 // Validates role displayName fields before role edit or create-new commit.
@@ -1819,8 +1842,8 @@ function rolesByProfileClass(roles: readonly WorkspaceRole[], profileClass: Work
 }
 
 // Builds a compact binding status label for existing confirmed rows.
-function bindingStatusLabel(binding: SpeakerRoleBinding | undefined): string {
-  return binding === undefined ? "Unbound" : binding.action;
+function bindingStatusLabel(binding: SpeakerRoleBinding | undefined, t: TFunction<"roles">): string {
+  return binding === undefined ? t("binding.unbound") : binding.action;
 }
 
 // Returns the accent border used for target and context registry panels.

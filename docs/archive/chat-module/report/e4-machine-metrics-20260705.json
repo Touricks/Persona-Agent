@@ -1,0 +1,110 @@
+{
+  "event": "persona_chat_machine_metrics",
+  "generatedAt": "2026-07-05T14:25:13.227Z",
+  "reports": [
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_8daeb773-9e84-449a-82b0-40bed360742e",
+      "turns": [
+        {
+          "traceId": "chat_trace_6879a1e6-2e3e-4536-8079-1b4e6678f1d3",
+          "userMessageId": "chat_message_6ca9309b-3040-4ebf-b78c-7056ef84bdcc",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "如果有人想用利益说服你合作，你会怎么回应？",
+          "replyLength": 91,
+          "injectedProfileBlockCount": 5,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_324d73c3-da55-426f-bbf4-365407663602",
+          "userMessageId": "chat_message_07c57d33-6bf9-4661-b4a3-4b602a798657",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "你觉得人和人之间的信任是怎么回事？",
+          "replyLength": 98,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 1,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_6879a1e6-2e3e-4536-8079-1b4e6678f1d3",
+          "traceId": "chat_trace_324d73c3-da55-426f-bbf4-365407663602",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 2,
+        "meanOverfitRate": 0,
+        "maxOverfitRate": 0,
+        "adjacentPairCount": 1,
+        "totalRepeatedPhrases": 0,
+        "repeatsPerPair": 0,
+        "topRepeatedPhrases": [],
+        "entityWhitelistSize": 32
+      }
+    },
+    {
+      "workspaceId": "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4",
+      "sessionId": "chat_session_c7231ab5-275f-4bfb-8712-718fa326b22a",
+      "turns": [
+        {
+          "traceId": "chat_trace_aabf987d-93ff-4197-8058-ef82a1fa5240",
+          "userMessageId": "chat_message_5a31dae8-af88-42b8-8c0c-333d78449e78",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "有人说你做事不择手段，你自己怎么看？",
+          "replyLength": 79,
+          "injectedProfileBlockCount": 7,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        },
+        {
+          "traceId": "chat_trace_fb6abdf0-9478-482a-8429-a714ccc5d122",
+          "userMessageId": "chat_message_4983b732-89e0-4a0c-aadc-d4882ff29b81",
+          "promptVersion": "persona-reply-generate-v3",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你对世界的公平怎么看？",
+          "replyLength": 114,
+          "injectedProfileBlockCount": 5,
+          "injectedHistoryBlockCount": 1,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 0,
+          "overfitRate": 0
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_aabf987d-93ff-4197-8058-ef82a1fa5240",
+          "traceId": "chat_trace_fb6abdf0-9478-482a-8429-a714ccc5d122",
+          "phrases": [],
+          "count": 0
+        }
+      ],
+      "summary": {
+        "turnCount": 2,
+        "meanOverfitRate": 0,
+        "maxOverfitRate": 0,
+        "adjacentPairCount": 1,
+        "totalRepeatedPhrases": 0,
+        "repeatsPerPair": 0,
+        "topRepeatedPhrases": [],
+        "entityWhitelistSize": 32
+      }
+    }
+  ]
+}

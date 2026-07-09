@@ -1,0 +1,126 @@
+{
+  "event": "persona_chat_machine_metrics",
+  "generatedAt": "2026-07-05T09:55:29.868Z",
+  "reports": [
+    {
+      "workspaceId": "workspace_3fa9b634-5345-43a3-9a8b-d1369a1f7f19",
+      "sessionId": "chat_session_316398dc-cbc9-48d9-9055-b906678e23e2",
+      "turns": [
+        {
+          "traceId": "chat_trace_39e918cf-3b3a-4e7d-821e-b6eb1ed41106",
+          "userMessageId": "chat_message_52863b6c-62f7-4d13-a171-714f8453db8d",
+          "promptVersion": "persona-reply-generate-v1",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "你好，好久不见",
+          "replyLength": 57,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 9,
+          "overfitRate": 0.1579
+        },
+        {
+          "traceId": "chat_trace_2600bf21-0eff-40fc-a2df-c312320fbd34",
+          "userMessageId": "chat_message_19b24f17-ff3e-4685-94b3-7959a6cf33fa",
+          "promptVersion": "persona-reply-generate-v1",
+          "strategy": "fixed",
+          "replyStatus": "answered",
+          "userText": "最近过得怎么样？",
+          "replyLength": 305,
+          "injectedProfileBlockCount": 3,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 146,
+          "overfitRate": 0.4787
+        },
+        {
+          "traceId": "chat_trace_7d1bf6b2-3fdc-4013-a756-df48fb6dde72",
+          "userMessageId": "chat_message_50d5ffa6-34b5-468a-96e4-a784cad7e8ed",
+          "promptVersion": "persona-reply-generate-v1",
+          "strategy": "langchain",
+          "replyStatus": "answered",
+          "userText": "如果一个计划进行到一半失败了，你会怎么办？",
+          "replyLength": 188,
+          "injectedProfileBlockCount": 2,
+          "injectedHistoryBlockCount": 0,
+          "unrecoverableBlockIds": [],
+          "overfitCoveredChars": 76,
+          "overfitRate": 0.4043
+        }
+      ],
+      "adjacentRepeats": [
+        {
+          "previousTraceId": "chat_trace_39e918cf-3b3a-4e7d-821e-b6eb1ed41106",
+          "traceId": "chat_trace_2600bf21-0eff-40fc-a2df-c312320fbd34",
+          "phrases": [
+            "重新捋一捋吧——",
+            "了什么。",
+            "…行了，别磨蹭了"
+          ],
+          "count": 3
+        },
+        {
+          "previousTraceId": "chat_trace_2600bf21-0eff-40fc-a2df-c312320fbd34",
+          "traceId": "chat_trace_7d1bf6b2-3fdc-4013-a756-df48fb6dde72",
+          "phrases": [
+            "重新捋一捋吧",
+            "——挽救世界的命运与援助同伴，这两件事本就是没有因果关系的并行选项。",
+            "眼睛看不见的",
+            "也没什么好想的",
+            "已经赚了那么久",
+            "别磨蹭了，"
+          ],
+          "count": 6
+        }
+      ],
+      "summary": {
+        "turnCount": 3,
+        "meanOverfitRate": 0.347,
+        "maxOverfitRate": 0.4787,
+        "adjacentPairCount": 2,
+        "totalRepeatedPhrases": 9,
+        "repeatsPerPair": 4.5,
+        "topRepeatedPhrases": [
+          {
+            "phrase": "重新捋一捋吧——",
+            "pairs": 1
+          },
+          {
+            "phrase": "了什么。",
+            "pairs": 1
+          },
+          {
+            "phrase": "…行了，别磨蹭了",
+            "pairs": 1
+          },
+          {
+            "phrase": "重新捋一捋吧",
+            "pairs": 1
+          },
+          {
+            "phrase": "——挽救世界的命运与援助同伴，这两件事本就是没有因果关系的并行选项。",
+            "pairs": 1
+          },
+          {
+            "phrase": "眼睛看不见的",
+            "pairs": 1
+          },
+          {
+            "phrase": "也没什么好想的",
+            "pairs": 1
+          },
+          {
+            "phrase": "已经赚了那么久",
+            "pairs": 1
+          },
+          {
+            "phrase": "别磨蹭了，",
+            "pairs": 1
+          }
+        ],
+        "entityWhitelistSize": 30
+      }
+    }
+  ]
+}

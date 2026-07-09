@@ -1,0 +1,261 @@
+{
+  "common": {
+    "backToTrace": "返回追踪",
+    "statusLine": "状态码 {{code}}",
+    "notRecorded": "未记录",
+    "none": "无",
+    "codeMessage": "{{code}}: {{message}}"
+  },
+  "chatDetail": {
+    "titleMessage": "Persona 对话消息追踪",
+    "titleConversation": "Persona 对话会话追踪",
+    "subtitle": "对角色解析、画像检索、回复状态判定、最终回复与已保存对话状态的只读审计。",
+    "unavailableTitle": "追踪详情不可用",
+    "summary": {
+      "heading": "会话元数据",
+      "description": "从已保存记录读取的持久对话追踪；消息正文在该审计视图上已脱敏。",
+      "chipMessageDetail": "消息详情",
+      "chipConversationDetail": "会话详情",
+      "messages": "{{count}} 条消息",
+      "toolCalls": "{{count}} 次工具调用",
+      "traces": "{{count}} 条追踪",
+      "fallbackRate": "回退率 {{rate}}",
+      "identifiersTitle": "会话标识",
+      "conversationId": "会话 {{id}}",
+      "targetId": "目标 {{id}}",
+      "commitId": "提交 {{id}}",
+      "readOnly": "只读",
+      "textRedacted": "对话正文已脱敏"
+    },
+    "proof": {
+      "heading": "回复状态证明",
+      "statusBeforeFinal": "状态判定先于最终回复",
+      "statusOrderIncomplete": "状态顺序不完整",
+      "savedMatches": "已保存 replyStatus 与工具输出一致",
+      "savedNeedsReview": "已保存 replyStatus 需复核",
+      "statusToolCalls": "{{count}} 次状态工具调用",
+      "personaReplies": "{{count}} 条 persona 回复",
+      "statusToolOutputLabel": "状态工具输出",
+      "traceReplyStatusLabel": "追踪 replyStatus",
+      "savedReplyStatusLabel": "已保存 persona 消息 replyStatus",
+      "orderedToolCallsLabel": "有序工具调用",
+      "orderedToolCallsValue": "assess_persona_reply_status 第 {{statusIndex}} 位 / {{finalName}} 第 {{finalIndex}} 位",
+      "finalResponseFallback": "最终回复",
+      "indexMissing": "缺失"
+    },
+    "message": {
+      "userTitle": "用户消息",
+      "personaTitle": "Persona Agent 回复",
+      "noRow": "未记录消息行。",
+      "rowRecorded": "已记录 {{title}} 行；原始对话正文在追踪控制台中已脱敏。"
+    },
+    "traceFacts": {
+      "heading": "ProfileBlocks 与追踪事实",
+      "noRow": "未记录对话追踪行。",
+      "targetRolesLabel": "目标角色",
+      "targetRolesValue": "已解析 {{count}} 个",
+      "personaCommitsLabel": "Persona 提交",
+      "personaCommitsValue": "使用 {{count}} 个",
+      "profileBlocksLabel": "ProfileBlocks",
+      "profileBlocksValueOne": "检索到 {{count}} 个画像块",
+      "profileBlocksValueOther": "检索到 {{count}} 个画像块",
+      "toolOrderLabel": "工具顺序",
+      "toolOrderValue": "{{count}} 条有序工具追踪",
+      "strategyLabel": "Agent 策略",
+      "roundsLabel": "Agent 轮次",
+      "stopReasonLabel": "停止原因",
+      "fallbackReasonLabel": "回退原因"
+    },
+    "toolCalls": {
+      "heading": "按顺序的工具调用",
+      "empty": "未记录工具调用。",
+      "inputSummary": "输入摘要",
+      "outputSummary": "输出摘要"
+    },
+    "issues": {
+      "heading": "问题"
+    }
+  },
+  "profileBuild": {
+    "title": "画像构建追踪",
+    "subtitle": "对抽取、校验、合并、版本保存、留存与 head 移动的只读工作流审计。",
+    "unavailableTitle": "画像构建追踪不可用",
+    "runLine": "运行 {{id}}",
+    "runSummary": {
+      "heading": "运行摘要",
+      "runChip": "运行 {{id}}",
+      "sources": "{{count}} 个来源",
+      "targets": "{{count}} 个目标",
+      "contextRoles": "{{count}} 个 context 角色",
+      "updated": "更新于 {{date}}",
+      "description": "产品真值来自已持久化的画像构建运行、步骤、工具、provider、版本、head 移动与留存记录。"
+    },
+    "steps": {
+      "heading": "运行步骤",
+      "persistedRow": "已持久化行",
+      "notPersisted": "未持久化",
+      "started": "开始于 {{date}}",
+      "finished": "完成于 {{date}}",
+      "outputFields": "{{count}} 个输出字段",
+      "redactedError": "已脱敏错误：记录了 {{count}} 个字段。",
+      "roundOne": "{{count}} 轮",
+      "roundOther": "{{count}} 轮",
+      "stop": "停止：{{reason}}",
+      "fallback": "回退：{{reason}}",
+      "redactions": "{{count}} 处脱敏"
+    },
+    "domainProgress": {
+      "heading": "五域进度",
+      "candidates": "{{count}} 个候选",
+      "verified": "{{count}} 个已校验",
+      "rejected": "{{count}} 个已拒绝"
+    },
+    "candidateSummary": {
+      "empty": "尚未记录候选校验摘要。",
+      "heading": "候选与拒绝摘要",
+      "candidates": "{{count}} 个候选",
+      "accepted": "{{count}} 个已接受",
+      "rejected": "{{count}} 个已拒绝"
+    },
+    "provider": {
+      "heading": "Provider/工具调用",
+      "workflowTools": "{{count}} 个工作流工具",
+      "providerTraces": "{{count}} 条 provider 追踪",
+      "parsed": "{{count}} 个已解析",
+      "rejected": "{{count}} 个已拒绝",
+      "failed": "{{count}} 个失败",
+      "empty": "尚未记录 provider 追踪。",
+      "dialogTitle": "Provider 追踪"
+    },
+    "workflow": {
+      "empty": "尚未记录工作流工具调用。",
+      "dialogTitle": "工作流工具调用",
+      "toolCallOne": "{{count}} 次工具调用",
+      "toolCallOther": "{{count}} 次工具调用",
+      "rowValue": "{{toolKind}} / {{status}} / 幂等键 {{idempotencyKey}}"
+    },
+    "merge": {
+      "heading": "合并/版本/head",
+      "mergeFields": "{{count}} 个合并字段",
+      "versionCommits": "{{count}} 个版本提交",
+      "headMovements": "{{count}} 次 head 移动",
+      "noVersion": "本次运行未保存 Persona 版本提交。",
+      "dialogTitle": "Persona 版本提交",
+      "versionLabel": "版本 #{{number}}",
+      "pairValue": "{{left}} / {{right}}",
+      "noRetention": "尚未记录留存清理结果。",
+      "sourceDiscardedOne": "丢弃 {{count}} 个来源",
+      "sourceDiscardedOther": "丢弃 {{count}} 个来源",
+      "canonicalRedacted": "脱敏 {{count}} 条规范化消息"
+    },
+    "issues": {
+      "heading": "追踪问题",
+      "warningsHeading": "已脱敏警告"
+    }
+  },
+  "workspaceView": {
+    "title": "追踪控制台",
+    "readOnly": "只读",
+    "unavailableTitle": "追踪数据不可用",
+    "metric": {
+      "importsLabel": "导入",
+      "importsDetail": "来源事件",
+      "profileBuildsLabel": "画像构建",
+      "profileBuildsDetail": "运行记录",
+      "personaVersionsLabel": "persona 版本",
+      "personaVersionsDetail": "已保存或无差异",
+      "chatTracesLabel": "对话追踪",
+      "chatTracesDetail": "会话",
+      "warningsLabel": "警告",
+      "warningsDetail": "仅供排查"
+    },
+    "lastUpdated": "最近更新于 {{date}}",
+    "category": {
+      "import": "导入",
+      "binding": "绑定",
+      "role_classification": "角色分类",
+      "profile_build": "画像构建",
+      "provider_tool_calls": "Provider/工具调用",
+      "merge_version_head": "合并/版本/head",
+      "chat": "对话",
+      "queue_worker": "队列/worker",
+      "issues": "问题"
+    },
+    "filters": {
+      "aria": "追踪事件类别过滤器",
+      "all": "全部"
+    },
+    "timeline": {
+      "empty": "该类别下未记录追踪事件。",
+      "heading": "观测台事件时间线",
+      "description": "只读详情抽屉从时间线行打开；链接始终停留在工作区范围的追踪路由内。",
+      "total": "共 {{count}} 条",
+      "expand": "展开",
+      "expandDetails": "展开详情 →"
+    },
+    "detail": {
+      "heading": "只读详情抽屉",
+      "placeholder": "选择一条时间线事件以查看结构化追踪事实。",
+      "empty": "未选择追踪事件。"
+    },
+    "link": {
+      "openProfileBuildTrace": "打开画像构建追踪",
+      "openChatTrace": "打开对话追踪"
+    },
+    "event": {
+      "importTitleAgent": "Agent 对话记录导入",
+      "importTitleConversation": "对话来源导入",
+      "importSubtitle": "从已持久化来源元数据记录了 {{count}} 条规范化消息。",
+      "bindingTitle": "已记录发言人绑定",
+      "bindingSubtitle": "有 {{count}} 名来源发言人可用于角色绑定审计。",
+      "roleClassificationTitle": "目标角色类进入构建范围",
+      "roleClassificationSubtitleOne": "运行范围记录了 {{count}} 个目标角色。",
+      "roleClassificationSubtitleOther": "运行范围记录了 {{count}} 个目标角色。",
+      "profileBuildTitle": "画像构建运行",
+      "profileBuildSubtitle": "本工作流运行持久化了 {{count}} 个步骤。",
+      "providerToolTitle": "Provider/工具调用脱敏摘要",
+      "providerToolSubtitle": "记录了 {{tools}} 个工作流工具与 {{providers}} 条 provider 追踪。",
+      "mergeVersionHeadTitle": "合并/版本/head 状态已定稿",
+      "mergeVersionHeadSubtitle": "运行以 {{status}} 结束；打开详情查看合并、版本、留存与 head 移动记录。",
+      "chatTitle": "Persona 对话会话",
+      "chatSubtitle": "记录了 {{messages}} 条消息、{{tools}} 次工具调用与 {{traces}} 条追踪行。",
+      "queueSubtitle": "{{queue}} outbox 行，尝试 {{count}} 次。",
+      "workerSubtitle": "{{queue}} worker 第 {{attempt}} 次尝试。",
+      "speakers": "{{count}} 名发言人",
+      "targets": "{{count}} 个目标",
+      "sources": "{{count}} 个来源",
+      "steps": "{{count}} 个步骤",
+      "tools": "{{count}} 个工具",
+      "providers": "{{count}} 个 provider",
+      "traces": "{{count}} 条追踪",
+      "stillRunning": "仍在运行"
+    },
+    "row": {
+      "source": "来源",
+      "parseStatus": "解析状态",
+      "lifecycle": "生命周期",
+      "importQuality": "导入质量",
+      "canonicalMessages": "规范化消息",
+      "profileBuild": "画像构建",
+      "targetRoleCount": "目标角色数",
+      "sourceCount": "来源数",
+      "status": "状态",
+      "workflowToolCalls": "工作流工具调用",
+      "providerTraces": "Provider 追踪",
+      "updated": "更新时间",
+      "conversation": "会话",
+      "targetRole": "目标角色",
+      "outbox": "Outbox",
+      "queue": "队列",
+      "attempts": "尝试次数",
+      "workerRun": "Worker 运行",
+      "job": "作业",
+      "started": "开始时间",
+      "finished": "完成时间",
+      "issue": "问题",
+      "scope": "范围",
+      "scopeId": "范围 id",
+      "message": "消息"
+    }
+  }
+}

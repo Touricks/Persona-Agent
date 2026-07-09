@@ -15,6 +15,7 @@ import {
   Stack,
   Typography
 } from "@mui/material";
+import type { TFunction } from "i18next";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import type {
@@ -23,6 +24,8 @@ import type {
   TraceConsoleProfileBuildStepView
 } from "@persona-memory/contracts";
 
+import { profileBuildStepSlug } from "../i18n/build-step-labels";
+import { useTranslation } from "../i18n/config";
 import {
   groupProfileBuildToolCallsBySection,
   selectAgentRunSummary,
@@ -47,6 +50,8 @@ export function TraceConsoleProfileBuildDetailView({
   state,
   workspaceId
 }: TraceConsoleProfileBuildDetailViewProps): ReactNode {
+  const { t } = useTranslation("trace");
+
   return (
     <AppShell activeRoute="trace" workspaceId={workspaceId}>
       <PageScrollShell
@@ -54,10 +59,10 @@ export function TraceConsoleProfileBuildDetailView({
           <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
             <Stack spacing={0.75}>
               <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-                Profile Build Trace
+                {t("profileBuild.title")}
               </Typography>
               <Typography sx={{ color: "text.secondary", lineHeight: 1.65, maxWidth: 820 }}>
-                Read-only workflow audit for extraction, verification, merge, version save, retention, and head movement.
+                {t("profileBuild.subtitle")}
               </Typography>
             </Stack>
             <Button
@@ -67,36 +72,36 @@ export function TraceConsoleProfileBuildDetailView({
               sx={{ alignSelf: "flex-start" }}
               variant="outlined"
             >
-              Back to Trace
+              {t("common.backToTrace")}
             </Button>
           </Box>
         }
-        screenLabel="Profile Build Trace"
+        screenLabel={t("profileBuild.title")}
       >
         {state.status === "ready"
-          ? renderReadyProfileBuildTrace(state.data)
-          : renderUnavailableProfileBuildTrace(state, profileBuildRunId)}
+          ? renderReadyProfileBuildTrace(t, state.data)
+          : renderUnavailableProfileBuildTrace(t, state, profileBuildRunId)}
       </PageScrollShell>
     </AppShell>
   );
 }
 
 // Renders a typed unavailable state for Profile Build trace detail.
-function renderUnavailableProfileBuildTrace(state: TraceConsoleUnavailableState, profileBuildRunId: string): ReactNode {
+function renderUnavailableProfileBuildTrace(t: TFunction<"trace">, state: TraceConsoleUnavailableState, profileBuildRunId: string): ReactNode {
   return (
     <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2, mt: 3 }}>
       <Stack spacing={0.5}>
-        <Typography sx={{ fontWeight: 800 }}>Profile Build trace unavailable</Typography>
+        <Typography sx={{ fontWeight: 800 }}>{t("profileBuild.unavailableTitle")}</Typography>
         <Typography>{state.message}</Typography>
-        <Typography sx={{ color: "text.secondary" }}>Run {shortId(profileBuildRunId)}</Typography>
-        {state.statusCode === undefined ? null : <Typography>Status {state.statusCode}</Typography>}
+        <Typography sx={{ color: "text.secondary" }}>{t("profileBuild.runLine", { id: shortId(profileBuildRunId) })}</Typography>
+        {state.statusCode === undefined ? null : <Typography>{t("common.statusLine", { code: state.statusCode })}</Typography>}
       </Stack>
     </Alert>
   );
 }
 
 // Renders the loaded Profile Build trace detail response.
-function renderReadyProfileBuildTrace(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+function renderReadyProfileBuildTrace(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   return (
     <Box
       sx={{
@@ -110,40 +115,40 @@ function renderReadyProfileBuildTrace(detail: TraceConsoleProfileBuildExplainabi
       }}
     >
       <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sx={{ pr: 0.5 }}>
-        {renderStepTimeline(detail.stepViews)}
-        {renderDomainProgress(detail.domainProgress)}
-        {renderCandidateSummary(detail)}
+        {renderStepTimeline(t, detail.stepViews)}
+        {renderDomainProgress(t, detail.domainProgress)}
+        {renderCandidateSummary(t, detail)}
       </ScrollFillPane>
       <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sticky sx={{ maxHeight: "100%", overflowY: "auto", pr: 0.5 }}>
-        {renderRunSummary(detail)}
-        {renderProviderToolSummary(detail)}
-        {renderMergeVersionHead(detail)}
-        {renderIssuesAndWarnings(detail)}
+        {renderRunSummary(t, detail)}
+        {renderProviderToolSummary(t, detail)}
+        {renderMergeVersionHead(t, detail)}
+        {renderIssuesAndWarnings(t, detail)}
       </ScrollFillPane>
     </Box>
   );
 }
 
 // Renders run-level status and scope counts.
-function renderRunSummary(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+function renderRunSummary(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   return (
     <Box sx={glassPanelSx}>
       <Stack spacing={1.5}>
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Typography component="h2" sx={panelEyebrowSx}>
-            Run summary
+            {t("profileBuild.runSummary.heading")}
           </Typography>
           <Chip label={detail.run.status} size="small" sx={statusChipSx(detail.run.status)} />
         </Box>
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={`run ${shortId(detail.run.id)}`} size="small" sx={neutralChipSx} />
-          <Chip label={`${detail.run.sourceDocumentIds.length} sources`} size="small" sx={infoChipSx} />
-          <Chip label={`${detail.run.targetRoleIds.length} targets`} size="small" sx={infoChipSx} />
-          <Chip label={`${detail.run.contextRoleIds.length} context roles`} size="small" sx={infoChipSx} />
-          <Chip label={`updated ${formatDate(detail.run.updatedAt)}`} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.runSummary.runChip", { id: shortId(detail.run.id) })} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.runSummary.sources", { count: detail.run.sourceDocumentIds.length })} size="small" sx={infoChipSx} />
+          <Chip label={t("profileBuild.runSummary.targets", { count: detail.run.targetRoleIds.length })} size="small" sx={infoChipSx} />
+          <Chip label={t("profileBuild.runSummary.contextRoles", { count: detail.run.contextRoleIds.length })} size="small" sx={infoChipSx} />
+          <Chip label={t("profileBuild.runSummary.updated", { date: formatDate(detail.run.updatedAt) })} size="small" sx={neutralChipSx} />
         </Box>
         <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
-          Product truth comes from persisted Profile Build run, step, tool, provider, version, head movement, and retention rows.
+          {t("profileBuild.runSummary.description")}
         </Typography>
       </Stack>
     </Box>
@@ -151,33 +156,42 @@ function renderRunSummary(detail: TraceConsoleProfileBuildExplainabilityResponse
 }
 
 // Renders logical build steps derived from persisted step rows.
-function renderStepTimeline(steps: TraceConsoleProfileBuildStepView[]): ReactNode {
+function renderStepTimeline(t: TFunction<"trace">, steps: TraceConsoleProfileBuildStepView[]): ReactNode {
   return (
     <Box sx={glassPanelSx}>
       <Stack spacing={1.5}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          Run steps
+          {t("profileBuild.steps.heading")}
         </Typography>
         <Stack spacing={1.25}>
-          {steps.map((step, index) => (
+          {steps.map((step, index) => {
+            const stepSlug = profileBuildStepSlug[step.stepName];
+            return (
             <Stack key={step.stepName} spacing={0.75} sx={{ borderTop: index === 0 ? 0 : "1px solid rgba(255, 255, 255, 0.08)", pt: index === 0 ? 0 : 1.25 }}>
               <Box sx={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
                 <Stack spacing={0.25}>
-                  <Typography sx={{ fontWeight: 900 }}>{step.label}</Typography>
-                  <Typography sx={{ color: "text.secondary", lineHeight: 1.55 }}>{step.description}</Typography>
+                  <Typography sx={{ fontWeight: 900 }}>{stepSlug ? t(`common:buildStep.${stepSlug}.label`) : step.label}</Typography>
+                  <Typography sx={{ color: "text.secondary", lineHeight: 1.55 }}>
+                    {stepSlug ? t(`common:buildStep.${stepSlug}.description`) : step.description}
+                  </Typography>
                 </Stack>
                 <Chip label={step.status} size="small" sx={stepChipSx(step.status)} />
               </Box>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                <Chip label={step.hasPersistedRow ? "persisted row" : "not persisted"} size="small" sx={neutralChipSx} />
-                {step.startedAt === undefined ? null : <Chip label={`started ${formatDate(step.startedAt)}`} size="small" sx={neutralChipSx} />}
-                {step.finishedAt === undefined ? null : <Chip label={`finished ${formatDate(step.finishedAt)}`} size="small" sx={neutralChipSx} />}
-                <Chip label={`${Object.keys(step.outputSummary).length} output fields`} size="small" sx={infoChipSx} />
+                <Chip label={step.hasPersistedRow ? t("profileBuild.steps.persistedRow") : t("profileBuild.steps.notPersisted")} size="small" sx={neutralChipSx} />
+                {step.startedAt === undefined ? null : <Chip label={t("profileBuild.steps.started", { date: formatDate(step.startedAt) })} size="small" sx={neutralChipSx} />}
+                {step.finishedAt === undefined ? null : <Chip label={t("profileBuild.steps.finished", { date: formatDate(step.finishedAt) })} size="small" sx={neutralChipSx} />}
+                <Chip label={t("profileBuild.steps.outputFields", { count: Object.keys(step.outputSummary).length })} size="small" sx={infoChipSx} />
               </Box>
-              {renderAgentRunSummaryLine(step.outputSummary)}
-              {step.errorSummary === undefined ? null : <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>Redacted error: {summaryFieldCount(step.errorSummary)} fields recorded.</Alert>}
+              {renderAgentRunSummaryLine(t, step.outputSummary)}
+              {step.errorSummary === undefined ? null : (
+                <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
+                  {t("profileBuild.steps.redactedError", { count: summaryFieldCount(step.errorSummary) })}
+                </Alert>
+              )}
             </Stack>
-          ))}
+            );
+          })}
         </Stack>
       </Stack>
     </Box>
@@ -187,7 +201,7 @@ function renderStepTimeline(steps: TraceConsoleProfileBuildStepView[]): ReactNod
 // Renders the per-section extraction agent-runtime line (strategy, rounds, stop reason, and the
 // distinct-tone fallback/section-status fields) when the step persisted an agentRunSummary. Steps
 // without one (skeleton steps, pre-B4 rows) render nothing so the timeline stays unchanged for them.
-function renderAgentRunSummaryLine(outputSummary: Record<string, unknown>): ReactNode {
+function renderAgentRunSummaryLine(t: TFunction<"trace">, outputSummary: Record<string, unknown>): ReactNode {
   const summary = selectAgentRunSummary(outputSummary);
   if (summary === undefined) {
     return null;
@@ -198,24 +212,28 @@ function renderAgentRunSummaryLine(outputSummary: Record<string, unknown>): Reac
   return (
     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
       <Chip label={summary.strategy} size="small" sx={summary.strategy === "langchain" ? infoChipSx : neutralChipSx} />
-      <Chip label={`${summary.rounds} round${summary.rounds === 1 ? "" : "s"}`} size="small" sx={neutralChipSx} />
-      <Chip label={`stop: ${summary.stopReason}`} size="small" sx={neutralChipSx} />
+      <Chip
+        label={t(summary.rounds === 1 ? "profileBuild.steps.roundOne" : "profileBuild.steps.roundOther", { count: summary.rounds })}
+        size="small"
+        sx={neutralChipSx}
+      />
+      <Chip label={t("profileBuild.steps.stop", { reason: summary.stopReason })} size="small" sx={neutralChipSx} />
       {sectionStatus === undefined ? null : <Chip label={sectionStatus} size="small" sx={sectionStatusChipSx(sectionStatus)} />}
-      {summary.fallbackReason === undefined ? null : <Chip label={`fallback: ${summary.fallbackReason}`} size="small" sx={warningChipSx} />}
+      {summary.fallbackReason === undefined ? null : <Chip label={t("profileBuild.steps.fallback", { reason: summary.fallbackReason })} size="small" sx={warningChipSx} />}
       {summary.noEvidenceReasonRedactions === undefined ? null : (
-        <Chip label={`${summary.noEvidenceReasonRedactions} redactions`} size="small" sx={warningChipSx} />
+        <Chip label={t("profileBuild.steps.redactions", { count: summary.noEvidenceReasonRedactions })} size="small" sx={warningChipSx} />
       )}
     </Box>
   );
 }
 
 // Renders five-domain candidate progress without raw source text.
-function renderDomainProgress(domainProgress: TraceConsoleProfileBuildDomainProgress[]): ReactNode {
+function renderDomainProgress(t: TFunction<"trace">, domainProgress: TraceConsoleProfileBuildDomainProgress[]): ReactNode {
   return (
     <Box sx={glassPanelSx}>
       <Stack spacing={1.5}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          Five-domain progress
+          {t("profileBuild.domainProgress.heading")}
         </Typography>
         <Grid container spacing={1.25}>
           {domainProgress.map((domain) => (
@@ -223,13 +241,13 @@ function renderDomainProgress(domainProgress: TraceConsoleProfileBuildDomainProg
               <Box sx={nestedPanelSx}>
                 <Stack spacing={0.9}>
                   <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "space-between" }}>
-                    <Typography sx={{ fontWeight: 900 }}>{domain.label}</Typography>
+                    <Typography sx={{ fontWeight: 900 }}>{profileDomainDisplayLabel(t, domain.section)}</Typography>
                     <Chip label={domain.status} size="small" sx={infoChipSx} />
                   </Box>
                   <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                    <Chip label={`${domain.candidateCount} candidates`} size="small" sx={neutralChipSx} />
-                    <Chip label={`${domain.verifiedCount} verified`} size="small" sx={successChipSx} />
-                    <Chip label={`${domain.rejectedCount} rejected`} size="small" sx={domain.rejectedCount > 0 ? warningChipSx : neutralChipSx} />
+                    <Chip label={t("profileBuild.domainProgress.candidates", { count: domain.candidateCount })} size="small" sx={neutralChipSx} />
+                    <Chip label={t("profileBuild.domainProgress.verified", { count: domain.verifiedCount })} size="small" sx={successChipSx} />
+                    <Chip label={t("profileBuild.domainProgress.rejected", { count: domain.rejectedCount })} size="small" sx={domain.rejectedCount > 0 ? warningChipSx : neutralChipSx} />
                   </Box>
                 </Stack>
               </Box>
@@ -242,26 +260,26 @@ function renderDomainProgress(domainProgress: TraceConsoleProfileBuildDomainProg
 }
 
 // Renders aggregate candidate verification and rejection summaries.
-function renderCandidateSummary(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+function renderCandidateSummary(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   if (detail.candidateDetail.summaries.length === 0) {
-    return <Box sx={emptyPanelSx}>No candidate verification summaries have been recorded.</Box>;
+    return <Box sx={emptyPanelSx}>{t("profileBuild.candidateSummary.empty")}</Box>;
   }
 
   return (
     <Box sx={glassPanelSx}>
       <Stack spacing={1.5}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          Candidate and rejection summary
+          {t("profileBuild.candidateSummary.heading")}
         </Typography>
         <ExpandableListSection
           count={detail.candidateDetail.summaries.length}
-          dialogTitle="Candidate and rejection summary"
-          latest={renderCandidateSummaryCard(detail.candidateDetail.summaries[detail.candidateDetail.summaries.length - 1])}
+          dialogTitle={t("profileBuild.candidateSummary.heading")}
+          latest={renderCandidateSummaryCard(t, detail.candidateDetail.summaries[detail.candidateDetail.summaries.length - 1])}
         >
           <Grid container spacing={1.25}>
             {detail.candidateDetail.summaries.map((summary) => (
               <Grid key={`${summary.targetRoleId ?? "unassigned"}:${summary.section}`} size={{ xs: 12, md: 6 }}>
-                {renderCandidateSummaryCard(summary)}
+                {renderCandidateSummaryCard(t, summary)}
               </Grid>
             ))}
           </Grid>
@@ -273,6 +291,7 @@ function renderCandidateSummary(detail: TraceConsoleProfileBuildExplainabilityRe
 
 // Renders one Profile Build candidate summary card from durable trace rows.
 function renderCandidateSummaryCard(
+  t: TFunction<"trace">,
   summary: TraceConsoleProfileBuildExplainabilityResponse["candidateDetail"]["summaries"][number] | undefined
 ): ReactNode {
   if (summary === undefined) {
@@ -282,16 +301,16 @@ function renderCandidateSummaryCard(
   return (
     <Box sx={nestedPanelSx}>
       <Stack spacing={0.9}>
-        <Typography sx={{ fontWeight: 900 }}>{profileDomainDisplayLabel(summary.section)}</Typography>
+        <Typography sx={{ fontWeight: 900 }}>{profileDomainDisplayLabel(t, summary.section)}</Typography>
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={`${summary.totalCount} candidates`} size="small" sx={neutralChipSx} />
-          <Chip label={`${summary.acceptedCount} accepted`} size="small" sx={successChipSx} />
-          <Chip label={`${summary.rejectedCount} rejected`} size="small" sx={summary.rejectedCount > 0 ? warningChipSx : neutralChipSx} />
+          <Chip label={t("profileBuild.candidateSummary.candidates", { count: summary.totalCount })} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.candidateSummary.accepted", { count: summary.acceptedCount })} size="small" sx={successChipSx} />
+          <Chip label={t("profileBuild.candidateSummary.rejected", { count: summary.rejectedCount })} size="small" sx={summary.rejectedCount > 0 ? warningChipSx : neutralChipSx} />
         </Box>
         {summary.rejectionReasons.length === 0 ? null : (
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
             {summary.rejectionReasons.map((reason) => (
-              <Chip key={reason.reason} label={`${reason.reason}: ${reason.count}`} size="small" sx={warningChipSx} />
+              <Chip key={reason.reason} label={t("common.codeMessage", { code: reason.reason, message: reason.count })} size="small" sx={warningChipSx} />
             ))}
           </Box>
         )}
@@ -301,7 +320,7 @@ function renderCandidateSummaryCard(
 }
 
 // Renders provider and workflow toolcall summaries without raw provider payloads.
-function renderProviderToolSummary(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+function renderProviderToolSummary(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   const providerCounts = {
     parsed: detail.providerTraces.filter((trace) => trace.parseStatus === "parsed").length,
     rejected: detail.providerTraces.filter((trace) => trace.parseStatus === "rejected").length,
@@ -312,27 +331,27 @@ function renderProviderToolSummary(detail: TraceConsoleProfileBuildExplainabilit
     <Box sx={glassPanelSx}>
       <Stack spacing={1.5}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          Provider/tool calls
+          {t("profileBuild.provider.heading")}
         </Typography>
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={`${detail.workflowToolCalls.length} workflow tools`} size="small" sx={neutralChipSx} />
-          <Chip label={`${detail.providerTraces.length} provider traces`} size="small" sx={neutralChipSx} />
-          <Chip label={`${providerCounts.parsed} parsed`} size="small" sx={successChipSx} />
-          <Chip label={`${providerCounts.rejected} rejected`} size="small" sx={providerCounts.rejected > 0 ? warningChipSx : neutralChipSx} />
-          <Chip label={`${providerCounts.failed} failed`} size="small" sx={providerCounts.failed > 0 ? errorChipSx : neutralChipSx} />
+          <Chip label={t("profileBuild.provider.workflowTools", { count: detail.workflowToolCalls.length })} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.provider.providerTraces", { count: detail.providerTraces.length })} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.provider.parsed", { count: providerCounts.parsed })} size="small" sx={successChipSx} />
+          <Chip label={t("profileBuild.provider.rejected", { count: providerCounts.rejected })} size="small" sx={providerCounts.rejected > 0 ? warningChipSx : neutralChipSx} />
+          <Chip label={t("profileBuild.provider.failed", { count: providerCounts.failed })} size="small" sx={providerCounts.failed > 0 ? errorChipSx : neutralChipSx} />
         </Box>
         {detail.providerTraces.length === 0 ? (
-          <Box sx={emptyPanelSx}>No provider traces have been recorded.</Box>
+          <Box sx={emptyPanelSx}>{t("profileBuild.provider.empty")}</Box>
         ) : (
           <ExpandableListSection
             count={detail.providerTraces.length}
-            dialogTitle="Provider traces"
-            latest={renderProviderTraceRow(detail.providerTraces[detail.providerTraces.length - 1])}
+            dialogTitle={t("profileBuild.provider.dialogTitle")}
+            latest={renderProviderTraceRow(t, detail.providerTraces[detail.providerTraces.length - 1])}
           >
-            <Stack spacing={1}>{detail.providerTraces.map((trace) => renderProviderTraceRow(trace))}</Stack>
+            <Stack spacing={1}>{detail.providerTraces.map((trace) => renderProviderTraceRow(t, trace))}</Stack>
           </ExpandableListSection>
         )}
-        {renderWorkflowToolCalls(detail)}
+        {renderWorkflowToolCalls(t, detail)}
       </Stack>
     </Box>
   );
@@ -340,9 +359,9 @@ function renderProviderToolSummary(detail: TraceConsoleProfileBuildExplainabilit
 
 // Renders the workflow tool-call list split into five per-section groups (folded to observed loop
 // order) plus a flat list for the non-section skeleton rows, preserving the read-only presentation.
-function renderWorkflowToolCalls(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+function renderWorkflowToolCalls(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   if (detail.workflowToolCalls.length === 0) {
-    return <Box sx={emptyPanelSx}>No workflow tool calls have been recorded.</Box>;
+    return <Box sx={emptyPanelSx}>{t("profileBuild.workflow.empty")}</Box>;
   }
 
   const grouped = groupProfileBuildToolCallsBySection(detail.run.id, detail.workflowToolCalls);
@@ -350,15 +369,15 @@ function renderWorkflowToolCalls(detail: TraceConsoleProfileBuildExplainabilityR
   return (
     <Stack spacing={1}>
       {grouped.sectionGroups.map((group) => (
-        <SectionToolCallGroup group={group} key={group.section} />
+        <SectionToolCallGroup group={group} key={group.section} t={t} />
       ))}
       {grouped.ungrouped.length === 0 ? null : (
         <ExpandableListSection
           count={grouped.ungrouped.length}
-          dialogTitle="Workflow tool calls"
-          latest={renderWorkflowToolCallRow(grouped.ungrouped[grouped.ungrouped.length - 1])}
+          dialogTitle={t("profileBuild.workflow.dialogTitle")}
+          latest={renderWorkflowToolCallRow(t, grouped.ungrouped[grouped.ungrouped.length - 1])}
         >
-          <Stack spacing={1}>{grouped.ungrouped.map((toolCall) => renderWorkflowToolCallRow(toolCall))}</Stack>
+          <Stack spacing={1}>{grouped.ungrouped.map((toolCall) => renderWorkflowToolCallRow(t, toolCall))}</Stack>
         </ExpandableListSection>
       )}
     </Stack>
@@ -367,7 +386,7 @@ function renderWorkflowToolCalls(detail: TraceConsoleProfileBuildExplainabilityR
 
 // Renders one collapsible per-section group of extraction toolcalls; folding is view-only state and
 // adds no write control, keeping the Trace Console read-only. Defaults to expanded for audit reading.
-function SectionToolCallGroup({ group }: { group: ProfileBuildToolCallSectionGroup }): ReactNode {
+function SectionToolCallGroup({ group, t }: { group: ProfileBuildToolCallSectionGroup; t: TFunction<"trace"> }): ReactNode {
   const [expanded, setExpanded] = useState(true);
   const toolCallCount = group.toolCalls.length;
 
@@ -384,13 +403,17 @@ function SectionToolCallGroup({ group }: { group: ProfileBuildToolCallSectionGro
       >
         <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap" }}>
           <Typography sx={{ color: "#F5F7FB", fontWeight: 900 }}>{group.label}</Typography>
-          <Chip label={`${toolCallCount} tool call${toolCallCount === 1 ? "" : "s"}`} size="small" sx={neutralChipSx} />
+          <Chip
+            label={t(toolCallCount === 1 ? "profileBuild.workflow.toolCallOne" : "profileBuild.workflow.toolCallOther", { count: toolCallCount })}
+            size="small"
+            sx={neutralChipSx}
+          />
         </Stack>
         {expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
       </Box>
       <Collapse in={expanded}>
         <Stack spacing={1} sx={{ mt: 1 }}>
-          {group.toolCalls.map((toolCall) => renderWorkflowToolCallRow(toolCall))}
+          {group.toolCalls.map((toolCall) => renderWorkflowToolCallRow(t, toolCall))}
         </Stack>
       </Collapse>
     </Box>
@@ -398,16 +421,22 @@ function SectionToolCallGroup({ group }: { group: ProfileBuildToolCallSectionGro
 }
 
 // Renders one workflow tool call row without adding write actions.
-function renderWorkflowToolCallRow(toolCall: TraceConsoleProfileBuildExplainabilityResponse["workflowToolCalls"][number] | undefined): ReactNode {
+function renderWorkflowToolCallRow(t: TFunction<"trace">, toolCall: TraceConsoleProfileBuildExplainabilityResponse["workflowToolCalls"][number] | undefined): ReactNode {
   if (toolCall === undefined) {
     return null;
   }
 
-  return <TraceRow key={toolCall.id} label={toolCall.toolName} value={`${toolCall.toolKind} / ${toolCall.status} / idempotency ${shortId(toolCall.idempotencyKey)}`} />;
+  return (
+    <TraceRow
+      key={toolCall.id}
+      label={toolCall.toolName}
+      value={t("profileBuild.workflow.rowValue", { toolKind: toolCall.toolKind, status: toolCall.status, idempotencyKey: shortId(toolCall.idempotencyKey) })}
+    />
+  );
 }
 
 // Renders one provider trace row, surfacing the redacted rejection reason when not parsed.
-function renderProviderTraceRow(trace: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"][number] | undefined): ReactNode {
+function renderProviderTraceRow(t: TFunction<"trace">, trace: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"][number] | undefined): ReactNode {
   if (trace === undefined) {
     return null;
   }
@@ -416,52 +445,65 @@ function renderProviderTraceRow(trace: TraceConsoleProfileBuildExplainabilityRes
     <TraceRow
       key={trace.id}
       label={trace.providerSurfaceId}
-      value={trace.parseStatus === "parsed" || trace.rejectionReason === undefined ? trace.parseStatus : `${trace.parseStatus}: ${trace.rejectionReason}`}
+      value={
+        trace.parseStatus === "parsed" || trace.rejectionReason === undefined
+          ? trace.parseStatus
+          : t("common.codeMessage", { code: trace.parseStatus, message: trace.rejectionReason })
+      }
     />
   );
 }
 
 // Renders merge, version save, head movement, and retention outcomes.
-function renderMergeVersionHead(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+function renderMergeVersionHead(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   return (
     <Box sx={glassPanelSx}>
       <Stack spacing={1.5}>
         <Typography component="h2" sx={panelEyebrowSx}>
-          Merge/version/head
+          {t("profileBuild.merge.heading")}
         </Typography>
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={`${summaryFieldCount(detail.mergeSummary)} merge fields`} size="small" sx={neutralChipSx} />
-          <Chip label={`${detail.versionCommits.length} version commits`} size="small" sx={neutralChipSx} />
-          <Chip label={`${detail.headMovements.length} head movements`} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.merge.mergeFields", { count: summaryFieldCount(detail.mergeSummary) })} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.merge.versionCommits", { count: detail.versionCommits.length })} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.merge.headMovements", { count: detail.headMovements.length })} size="small" sx={neutralChipSx} />
         </Box>
         {detail.versionCommits.length === 0 ? (
-          <Box sx={emptyPanelSx}>No Persona version commit was saved for this run.</Box>
+          <Box sx={emptyPanelSx}>{t("profileBuild.merge.noVersion")}</Box>
         ) : (
           <ExpandableListSection
             count={detail.versionCommits.length}
-            dialogTitle="Persona version commits"
-            latest={renderVersionCommitRow(detail.versionCommits[detail.versionCommits.length - 1])}
+            dialogTitle={t("profileBuild.merge.dialogTitle")}
+            latest={renderVersionCommitRow(t, detail.versionCommits[detail.versionCommits.length - 1])}
           >
-            <Stack spacing={1}>{detail.versionCommits.map((commit) => renderVersionCommitRow(commit))}</Stack>
+            <Stack spacing={1}>{detail.versionCommits.map((commit) => renderVersionCommitRow(t, commit))}</Stack>
           </ExpandableListSection>
         )}
         {detail.headMovements.length === 0 ? null : (
           <Stack spacing={1}>
             {detail.headMovements.map((movement) => (
-              <TraceRow key={movement.id} label={movement.reason} value={`${movement.requestedBy} / ${formatDate(movement.createdAt)}`} />
+              <TraceRow
+                key={movement.id}
+                label={movement.reason}
+                value={t("profileBuild.merge.pairValue", { left: movement.requestedBy, right: formatDate(movement.createdAt) })}
+              />
             ))}
           </Stack>
         )}
         {detail.retentionResult === undefined ? (
-          <Box sx={emptyPanelSx}>No retention cleanup result has been recorded.</Box>
+          <Box sx={emptyPanelSx}>{t("profileBuild.merge.noRetention")}</Box>
         ) : (
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
             <Chip
-              label={`${detail.retentionResult.discardedSourceDocumentIds.length} source${detail.retentionResult.discardedSourceDocumentIds.length === 1 ? "" : "s"} discarded`}
+              label={t(
+                detail.retentionResult.discardedSourceDocumentIds.length === 1
+                  ? "profileBuild.merge.sourceDiscardedOne"
+                  : "profileBuild.merge.sourceDiscardedOther",
+                { count: detail.retentionResult.discardedSourceDocumentIds.length }
+              )}
               size="small"
               sx={warningChipSx}
             />
-            <Chip label={`${detail.retentionResult.redactedCanonicalMessageCount} canonical messages redacted`} size="small" sx={neutralChipSx} />
+            <Chip label={t("profileBuild.merge.canonicalRedacted", { count: detail.retentionResult.redactedCanonicalMessageCount })} size="small" sx={neutralChipSx} />
           </Box>
         )}
       </Stack>
@@ -470,16 +512,22 @@ function renderMergeVersionHead(detail: TraceConsoleProfileBuildExplainabilityRe
 }
 
 // Renders one version commit row as immutable trace evidence.
-function renderVersionCommitRow(commit: TraceConsoleProfileBuildExplainabilityResponse["versionCommits"][number] | undefined): ReactNode {
+function renderVersionCommitRow(t: TFunction<"trace">, commit: TraceConsoleProfileBuildExplainabilityResponse["versionCommits"][number] | undefined): ReactNode {
   if (commit === undefined) {
     return null;
   }
 
-  return <TraceRow key={commit.id} label={`version #${commit.commitNumber}`} value={`${commit.trigger} / ${formatDate(commit.createdAt)}`} />;
+  return (
+    <TraceRow
+      key={commit.id}
+      label={t("profileBuild.merge.versionLabel", { number: commit.commitNumber })}
+      value={t("profileBuild.merge.pairValue", { left: commit.trigger, right: formatDate(commit.createdAt) })}
+    />
+  );
 }
 
 // Renders investigation-only issues and redacted warnings.
-function renderIssuesAndWarnings(detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+function renderIssuesAndWarnings(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
   if (detail.issues.length === 0 && detail.run.warnings.length === 0) {
     return null;
   }
@@ -489,11 +537,11 @@ function renderIssuesAndWarnings(detail: TraceConsoleProfileBuildExplainabilityR
       {detail.issues.length === 0 ? null : (
         <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
           <Typography component="p" sx={{ fontWeight: 800 }}>
-            Trace issues
+            {t("profileBuild.issues.heading")}
           </Typography>
           {detail.issues.map((issue) => (
             <Typography key={issue.id} component="p">
-              {issue.issueCode}: {issue.message}
+              {t("common.codeMessage", { code: issue.issueCode, message: issue.message })}
             </Typography>
           ))}
         </Alert>
@@ -501,7 +549,7 @@ function renderIssuesAndWarnings(detail: TraceConsoleProfileBuildExplainabilityR
       {detail.run.warnings.length === 0 ? null : (
         <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
           <Typography component="p" sx={{ fontWeight: 800 }}>
-            Redacted warnings
+            {t("profileBuild.issues.warningsHeading")}
           </Typography>
           {detail.run.warnings.map((warning) => (
             <Typography key={warning} component="p">
@@ -519,17 +567,18 @@ function summaryFieldCount(value: Record<string, unknown>): number {
   return Object.keys(value).length;
 }
 
-// Formats profile domain enums as user-facing labels.
-function profileDomainDisplayLabel(section: TraceConsoleProfileBuildDomainProgress["section"]): string {
-  const labels: Record<TraceConsoleProfileBuildDomainProgress["section"], string> = {
-    role_profile: "Role & Identity",
-    dialogue_style: "Dialogue Style",
-    decision_action: "Decision / Action",
-    relationship_memory: "Relationships",
-    topic_memory: "Topics"
-  };
+// Maps the PersonaDocument domain enum to the shared common:personaDomain label slug.
+const profileDomainLabelSlug: Record<TraceConsoleProfileBuildDomainProgress["section"], string> = {
+  role_profile: "roleProfile",
+  dialogue_style: "dialogueStyle",
+  decision_action: "decisionAction",
+  relationship_memory: "relationshipMemory",
+  topic_memory: "topicMemory"
+};
 
-  return labels[section];
+// Formats profile domain enums as user-facing labels via the shared personaDomain source.
+function profileDomainDisplayLabel(t: TFunction<"trace">, section: TraceConsoleProfileBuildDomainProgress["section"]): string {
+  return t(`common:personaDomain.${profileDomainLabelSlug[section]}`);
 }
 
 // Formats an ISO timestamp for trace rows.

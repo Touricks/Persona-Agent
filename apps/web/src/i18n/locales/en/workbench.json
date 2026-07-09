@@ -1,0 +1,80 @@
+{
+  "heading": {
+    "title": "Your workspaces",
+    "subtitle": "Each workspace holds its own constellation of remembered people, built from the conversations you bring in."
+  },
+  "actions": {
+    "select": "Select",
+    "done": "Done",
+    "importFromFile": "Import from file",
+    "newWorkspace": "New workspace"
+  },
+  "success": {
+    "workspacesDeleted": "{{count}} workspaces deleted."
+  },
+  "empty": {
+    "title": "Create your first workspace",
+    "body": "A workspace holds the conversations, people, and memory for one constellation. You can make more later for other groups."
+  },
+  "guide": {
+    "ariaLabel": "Workspace constellation guide",
+    "title": "More constellations fit here",
+    "body": "Build another workspace when a different group needs its own memory boundary."
+  },
+  "card": {
+    "actionsTooltip": "Workspace actions",
+    "actionsAriaLabel": "Workspace actions for {{name}}",
+    "selectAriaLabel": "Select workspace {{name}}",
+    "openAriaLabel": "Open workspace {{name}}",
+    "rename": "Rename",
+    "delete": "Delete",
+    "created": "Created {{date}}",
+    "edited": "Edited {{date}}",
+    "displayNameLabel": "Display name",
+    "save": "Save",
+    "cancel": "Cancel",
+    "dateUnknown": "Unknown"
+  },
+  "count": {
+    "sourceSingular": "{{count}} source",
+    "sourcePlural": "{{count}} sources",
+    "sourceUnknown": "sources unknown",
+    "personaSingular": "{{count}} persona",
+    "personaPlural": "{{count}} personas",
+    "personaUnknown": "personas unknown",
+    "chatSingular": "{{count}} chat",
+    "chatPlural": "{{count}} chats",
+    "chatUnknown": "chats unknown"
+  },
+  "profile": {
+    "none": "No active profile",
+    "commit": "Profile commit #{{number}}"
+  },
+  "createDialog": {
+    "title": "New workspace",
+    "description": "Create a workspace-scoped memory constellation.",
+    "nameLabel": "Workspace name",
+    "cancel": "Cancel",
+    "create": "Create Workspace"
+  },
+  "bulkBar": {
+    "selectedCount": "{{count}} selected",
+    "selectAll": "Select all",
+    "clearSelection": "Clear selection",
+    "deleteSelected": "Delete selected"
+  },
+  "deleteDialog": {
+    "cancel": "Cancel",
+    "confirm": "Confirm delete",
+    "title": "Delete workspace",
+    "confirmName": "Delete <strong>{{name}}</strong>?",
+    "warning": "Deletion removes workspace-scoped product data, including sources, roles, profiles, chats, and traces."
+  },
+  "bulkDeleteDialog": {
+    "title": "Delete selected workspaces",
+    "selectedCount": "{{count}} workspaces selected."
+  },
+  "error": {
+    "status": "Status {{statusCode}}"
+  }
+}
