@@ -1,6 +1,6 @@
 # @persona-memory/eval-harness
 
-评估执行器：把 checksum 绑定的数据集（`eval/data/`）批量喂给产品链路（import → speaker binding → role class → profile build → preview），产出带版本指纹的 `eval-report.json`。对应 `docs/core/architecture/modules/evaluation/evaluation_e1_e4_implementation_plan_v1.md` 的 E1 交付（该文档为本地 docs，不随 git 分发）。
+评估执行器：把 checksum 绑定的数据集（`eval/data/`）批量喂给产品链路（import → speaker binding → role class → profile build → preview），产出带版本指纹的 `eval-report.json`。对应 `docs/eval/062-evaluation-e1-e4-implementation-plan.md` 的 E1 交付。
 
 ## 代码文件
 

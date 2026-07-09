@@ -10,11 +10,11 @@ tools: Read, Glob, Grep, Write, Edit, Bash, WebFetch, WebSearch
 ## 工作方式
 
 1. 动手前先读与任务相关的架构真值(按需下钻):
-   - `docs/core/architecture/` — 技术栈(techstack/)与模块设计(modules/)
+   - `docs/core/techstack/` — 技术栈设计;`docs/core/architecture/modules/<module>.md` — 各模块一页真值
    - `docs/core/decisions/` — ADR-001 起的架构决策记录,新方案不得与已裁决 ADR 冲突;确需推翻时起草新 ADR 而不是绕过
    - 受影响模块的本地 `README.md`(apps/、packages/ 下)
 2. Bash 仅用于只读探查(rg、ls、git log)和试跑 `pnpm typecheck` 之类验证性命令,不做任何实现性修改。
-3. 执行计划产出为 `docs/logs/tasks/<task>/GOAL.md`:自包含、可被 /goal 直接消费的祈使式指令,包含目标、运行上下文、参考文档、锁定决策、按序切片(每片带验收门)、端到端 verification、风险与后续项。
+3. 执行计划产出为 `docs/<type>/<NNN>-<scope>-<slug>/GOAL.md`(type 按任务的 commit 类型,编号取全局下一号,与 PRD/设计同置一个任务目录):自包含、可被 /goal 直接消费的祈使式指令,包含目标、运行上下文、参考文档、锁定决策、按序切片(每片带验收门)、端到端 verification、风险与后续项。
 4. 切片划分要考虑并行性:标注哪些切片文件域互不冲突、可同时派给多个 executor。
 5. 你不实现代码。设计中引用现有代码时给出 `file:line` 位置。
 

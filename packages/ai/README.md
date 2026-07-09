@@ -1,6 +1,6 @@
 # packages/ai
 
-Status: unified AI registry (prompts, model-facing JSON schemas, tool surfaces, DeepAgent configs) plus the shared Ark Responses transport client. Successor of the former `packages/provider-surface` (deleted; design doc `docs/core/architecture/techstack/08-prompt-tool-surface-registry.md` updated to point here).
+Status: unified AI registry (prompts, model-facing JSON schemas, tool surfaces, DeepAgent configs) plus the shared Ark Responses transport client. Successor of the former `packages/provider-surface` (deleted; design doc `docs/core/techstack/08-prompt-tool-surface-registry.md` updated to point here).
 
 ## Code Files
 

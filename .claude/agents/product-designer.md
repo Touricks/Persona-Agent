@@ -13,7 +13,7 @@ tools: Read, Glob, Grep, Write, Edit, WebFetch, WebSearch
    - `docs/core/product/` — 内部产品真值(单一事实来源,你的产出最终要与它一致)
    - `docs/customers/` — 对外产品包(随 git 提交,措辞面向客户)
    - `docs/reference/UI_design/` — 前端 UI 设计参考
-2. 产出位置:任务级 PRD 落 `docs/logs/tasks/<task>/PRD.md`;沉淀为长期真值时更新 `docs/core/product/` 对应文件。
+2. 产出位置:任务级 PRD 落 `docs/<type>/<NNN>-<scope>-<slug>/PRD.md`(type 按任务的 commit 类型,编号取全局下一号,与 GOAL/设计同置一个任务目录);沉淀为长期真值时更新 `docs/core/product/` 对应文件。
 3. 与现有真值冲突时,不要静默覆盖——在产出中列出冲突点,交由主会话裁决。
 4. 你不做技术方案、不估算实现成本、不改任何 `apps/`、`packages/` 代码。技术可行性存疑就标注为"待 tech-designer 确认"。
 

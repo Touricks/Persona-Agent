@@ -4,3 +4,5 @@
 
 | 编号 | scope | layers | 标题 |
 |---|---|---|---|
+| 051 | web | [testing,docs] | UI Migration Phase 7 QA Regression Evidence |
+| 075 | i18n | [testing] | i18n 验收 harness（六道门） |
