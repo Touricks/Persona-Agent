@@ -6,7 +6,7 @@ Status: accepted 2026-07-02
 
 Persona Chat 的按需 toolcall runtime 采用 LangChain 标准组件（`langchain` 1.x、
 `@langchain/core`、`@langchain/langgraph`、`@langchain/openai`）实现，推翻
-`docs/core/implementation/slices/chat_deepagent_calibration_v1.md` D1 的
+`docs/archive/core-slices/chat_deepagent_calibration_v1.md` D1 的
 "不引入 LangChain、扩展自研 orchestrator"建议。
 
 harness 取向：优先验证 `deepagents` npm 包（空 builtins 配置）；预先写死的 kill
@@ -39,7 +39,7 @@ criterion（内置工具无法完全排除 / 无可测量增益 / zod v4 或 TS 
   `langchain-deepagent-migration-plan.md`）；
 - `docs/core/techstack/04-deepagent-toolcall-runtime.md` §2
   外部框架边界措辞更新，指向本 ADR；
-- `docs/core/implementation/slices/chat_deepagent_calibration_v1.md` D1 标记为
+- `docs/archive/core-slices/chat_deepagent_calibration_v1.md` D1 标记为
   superseded by ADR-008；其 Slice A–E 功能目标由五阶段计划承接（计划 §7 对照表）；
 - `docs/core/decisions/README.md` 综合表补 ADR-008 行。
 
