@@ -9,7 +9,7 @@ Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会�
 
 | 文档 | 定位 | 现路径 |
 |---|---|---|
-| Persona Chat PRD | 产品目标 R1–R3、用户故事、上下文组成、回答规范 | `docs/core/product/chat_prd_v1.md` |
+| Persona Chat PRD | 产品目标 R1–R3、用户故事、上下文组成、回答规范 | `docs/core/product/PRD_chat.md` |
 | 执行计划 E1–E7（当前权威） | v12 插入 E2、字节 embedding+qdrant、工具接口规范、Agentopia 三域形状校准、压测四项并入、阶段定义与依赖图 | `docs/feat/069-chat-execution-plan.md` |
 | 里程碑 roadmap M1–M6 | 产品视图；执行序列已被 E 系列取代（superseded） | `docs/feat/070-chat-roadmap.md` |
 | Agentopia 借鉴映射 | 与 Agentopia（arXiv:2606.07513）的借鉴映射说明；论文与表格截图见 `docs/reference/agentopia/` | `docs/feat/057-chat-agentopia-mapping.md` |

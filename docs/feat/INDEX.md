@@ -61,3 +61,4 @@
 | 077 | transfer | [docs] | Transfer 模块前端实现方案（UI/Layout 裁决记录） |
 | 078 | transfer | [docs] | Transfer 模块实现执行提示词 |
 | 079 | web | [web,product] | UI 微调设计方案：双语切换器 + 页面溢出可滚动 |
+| 082 | docs | [docs] | draft 工作区 + docs-finalize skill + core 结构契约 + 去版本号命名 |

@@ -2,7 +2,7 @@
 type: feat
 scope: docs
 layers: [docs]
-status: planned
+status: completed
 date: 2026-07-09
 commits: []
 adr: []
@@ -139,6 +139,8 @@ rg -n --hidden --no-ignore -g '!node_modules' -g '!docs/**' -g '!.git/**' "docs/
 ```
 
 (feat 名义总数核对:INDEX 应有 57 行 = 054 目录 + 56 个 md。)
+
+> 收尾记录(2026-07-09):S0–S6 全部执行完毕;S7 端到端验收经用户裁定**免做**(主会话已对各切片验收门逐一复核)。postman/总数勘误(23/111)见文内注记。
 
 ## 后续项(本次不做,返回时列给用户)
 

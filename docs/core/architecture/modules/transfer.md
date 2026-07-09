@@ -15,7 +15,7 @@ Scope: Transfer / 迁移阶段的模块级真值——与 Source Import 完全�
 
 ## 决策权威（读这里，不读底稿）
 
-- `docs/core/product/PRD_transfer_v1.md` — 产品真值：决议表 #1–#10、导出文件格式、类型化错误码、与现有阶段关系、non-goals。
+- `docs/core/product/PRD_transfer.md` — 产品真值：决议表 #1–#10、导出文件格式、类型化错误码、与现有阶段关系、non-goals。
 - `docs/core/decisions/ADR-020-transfer-export-import-remap.md`（含 2026-07-07 Addendum）— 格式与重映射语义、升格（context→target）唯一合法类别变更方向；Addendum 记录实现层裁决 Q1–Q10（无状态两阶段、20MB JSON body、origin 专列、hash 时序、仅建 Transfer 异步嵌入链、user_self 降级、升格仓库层专用方法、counterpart 决策契约、纯 JSON 导出）。
 - `docs/core/decisions/ADR-019-memory-layout-object-content-map.md` — PersonaDocument v12 五域布局；三增长域中仅 relationship 含工作区相对 id，重映射面因此极小。
 - `docs/core/decisions/ADR-018-memory-rag-qdrant-and-local-embedding.md`（含 Addendum）— Qdrant + Byte Ark embedding 端点、条目级嵌入粒度、向量不进 document hash。

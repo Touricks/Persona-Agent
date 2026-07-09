@@ -27,38 +27,41 @@ pointer, do not trust the stale section.
 
 ## 2. Reading Order
 
-1. `product/PRD_general.md`（产品总纲）→ 模块 PRD:`product/chat_prd_v1.md`、`product/PRD_transfer_v1.md`
-2. `architecture/domain_v1.md` → `runtime_flow_v1.md` → `frontend_v1.md` → `backend_v1.md` → `agent_v1.md` → `security_v1.md`
-3. `decisions/README.md`（ADR-001~019 索引；原文与 Addendum 同目录）
+1. `product/PRD_general.md`（产品总纲）→ 模块 PRD:`product/PRD_chat.md`、`product/PRD_transfer.md`
+2. `architecture/domain.md` → `runtime_flow.md` → `frontend.md` → `backend.md` → `agent.md` → `security.md`
+3. `decisions/README.md`（ADR-001~020 索引；原文与 Addendum 同目录）
 4. `techstack/00`–`14`（编号技术标准；10/13 已归档）
-5. `architecture/modules/`（chat / personaBuild / evaluation / transfer 现行模块文档）
-6. `contracts/contract_mapping_v1.md`、`contracts/openapi.yaml`、`contracts/screen-to-contract-matrix.md`、`contracts/dto_index.md`
-7. `testing/test_strategy_v1.md`、`testing/e2e_plan_v1.md`
+5. `architecture/modules/<module>.md`（chat / personaBuild / evaluation / transfer / i18n 每模块一页真值）
+6. `contracts/contract_mapping.md`、`contracts/openapi.yaml`、`contracts/screen-to-contract-matrix.md`、`contracts/dto_index.md`
+7. `testing/test_strategy.md`、`testing/e2e_plan.md`
 8. `deploy/runbook_local_dev.md`（UI 迁移就绪度综述已外迁 `docs/feat/060-web-ui-migration-readiness.md`）
 9. 迁移/重整历史记录已外迁 `docs/chore/059-docs-v10-to-core-migration-report.md`、`docs/chore/073-docs-reorg-20260706.md`
 
-## 3. Directory Map
+## 3. 结构契约（Directory Map & 纪律）
+
+core 内每个目录的职责(新增文件须先在此登记,防无序膨胀):
 
 ```text
 docs/core/
-  product/          PRD_v10.md original + product scope and PRD traceability (internal product truth).
-  decisions/        ADR-001~019 source files (with addenda) + index README + template.
-  contracts/        API route mapping, OpenAPI skeleton, screen-to-contract matrix, DTO index (dto_index.md).
-  techstack/        00-14 numbered standards (audited 2026-07-06; 10/13 archived, see docs/archive/techstack/).
-  architecture/     Synthesis docs (*_v1.md) + modules/ per-module docs.
-    modules/
-      chat/         E-series execution plan (authority), cost-constraint CLAUDE.md, chat PRD/roadmap,
-                    agentopia-mapping, quality_roadmap (acceptance fixtures: fixtures/chat-acceptance/).
-      personaBuild/ build-merge framework review (current guidance).
-      evaluation/   eval roadmap + E1-E4 implementation plan (dataset: eval/data/).
-      transfer/     backend design (routes/contracts/tx/embedding queue) + frontend design decisions
-                    (PRD: product/PRD_transfer_v1.md; ADR-020 incl. 2026-07-07 addendum).
-  deploy/           Local dev runbook (provider gate, service bring-up).
-  testing/          Quality gates, browser/API smoke plan, Postman collections, free-input exceptions.
+  product/          产品真值:PRD_general.md(总纲)+ PRD_<scope>.md(模块 PRD:chat / transfer)。
+  decisions/        ADR-001~020 原文(含 Addendum)+ 索引 README + 模板;append-only。
+  contracts/        contract_mapping.md(API 路由映射)、openapi.yaml(骨架;运行时真值 GET /openapi.json)、
+                    screen-to-contract-matrix.md、dto_index.md(只放指针,类型真值在 packages/contracts/src/)。
+  techstack/        00-14 编号技术标准(10/13 已归档,见 docs/archive/techstack/)。
+  architecture/     6 张全局视图(domain / runtime_flow / frontend / backend / agent / security)
+    modules/        + <module>.md 每模块一页真值(≤1 页:现状 Status + 指向 ADR/techstack/外迁文档/代码 README)。
+  deploy/           部署与运行:本地 runbook(provider gate、服务拉起);生产部署方案落位处。
+  testing/          test_strategy.md、e2e_plan.md、free-input-exceptions.md、postman/(root.json 模板 + version/)。
 ```
 
-Workspace 模块无独立现行文档：其真值分散在 `frontend_v1.md`、`backend_v1.md`
-与 `contracts/contract_mapping_v1.md`；历史 spec 见 `docs/archive/workspace-module/`。
+三条纪律:
+
+1. **core 只写"系统现在是什么"**;计划、进展、修复过程、证据一律进 `docs/{feat,fix,chore,test,eval}/`,进行中任务在 `docs/draft/`。
+2. **每文件带 Status 头**(`Status / Last Updated / Applies To / Depends On`;单人项目省略 Owner/Blocks/Decision State)。`Depends On` 指向的文件必须存在——死引用即该文件过期的信号,发现即处理(修指针或按过期清理)。
+3. **文件名不携带版本号**(`_v1` 之类);内容演进就地改写并更新 `Last Updated`,被取代则 Status 标 `superseded → 指向新文件`。
+
+Workspace 模块无独立现行文档：其真值分散在 `frontend.md`、`backend.md`
+与 `contracts/contract_mapping.md`；历史 spec 见 `docs/archive/workspace-module/`。
 
 ## 4. Current System Summary
 
@@ -67,7 +70,7 @@ workspace, imports conversations, binds source speakers to workspace roles,
 classifies roles as `target`, `context`, or `other`, builds a five-domain
 PersonaDocument for target roles, previews the active PersonaDocument, and chats
 with the target through the DeepAgent orchestrator (implemented on LangChain
-`createReactAgent` with tool surface v2 — see `architecture/agent_v1.md`).
+`createReactAgent` with tool surface v2 — see `architecture/agent.md`).
 
 Current implemented surfaces include:
 
@@ -93,7 +96,7 @@ Current implemented surfaces include:
 
 - 验收与证据包（历史记录）：`docs/archive/audit/`、`docs/archive/chat-module/report/`、`docs/archive/personaBuild-module/report/`
 - Screen-to-contract matrix: `contracts/screen-to-contract-matrix.md`（partially outdated，E7 要求刷新）
-- Per-phase summaries: `docs/logs/task_summary/`
+- Per-phase summaries: `docs/{feat,fix,chore,test,eval}/`（各 INDEX.md 索引;旧 task_summary 路径映射见 `docs/chore/081-docs-reorg-v2-mapping.md`）
 
 ## 6. Non-Negotiable Boundaries
 
@@ -111,6 +114,6 @@ Current implemented surfaces include:
 
 ## 7. Known Gaps (recorded 2026-07-06, not yet folded into synthesis docs)
 
-- `frontend_v1.md` 未含 chat E6 会话身份选择 UX 与 Preview decision 列表化（增量，无冲突）。
+- `frontend.md` 未含 chat E6 会话身份选择 UX 与 Preview decision 列表化（增量，无冲突）。
 - `testing/*` 未含 eval-harness、qdrant/RAG 降级链路的测试层。
 - `contracts/openapi.yaml` 为路由骨架；运行时真值是 `GET /openapi.json`。

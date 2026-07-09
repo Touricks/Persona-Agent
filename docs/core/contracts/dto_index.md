@@ -1,6 +1,6 @@
 # 核心业务 DTO 索引
 
-> 只放指针,不复制类型定义。类型真值以 `packages/contracts/src/` 源码为准;本页仅列模块文件路径 + 一句话语义,便于按业务域定位。DTO ↔ 屏幕/接口映射见同目录 `contract_mapping_v1.md`、`screen-to-contract-matrix.md`。
+> 只放指针,不复制类型定义。类型真值以 `packages/contracts/src/` 源码为准;本页仅列模块文件路径 + 一句话语义,便于按业务域定位。DTO ↔ 屏幕/接口映射见同目录 `contract_mapping.md`、`screen-to-contract-matrix.md`。
 
 | 模块文件 | 语义 |
 |---|---|

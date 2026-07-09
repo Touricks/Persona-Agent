@@ -2,7 +2,7 @@
 type: feat
 scope: docs
 layers: [docs]
-status: planned
+status: completed
 date: 2026-07-09
 commits: []
 adr: []

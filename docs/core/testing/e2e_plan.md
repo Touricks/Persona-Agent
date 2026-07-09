@@ -4,7 +4,7 @@ Status: Accepted synthesis
 Owner: QA and frontend maintainers
 Last Updated: 2026-07-02
 Applies To: UI migration and demo readiness
-Depends On: `docs/core/testing/test_strategy_v1.md`
+Depends On: `docs/core/testing/test_strategy.md`
 Blocks: UI migration done claims
 Decision State: Accepted
 

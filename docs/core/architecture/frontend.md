@@ -43,7 +43,7 @@ implementations.
 Planned route (accepted 2026-07-07, not yet implemented):
 `/workspaces/:workspaceId/transfer` — Transfer stage (export/import persona
 memory), plus a Workbench "import workspace from file" entry next to workspace
-creation. See `docs/core/product/PRD_transfer_v1.md` and ADR-020.
+creation. See `docs/core/product/PRD_transfer.md` and ADR-020.
 
 Current UI stack:
 
