@@ -4,6 +4,8 @@ dist/
 build/
 !apps/web/app/**/build/
 !apps/web/app/**/build/**
+!docs/build/
+!docs/build/**
 coverage/
 .next/
 .turbo/
@@ -22,9 +24,6 @@ runtime/dev-state/
 .playwright-cli/
 .playwright-mcp/
 .claude/worktrees/
-
-specs/
-.specify/
 
 # Eval assets: dataset is tracked, run outputs are not
 eval/*

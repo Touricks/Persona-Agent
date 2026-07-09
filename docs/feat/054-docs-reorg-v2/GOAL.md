@@ -15,7 +15,7 @@ adr: []
 把 docs/ 重组为「core=系统现状真源、feat/fix/chore/test/eval=append-only 过程记录」两层结构:
 
 1. `docs/core/` 只剩"系统现在是什么":product/、techstack/(上提)、architecture/(6 张 _v1 视图 + modules/<module>.md 每模块一页)、contracts/(+dto_index.md)、deploy/(新)、testing/(含合并后的 postman/)、decisions/。
-2. `docs/logs/` 整目录消失,112 个文件按 `docs/feat/054-docs-reorg-v2/mapping.md` 逐行落位到类型目录,统一 `<NNN>-<scope>-<slug>` 命名 + frontmatter,各类型目录带 INDEX.md。
+2. `docs/logs/` 整目录消失,111 个文件(勘误:原 112,postman version 实为 23 非 24)按 `docs/feat/054-docs-reorg-v2/mapping.md` 逐行落位到类型目录,统一 `<NNN>-<scope>-<slug>` 命名 + frontmatter,各类型目录带 INDEX.md。
 3. 消费方(CLAUDE.md、.claude/agents/、根 README、5 个模块 README、项目 memory)路径同步,`rg "docs/logs" --glob '!docs/**'` 代码与配置零命中(唯一豁免见 S6)。
 
 ## 运行上下文(执行前必读)
@@ -71,7 +71,7 @@ adr: []
 4. 新建 `docs/core/contracts/dto_index.md`:按 §4 清单列 `packages/contracts/src/` 14 个模块文件,每行"路径 + 一句话语义",写前用 `ls packages/contracts/src/` 核对现状。
 5. 同步 `docs/core/README.md` 与 `docs/README.md` 的目录导航与内部链接(architecture/techstack → techstack 等)。
 
-**验收门**:`ls docs/core` 恰为 `README.md product techstack architecture contracts deploy testing decisions`;`rg -l "architecture/techstack" docs/core docs/README.md` 零命中;`ls docs/core/testing/postman/version | wc -l` = 24;`docs/core/contracts/postman`、`docs/core/implementation`、`docs/core/migration` 不存在。
+**验收门**:`ls docs/core` 恰为 `README.md product techstack architecture contracts deploy testing decisions`;`rg -l "architecture/techstack" docs/core docs/README.md` 零命中;`ls docs/core/testing/postman/version | wc -l` = 23(勘误:原写 24 系 mapping 重复计数,已按安全网提交 c53c7c3 核实为 23);`docs/core/contracts/postman`、`docs/core/implementation`、`docs/core/migration` 不存在。
 
 ### S3 task_summary 56 篇搬移(依赖 S1;域内独立,可整片派单)
 
@@ -133,7 +133,7 @@ echo "fix:";      find docs/fix -maxdepth 1 -mindepth 1 ! -name INDEX.md | wc -l
 echo "chore:";    ls docs/chore/*.md | grep -v INDEX | wc -l                        # 期望 8(5+059+073+081)
 echo "test:";     find docs/test -maxdepth 1 -mindepth 1 ! -name INDEX.md | wc -l  # 期望 2(051 文件 + 075 目录)
 echo "eval:";     ls docs/eval/*.md | grep -v INDEX | wc -l                         # 期望 3
-echo "postman:";  ls docs/core/testing/postman/version/*.json | wc -l               # 期望 24
+echo "postman:";  ls docs/core/testing/postman/version/*.json | wc -l               # 期望 23(勘误,原 24)
 echo "modules:";  find docs/core/architecture/modules -mindepth 1 | wc -l           # 期望 5
 rg -n --hidden --no-ignore -g '!node_modules' -g '!docs/**' -g '!.git/**' "docs/logs" . || echo "docs/logs refs clean"
 ```

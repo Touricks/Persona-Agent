@@ -181,7 +181,7 @@ frontmatter 统一 `status: completed`,`date` 取文首日期。列:原文件 | 
 | docs/core/contracts/postman/fixtures/(README.md 等) | docs/core/testing/postman/fixtures/ |
 | docs/logs/postman/README.md | docs/core/testing/postman/README.md |
 | docs/logs/postman/root.json | docs/core/testing/postman/root.json |
-| docs/logs/postman/version/(24 个 json) | docs/core/testing/postman/version/ |
+| docs/logs/postman/version/(23 个 json;勘误:原写 24,经 c53c7c3 核实) | docs/core/testing/postman/version/ |
 
 core 内文件不加 type frontmatter。合并后 `docs/core/contracts/postman/` 与 `docs/logs/postman/` 删除。
 
@@ -232,6 +232,6 @@ core 内文件不加 type frontmatter。合并后 `docs/core/contracts/postman/`
 
 迁入类型目录的模块进展文档 frontmatter:type 取目录类型,status 一律 completed(070 用 superseded),date 取文首日期。
 
-## §6 docs/logs 112 文件对账
+## §6 docs/logs 111 文件对账
 
-task_summary 56 + issues 15 + logs.md 1 + postman 26(README+root.json+version×24)+ tasks 14 = 112。全部在 §3/§4 落位,无遗漏。
+task_summary 56 + issues 15 + logs.md 1 + postman 25(README+root.json+version×23)+ tasks 14 = 111。全部在 §3/§4 落位,无遗漏。(勘误:原写 postman 26/总 112;version 数经安全网提交 c53c7c3 核实为 23,迁移前后差集为空、零丢失。)

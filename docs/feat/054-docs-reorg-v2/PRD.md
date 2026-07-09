@@ -83,7 +83,7 @@ docs/
 ## 成功标准
 
 - Plan agent 只读 `docs/core/` 即可获得:产品方向、技术栈、部署、契约与 DTO 入口、测试方案——无一混入过程性文档。
-- `docs/logs/` 目录消失,原 112 个文件全部归位且可经 INDEX.md 定位。
+- `docs/logs/` 目录消失,原 111 个文件(勘误:原写 112,postman version 实为 23 非 24)全部归位且可经 INDEX.md 定位。
 - 两处 postman 合并为一处,CLAUDE.md 策略路径与实际一致。
 - `rg "docs/logs" --glob '!docs/**' --glob '!docs_archived/**'` 在代码与配置中零命中(CLAUDE.md、.claude/ 已同步更新)。
 
