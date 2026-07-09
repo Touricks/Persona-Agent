@@ -91,5 +91,5 @@ Decision 8 中"qdrant 嵌入经**现有** queue_outbox/worker 异步回填"的"�
 - `docs/core/architecture/modules/transfer/transfer-backend-design.md`（实现层详细设计，2026-07-07）
 - `docs/core/decisions/ADR-019-memory-layout-object-content-map.md`
 - `docs/core/decisions/ADR-016-agentic-extraction-kill-criterion-verdict.md`
-- `docs/core/architecture/techstack/06-versioning-retention-restore.md`
+- `docs/core/techstack/06-versioning-retention-restore.md`
 - `packages/db/src/role-repository.ts`（profileClass 不可变现状）、`packages/contracts/src/source-role.ts`（update schema 现状）

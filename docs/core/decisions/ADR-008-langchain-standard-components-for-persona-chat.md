@@ -30,14 +30,14 @@ criterion（内置工具无法完全排除 / 无可测量增益 / zod v4 或 TS 
 ## 本决策随附的文档修改（2026-07-02 直接修改）
 
 - 架构技术栈文档重组：原 `docs/persona_memory_v10/architecture/` 下的编号文档
-  00–14 移入 `docs/core/architecture/techstack/` 子目录；docs/core
+  00–14 移入 `docs/core/techstack/` 子目录；docs/core
   等现行文档中的引用路径已同步改写（`docs/logs/task_summary/`、`specs/`、
   `docs/audit/` 等历史记录保留旧路径不改）；
 - chat 模块技术栈文件置于
   `docs/archive/chat-module/techstack/`
   （`langchain-deepagent-complexity-analysis.md`、
   `langchain-deepagent-migration-plan.md`）；
-- `docs/core/architecture/techstack/04-deepagent-toolcall-runtime.md` §2
+- `docs/core/techstack/04-deepagent-toolcall-runtime.md` §2
   外部框架边界措辞更新，指向本 ADR；
 - `docs/core/implementation/slices/chat_deepagent_calibration_v1.md` D1 标记为
   superseded by ADR-008；其 Slice A–E 功能目标由五阶段计划承接（计划 §7 对照表）；
