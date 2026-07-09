@@ -27,7 +27,7 @@ pointer, do not trust the stale section.
 
 ## 2. Reading Order
 
-1. `product/original_prd.md` → `product/product_scope_v1.md` → `product/prd_traceability_v1.md`
+1. `product/PRD_general.md`（产品总纲）→ 模块 PRD:`product/chat_prd_v1.md`、`product/PRD_transfer_v1.md`
 2. `architecture/domain_v1.md` → `runtime_flow_v1.md` → `frontend_v1.md` → `backend_v1.md` → `agent_v1.md` → `security_v1.md`
 3. `decisions/README.md`（ADR-001~019 索引；原文与 Addendum 同目录）
 4. `techstack/00`–`14`（编号技术标准；10/13 已归档）

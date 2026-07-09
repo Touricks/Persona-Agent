@@ -88,4 +88,3 @@ Transfer 是与 Source Import、Roles、Profile Build、Chat、Trace 并列的**
 - `docs/core/decisions/ADR-019-memory-layout-object-content-map.md` — PersonaDocument v12 布局
 - `docs/core/decisions/ADR-016-agentic-extraction-kill-criterion-verdict.md` / `eval/data/` manifest 先例
 - `docs/core/techstack/06-versioning-retention-restore.md` — commit 链与 hash 语义
-- `docs/core/product/product_scope_v1.md` — 阶段清单
