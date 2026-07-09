@@ -4,7 +4,7 @@ Status: Accepted synthesis
 Owner: PersonaMemory maintainers
 Last Updated: 2026-07-06
 Applies To: PersonaMemory v10 developer handoff, agent context loading, judge review, and follow-up planning
-Depends On: ADR sources in `decisions/`, techstack standards in `architecture/techstack/`, module docs in `architecture/modules/`
+Depends On: ADR sources in `decisions/`, techstack standards in `techstack/`, module docs in `architecture/modules/`
 Blocks: release or demo claims that need a readable current system overview
 Decision State: Accepted
 
@@ -14,11 +14,11 @@ Decision State: Accepted
 agents. Since the 2026-07-06 docs reorg, the former source package
 `docs/persona_memory_v10/` is dissolved: its still-valid content lives here
 (ADRs in `decisions/`, numbered techstack standards in
-`architecture/techstack/`, module docs in `architecture/modules/`, PRD in
+`techstack/`, module docs in `architecture/modules/`, PRD in
 `product/`), and its one-off execution records live in `docs/archive/`.
 `docs/customers/` holds purpose-written customer-facing docs (system intro +
 deployment guide), not internal originals. Mapping table:
-`migration/docs_reorg_20260706.md`.
+`docs/chore/073-docs-reorg-20260706.md`.
 
 Documents carry a `Status:` header. `current (audited 2026-07-06)` means the
 content was checked against ADR-008~019 and the code as of that date;
@@ -30,12 +30,12 @@ pointer, do not trust the stale section.
 1. `product/original_prd.md` → `product/product_scope_v1.md` → `product/prd_traceability_v1.md`
 2. `architecture/domain_v1.md` → `runtime_flow_v1.md` → `frontend_v1.md` → `backend_v1.md` → `agent_v1.md` → `security_v1.md`
 3. `decisions/README.md`（ADR-001~019 索引；原文与 Addendum 同目录）
-4. `architecture/techstack/00`–`14`（编号技术标准；10/13 已归档）
+4. `techstack/00`–`14`（编号技术标准；10/13 已归档）
 5. `architecture/modules/`（chat / personaBuild / evaluation / transfer 现行模块文档）
-6. `contracts/contract_mapping_v1.md`、`contracts/openapi.yaml`、`contracts/screen-to-contract-matrix.md`
+6. `contracts/contract_mapping_v1.md`、`contracts/openapi.yaml`、`contracts/screen-to-contract-matrix.md`、`contracts/dto_index.md`
 7. `testing/test_strategy_v1.md`、`testing/e2e_plan_v1.md`
-8. `implementation/runbook_local_dev.md`、`implementation/slices/ui_migration_readiness_v1.md`
-9. `migration/`（迁移与重整历史记录）
+8. `deploy/runbook_local_dev.md`（UI 迁移就绪度综述已外迁 `docs/feat/060-web-ui-migration-readiness.md`）
+9. 迁移/重整历史记录已外迁 `docs/chore/059-docs-v10-to-core-migration-report.md`、`docs/chore/073-docs-reorg-20260706.md`
 
 ## 3. Directory Map
 
@@ -43,9 +43,9 @@ pointer, do not trust the stale section.
 docs/core/
   product/          PRD_v10.md original + product scope and PRD traceability (internal product truth).
   decisions/        ADR-001~019 source files (with addenda) + index README + template.
-  contracts/        API route mapping, OpenAPI skeleton, screen-to-contract matrix, Postman fixtures.
-  architecture/     Synthesis docs (*_v1.md) + techstack/ numbered standards + modules/ per-module docs.
-    techstack/      00-14 numbered standards (audited 2026-07-06; 10/13 archived, see docs/archive/techstack/).
+  contracts/        API route mapping, OpenAPI skeleton, screen-to-contract matrix, DTO index (dto_index.md).
+  techstack/        00-14 numbered standards (audited 2026-07-06; 10/13 archived, see docs/archive/techstack/).
+  architecture/     Synthesis docs (*_v1.md) + modules/ per-module docs.
     modules/
       chat/         E-series execution plan (authority), cost-constraint CLAUDE.md, chat PRD/roadmap,
                     agentopia-mapping, quality_roadmap (acceptance fixtures: fixtures/chat-acceptance/).
@@ -53,9 +53,8 @@ docs/core/
       evaluation/   eval roadmap + E1-E4 implementation plan (dataset: eval/data/).
       transfer/     backend design (routes/contracts/tx/embedding queue) + frontend design decisions
                     (PRD: product/PRD_transfer_v1.md; ADR-020 incl. 2026-07-07 addendum).
-  implementation/   Local runbook and UI migration readiness slice.
-  testing/          Quality gates and browser/API smoke plan.
-  migration/        persona_memory_v10→core migration report (2026-07-01, historical) + docs reorg record (2026-07-06).
+  deploy/           Local dev runbook (provider gate, service bring-up).
+  testing/          Quality gates, browser/API smoke plan, Postman collections, free-input exceptions.
 ```
 
 Workspace 模块无独立现行文档：其真值分散在 `frontend_v1.md`、`backend_v1.md`

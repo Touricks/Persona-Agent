@@ -11,9 +11,9 @@ Git 边界：docs/ 中只有 `customers/` 随仓库提交，其余为本地文�
 1. `core/README.md` — 真值包总览、阅读顺序、Known Gaps
 2. `core/architecture/*_v1.md` — 域/运行时/前端/后端/agent/安全 综合层
 3. `core/decisions/README.md` — ADR-001~019 索引（带 Addendum 的以附录为准）
-4. `core/architecture/techstack/` 与 `core/architecture/modules/` — 编号标准与模块现行文档
-5. `core/contracts/` — 路由映射、openapi 骨架、screen-to-contract 矩阵
-6. `core/implementation/runbook_local_dev.md` — 本地运行与 provider gate
+4. `core/techstack/` 与 `core/architecture/modules/` — 编号标准与模块现行文档
+5. `core/contracts/` — 路由映射、openapi 骨架、screen-to-contract 矩阵、DTO 索引（dto_index.md）
+6. `core/deploy/runbook_local_dev.md` — 本地运行与 provider gate
 
 规则：
 - 文档头的 `Status:` 是时效声明；`partially superseded` 必须跟随指针读取代文档。

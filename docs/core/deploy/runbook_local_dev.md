@@ -4,7 +4,7 @@ Status: Accepted synthesis
 Owner: Developer experience maintainers
 Last Updated: 2026-07-06
 Applies To: Local PersonaMemory development and UI migration validation
-Depends On: `../architecture/techstack/12-local-runtime-commands.md`
+Depends On: `../techstack/12-local-runtime-commands.md`
 Blocks: Local smoke and handoff
 Decision State: Accepted
 

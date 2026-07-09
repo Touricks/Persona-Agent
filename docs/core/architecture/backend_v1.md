@@ -4,7 +4,7 @@ Status: Accepted synthesis
 Owner: Backend maintainers
 Last Updated: 2026-07-03
 Applies To: Fastify API, repositories, workers, queues, storage, traces
-Depends On: `docs/core/architecture/techstack/02-persistence-postgres.md`, `03-redis-worker-runtime.md`, `11-technical-stack-and-preflight.md`
+Depends On: `docs/core/techstack/02-persistence-postgres.md`, `03-redis-worker-runtime.md`, `11-technical-stack-and-preflight.md`
 Blocks: Backend changes and UI route assumptions
 Decision State: Accepted
 
@@ -169,6 +169,6 @@ Provider-backed work also requires provider readiness before implementation.
 
 ## 8. Related Docs
 
-- `docs/core/architecture/techstack/02-persistence-postgres.md`
-- `docs/core/architecture/techstack/03-redis-worker-runtime.md`
-- `docs/core/architecture/techstack/11-technical-stack-and-preflight.md`
+- `docs/core/techstack/02-persistence-postgres.md`
+- `docs/core/techstack/03-redis-worker-runtime.md`
+- `docs/core/techstack/11-technical-stack-and-preflight.md`

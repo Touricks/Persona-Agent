@@ -4,7 +4,7 @@ Status: Accepted synthesis
 Owner: Architecture maintainers
 Last Updated: 2026-07-02
 Applies To: Import, Profile Build, Profile Preview, Persona Chat, Trace
-Depends On: `docs/core/architecture/techstack/03-redis-worker-runtime.md`, `05-profile-build-workflow.md`, `14-chat-session-message-api.md`
+Depends On: `docs/core/techstack/03-redis-worker-runtime.md`, `05-profile-build-workflow.md`, `14-chat-session-message-api.md`
 Blocks: Workflow and UI migration changes
 Decision State: Accepted
 
@@ -109,7 +109,7 @@ Key route groups:
 
 ## 8. Related Docs
 
-- `docs/core/architecture/techstack/03-redis-worker-runtime.md`
-- `docs/core/architecture/techstack/05-profile-build-workflow.md`
+- `docs/core/techstack/03-redis-worker-runtime.md`
+- `docs/core/techstack/05-profile-build-workflow.md`
 - `docs/logs/task_summary/041-chat-session-message-api.md`
 - `docs/logs/task_summary/044-chat-transcript-import-runtime-ui.md`

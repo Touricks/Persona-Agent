@@ -4,7 +4,7 @@ Status: Accepted synthesis
 Owner: QA and engineering
 Last Updated: 2026-07-02
 Applies To: PersonaMemory v10 quality gates
-Depends On: `docs/core/architecture/techstack/09-testing-quality-gates.md`
+Depends On: `docs/core/techstack/09-testing-quality-gates.md`
 Blocks: Done claims for implementation/UI migration
 Decision State: Accepted
 

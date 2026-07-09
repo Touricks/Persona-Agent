@@ -1,3 +1,11 @@
+---
+type: feat
+scope: web
+layers: [web, docs]
+status: completed
+date: 2026-07-02
+---
+
 # UI Migration Status Slice
 
 Status: Accepted post-migration synthesis

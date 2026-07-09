@@ -1,3 +1,11 @@
+---
+type: chore
+scope: docs
+layers: [docs]
+status: completed
+date: 2026-07-02
+---
+
 # Migration Report: PersonaMemory v10 Source Docs To Core Package
 
 > 注（2026-07-06）：本报告为历史迁移记录，正文中的 docs/persona_memory_v10/* 路径已随文档重整失效；新旧路径对照见同目录 `docs_reorg_20260706.md`。

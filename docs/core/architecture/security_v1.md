@@ -75,6 +75,6 @@ Do not expose:
 
 ## 8. Related Docs
 
-- `docs/core/architecture/techstack/06-versioning-retention-restore.md`
-- `docs/core/architecture/techstack/07-trace-console-local-workspaces.md`
+- `docs/core/techstack/06-versioning-retention-restore.md`
+- `docs/core/techstack/07-trace-console-local-workspaces.md`
 - `docs/core/decisions/ADR-007-trace-console-read-only.md`
