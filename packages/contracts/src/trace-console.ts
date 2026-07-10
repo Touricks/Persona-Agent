@@ -153,6 +153,63 @@ export const traceConsoleChatDetailResponseSchema = strictContractObject({
   issues: z.array(traceIssueSchema)
 });
 
+// 087-A provider model-call observability. Each Persona Chat provider call (every langchain retrieval
+// loop round plus the final reply) leaves one DB reference row here; the large request/response blob is
+// stored as a MinIO/local ArtifactStore object (A3'). The DTO carries only "answerable without opening
+// the object" metadata; the payload endpoint lazily returns the blob. callKind is derived from the
+// traceContext providerSurfaceId inside the worker hook (persona.reply.generate.v1 => final_reply).
+export const personaChatModelCallKindSchema = z.enum(["retrieval_loop", "final_reply"]);
+export const personaChatModelCallStatusSchema = z.enum(["succeeded", "failed"]);
+
+export const personaChatModelCallRefSchema = strictContractObject({
+  id: idStringSchema,
+  workspaceId: idStringSchema,
+  sessionId: idStringSchema,
+  userMessageId: idStringSchema,
+  callSeq: z.number().int().positive(),
+  callKind: personaChatModelCallKindSchema,
+  modelRef: z.string().min(1),
+  status: personaChatModelCallStatusSchema,
+  httpStatus: z.number().int().optional(),
+  latencyMs: z.number().int().nonnegative(),
+  tokenUsage: z.record(z.string(), z.unknown()).optional(),
+  promptTemplateId: z.string().min(1).optional(),
+  policyVersion: z.string().min(1).optional(),
+  reasoningEffort: z.string().min(1).optional(),
+  thinkingType: z.string().min(1).optional(),
+  artifactUri: z.string().min(1).optional(),
+  payloadSha256: z.string().min(1).optional(),
+  payloadBytes: z.number().int().nonnegative().optional(),
+  truncated: z.boolean(),
+  errorMessage: z.string().min(1).optional(),
+  createdAt: isoDateTimeStringSchema
+});
+
+export const personaChatModelCallListResponseSchema = strictContractObject({
+  modelCalls: z.array(personaChatModelCallRefSchema)
+});
+
+// payload is null when the reference is dangling (meta_only gate or the object is missing); the reason
+// field then explains the graceful degradation instead of returning a 404 for a real reference row.
+export const personaChatModelCallPayloadResponseSchema = strictContractObject({
+  ref: personaChatModelCallRefSchema,
+  payload: z.record(z.string(), z.unknown()).nullable(),
+  reason: z.enum(["payload_missing"]).optional()
+});
+
+// Single source of truth for the ArtifactStore object key layout so the worker hook (put) and the API
+// read path (get) never diverge. The key is fully derivable from the reference row, so the read path
+// reconstructs it from DTO fields rather than parsing the opaque artifactUri.
+export function buildPersonaChatModelCallArtifactKey(input: {
+  workspaceId: string;
+  sessionId: string;
+  userMessageId: string;
+  callSeq: number;
+  callKind: z.infer<typeof personaChatModelCallKindSchema>;
+}): string {
+  return `model-calls/${input.workspaceId}/${input.sessionId}/${input.userMessageId}/${input.callSeq}-${input.callKind}.json`;
+}
+
 export type TraceIssue = z.infer<typeof traceIssueSchema>;
 export type TraceImportSummary = z.infer<typeof traceImportSummarySchema>;
 export type TraceProfileBuildSummary = z.infer<typeof traceProfileBuildSummarySchema>;
@@ -166,3 +223,8 @@ export type TraceConsoleProfileBuildDomainProgress = z.infer<typeof traceConsole
 export type TraceConsoleProfileBuildExplainabilityResponse = z.infer<typeof traceConsoleProfileBuildExplainabilityResponseSchema>;
 export type TraceConsoleReplyStatusAudit = z.infer<typeof traceConsoleReplyStatusAuditSchema>;
 export type TraceConsoleChatDetailResponse = z.infer<typeof traceConsoleChatDetailResponseSchema>;
+export type PersonaChatModelCallKind = z.infer<typeof personaChatModelCallKindSchema>;
+export type PersonaChatModelCallStatus = z.infer<typeof personaChatModelCallStatusSchema>;
+export type PersonaChatModelCallRef = z.infer<typeof personaChatModelCallRefSchema>;
+export type PersonaChatModelCallListResponse = z.infer<typeof personaChatModelCallListResponseSchema>;
+export type PersonaChatModelCallPayloadResponse = z.infer<typeof personaChatModelCallPayloadResponseSchema>;

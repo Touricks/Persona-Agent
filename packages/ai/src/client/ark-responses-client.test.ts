@@ -89,6 +89,20 @@ test("generateWithTools extracts function calls with string and object arguments
   expect(requestBody).toMatchObject({ thinking: { type: "disabled" }, tool_choice: "auto" });
 });
 
+test("generateWithTools omits the thinking field when thinkingDisabled is false", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ id: "resp_tools", status: "completed", output: [] }));
+  vi.stubGlobal("fetch", fetcher);
+  const client = new ArkResponsesClient(clientConfig());
+
+  await client.generateWithTools({ inputItems: [userItem()], tools: [probeTool()], toolChoice: "auto", thinkingDisabled: false });
+  const requestBody = JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body)) as Record<string, unknown>;
+
+  // 087 D4: thinkingDisabled:false enables provider thinking, so the request must NOT carry the
+  // disable directive (the default-disabled path is covered by the test above).
+  expect(requestBody.thinking).toBeUndefined();
+  expect(requestBody).toMatchObject({ tool_choice: "auto" });
+});
+
 test("ensureFunctionCallingAvailable memoizes one probe per endpoint across instances", async () => {
   const fetcher = vi.fn().mockResolvedValue(
     jsonResponse({

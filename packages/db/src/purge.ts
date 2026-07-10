@@ -23,6 +23,7 @@ export const workspaceScopedTableNames = [
   "persona_chat_messages",
   "persona_chat_tool_calls",
   "persona_chat_traces",
+  "persona_chat_model_call_refs",
   "workflow_tool_calls",
   "trace_issues",
   "queue_outbox",

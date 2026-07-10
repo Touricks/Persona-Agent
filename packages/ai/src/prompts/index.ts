@@ -6,6 +6,7 @@ import { personaChatSessionSummarizePromptV1 } from "./persona-chat-session-summ
 import { personaReplyGeneratePromptV1 } from "./persona-reply-generate.v1";
 import { personaReplyGeneratePromptV2 } from "./persona-reply-generate.v2";
 import { personaReplyGeneratePromptV3 } from "./persona-reply-generate.v3";
+import { personaReplyGeneratePromptV4 } from "./persona-reply-generate.v4";
 import { profileExtractSectionPromptV1 } from "./profile-extract-section.v1";
 import { profileMergePatchPromptV1 } from "./profile-merge-patch.v1";
 import { profileMergePatchPromptV2 } from "./profile-merge-patch.v2";
@@ -18,6 +19,7 @@ export const providerPromptTemplates = [
   personaChatAgentSystemPromptV2,
   personaReplyGeneratePromptV2,
   personaReplyGeneratePromptV3,
+  personaReplyGeneratePromptV4,
   profileMergePatchPromptV1,
   profileMergePatchPromptV2,
   profileMergePatchPromptV3,

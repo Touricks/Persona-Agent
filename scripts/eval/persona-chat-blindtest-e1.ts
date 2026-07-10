@@ -50,16 +50,19 @@ interface RunRecord {
   turns: TurnRecord[];
 }
 
+// 087 §10.1 / D4 eval baseline: {v3, v4}. v2 was retired (087 §8) and can no longer be an override
+// arm, so the former baseline-v2 arm is retargeted to the v3 rollback arm and the second arm to the
+// v4 default. (This slice does not run the script; only the arm targets/assertions are synced.)
 const arms: Arm[] = [
-  {
-    armId: "baseline-v2",
-    override: "persona.reply.generate.v1=prompt.persona.reply.generate.v2",
-    expectedPromptVersion: "persona-reply-generate-v2"
-  },
   {
     armId: "v3",
     override: "persona.reply.generate.v1=prompt.persona.reply.generate.v3",
     expectedPromptVersion: "persona-reply-generate-v3"
+  },
+  {
+    armId: "v4",
+    override: "persona.reply.generate.v1=prompt.persona.reply.generate.v4",
+    expectedPromptVersion: "persona-reply-generate-v4"
   }
 ];
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";

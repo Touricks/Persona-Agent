@@ -168,9 +168,9 @@ test("happy path: role_profile runs first, all five sections extract, verify fol
   const keys = Object.keys(calls[0]?.providerInput ?? {});
   expect(keys[0]).toBe("messages");
   expect(keys[keys.length - 1]).toBe("sectionGuidance");
-  // Per-section budgets come from the registered agent config (8192 / minimal for role_profile).
-  expect(calls[0]?.maxOutputTokens).toBe(8192);
-  expect(calls[0]?.reasoningEffort).toBe("minimal");
+  // Per-section budgets come from the registered agent config (16384 / medium for role_profile after 087 D4).
+  expect(calls[0]?.maxOutputTokens).toBe(16384);
+  expect(calls[0]?.reasoningEffort).toBe("medium");
   // Verification receives the loop-pinned section and the preserved targetRoleHint.
   expect(state.verified).toHaveLength(5);
   const verifiedRole = state.verified.find((entry) => entry.section === "role_profile") as { signalSet: { signals: Array<Record<string, unknown>> } };

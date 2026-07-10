@@ -97,7 +97,7 @@ export class ArkResponsesClient {
           ]
         }
       ],
-      reasoning: { effort: request.reasoningEffort ?? "minimal" },
+      reasoning: { effort: request.reasoningEffort ?? "medium" },
       max_output_tokens: request.maxOutputTokens ?? defaultMaxOutputTokens,
       text: {
         format: {

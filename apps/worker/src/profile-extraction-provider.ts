@@ -67,7 +67,7 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
         providerInput: request.providerInput,
         schemaName: request.jsonSchemaId,
         jsonSchema: request.jsonSchema,
-        reasoningEffort: request.reasoningEffort ?? "minimal",
+        reasoningEffort: request.reasoningEffort ?? "medium",
         maxOutputTokens: request.maxOutputTokens ?? defaultExtractionMaxOutputTokens,
         traceContext: {
           jsonSchemaId: request.jsonSchemaId,

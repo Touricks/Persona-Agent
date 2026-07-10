@@ -37,6 +37,7 @@ export {
   type RejectionRemediationRow
 } from "./verification-remediation";
 export { profileSectionGuidance } from "./prompts/profile-extract-section.v1";
+export { personaChatGlobalContractV1 } from "./prompts/persona-chat-global-contract.v1";
 export { providerPromptTemplates } from "./prompts/index";
 export { providerResponseSchemas } from "./schemas/index";
 export { toolSurfaces } from "./tools/index";
@@ -47,6 +48,7 @@ export {
   promptOverridesEnvKey,
   resolveActivePrompt,
   resolveActivePromptBinding,
+  retiredPromptTemplateIds,
   type ActivePromptBinding
 } from "./active-versions";
 export { ProviderPreviewError, buildDeepAgentConfigPreview, buildProviderRequestPreview } from "./preview";

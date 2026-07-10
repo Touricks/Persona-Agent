@@ -1,5 +1,6 @@
 // DeepAgent runtime bindings for Persona Chat profile read tool surfaces.
 import {
+  DIALOGUE_SAMPLE_LABEL,
   assessPersonaReplyStatusInputSchema,
   getHistoryMessagesInputSchema,
   listHistorySessionsInputSchema,
@@ -237,6 +238,13 @@ export class PersonaChatOrchestrator {
     const userMessage = requireUserMessage(messages.messages, input.userMessageId);
     const userMessageText = requireUserMessageText(userMessage);
     const resolvedCommitId = resolveChatCommitId(detail);
+    // 087 §3 P3: resolve the active reply prompt BEFORE identity composition so the supply layout is
+    // a pure function of the bound template version. v4 → gist-only new layout (§3 L1/L2, dialogue
+    // sample section stripped); every earlier version → the byte-identical legacy layout (the sole
+    // rollback arm's contract). The same resolved prompt records promptVersion/policyVersion below.
+    const replyPrompt = requirePersonaReplyPrompt();
+    const identityComposeVersion: IdentityComposeVersion =
+      replyPrompt.promptVersion === "persona-reply-generate-v4" ? "compose-persona-supply.v4" : "compose-persona-identity.v1";
     // ADR-017 Voice-Core: deterministic identity fetch BEFORE the retrieval loop. A core
     // (role_profile) failure locks insufficient_profile without entering the loop; the loop only
     // ever retrieves memory, never identity.
@@ -244,6 +252,7 @@ export class PersonaChatOrchestrator {
       workspaceId: input.workspaceId,
       targetRoleId: detail.session.targetRoleId,
       targetRoleDisplayName: detail.targetRole.displayName,
+      identityComposeVersion,
       ...(resolvedCommitId === undefined ? {} : { personaCommitId: resolvedCommitId }),
       // E6 (PRD §4 C2): the worldview card names the true interlocutor once the session carries it.
       ...(detail.session.interlocutorMode === undefined ? {} : { interlocutorMode: detail.session.interlocutorMode }),
@@ -311,7 +320,6 @@ export class PersonaChatOrchestrator {
     const providerResult = await this.provider.generatePersonaReply(finalInput);
     const finalOutput = parsePersonaChatFinalOutput(providerResult.finalOutput);
     validateFinalReplyOutput(finalOutput);
-    const prompt = requirePersonaReplyPrompt();
     const persistence = await this.repository.recordPersonaChatReplyForUserMessage({
       workspaceId: input.workspaceId,
       sessionId: input.sessionId,
@@ -364,8 +372,8 @@ export class PersonaChatOrchestrator {
       rounds: retrieval.run.rounds,
       stopReason: retrieval.run.stopReason,
       modelRef: providerResult.modelRef,
-      promptVersion: prompt.promptVersion,
-      policyVersion: prompt.policyVersion
+      promptVersion: replyPrompt.promptVersion,
+      policyVersion: replyPrompt.policyVersion
     });
 
     return {
@@ -507,6 +515,7 @@ export class PersonaChatOrchestrator {
     workspaceId: string;
     targetRoleId: string;
     targetRoleDisplayName: string;
+    identityComposeVersion: IdentityComposeVersion;
     personaCommitId?: string;
     interlocutorMode?: "self" | "roleplay";
     counterpartDisplayName?: string;
@@ -563,7 +572,8 @@ export class PersonaChatOrchestrator {
     }
 
     const dialogueStyleBlock = sectionBlocks.get("dialogue_style");
-    const personaIdentity = composePersonaIdentity({
+    const supply = composePersonaSupply({
+      composeVersion: input.identityComposeVersion,
       targetRoleDisplayName: input.targetRoleDisplayName,
       roleProfileBlock: sectionBlocks.get("role_profile") ?? "",
       ...(dialogueStyleBlock === undefined ? {} : { dialogueStyleBlock }),
@@ -572,13 +582,18 @@ export class PersonaChatOrchestrator {
       ...(input.counterpartDisplayName === undefined ? {} : { counterpartDisplayName: input.counterpartDisplayName }),
       sessionTime: this.now()
     });
+    const personaIdentity = supply.text;
     toolCalls.push({
       toolName: "fetch_persona_identity",
       toolKind: "profile_read",
       inputSummary: { roleId: input.targetRoleId, sections: [...identitySections] },
       outputSummary: {
         profileBlockIds: [...new Set(profileBlockIds)],
+        // identityLength = the ACTUAL delivered supply length: the strip (v4) runs inside
+        // composePersonaSupply, so this already reflects the removed sample section (087 §4.4).
         identityLength: personaIdentity.length,
+        identityComposeVersion: input.identityComposeVersion,
+        sampleSectionStripped: supply.sampleSectionStripped,
         memoryIndexCount:
           memoryIndex === undefined ? 0 : Math.min(MEMORY_INDEX_CAP, memoryIndex.relationships.length + memoryIndex.topics.length + memoryIndex.decisions.length)
       },
@@ -1065,12 +1080,14 @@ function composeRecentHistoryBlock(
   ].join("\n");
 }
 
-// Composes the Voice-Core personaIdentity supply: identity card (role_profile block), the session
-// worldview card (medium statement + session time + optional 当前情绪基调 derived from the
-// dialogue block's recent-tone tier, ADR-019 B2), the dialogue-style card, and the memory index
-// card (counterpart one-liners + topic/decision key summaries, capped, PRD §4 C3). Pure function of
-// its inputs so tests can freeze it with an injected clock.
-function composePersonaIdentity(input: {
+// 087 §3 P3: the identity-supply layout is a pure function of the bound reply template version.
+// "compose-persona-identity.v1" is the byte-identical legacy (pre-v4) layout — the sole rollback
+// arm's contract; "compose-persona-supply.v4" is the D1 gist-only new layout (§3 L1/L2, sample
+// section stripped). Both share deriveRecentToneMood and the memory-index body; only ordering,
+// labels, the L2 delimiter, and the sample strip differ.
+export type IdentityComposeVersion = "compose-persona-identity.v1" | "compose-persona-supply.v4";
+
+type PersonaSupplyComposeInput = {
   targetRoleDisplayName: string;
   roleProfileBlock: string;
   dialogueStyleBlock?: string;
@@ -1078,7 +1095,24 @@ function composePersonaIdentity(input: {
   interlocutorMode?: "self" | "roleplay";
   counterpartDisplayName?: string;
   sessionTime: Date;
-}): string {
+};
+
+export type PersonaSupplyResult = { text: string; sampleSectionStripped: boolean | "fail_closed" };
+
+// Dispatches to the layout selected by the resolved reply template version. Pure function of its
+// inputs (injected clock) so tests can freeze both arms.
+function composePersonaSupply(input: PersonaSupplyComposeInput & { composeVersion: IdentityComposeVersion }): PersonaSupplyResult {
+  if (input.composeVersion === "compose-persona-supply.v4") {
+    return composePersonaSupplyV4(input);
+  }
+  return { text: composePersonaIdentityLegacy(input), sampleSectionStripped: false };
+}
+
+// Legacy (pre-v4) supply layout: identity card first, then the worldview card (with the original
+// 当前情绪基调 label), the dialogue-style card rendered verbatim (samples NOT stripped), and the
+// memory index card. Byte-identical to the pre-087 composePersonaIdentity output — pinned by the v3
+// rollback-arm test. Do not restructure without updating that snapshot.
+function composePersonaIdentityLegacy(input: PersonaSupplyComposeInput): string {
   const lines: string[] = ["【身份卡片】", input.roleProfileBlock, "", "【会话世界观】"];
   lines.push(`你正以「${input.targetRoleDisplayName}」本人的身份，通过文字与人聊天。`);
   // E6 (PRD §4 C2): the interlocutor line carries the session's true identity binding.
@@ -1099,24 +1133,100 @@ function composePersonaIdentity(input: {
   if (input.dialogueStyleBlock !== undefined) {
     lines.push("", "【对话风格】", input.dialogueStyleBlock);
   }
-  if (input.memoryIndex !== undefined) {
-    const indexLines: string[] = [];
-    for (const relationship of input.memoryIndex.relationships) {
-      indexLines.push(`- 人物「${relationship.counterpartDisplayName}」：${relationship.currentSummary}`);
-    }
-    for (const topic of input.memoryIndex.topics) {
-      indexLines.push(`- 话题「${topic.topicKey}」：${firstIndexSentence(topic.currentSummary)}`);
-    }
-    for (const decision of [...input.memoryIndex.decisions].sort((left, right) => right.importOrdinal - left.importOrdinal)) {
-      indexLines.push(`- 决策情境「${decision.subject}」：${firstIndexSentence(decision.summary)}`);
-    }
-    if (indexLines.length > 0) {
-      lines.push("", "【记忆索引】（你知道自己记得这些；细节用检索工具按需取用，不要主动铺陈）");
-      lines.push(...indexLines.slice(0, MEMORY_INDEX_CAP));
-    }
+  const indexLines = buildMemoryIndexLines(input.memoryIndex);
+  if (indexLines.length > 0) {
+    lines.push("", "【记忆索引】（你知道自己记得这些；细节用检索工具按需取用，不要主动铺陈）");
+    lines.push(...indexLines);
   }
 
   return lines.join("\n");
+}
+
+// v4 (087 §3) gist-only supply layout. L1 会话世界观 moves to the top (identity declaration,
+// interlocutor, time, and the relabeled recent-tone line); L2 人格材料区 leads with a delimiter that
+// frames every card as material, then 身份卡片 → 对话风格(sample-stripped) → 记忆索引 in their
+// unchanged relative order.
+function composePersonaSupplyV4(input: PersonaSupplyComposeInput): PersonaSupplyResult {
+  const lines: string[] = ["【会话世界观】"];
+  lines.push(`你正以「${input.targetRoleDisplayName}」本人的身份，通过文字与人聊天。`);
+  // E6 (PRD §4 C2): the interlocutor line carries the session's true identity binding.
+  if (input.counterpartDisplayName !== undefined) {
+    lines.push(
+      input.interlocutorMode === "roleplay"
+        ? `对话者：对方正在扮演「${input.counterpartDisplayName}」与你交谈（角色扮演场景，对方并非本人）。`
+        : `对话者：你正在与「${input.counterpartDisplayName}」文字交谈。`
+    );
+  } else {
+    lines.push("对话者：你正在与一位用户文字交谈。");
+  }
+  lines.push(`当前时间：${input.sessionTime.toISOString()}`);
+  const recentMood = deriveRecentToneMood(input.dialogueStyleBlock);
+  if (recentMood !== undefined) {
+    // §3 L1: 情绪基调 → 近期表达倾向, clamped to "tone only, not the current situation".
+    lines.push(`近期表达倾向（仅指语气，不代表当前对话情境）：${recentMood}`);
+  }
+
+  // §3 L2 前置定界行: everything below is material, not lines to perform.
+  lines.push("", "以下是你的记忆资料——你是谁、如何说话、记得什么。资料是素材，不是台词。");
+  lines.push("", "【身份卡片】", input.roleProfileBlock);
+
+  let sampleSectionStripped: boolean | "fail_closed" = false;
+  if (input.dialogueStyleBlock !== undefined) {
+    // D1 gist-only: unconditionally strip the verbatim 语感样本 section from existing v1 blocks.
+    const stripped = stripDialogueSampleSection(input.dialogueStyleBlock);
+    sampleSectionStripped = stripped.stripped;
+    lines.push("", "【对话风格】", stripped.block);
+  }
+
+  const indexLines = buildMemoryIndexLines(input.memoryIndex);
+  if (indexLines.length > 0) {
+    // §3 L2: memory-index parenthetical rewritten to a pure metamemory boundary (no stale
+    // "检索工具按需取用" — the final generate call carries no tools).
+    lines.push("", "【记忆索引】（你记得这些事；未被问及时不要主动铺陈细节）");
+    lines.push(...indexLines);
+  }
+
+  return { text: lines.join("\n"), sampleSectionStripped };
+}
+
+// Builds the memory-index bullet lines (relationship one-liners + topic/decision key summaries),
+// capped at MEMORY_INDEX_CAP. Shared by both layouts so the index body stays identical; only the
+// surrounding 【记忆索引】 header parenthetical differs.
+function buildMemoryIndexLines(memoryIndex: PersonaChatMemoryIndexRead | undefined): string[] {
+  if (memoryIndex === undefined) {
+    return [];
+  }
+  const indexLines: string[] = [];
+  for (const relationship of memoryIndex.relationships) {
+    indexLines.push(`- 人物「${relationship.counterpartDisplayName}」：${relationship.currentSummary}`);
+  }
+  for (const topic of memoryIndex.topics) {
+    indexLines.push(`- 话题「${topic.topicKey}」：${firstIndexSentence(topic.currentSummary)}`);
+  }
+  for (const decision of [...memoryIndex.decisions].sort((left, right) => right.importOrdinal - left.importOrdinal)) {
+    indexLines.push(`- 决策情境「${decision.subject}」：${firstIndexSentence(decision.summary)}`);
+  }
+
+  return indexLines.slice(0, MEMORY_INDEX_CAP);
+}
+
+// Strips the verbatim 语感样本 (voice-sample) section from a nl-memory-note.v1 dialogue_style block
+// (087 §4/W2.3, D1 unconditional). Removes lines from the frozen label line (inclusive) up to — but
+// not including — the closing [/ProfileBlock] line. Absent label (v2 blocks never render it) → no-op
+// { stripped:false }. Fail-closed: a present label with no closing marker after it discards
+// everything from the label onward (strip more rather than leak samples) and reports "fail_closed".
+export function stripDialogueSampleSection(block: string): { block: string; stripped: boolean | "fail_closed" } {
+  const lines = block.split("\n");
+  const labelIndex = lines.findIndex((line) => line.startsWith(DIALOGUE_SAMPLE_LABEL));
+  if (labelIndex === -1) {
+    return { block, stripped: false };
+  }
+  const closeIndex = lines.findIndex((line, index) => index > labelIndex && line.trim() === "[/ProfileBlock]");
+  if (closeIndex === -1) {
+    return { block: lines.slice(0, labelIndex).join("\n"), stripped: "fail_closed" };
+  }
+
+  return { block: [...lines.slice(0, labelIndex), ...lines.slice(closeIndex)].join("\n"), stripped: true };
 }
 
 // Extracts the recent-tone tier bullets from the dialogue_style NL block (ADR-019 B2): the lines

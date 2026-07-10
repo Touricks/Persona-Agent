@@ -59,7 +59,7 @@ export class ResponsesProfileMergeProvider implements ProfileMergeProvider {
         providerInput: request.providerInput,
         schemaName: request.jsonSchemaId,
         jsonSchema: request.jsonSchema,
-        reasoningEffort: "minimal",
+        reasoningEffort: "medium",
         maxOutputTokens: request.maxOutputTokens ?? defaultMergeMaxOutputTokens,
         traceContext: {
           jsonSchemaId: request.jsonSchemaId,

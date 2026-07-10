@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { personaDocumentVersion, type PersonaDocument, type ProfileSection } from "@persona-memory/contracts";
+import { DIALOGUE_SAMPLE_LABEL, personaDocumentVersion, type PersonaDocument, type ProfileSection } from "@persona-memory/contracts";
 import { ProfileBuildRepository, ProfileBuildRepositoryError } from "./profile-build-repository";
 import { RoleRepository } from "./role-repository";
 import { SourceImportRepository } from "./source-import-repository";
@@ -841,11 +841,13 @@ async function expectSavePersonaVersionRendersNlMemoryNotes(): Promise<void> {
   const dialogue = bySection.get("dialogue_style") ?? "";
   const relationship = bySection.get("relationship_memory") ?? "";
 
-  expect(dialogue).toContain("renderVersion: nl-memory-note.v1");
+  expect(dialogue).toContain("renderVersion: nl-memory-note.v2");
   expect(dialogue).toContain("近期语气基调");
   expect(dialogue).toContain("一贯语气基调");
   expect(dialogue.indexOf("Recently observed sharper tone.")).toBeLessThan(dialogue.indexOf("Keeps responses concise."));
-  expect(dialogue).toContain("语感样本——模仿其节奏与用词习惯，禁止逐字照搬");
+  // nl-memory-note.v2 (087 D1): the verbatim 语感样本 (voice-sample) section is no longer rendered
+  // into the chat supply block; the shared frozen label is the single source of truth.
+  expect(dialogue).not.toContain(DIALOGUE_SAMPLE_LABEL);
   expect(dialogue).not.toContain("stableStringify");
   expect(relationship).toContain("[ProfileBlock]");
   expect(relationship).toContain("section: relationship_memory");

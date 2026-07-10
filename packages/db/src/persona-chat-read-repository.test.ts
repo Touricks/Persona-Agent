@@ -814,8 +814,8 @@ async function insertPersonaDocument(
 }
 
 // Formats a profile block fixture in the model-facing string wrapper. Kept in sync with the
-// production NL memory-note renderer's anchor set (profile-build-repository.ts formatProfileBlock,
-// renderVersion nl-memory-note.v1): [ProfileBlock] header, section:/commit: lines, renderVersion
+// production NL memory-note renderer's anchor set (persona-document-write.ts formatProfileBlock,
+// renderVersion nl-memory-note.v2): [ProfileBlock] header, section:/commit: lines, renderVersion
 // line, and the relationship direction line `A -> B`. Body lines are fixture gists, not JSON.
 function formatProfileBlock(
   workspaceId: string,
@@ -831,7 +831,7 @@ function formatProfileBlock(
     `role: ${targetRoleId}`,
     `commit: ${personaCommitId}`,
     `section: ${section}`,
-    "renderVersion: nl-memory-note.v1",
+    "renderVersion: nl-memory-note.v2",
     ...(counterpartRoleId === undefined ? [] : [`direction: ${targetRoleId} -> ${counterpartRoleId}`]),
     "content:",
     `- ${summary}`,

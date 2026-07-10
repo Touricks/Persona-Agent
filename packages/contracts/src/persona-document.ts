@@ -151,3 +151,10 @@ export type TopicMemoryEntry = z.infer<typeof topicMemoryEntrySchema>;
 export type TopicMemory = z.infer<typeof topicMemorySchema>;
 export type PersonaDocument = z.infer<typeof personaDocumentSchema>;
 
+// Frozen label line that historical nl-memory-note.v1 dialogue_style ProfileBlocks used to prefix
+// the verbatim 语感样本 (voice-sample) section. Single source of truth (087 §4/W2.3) shared by the
+// chat-supply strip (deepagent-runtime reads existing v1 blocks and removes this section, D1
+// gist-only) and the db render tests (nl-memory-note.v2 no longer emits it). Frozen because
+// existing persona_profile_blocks rows still carry this exact text — the strip pins against it.
+export const DIALOGUE_SAMPLE_LABEL = "语感样本——模仿其节奏与用词习惯，禁止逐字照搬：";
+

@@ -14,9 +14,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test("Responses Persona Chat reply provider records overridden v2 prompt ids in the local trace", async () => {
+test("Responses Persona Chat reply provider records overridden v3 rollback-arm prompt ids in the local trace", async () => {
   const traceRoot = await mkdtemp(join(tmpdir(), "persona-chat-reply-provider-override-"));
-  vi.stubEnv("AI_PROMPT_OVERRIDES", "persona.reply.generate.v1=prompt.persona.reply.generate.v2");
+  vi.stubEnv("AI_PROMPT_OVERRIDES", "persona.reply.generate.v1=prompt.persona.reply.generate.v3");
   const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody({ messageText: "A history-aware reply." })));
   vi.stubGlobal("fetch", fetcher);
 
@@ -29,7 +29,7 @@ test("Responses Persona Chat reply provider records overridden v2 prompt ids in 
     const requestBody = JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body)) as Record<string, unknown>;
     const traceLine = await readSingleTraceLine(traceRoot);
 
-    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v2");
+    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v3");
     expect(traceLine.inputSchemaId).toBe("schema.persona.reply.generate.input.v3");
     expect(traceLine.jsonSchemaId).toBe("schema.persona.reply.generate.output.v1");
     expect(String(requestBody.instructions)).toContain("bounded HistoryBlock strings");
@@ -65,7 +65,7 @@ test("Responses Persona Chat reply provider calls JSON-schema surface and writes
     expect(result.responseId).toBe("resp_chat_success");
     expect(traceLine.status).toBe("succeeded");
     expect(traceLine.providerSurfaceId).toBe("persona.reply.generate.v1");
-    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v3");
+    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v4");
     expect(traceLine.inputSchemaId).toBe("schema.persona.reply.generate.input.v3");
     expect(JSON.stringify(traceLine)).not.toContain("secret-key");
   } finally {

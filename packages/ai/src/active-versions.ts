@@ -21,7 +21,7 @@ export class ActivePromptResolutionError extends Error {
 export const defaultActivePromptBindings: readonly ActivePromptBinding[] = [
   { surfaceId: "profile.extract.section_signals.emit.v1", promptTemplateId: "prompt.profile.extract.section.v1" },
   { surfaceId: "profile.merge.patch.v1", promptTemplateId: "prompt.profile.merge.patch.v3" },
-  { surfaceId: "persona.reply.generate.v1", promptTemplateId: "prompt.persona.reply.generate.v3", inputSchemaId: "schema.persona.reply.generate.input.v3" },
+  { surfaceId: "persona.reply.generate.v1", promptTemplateId: "prompt.persona.reply.generate.v4", inputSchemaId: "schema.persona.reply.generate.input.v3" },
   { surfaceId: "persona.reply_signals.emit.v1", promptTemplateId: "prompt.persona.chat_agent.system.v2" },
   {
     surfaceId: "persona.chat_session.summarize.v1",
@@ -30,14 +30,25 @@ export const defaultActivePromptBindings: readonly ActivePromptBinding[] = [
   }
 ];
 
-// E3 Voice-Core: the orchestrator now always sends personaIdentity, so BOTH the v2 rollback arm and
-// the v3 default pair the input.v3 shape — the trace inputSchemaId must describe the actual request.
+// E3 Voice-Core: the orchestrator now always sends personaIdentity, so BOTH the v3 rollback arm and
+// the v4 default pair the input.v3 shape — the trace inputSchemaId must describe the actual request.
 const templateInputSchemaPairs: Readonly<Record<string, string>> = {
   "prompt.persona.reply.generate.v1": "schema.persona.reply.generate.input.v1",
   "prompt.persona.reply.generate.v2": "schema.persona.reply.generate.input.v3",
   "prompt.persona.reply.generate.v3": "schema.persona.reply.generate.input.v3",
+  "prompt.persona.reply.generate.v4": "schema.persona.reply.generate.input.v3",
   "prompt.persona.chat_session.summarize.v1": "schema.persona.chat_session.summarize.input.v1"
 };
+
+// Retired reply prompt templates (087 §8): kept registered for historical-trace explainability and
+// as immutable artifacts, but no longer activatable. v4 is the default and v3 is the sole rollback
+// arm; v1 (once referenced by persona-chat-tools metadata) and v2 (a former rollback fixture) are
+// retired. AI_PROMPT_OVERRIDES that names any of these fails fast — env residue must never silently
+// re-activate a superseded contract for the whole fleet.
+export const retiredPromptTemplateIds: ReadonlySet<string> = new Set<string>([
+  "prompt.persona.reply.generate.v1",
+  "prompt.persona.reply.generate.v2"
+]);
 
 const mutableOverridePattern = /\b(latest|prod|production|external:|provider-console|prompt-hub)\b/i;
 
@@ -102,6 +113,9 @@ function parsePromptOverrides(rawValue: string | undefined): Map<SurfaceId, stri
     }
     if (mutableOverridePattern.test(promptTemplateId)) {
       throw new ActivePromptResolutionError(`Mutable prompt reference '${promptTemplateId}' is not allowed in ${promptOverridesEnvKey}.`);
+    }
+    if (retiredPromptTemplateIds.has(promptTemplateId)) {
+      throw new ActivePromptResolutionError(`Retired prompt template '${promptTemplateId}' cannot be activated through ${promptOverridesEnvKey}.`);
     }
     overrides.set(surfaceId, promptTemplateId);
   }

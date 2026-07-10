@@ -6,6 +6,10 @@ import type { ProviderPromptTemplateEntry, ProviderResponseSchemaEntry, SurfaceI
 
 const endpointIdPlaceholder = "<TEXT_ENDPOINT_ID>";
 const sampleInputPlaceholder = "<PASTE_INPUT_JSON_HERE>";
+// Marks where the orchestrator splices the composed personaIdentity supply between systemPrompt and
+// taskPrompt at runtime (087 §3): the preview mirrors the true instructions shape rather than the
+// legacy systemPrompt+taskPrompt concatenation, which omitted the L1/L2 supply layer entirely.
+const personaSupplyPlaceholder = "<PERSONA_SUPPLY_HERE>";
 
 export class ProviderPreviewError extends Error {
   // Creates a preview assembly error for unknown or non-provider surfaces.
@@ -32,7 +36,7 @@ export function buildProviderRequestPreview(input: {
     model: endpointIdPlaceholder,
     store: false,
     stream: false,
-    instructions: `${prompt.systemPrompt}\n\n${prompt.taskPrompt}`,
+    instructions: `${prompt.systemPrompt}\n\n${personaSupplyPlaceholder}\n\n${prompt.taskPrompt}`,
     input: [
       {
         role: "user",
@@ -44,7 +48,7 @@ export function buildProviderRequestPreview(input: {
         ]
       }
     ],
-    reasoning: { effort: "minimal" },
+    reasoning: { effort: "medium" },
     max_output_tokens: 1024,
     text: {
       format: {

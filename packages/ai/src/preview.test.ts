@@ -8,19 +8,25 @@ describe("provider request preview", () => {
     const serialized = JSON.stringify(preview);
 
     expect(preview.model).toBe("<TEXT_ENDPOINT_ID>");
-    expect(String(preview.instructions)).toContain("Generate the final Persona Chat message");
+    // v4 default systemPrompt is the all-Chinese contract layer (087 D3).
+    expect(String(preview.instructions)).toContain("全局行为契约");
+    // The preview mirrors the true instructions shape: the composed persona supply is spliced
+    // between systemPrompt and taskPrompt at runtime (087 §7 preview placeholder).
+    expect(String(preview.instructions)).toContain("<PERSONA_SUPPLY_HERE>");
+    // D4: preview effort aligned to the runtime medium tier.
+    expect(preview.reasoning).toEqual({ effort: "medium" });
     expect(serialized).toContain("schema_persona_reply_generate_output_v1");
     expect(serialized).toContain("<PASTE_INPUT_JSON_HERE>");
   });
 
-  it("honors prompt overrides passed through env", () => {
+  it("honors prompt overrides passed through env (v3 rollback arm)", () => {
     const preview = buildProviderRequestPreview({
       surfaceId: "persona.reply.generate.v1",
-      env: { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.persona.reply.generate.v2" }
+      env: { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.persona.reply.generate.v3" }
     });
 
     expect(String(preview.instructions)).toContain("bounded HistoryBlock strings");
-    expect(preview.preview).toMatchObject({ promptVersion: "persona-reply-generate-v2" });
+    expect(preview.preview).toMatchObject({ promptVersion: "persona-reply-generate-v3" });
   });
 
   it("embeds provided sample input as the user input text", () => {

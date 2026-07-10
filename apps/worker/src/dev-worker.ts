@@ -75,11 +75,14 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   });
   const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(textProviderConfig);
   const personaChatRuntime = loadPersonaChatRuntime();
+  // 087 D4 thinking split: the two langchain runtimes get independent model instances. The chat model
+  // keeps the client default (thinking disabled) so the retrieval loop stays unchanged; the profile-build
+  // model enables thinking (thinkingDisabled:false) for the extraction loop. The capability probe path is
+  // unaffected (it always runs thinking-disabled inside the client).
   const personaChatLangChainModel = personaChatRuntime === "langchain" ? createArkResponsesChatModel(textProviderConfig) : undefined;
   await personaChatLangChainModel?.ensureFunctionCallingAvailable();
-  // The B5 agentic extraction runtime reuses the already-built chat model instance when present.
   const profileBuildLangChainModel =
-    profileBuildRuntime === "langchain" ? (personaChatLangChainModel ?? createArkResponsesChatModel(textProviderConfig)) : undefined;
+    profileBuildRuntime === "langchain" ? createArkResponsesChatModel(textProviderConfig, { thinkingDisabled: false }) : undefined;
   await profileBuildLangChainModel?.ensureFunctionCallingAvailable();
   const personaChatOrchestrator = new PersonaChatOrchestrator({
     profileReader: personaChatReadRepository,
@@ -211,7 +214,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   };
 }
 
-// Loads the Persona Chat runtime switch while keeping fixed as the P3 default.
+// Loads the Persona Chat runtime switch; langchain is the current default and PERSONA_CHAT_RUNTIME=fixed is the kill switch.
 export function loadPersonaChatRuntime(env: Record<string, string | undefined> = process.env): PersonaChatRuntime {
   const value = env.PERSONA_CHAT_RUNTIME ?? "langchain";
   if (value === "fixed" || value === "langchain") {

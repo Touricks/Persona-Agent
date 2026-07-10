@@ -4,6 +4,7 @@ import { PersonaChatTraceRepositoryError } from "@persona-memory/db";
 import type { PersonaChatOrchestratorResult } from "@persona-memory/deepagent-runtime";
 import { WorkerFinalInvariantError, WorkerFinalValidationError, WorkerProviderError } from "./errors";
 import { PersonaChatReplyProviderError } from "./persona-chat-reply-provider";
+import { runWithProviderCallContext } from "./provider-call-context";
 
 export interface ChatResponseOrchestrator {
   generateReply(input: { workspaceId: string; sessionId: string; userMessageId: string }): Promise<PersonaChatOrchestratorResult>;
@@ -19,11 +20,22 @@ export async function handleChatResponseTask(input: HandleChatResponseTaskInput)
   try {
     const task = generatePersonaChatReplyTaskSchema.parse(input.task);
 
-    return await input.orchestrator.generateReply({
-      workspaceId: task.payload.workspaceId,
-      sessionId: task.payload.sessionId,
-      userMessageId: task.payload.userMessageId
-    });
+    // 087-A A2: wrap the whole reply generation in the provider-call context so the shared AI client's
+    // trace hook can attribute every provider call (each retrieval loop round + the final reply) to this
+    // Persona Chat turn. The wrap is attribution-only and never alters orchestration behavior.
+    return await runWithProviderCallContext(
+      {
+        workspaceId: task.payload.workspaceId,
+        sessionId: task.payload.sessionId,
+        userMessageId: task.payload.userMessageId
+      },
+      () =>
+        input.orchestrator.generateReply({
+          workspaceId: task.payload.workspaceId,
+          sessionId: task.payload.sessionId,
+          userMessageId: task.payload.userMessageId
+        })
+    );
   } catch (error) {
     if (error instanceof PersonaChatReplyProviderError) {
       if (error.retryable) {

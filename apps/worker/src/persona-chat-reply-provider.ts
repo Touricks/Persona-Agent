@@ -18,6 +18,7 @@ import {
   ArkResponsesClient,
   ArkResponsesClientError,
   loadTextProviderConfig,
+  type ArkCallTraceHook,
   type TextProviderConfig
 } from "@persona-memory/ai/client";
 import {
@@ -94,7 +95,7 @@ export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvid
         providerInput: userFacingInput,
         schemaName: personaReplyOutputSchemaId,
         jsonSchema: this.jsonSchema,
-        reasoningEffort: "minimal",
+        reasoningEffort: "medium",
         maxOutputTokens: 1024,
         traceContext: {
           jsonSchemaId: personaReplyOutputSchemaId,

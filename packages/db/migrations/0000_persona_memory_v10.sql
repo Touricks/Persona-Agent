@@ -439,6 +439,36 @@ CREATE TABLE persona_chat_traces (
 CREATE INDEX chat_traces_session_idx ON persona_chat_traces(session_id, created_at DESC);
 COMMENT ON TABLE persona_chat_traces IS 'Saved Persona Chat trace. Reply status must equal the reply-status tool result.';
 
+-- 087-A provider model-call observability (mirrored from migration 0015): one reference row per Persona
+-- Chat provider call; the large request/response blob lives in the ArtifactStore. Debug-only surface
+-- gated by PERSONA_PROVIDER_TRACE. Not product truth; the persona_chat_traces/tool_calls tables are untouched.
+CREATE TABLE persona_chat_model_call_refs (
+  id text PRIMARY KEY,
+  workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  session_id text NOT NULL REFERENCES persona_chat_sessions(id) ON DELETE CASCADE,
+  user_message_id text NOT NULL REFERENCES persona_chat_messages(id) ON DELETE CASCADE,
+  call_seq integer NOT NULL,
+  call_kind text NOT NULL CHECK (call_kind IN ('retrieval_loop','final_reply')),
+  model_ref text NOT NULL,
+  status text NOT NULL CHECK (status IN ('succeeded','failed')),
+  http_status integer,
+  latency_ms integer NOT NULL,
+  token_usage jsonb,
+  prompt_template_id text,
+  policy_version text,
+  reasoning_effort text,
+  thinking_type text,
+  artifact_uri text,
+  payload_sha256 text,
+  payload_bytes integer,
+  truncated boolean NOT NULL DEFAULT false,
+  error_message text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX persona_chat_model_call_refs_scope_idx
+  ON persona_chat_model_call_refs(workspace_id, session_id, user_message_id, call_seq);
+COMMENT ON TABLE persona_chat_model_call_refs IS 'Debug-only Persona Chat provider call references (087-A): one row per provider call, large blob in ArtifactStore. Gated by PERSONA_PROVIDER_TRACE. Not product truth.';
+
 CREATE TABLE workflow_tool_calls (
   id text PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
