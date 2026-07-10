@@ -125,7 +125,7 @@ function renderReadyProfileBuildTrace(t: TFunction<"trace">, detail: TraceConsol
         {renderRunSummary(t, detail)}
         {renderProviderToolSummary(t, detail)}
         {renderMergeVersionHead(t, detail)}
-        {renderIssuesAndWarnings(t, detail)}
+        {renderRedactedWarnings(t, detail)}
       </ScrollFillPane>
     </Box>
   );
@@ -560,38 +560,27 @@ function renderVersionCommitRow(t: TFunction<"trace">, commit: TraceConsoleProfi
   );
 }
 
-// Renders investigation-only issues and redacted warnings.
-function renderIssuesAndWarnings(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
-  if (detail.issues.length === 0 && detail.run.warnings.length === 0) {
+// Renders redacted run warnings (rare provider-redaction signal). The former investigation-only "trace
+// issues" Alert was removed (093): PROFILE_CANDIDATE_REJECTED issues are the verification layer's normal
+// corrective output, so listing them in an amber Alert mismatched visual and semantic severity. The
+// per-domain rejectedCount chips still surface the counts, and the audit records remain in the DB.
+function renderRedactedWarnings(t: TFunction<"trace">, detail: TraceConsoleProfileBuildExplainabilityResponse): ReactNode {
+  if (detail.run.warnings.length === 0) {
     return null;
   }
 
   return (
     <Stack spacing={1.25}>
-      {detail.issues.length === 0 ? null : (
-        <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
-          <Typography component="p" sx={{ fontWeight: 800 }}>
-            {t("profileBuild.issues.heading")}
+      <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
+        <Typography component="p" sx={{ fontWeight: 800 }}>
+          {t("profileBuild.issues.warningsHeading")}
+        </Typography>
+        {detail.run.warnings.map((warning) => (
+          <Typography key={warning} component="p">
+            {warning}
           </Typography>
-          {detail.issues.map((issue) => (
-            <Typography key={issue.id} component="p">
-              {t("common.codeMessage", { code: issue.issueCode, message: issue.message })}
-            </Typography>
-          ))}
-        </Alert>
-      )}
-      {detail.run.warnings.length === 0 ? null : (
-        <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
-          <Typography component="p" sx={{ fontWeight: 800 }}>
-            {t("profileBuild.issues.warningsHeading")}
-          </Typography>
-          {detail.run.warnings.map((warning) => (
-            <Typography key={warning} component="p">
-              {warning}
-            </Typography>
-          ))}
-        </Alert>
-      )}
+        ))}
+      </Alert>
     </Stack>
   );
 }

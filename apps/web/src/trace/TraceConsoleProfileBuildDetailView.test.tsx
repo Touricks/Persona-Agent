@@ -35,6 +35,39 @@ test("profile-build trace detail renders read-only workflow evidence", () => {
   expect(html).toContain("2026");
 });
 
+test("profile-build trace detail omits the trace-issues panel but keeps redacted warnings (093)", () => {
+  const detail = profileBuildTraceDetail();
+  // Non-empty issues (e.g. PROFILE_CANDIDATE_REJECTED) must no longer surface a "Trace issues" Alert:
+  // quote_mismatch rejections are the verification layer's normal corrective output, not a warning.
+  detail.issues = [
+    {
+      id: "trace_issue_rejected",
+      workspaceId: "workspace_trace_test",
+      traceScope: "profile_build",
+      scopeId: "profile_build_run_1",
+      severity: "warning",
+      issueCode: "PROFILE_CANDIDATE_REJECTED",
+      message: "Candidate observation rejected: quote_mismatch.",
+      createdAt: now
+    }
+  ];
+
+  const html = renderToStaticMarkup(
+    <TraceConsoleProfileBuildDetailView
+      profileBuildRunId="profile_build_run_1"
+      state={{ status: "ready", data: detail }}
+      workspaceId="workspace_trace_test"
+    />
+  );
+
+  expect(html).not.toContain("Trace issues");
+  expect(html).not.toContain("PROFILE_CANDIDATE_REJECTED");
+  expect(html).not.toContain("quote_mismatch");
+  // The rare provider-redaction warning is a separate signal and still renders.
+  expect(html).toContain("Redacted warnings");
+  expect(html).toContain("Provider warning redacted.");
+});
+
 test("profile-build trace detail renders provider trace rejection reasons", () => {
   const detail = profileBuildTraceDetail();
   detail.providerTraces = [

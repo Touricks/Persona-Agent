@@ -163,7 +163,6 @@
       "canonicalRedacted": "{{count}} canonical messages redacted"
     },
     "issues": {
-      "heading": "Trace issues",
       "warningsHeading": "Redacted warnings"
     }
   },

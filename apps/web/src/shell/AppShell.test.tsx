@@ -1,7 +1,7 @@
 // AppShell render tests for workspace identity and account footer behavior.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test } from "vitest";
-import { AppShell, LanguageSwitcherWithBuildWarning } from "./AppShell";
+import { AppShell } from "./AppShell";
 import { getWorkspaceShellReadModel } from "./read-model";
 import {
   clearWorkspaceShellIdentityCache,
@@ -106,10 +106,10 @@ test("workspace shell falls back to the loading label on a first visit with an e
   expect(html).toContain("Loading workspace");
 });
 
-// The warning badge loads its findings in a mount effect and renders null until they arrive, so a
-// static server render never emits it (no spurious amber flash). Its lit-up rendering, deep-link href,
-// and mount-time lookup are covered in ProfileBuildWarningBadge.test.tsx.
-test("workspace shell mounts the language switcher region without a server-rendered warning badge", () => {
+// The sidebar build-warning badge was removed (093): quote_mismatch rejections are the verification
+// layer's normal corrective output, so an always-on amber signal carried no discriminative value. The
+// language switcher still renders; the badge testid must never appear.
+test("workspace shell mounts the language switcher region without a warning badge", () => {
   const html = renderToStaticMarkup(
     <AppShell activeRoute="chat" workspaceDisplayName="Local Test" workspaceId="workspace_shell_test">
       <main>Chat content</main>
@@ -125,36 +125,6 @@ test("catalog shell (no workspace selected) never wires the workspace warning ba
     <AppShell activeRoute="workbench">
       <main>Workbench content</main>
     </AppShell>
-  );
-
-  expect(html).toContain('data-testid="language-switcher"');
-  expect(html).not.toContain('data-testid="build-warning-badge"');
-});
-
-// AppShell resolves the badge run id once and passes it down; the footer cluster renders it beside the
-// language switcher. With the run id injected, the wiring is statically assertable without a mount effect.
-test("sidebar footer renders the build-warning badge beside the language switcher when a run id resolves (desktop)", () => {
-  const html = renderToStaticMarkup(
-    <LanguageSwitcherWithBuildWarning buildWarningRunId="profile_build_run_latest" workspaceId="workspace_shell_test" />
-  );
-
-  expect(html).toContain('data-testid="language-switcher"');
-  expect(html).toContain('data-testid="build-warning-badge"');
-  expect(html).toContain("/workspaces/workspace_shell_test/trace/profile-build/profile_build_run_latest");
-});
-
-test("mobile nav footer renders the build-warning badge beside the compact language switcher when a run id resolves", () => {
-  const html = renderToStaticMarkup(
-    <LanguageSwitcherWithBuildWarning buildWarningRunId="profile_build_run_latest" compact workspaceId="workspace_shell_test" />
-  );
-
-  expect(html).toContain('data-testid="language-switcher"');
-  expect(html).toContain('data-testid="build-warning-badge"');
-});
-
-test("footer cluster omits the badge in workspace scope when no run resolved findings", () => {
-  const html = renderToStaticMarkup(
-    <LanguageSwitcherWithBuildWarning buildWarningRunId={undefined} workspaceId="workspace_shell_test" />
   );
 
   expect(html).toContain('data-testid="language-switcher"');

@@ -36,8 +36,7 @@
     "workspaceUnavailable": "工作区不可用",
     "workspaceLoading": "正在加载工作区",
     "profileNone": "暂无画像版本",
-    "profileCommit": "画像提交 #{{number}}",
-    "buildWarningBadge": "最近一次画像构建存在需要关注的问题，点击查看追踪详情"
+    "profileCommit": "画像提交 #{{number}}"
   },
   "terms": {
     "workspace": "工作区",

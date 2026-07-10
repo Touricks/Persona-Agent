@@ -163,7 +163,6 @@
       "canonicalRedacted": "脱敏 {{count}} 条规范化消息"
     },
     "issues": {
-      "heading": "追踪问题",
       "warningsHeading": "已脱敏警告"
     }
   },

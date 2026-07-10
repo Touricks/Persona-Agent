@@ -41,8 +41,6 @@ import {
   writeWorkspaceShellIdentity,
   type WorkspaceShellIdentity
 } from "../workspaces/workspace-shell-cache";
-import { ProfileBuildWarningBadgeView, useProfileBuildWarningRunId } from "./ProfileBuildWarningBadge";
-
 import {
   getActiveShellRoute,
   getWorkspaceShellReadModel,
@@ -178,9 +176,6 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
     ...(workspaceId === undefined ? {} : { workspaceId })
   });
   const activeRouteItem = getActiveShellRoute(activeRoute, readModel);
-  // One shared mount-time lookup for the sidebar build-warning badge; both nav surfaces render the same
-  // resolved run id instead of each re-fetching (independent of the workspace read-model effect above).
-  const buildWarningRunId = useProfileBuildWarningRunId(workspaceId);
 
   if (readModel.scope === "catalog") {
     return (
@@ -203,8 +198,8 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
   return (
     <Box sx={{ ...observatoryRootSx, display: "flex" }}>
       <ObservatoryBackdrop />
-      <MobileWorkspaceNav activeRoute={activeRouteItem} buildWarningRunId={buildWarningRunId} readModel={readModel} />
-      <DesktopWorkspaceSidebar activeRoute={activeRouteItem} buildWarningRunId={buildWarningRunId} readModel={readModel} sessionUser={sessionUser} />
+      <MobileWorkspaceNav activeRoute={activeRouteItem} readModel={readModel} />
+      <DesktopWorkspaceSidebar activeRoute={activeRouteItem} readModel={readModel} sessionUser={sessionUser} />
       <Box
         component="main"
         data-testid="app-shell-scroll-root"
@@ -297,12 +292,10 @@ function ObservatoryBackdrop(): ReactNode {
 // Renders the desktop workspace navigation rail.
 function DesktopWorkspaceSidebar({
   activeRoute,
-  buildWarningRunId,
   readModel,
   sessionUser
 }: {
   activeRoute: WorkspaceShellRoute;
-  buildWarningRunId: string | undefined;
   readModel: ShellReadModel;
   sessionUser: User | undefined;
 }): ReactNode {
@@ -381,7 +374,7 @@ function DesktopWorkspaceSidebar({
         </List>
         <Box sx={{ flexGrow: 1 }} />
         <Box sx={{ alignItems: "center", display: "flex", gap: 1, justifyContent: "flex-start", pb: 1.4, pt: 0.4 }}>
-          <LanguageSwitcherWithBuildWarning buildWarningRunId={buildWarningRunId} workspaceId={readModel.workspaceId} />
+          <LanguageSwitcher />
         </Box>
         <Typography sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", color: "#6f788b", fontSize: "0.72rem", lineHeight: 1.6, pt: 1.6 }}>
           {t("common:shell.disclaimer")}
@@ -395,11 +388,9 @@ function DesktopWorkspaceSidebar({
 // Renders the compact mobile workspace navigation bar.
 function MobileWorkspaceNav({
   activeRoute,
-  buildWarningRunId,
   readModel
 }: {
   activeRoute: WorkspaceShellRoute;
-  buildWarningRunId: string | undefined;
   readModel: ShellReadModel;
 }): ReactNode {
   const { t } = useTranslation("common");
@@ -420,7 +411,7 @@ function MobileWorkspaceNav({
       <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between", px: 2, py: 1.25 }}>
         <BrandMark compact />
         <Box sx={{ alignItems: "center", display: "flex", gap: 1 }}>
-          <LanguageSwitcherWithBuildWarning buildWarningRunId={buildWarningRunId} compact workspaceId={readModel.workspaceId} />
+          <LanguageSwitcher compact />
           <StatusChip status={activeRoute.status} />
         </Box>
       </Box>
@@ -443,28 +434,6 @@ function MobileWorkspaceNav({
         ))}
       </Box>
     </Box>
-  );
-}
-
-// Renders the language switcher and, when the newest build recorded findings, the read-only amber
-// warning badge beside it. The already-resolved run id is passed in (single shared lookup upstream), so
-// this is a pure presentational cluster; it is exported so the badge wiring can be asserted statically.
-export function LanguageSwitcherWithBuildWarning({
-  buildWarningRunId,
-  compact = false,
-  workspaceId
-}: {
-  buildWarningRunId: string | undefined;
-  compact?: boolean;
-  workspaceId: string | undefined;
-}): ReactNode {
-  return (
-    <>
-      <LanguageSwitcher compact={compact} />
-      {workspaceId !== undefined && buildWarningRunId !== undefined ? (
-        <ProfileBuildWarningBadgeView runId={buildWarningRunId} workspaceId={workspaceId} />
-      ) : null}
-    </>
   );
 }
 
