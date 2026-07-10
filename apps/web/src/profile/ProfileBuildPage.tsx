@@ -425,6 +425,7 @@ function ProfileBuildReadyContent({
             processedSourceCount={processedSources.length}
             targetRoleCount={targetRoles.length}
             totalSourceCount={state.sources.length}
+            unavailableProcessedSourceCount={unavailableProcessedSources.length}
           />
         </Box>
         <Box sx={{ flexShrink: 0, width: { xs: "auto", lg: 320 } }}>
@@ -446,13 +447,13 @@ function ProfileBuildReadyContent({
               isStarting={isStarting}
               onStartBuild={onStartBuild}
               runDetailState={runDetailState}
-              unavailableProcessedSourceCount={unavailableProcessedSources.length}
             />
             <ProfileBuildScopeCard
               contextRoles={contextRoles}
               expandListsForServerRender={expandListsForServerRender}
               processedSources={processedSources}
               targetRoles={targetRoles}
+              unavailableProcessedSourceCount={unavailableProcessedSources.length}
             />
           </ScrollFillPane>
         </Grid>
@@ -524,15 +525,21 @@ function BuildReadinessCard({
   totalSourceCount,
   processedSourceCount,
   targetRoleCount,
-  contextRoleCount
+  contextRoleCount,
+  unavailableProcessedSourceCount
 }: {
   contextRoleCount: number;
   processedSourceCount: number;
   targetRoleCount: number;
   totalSourceCount: number;
+  unavailableProcessedSourceCount: number;
 }): ReactNode {
   const { t } = useTranslation("profile");
   const bindingReady = processedSourceCount > 0;
+  // Bindings were confirmed and committed, then archived with their source when retention consumed the
+  // only processed source. Show a neutral archived fact (not the "bind speakers first" action) so the
+  // fact stops misreporting unbound speakers; readyToQueue still blocks on the missing buildable source.
+  const bindingArchived = !bindingReady && unavailableProcessedSourceCount > 0;
   const targetReady = targetRoleCount > 0;
   const readyToQueue = bindingReady && targetReady;
 
@@ -564,8 +571,14 @@ function BuildReadinessCard({
           <Grid size={{ xs: 12, md: 3 }}>
             <ReadinessFact
               label={t("build.readiness.bindingLabel")}
-              tone={bindingReady ? "success" : "warning"}
-              value={bindingReady ? t("build.readiness.bindingReady") : t("build.readiness.bindingBlocked")}
+              tone={bindingReady ? "success" : bindingArchived ? "info" : "warning"}
+              value={
+                bindingReady
+                  ? t("build.readiness.bindingReady")
+                  : bindingArchived
+                    ? t("build.readiness.bindingArchived")
+                    : t("build.readiness.bindingBlocked")
+              }
             />
           </Grid>
           <Grid size={{ xs: 12, md: 3 }}>
@@ -615,15 +628,20 @@ function ProfileBuildScopeCard({
   processedSources,
   targetRoles,
   contextRoles,
+  unavailableProcessedSourceCount,
   expandListsForServerRender = false
 }: {
   contextRoles: WorkspaceRole[];
   expandListsForServerRender?: boolean;
   processedSources: SourceBindingSummary[];
   targetRoles: WorkspaceRole[];
+  unavailableProcessedSourceCount: number;
 }): ReactNode {
   const { t } = useTranslation("profile");
   const newestProcessedSource = selectNewestProcessedSource(processedSources);
+  // No buildable source but processed history exists: retention consumed the source content after a
+  // prior build. Explain that state (moved out of the run card) instead of the never-processed prompt.
+  const sourcesConsumed = newestProcessedSource === undefined && unavailableProcessedSourceCount > 0;
 
   return (
     <Box sx={{ ...glassPanelSx, p: { xs: 2, md: 2.25 } }}>
@@ -636,7 +654,9 @@ function ProfileBuildScopeCard({
           <Typography sx={{ color: "#c7cede", fontSize: "0.78rem", fontWeight: 900 }}>{t("build.scope.processedSourcesTitle")}</Typography>
           {newestProcessedSource === undefined ? (
             <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)" }}>
-              {t("build.scope.processedSourcesEmpty")}
+              {sourcesConsumed
+                ? t("build.scope.processedSourcesConsumed", { count: unavailableProcessedSourceCount })
+                : t("build.scope.processedSourcesEmpty")}
             </Box>
           ) : (
             <ExpandableListSection
@@ -764,14 +784,12 @@ function ProfileBuildActionCard({
   canStart,
   isStarting,
   runDetailState,
-  onStartBuild,
-  unavailableProcessedSourceCount
+  onStartBuild
 }: {
   canStart: boolean;
   isStarting: boolean;
   onStartBuild(): void;
   runDetailState: ProfileBuildRunDetailState;
-  unavailableProcessedSourceCount: number;
 }): ReactNode {
   const { t } = useTranslation("profile");
   const inFlight = hasInFlightProfileBuildRun(runDetailState);
@@ -792,9 +810,6 @@ function ProfileBuildActionCard({
         </Button>
         {canStart ? null : <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)" }}>{t("build.run.startBlocked")}</Box>}
         {inFlight ? <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)" }}>{t("build.run.inFlightBlocked")}</Box> : null}
-        {unavailableProcessedSourceCount === 0 ? null : (
-          <Box sx={noticePanelSx}>{t("build.run.discardedNotice", { count: unavailableProcessedSourceCount })}</Box>
-        )}
         {renderRunDetailState(t, runDetailState)}
       </Stack>
     </Box>

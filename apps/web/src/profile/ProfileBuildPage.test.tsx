@@ -57,7 +57,7 @@ test("profile build content renders processed sources target roles and start act
   expect(html).not.toContain("Target owns PersonaDocument and Persona Agent.");
   expect(html).not.toContain("RelationshipMemory counterpart");
   expect(html).toContain("Build scope");
-  expect(html).toContain("Processed sources");
+  expect(html).toContain("Sources available for build");
   expect(html).toContain("processed.txt");
   expect(html).toContain("Target people");
   expect(html).toContain("Alice Target");
@@ -94,12 +94,17 @@ test("profile build content blocks start without processed source or target role
     }
   });
 
+  // Never-processed source: the scope empty state is the "process a source" prompt and binding
+  // readiness still asks to bind speakers (no processed history exists to archive).
   expect(html).toContain("Process a source in Role Registry before starting Profile Build.");
   expect(html).toContain("Create or bind one target person before starting Profile Build.");
   expect(html).toContain("A processed source and one target person are required before Profile Build can start.");
+  expect(html).toContain("Bind speakers first");
+  expect(html).not.toContain("Bindings archived with sources");
+  expect(html).not.toContain("No sources are available for a new build");
 });
 
-test("profile build content treats discarded processed sources as unavailable", () => {
+test("profile build content explains consumed processed sources and archives binding readiness", () => {
   const html = renderProfileBuildContent({
     state: {
       status: "ready",
@@ -108,9 +113,15 @@ test("profile build content treats discarded processed sources as unavailable", 
     }
   });
 
-  expect(html).toContain("Process a source in Role Registry before starting Profile Build.");
-  expect(html).toContain("processed source has already been discarded after Profile Build retention");
-  expect(html).not.toContain("retained only as history after cleanup");
+  // The scope empty state switches to the retention-consumed explanation (moved out of the run card),
+  // not the never-processed prompt, and the run card no longer renders the old discarded notice.
+  expect(html).toContain("No sources are available for a new build");
+  expect(html).toContain("processed source had its content discarded by the retention policy after build");
+  expect(html).not.toContain("Process a source in Role Registry before starting Profile Build.");
+  expect(html).not.toContain("processed source has already been discarded after Profile Build retention");
+  // Binding readiness reads as archived (neutral), not a stale "bind speakers first" instruction.
+  expect(html).toContain("Bindings archived with sources");
+  expect(html).not.toContain("Bind speakers first");
   expect(html).not.toContain("discarded_processed.txt");
 });
 
