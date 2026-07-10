@@ -36,7 +36,7 @@ import {
   Typography
 } from "@mui/material";
 import type { TFunction } from "i18next";
-import { useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type {
   SaveSpeakerBindingDraftRequest,
   SourceBindingSummary,
@@ -71,6 +71,9 @@ interface RoleRegistryPageProps {
 interface RoleRegistryContentProps {
   expandListsForServerRender?: boolean;
   expandedPendingSourceDocumentId?: string | undefined;
+  // Ref + nonce that let source selection scroll the binding panel into view and flash it once (fix 087).
+  bindingPanelRef?: RefObject<HTMLDivElement | null> | undefined;
+  bindingPanelHighlightNonce?: number | undefined;
   state: RoleBindingViewState;
   draftDecisions: SpeakerDraftDecisionMap;
   mutationKind: RoleRegistryMutationKind;
@@ -148,6 +151,9 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
   const [deleteSourceTarget, setDeleteSourceTarget] = useState<SourceBindingSummary>();
   const [expandedPendingSourceDocumentId, setExpandedPendingSourceDocumentId] = useState<string>();
   const [isCreatePersonOpen, setIsCreatePersonOpen] = useState(false);
+  // Feedback plumbing for source selection: scroll the left binding panel into view and flash it once (fix 087).
+  const bindingPanelRef = useRef<HTMLDivElement | null>(null);
+  const [bindingPanelHighlightNonce, setBindingPanelHighlightNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -174,6 +180,9 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
     setRequestedSourceDocumentId(sourceDocumentId);
     setActionError(undefined);
     window.history.replaceState(null, "", `/workspaces/${encodeURIComponent(workspaceId)}/roles?sourceDocumentId=${encodeURIComponent(sourceDocumentId)}`);
+    // Always give a deterministic click response, even when the selected source is unchanged (single-source no-op case).
+    scrollBindingPanelIntoView(bindingPanelRef.current);
+    setBindingPanelHighlightNonce((nonce) => nonce + 1);
   }
 
   // Stores one uncommitted speaker decision in local draft state.
@@ -382,6 +391,8 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
         screenLabel={t("registry.screenLabel")}
       >
         <RoleRegistryContent
+          bindingPanelHighlightNonce={bindingPanelHighlightNonce}
+          bindingPanelRef={bindingPanelRef}
           draftDecisions={draftDecisions}
           expandedPendingSourceDocumentId={expandedPendingSourceDocumentId}
           mutationKind={mutationKind}
@@ -446,6 +457,8 @@ export function RoleRegistryContent({
   state,
   draftDecisions,
   expandedPendingSourceDocumentId,
+  bindingPanelRef,
+  bindingPanelHighlightNonce = 0,
   mutationKind,
   savingSpeakerId,
   speakerDraftErrors,
@@ -484,6 +497,8 @@ export function RoleRegistryContent({
   return (
     <RoleRegistryReadyContent
       expandListsForServerRender={expandListsForServerRender}
+      bindingPanelHighlightNonce={bindingPanelHighlightNonce}
+      bindingPanelRef={bindingPanelRef}
       draftDecisions={draftDecisions}
       expandedPendingSourceDocumentId={expandedPendingSourceDocumentId}
       mutationKind={mutationKind}
@@ -506,6 +521,8 @@ function RoleRegistryReadyContent({
   state,
   draftDecisions,
   expandedPendingSourceDocumentId,
+  bindingPanelRef,
+  bindingPanelHighlightNonce = 0,
   mutationKind,
   savingSpeakerId,
   speakerDraftErrors,
@@ -520,6 +537,8 @@ function RoleRegistryReadyContent({
 }: {
   expandListsForServerRender?: boolean;
   expandedPendingSourceDocumentId?: string | undefined;
+  bindingPanelRef?: RefObject<HTMLDivElement | null> | undefined;
+  bindingPanelHighlightNonce?: number | undefined;
   state: RoleBindingReadyState;
   draftDecisions: SpeakerDraftDecisionMap;
   mutationKind: RoleRegistryMutationKind;
@@ -550,6 +569,8 @@ function RoleRegistryReadyContent({
         <Grid size={{ xs: 12, lg: 8 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
           <SpeakerBindingPanel
             activeSource={activeSource}
+            bindingPanelRef={bindingPanelRef}
+            highlightNonce={bindingPanelHighlightNonce}
             commitEnabled={commitEnabled}
             contextRoles={contextRoles}
             savedSpeakerCount={savedSpeakerCount}
@@ -971,7 +992,7 @@ export function ProcessedSourcePanel({
           <Chip label={t("sourceQueue.bindingLocked")} size="small" />
         </Box>
         <Button onClick={() => onSelectSource(source.sourceDocumentId)} size="small" variant={selected ? "contained" : "outlined"}>
-          {t("sourceQueue.viewHistory")}
+          {selected ? t("sourceQueue.viewing") : t("sourceQueue.viewHistory")}
         </Button>
       </Stack>
     </Box>
@@ -981,6 +1002,8 @@ export function ProcessedSourcePanel({
 // Renders the active source speaker decision workflow.
 function SpeakerBindingPanel({
   activeSource,
+  bindingPanelRef,
+  highlightNonce = 0,
   sourceSpeakers,
   bindings,
   bindingDrafts,
@@ -998,6 +1021,8 @@ function SpeakerBindingPanel({
   onCommitBindings
 }: {
   activeSource: SourceBindingSummary | undefined;
+  bindingPanelRef?: RefObject<HTMLDivElement | null> | undefined;
+  highlightNonce?: number | undefined;
   sourceSpeakers: SourceSpeaker[];
   bindings: SpeakerRoleBinding[];
   bindingDrafts: SpeakerBindingDraft[];
@@ -1015,9 +1040,29 @@ function SpeakerBindingPanel({
   onCommitBindings(): void;
 }): ReactNode {
   const { t } = useTranslation("roles");
+  // Flash the panel once whenever a source is (re)selected so the click has visible feedback (fix 087).
+  // Uses the Web Animations API so the pulse restarts on every nonce bump and leaves no residual style.
+  useEffect(() => {
+    if (highlightNonce === 0) {
+      return;
+    }
+    const node = bindingPanelRef?.current ?? null;
+    if (node === null || typeof node.animate !== "function") {
+      return;
+    }
+    node.animate(
+      [
+        { boxShadow: "0 0 0 0 rgba(139, 92, 246, 0)" },
+        { boxShadow: "0 0 0 3px rgba(139, 92, 246, 0.55)" },
+        { boxShadow: "0 0 0 0 rgba(139, 92, 246, 0)" }
+      ],
+      { duration: 1100, easing: "ease-out" }
+    );
+  }, [highlightNonce, bindingPanelRef]);
+
   if (activeSource === undefined) {
     return (
-      <Box sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.26)", height: "100%" }}>
+      <Box ref={bindingPanelRef} sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.26)", height: "100%" }}>
         <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
           {t("binding.title")}
         </Typography>
@@ -1028,7 +1073,7 @@ function SpeakerBindingPanel({
 
   if (activeSource.bindingStatus === "processed") {
     return (
-      <Box sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <Box ref={bindingPanelRef} sx={{ ...glassPanelSx, borderColor: "rgba(45, 212, 191, 0.24)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
         <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0 }}>
           <Typography component="h2" data-testid="speaker-binding-panel-title" sx={panelEyebrowSx}>
             {t("binding.locked")}
@@ -1049,7 +1094,7 @@ function SpeakerBindingPanel({
   }
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.30)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+    <Box ref={bindingPanelRef} sx={{ ...glassPanelSx, borderColor: "rgba(139, 92, 246, 0.30)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0 }}>
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
           <Stack spacing={0.5}>
@@ -1575,6 +1620,12 @@ function DeleteSourceDialog({
       </DialogActions>
     </Dialog>
   );
+}
+
+// Scrolls the speaker binding panel into view so selecting a source always yields visible feedback, even when
+// the selection is unchanged or the panel sits off-screen below the source lists on stacked mobile layouts (fix 087).
+export function scrollBindingPanelIntoView(node: HTMLElement | null): void {
+  node?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // Splits source summaries into pending work and immutable source history.

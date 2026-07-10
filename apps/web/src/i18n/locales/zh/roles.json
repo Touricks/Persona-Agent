@@ -46,7 +46,8 @@
     "selectSource": "选择来源",
     "deletePendingSource": "删除待处理来源",
     "bindingLocked": "绑定已锁定",
-    "viewHistory": "查看历史"
+    "viewHistory": "查看历史",
+    "viewing": "正在查看"
   },
   "binding": {
     "title": "来源发言人绑定",

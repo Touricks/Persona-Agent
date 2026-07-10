@@ -46,7 +46,8 @@
     "selectSource": "Select source",
     "deletePendingSource": "Delete pending source",
     "bindingLocked": "Binding locked",
-    "viewHistory": "View history"
+    "viewHistory": "View history",
+    "viewing": "Viewing"
   },
   "binding": {
     "title": "Source Speaker Binding",

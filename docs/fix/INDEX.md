@@ -18,3 +18,4 @@
 | 080 | web | [web] | 页面溢出 / 视口回流（Reflow）修复 |
 | 083 | web | [web,contracts,db] | 工作台 UI 渲染四问题修复（Loading 闪烁 / 落地页精简 / 动态区拆卡补空态 / 界面全量中文化） |
 | 085 | personaBuild | [db,contracts,api,web] | Profile Build 触发幂等：5min 无反馈诊断 + workspace 单飞行 409 |
+| 087 | web | [web] | 角色模块"查看历史"点击无反馈：选中来源滚动+高亮反馈与"正在查看"态 |

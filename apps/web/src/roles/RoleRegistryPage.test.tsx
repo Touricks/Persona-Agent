@@ -10,7 +10,9 @@ import {
   duplicateDisplayNameError,
   knownPersonDecision,
   knownPersonValue,
+  ProcessedSourcePanel,
   RoleRegistryContent,
+  scrollBindingPanelIntoView,
   SourceListItem,
   speakerDraftStatus,
   splitSourcesByBindingStatus,
@@ -136,6 +138,32 @@ test("processed source panel shows source history metadata without raw text", ()
   expect(html).toContain("No source speakers recorded for this source.");
   expect(html).not.toContain("sample 1");
   expect(html).not.toContain("sample 2");
+});
+
+test("selected processed source shows the Viewing label while staying clickable (fix 087)", () => {
+  const selectedHtml = renderToStaticMarkup(
+    <ProcessedSourcePanel onSelectSource={vi.fn()} selected source={processedSource()} />
+  );
+  const unselectedHtml = renderToStaticMarkup(
+    <ProcessedSourcePanel onSelectSource={vi.fn()} selected={false} source={processedSource()} />
+  );
+
+  expect(selectedHtml).toContain(">Viewing</button>");
+  expect(selectedHtml).not.toContain("View history");
+  // Selected panels still render an enabled button (no disabled attribute) so repeat clicks re-trigger the scroll+highlight feedback.
+  expect(selectedHtml).not.toContain("disabled=\"\"");
+  expect(unselectedHtml).toContain(">View history</button>");
+  expect(unselectedHtml).not.toContain("Viewing");
+});
+
+test("scrollBindingPanelIntoView scrolls the panel node and tolerates a missing ref (fix 087)", () => {
+  const scrollIntoView = vi.fn();
+  const node = { scrollIntoView } as unknown as HTMLElement;
+
+  scrollBindingPanelIntoView(node);
+  expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+
+  expect(() => scrollBindingPanelIntoView(null)).not.toThrow();
 });
 
 test("processed source panel lists committed binding history per speaker", () => {
