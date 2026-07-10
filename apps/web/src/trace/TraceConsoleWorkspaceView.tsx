@@ -17,6 +17,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { TraceConsoleOverviewResponse } from "@persona-memory/contracts";
 
 import { useTranslation } from "../i18n/config";
+import { formatLocalDateTime } from "../i18n/datetime";
 import { AppShell } from "../shell/AppShell";
 import { DraggableDialog } from "../shell/DraggableDialog";
 import { PageScrollShell } from "../shell/PageScrollShell";
@@ -130,7 +131,7 @@ function ReadyTraceConsole({ data, workspaceId, expandListsForServerRender = fal
         ))}
         <Box sx={{ flex: 1 }} />
         <Typography sx={{ alignSelf: "center", color: "#5a6478", fontSize: "0.74rem", whiteSpace: "nowrap" }}>
-          {t("workspaceView.lastUpdated", { date: latestEvent === undefined ? "-" : formatDate(latestEvent.occurredAt) })}
+          {t("workspaceView.lastUpdated", { date: latestEvent === undefined ? "-" : formatLocalDateTime(latestEvent.occurredAt, undefined, "short") })}
         </Typography>
       </Box>
 
@@ -332,7 +333,7 @@ function TraceEventTimelineItem({ event, onSelect, selected, t }: { event: Trace
             {categoryLabel(t, event.category)}
           </Typography>
           <Typography component="span" sx={{ color: "#5a6478", fontSize: "0.68rem" }}>
-            {formatDate(event.occurredAt)}
+            {formatLocalDateTime(event.occurredAt, undefined, "short")}
           </Typography>
           <Box sx={{ flex: 1 }} />
           <Chip label={event.chips[0]?.label ?? event.tone} size="small" sx={chipSx(event.tone)} />
@@ -576,7 +577,7 @@ function mergeVersionHeadEvent(t: TFunction<"trace">, item: TraceConsoleOverview
     chips: [{ label: item.status, tone: item.status === "completed" ? "success" : "info" }],
     detailRows: [
       { label: t("workspaceView.row.profileBuild"), value: shortId(item.profileBuildRunId) },
-      { label: t("workspaceView.row.updated"), value: formatDate(item.updatedAt) }
+      { label: t("workspaceView.row.updated"), value: formatLocalDateTime(item.updatedAt, undefined, "short") }
     ]
   };
 }
@@ -596,7 +597,7 @@ function chatEvent(t: TFunction<"trace">, item: TraceConsoleOverviewResponse["ch
     detailRows: [
       { label: t("workspaceView.row.conversation"), value: shortId(item.sessionId) },
       { label: t("workspaceView.row.targetRole"), value: shortId(item.targetRoleId) },
-      { label: t("workspaceView.row.updated"), value: formatDate(item.updatedAt) }
+      { label: t("workspaceView.row.updated"), value: formatLocalDateTime(item.updatedAt, undefined, "short") }
     ]
   };
 }
@@ -632,8 +633,8 @@ function workerRunEvent(t: TFunction<"trace">, item: TraceConsoleOverviewRespons
     detailRows: [
       { label: t("workspaceView.row.workerRun"), value: shortId(item.workerRunId) },
       { label: t("workspaceView.row.job"), value: item.jobId },
-      { label: t("workspaceView.row.started"), value: formatDate(item.startedAt) },
-      { label: t("workspaceView.row.finished"), value: item.finishedAt === undefined ? t("workspaceView.event.stillRunning") : formatDate(item.finishedAt) }
+      { label: t("workspaceView.row.started"), value: formatLocalDateTime(item.startedAt, undefined, "short") },
+      { label: t("workspaceView.row.finished"), value: item.finishedAt === undefined ? t("workspaceView.event.stillRunning") : formatLocalDateTime(item.finishedAt, undefined, "short") }
     ]
   };
 }
@@ -724,14 +725,6 @@ function eventBorderColor(tone: TraceEvent["tone"]): string {
 // Formats source kind enums as product-facing labels.
 function sourceKindLabel(t: TFunction<"trace">, sourceKind: TraceConsoleOverviewResponse["imports"][number]["sourceKind"]): string {
   return sourceKind === "agent_chat_transcript" ? t("workspaceView.event.importTitleAgent") : t("workspaceView.event.importTitleConversation");
-}
-
-// Formats an ISO timestamp for dense trace lists.
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(new Date(value));
 }
 
 // Shortens stable ids without hiding their identity entirely.

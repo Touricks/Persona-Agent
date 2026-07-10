@@ -26,6 +26,7 @@ import type {
 } from "@persona-memory/contracts";
 
 import { useTranslation } from "../i18n/config";
+import { formatLocalDateTime } from "../i18n/datetime";
 import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { PageScrollShell } from "../shell/PageScrollShell";
@@ -273,7 +274,7 @@ function renderMessagePanel(t: TFunction<"trace">, title: string, message: Perso
               <Chip label={message.sender} size="small" sx={infoChipSx} />
               {message.replyStatus === undefined ? null : <Chip label={message.replyStatus} size="small" sx={successChipSx} />}
             </Box>
-            <Typography sx={{ color: "text.secondary" }}>{formatDate(message.createdAt)}</Typography>
+            <Typography sx={{ color: "text.secondary" }}>{formatLocalDateTime(message.createdAt, undefined, "short")}</Typography>
             <Box sx={emptyPanelSx}>{t("chatDetail.message.rowRecorded", { title })}</Box>
           </>
         )}
@@ -361,7 +362,7 @@ function renderToolCall(t: TFunction<"trace">, toolCall: PersonaChatToolCall, in
         <Chip label={toolCall.toolKind} size="small" sx={infoChipSx} />
         <Chip label={toolCall.status} size="small" sx={toolCall.status === "succeeded" ? successChipSx : warningChipSx} />
       </Box>
-      <Typography sx={{ color: "text.secondary" }}>{formatDate(toolCall.createdAt)}</Typography>
+      <Typography sx={{ color: "text.secondary" }}>{formatLocalDateTime(toolCall.createdAt, undefined, "short")}</Typography>
       <Grid container spacing={1.2}>
         <Grid size={{ xs: 12, md: 6 }}>
           <SummaryBox label={t("chatDetail.toolCalls.inputSummary")} value={toolCall.inputSummary} />
@@ -550,14 +551,6 @@ function readSummaryStatus(summary: Record<string, unknown> | undefined): string
 // Formats a zero-based index for UI proof text.
 function formatIndex(t: TFunction<"trace">, index: number): string {
   return index === -1 ? t("chatDetail.proof.indexMissing") : String(index + 1);
-}
-
-// Formats an ISO timestamp for dense trace detail rows.
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(new Date(value));
 }
 
 // Shortens stable ids for secondary metadata chips.

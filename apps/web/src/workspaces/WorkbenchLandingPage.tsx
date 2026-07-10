@@ -34,6 +34,7 @@ import { Trans } from "react-i18next";
 import { workspaceDisplayNameMaxLength, type WorkspaceSummary } from "@persona-memory/contracts";
 
 import { useTranslation } from "../i18n/config";
+import { formatLocalDate } from "../i18n/datetime";
 import { AppShell } from "../shell/AppShell";
 import { ImportWorkspaceDialog } from "../transfer/ImportWorkspaceDialog";
 import {
@@ -1153,19 +1154,13 @@ function workspaceInitials(name: string): string {
   return initials.toUpperCase() || "PM";
 }
 
-// Formats ISO timestamps as stable UTC display dates.
+// Formats ISO timestamps as local-timezone display dates in the current app language.
 function formatDisplayDate(t: TFunction<"workbench">, value: string): string {
-  const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) {
+  if (Number.isNaN(Date.parse(value))) {
     return t("card.dateUnknown");
   }
 
-  return new Intl.DateTimeFormat("en-US", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-    year: "numeric"
-  }).format(new Date(timestamp));
+  return formatLocalDate(value);
 }
 
 const glassPanelSx = {

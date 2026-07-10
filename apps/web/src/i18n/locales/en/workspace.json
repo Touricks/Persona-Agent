@@ -5,6 +5,7 @@
     "status": "Status {{code}}"
   },
   "home": {
+    "dateUnknown": "Unknown",
     "meta": {
       "created": "Created {{date}}",
       "lastEdited": "- Last edited {{date}}",

@@ -27,6 +27,7 @@ import { useEffect, useState } from "react";
 import type { WorkspaceHomeActivity, WorkspaceHomeModule, WorkspaceHomeNextAction } from "@persona-memory/contracts";
 
 import { useTranslation } from "../i18n/config";
+import { formatLocalDate } from "../i18n/datetime";
 import { AppShell } from "../shell/AppShell";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { PageScrollShell } from "../shell/PageScrollShell";
@@ -198,8 +199,8 @@ function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps
             {state.summary.workspace.displayName}
           </Typography>
           <Box sx={{ color: "text.secondary", display: "flex", flexWrap: "wrap", fontSize: "0.84rem", gap: "6px 10px" }}>
-            <span>{t("home.meta.created", { date: formatDisplayDate(state.summary.workspace.createdAt) })}</span>
-            <span>{t("home.meta.lastEdited", { date: formatDisplayDate(state.summary.workspace.updatedAt) })}</span>
+            <span>{t("home.meta.created", { date: formatDisplayDate(t, state.summary.workspace.createdAt) })}</span>
+            <span>{t("home.meta.lastEdited", { date: formatDisplayDate(t, state.summary.workspace.updatedAt) })}</span>
             <span>
               {t("home.meta.countUnit", {
                 count: sourceCount,
@@ -426,7 +427,7 @@ function WorkspaceActivityRow({ item }: { item: WorkspaceHomeActivity }): ReactN
   return (
     <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.65 }}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
-        <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>{formatDisplayDate(item.occurredAt)}</Typography>
+        <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>{formatDisplayDate(t, item.occurredAt)}</Typography>
         <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{t(`home.activityLog.${item.key}`)}</Typography>
         {detail === undefined ? null : <Typography sx={{ color: "text.secondary" }}>{detail}</Typography>}
       </Stack>
@@ -487,19 +488,13 @@ function ModuleStatusPill({ accent, status }: { accent: string; status: Workspac
   );
 }
 
-// Formats ISO timestamps as stable UTC display dates.
-function formatDisplayDate(value: string): string {
-  const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) {
-    return "Unknown";
+// Formats ISO timestamps as local-timezone display dates in the current app language.
+function formatDisplayDate(t: TFunction<"workspace">, value: string): string {
+  if (Number.isNaN(Date.parse(value))) {
+    return t("home.dateUnknown");
   }
 
-  return new Intl.DateTimeFormat("en-US", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-    year: "numeric"
-  }).format(new Date(timestamp));
+  return formatLocalDate(value);
 }
 
 const glassPanelSx = {

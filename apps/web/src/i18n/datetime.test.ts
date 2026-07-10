@@ -1,6 +1,6 @@
 // Tests for the shared local-timezone datetime formatter.
 import { expect, test } from "vitest";
-import { formatLocalDateTime } from "./datetime";
+import { formatLocalDate, formatLocalDateTime } from "./datetime";
 
 const iso = "2026-07-01T08:24:19.594Z";
 
@@ -40,4 +40,36 @@ test("falls back to the current application language when no locale is supplied"
   const formatted = formatLocalDateTime(iso);
 
   expect(formatted).toContain("2026");
+});
+
+test("drops seconds when timeStyle is short", () => {
+  const short = formatLocalDateTime(iso, "en", "short");
+  const expected = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+
+  // Matches a medium/short formatter with no pinned timeZone, and short never renders the second.
+  expect(short).toBe(expected);
+  expect(short).not.toContain(":19");
+  expect(short.split(":").length).toBe(2);
+});
+
+test("formatLocalDate renders the date only, with no time component", () => {
+  const dateOnly = formatLocalDate(iso, "en");
+  const expected = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(iso));
+
+  expect(dateOnly).toBe(expected);
+  expect(dateOnly).toContain("2026");
+  // A date-only rendering has no clock, so it carries no "HH:MM" colon separator.
+  expect(dateOnly).not.toMatch(/\d:\d/u);
+});
+
+test("formatLocalDate returns the raw value unchanged for an unparseable input", () => {
+  expect(formatLocalDate("not-a-timestamp", "en")).toBe("not-a-timestamp");
+});
+
+test("formatLocalDate varies output by application language", () => {
+  const english = formatLocalDate(iso, "en");
+  const chinese = formatLocalDate(iso, "zh");
+
+  expect(chinese).not.toBe(english);
+  expect(chinese).toContain("2026");
 });

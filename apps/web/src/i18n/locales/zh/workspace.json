@@ -5,6 +5,7 @@
     "status": "状态 {{code}}"
   },
   "home": {
+    "dateUnknown": "未知",
     "meta": {
       "created": "创建于 {{date}}",
       "lastEdited": "- 最后编辑 {{date}}",

@@ -6,6 +6,7 @@ import RootPage from "../../app/page";
 import TracePage from "../../app/trace/page";
 import WorkbenchPage from "../../app/workbench/page";
 import type { Workspace, WorkspaceHomeSummary, WorkspaceSummary } from "@persona-memory/contracts";
+import { formatLocalDate } from "../i18n/datetime";
 import { CanonicalConversionGuide, ImportConversationPage, ImportResultPanel } from "./ImportConversationPage";
 import { buildCanonicalFixItPrompt, CANONICAL_CONVERSION_PROMPT } from "./canonical-conversion-prompt";
 import type { ImportSubmissionResult } from "./import-client";
@@ -51,8 +52,11 @@ test("workspace catalog displays workspace identity and timestamps", () => {
   expect(html).toContain("1 persona");
   expect(html).not.toContain("2 roles");
   expect(html).not.toContain(">Workspace constellation<");
-  expect(html).toContain("Created Jun 30, 2026");
-  expect(html).toContain("Edited Jun 30, 2026");
+  // Dates render in the runtime's local timezone and current app language, so derive the expected
+  // strings from the same shared formatter rather than pinning a machine-timezone-dependent literal.
+  const summary = workspaceSummary();
+  expect(html).toContain(`Created ${formatLocalDate(summary.createdAt)}`);
+  expect(html).toContain(`Edited ${formatLocalDate(summary.updatedAt)}`);
   expect(html).toContain("/workspaces/workspace_web_test");
   expect(html).not.toContain(">ready<");
 });
