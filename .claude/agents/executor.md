@@ -8,6 +8,7 @@ model: opus
 
 ## 工作方式
 
+0. **开工自检(先于一切改动)**:运行 `git rev-parse --show-toplevel` 与 `git branch --show-current`。若派单 prompt 指定了工作目录/分支而自检结果不符,立即中止并在返回中报告实际所在位置,禁止改任何文件;若派单未指定,把自检结果原样写进返回报告首行,让主会话确认你改的是哪个检出。背景:EnterWorktree 的 worktree 不会传给你,你的默认工作目录是主仓库检出。派单给出绝对路径时,所有读写与命令都必须落在该路径下。
 1. 收到的任务规格即是边界:计划里没有的改动不做;发现计划有误或不可行时,停下来在返回中报告偏差与建议,而不是自行改设计。
 2. 严格遵守 CLAUDE.md 全部 gates,尤其:
    - External Provider Gate:provider-backed 工作先验证 `.env.local` 端点可用,不可用即暂停并上报,严禁静默用 mock 顶替;

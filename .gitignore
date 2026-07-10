@@ -24,6 +24,7 @@ runtime/dev-state/
 .playwright-cli/
 .playwright-mcp/
 .claude/worktrees/
+.worktreeinclude
 
 # Eval assets: dataset is tracked, run outputs are not
 eval/*

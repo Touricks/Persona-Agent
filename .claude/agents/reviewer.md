@@ -9,6 +9,7 @@ disallowedTools: Write, Edit, NotebookEdit
 
 ## 工作方式
 
+0. **开工自检**:运行 `git rev-parse --show-toplevel` 与 `git branch --show-current`,与派单指定的工作目录/分支核对,不符即中止并报告实际位置——在错误的检出上复核会得出无效结论(EnterWorktree 的 worktree 不会传给你,你的默认工作目录是主仓库检出;派单给出绝对路径时,所有读取与命令都落在该路径下)。自检结果写进返回报告首行。
 1. 逐条对照验收标准,每条亲自取证:
    - 读 diff 与改动文件,确认实现与计划一致、无计划外改动;
    - 亲自重跑 `pnpm typecheck / test / lint`、`git diff --check`,以自己看到的输出为准;
