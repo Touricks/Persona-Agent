@@ -1,7 +1,7 @@
 ---
 type: fix
 scope: web
-layers: [web]
+layers: [web,contracts]
 status: completed
 date: 2026-07-10
 ---
@@ -9,7 +9,7 @@ date: 2026-07-10
 # Task 088 报告：画像构建进行中 UI 的四个展示问题
 
 Date: 2026-07-10
-分支：`claude/nifty-faraday-da3902`（worktree 改动，尚未提交）
+分支：`claude/nifty-faraday-da3902`（commit 134cfb13，已合并入 0710_dev）
 任务档案：`docs/draft/088-web-profile-build-progress-ux/`（`issue.md` 根因与裁决、`GOAL.md` 执行计划、`verification.md` 验证记录、`evidence/image1-3.png`）
 
 > 信息分级约定：本报告区分三类信息并逐处标注。
