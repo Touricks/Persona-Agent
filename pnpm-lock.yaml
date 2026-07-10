@@ -168,6 +168,9 @@ importers:
       '@persona-memory/embedding':
         specifier: workspace:^
         version: link:../../packages/embedding
+      '@persona-memory/object-store':
+        specifier: workspace:*
+        version: link:../../packages/object-store
       bullmq:
         specifier: ^5.79.2
         version: 5.79.2
