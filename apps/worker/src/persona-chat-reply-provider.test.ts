@@ -61,6 +61,8 @@ test("Responses Persona Chat reply provider calls JSON-schema surface and writes
       stream: false
     });
     expect(JSON.stringify(requestBody)).toContain("schema_persona_reply_generate_output_v1");
+    // 092 slice 1: reasoning effort defaults to medium (091/D4) when no override is injected.
+    expect(requestBody.reasoning).toEqual({ effort: "medium" });
     expect(result.finalOutput).toEqual({ messageText: "A profile-grounded reply." });
     expect(result.responseId).toBe("resp_chat_success");
     expect(traceLine.status).toBe("succeeded");
@@ -94,6 +96,18 @@ test("Responses Persona Chat reply provider splices personaIdentity into instruc
   expect(requestBody.instructions).toContain("【会话世界观】");
   expect(firstInputText).not.toContain("【身份卡片】");
   expect(firstInputText).not.toContain("personaIdentity");
+});
+
+test("Responses Persona Chat reply provider sends the injected reasoning effort override", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody({ messageText: "hi" })));
+  vi.stubGlobal("fetch", fetcher);
+  // 092 slice 1: dev-worker injects env PERSONA_CHAT_REPLY_REASONING_EFFORT through the constructor.
+  const provider = new ResponsesPersonaChatReplyProvider(providerConfig(), { enabled: false, traceFilePath: "" }, "high");
+
+  await provider.generatePersonaReply(providerRequest());
+  const requestBody = JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body)) as Record<string, unknown>;
+
+  expect(requestBody.reasoning).toEqual({ effort: "high" });
 });
 
 test("Responses Persona Chat reply provider rejects schema-invalid final output", async () => {

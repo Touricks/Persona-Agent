@@ -27,7 +27,14 @@ import {
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { BullMqTaskClient } from "./bullmq-task-client";
 import { handleChatResponseTask } from "./chat-response-handler";
-import { assertLangChainTracingDisabled, loadPersonaChatRuntime, loadPositiveIntEnv, loadProfileBuildRuntime } from "./dev-worker";
+import {
+  assertLangChainTracingDisabled,
+  loadPersonaChatRuntime,
+  loadPositiveIntEnv,
+  loadProfileBuildRuntime,
+  loadWorkerMaxQueuedJobs,
+  loadWorkerQueueConcurrency
+} from "./dev-worker";
 import { startWorkerHeartbeat } from "./worker-heartbeat";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { buildDeterministicJobId, buildQueueTaskIdempotencyKey } from "./queue-registry";
@@ -88,6 +95,18 @@ function profileBuildTask(profileBuildRunId = "run_test"): QueueTask {
   };
 }
 
+function chatResponseTask(userMessageId = "message_test"): QueueTask {
+  return {
+    queueName: "chat-response",
+    jobName: "generate_persona_chat_reply",
+    payload: {
+      workspaceId: "workspace_test",
+      sessionId: "session_test",
+      userMessageId
+    }
+  };
+}
+
 test("loads text provider config with optional timeout override", () => {
   const config = loadTextProviderConfig({
     TEXT_BASE_URL: "https://provider.example/api/v3/responses",
@@ -134,6 +153,23 @@ test("positive integer env loader defaults, parses, and rejects invalid heartbea
   expect(() => loadPositiveIntEnv({ WORKER_HEARTBEAT_INTERVAL_MS: "abc" }, "WORKER_HEARTBEAT_INTERVAL_MS", 15_000)).toThrow(
     /Invalid WORKER_HEARTBEAT_INTERVAL_MS/
   );
+});
+
+test("worker queue concurrency env loader defaults to 1, parses, and rejects invalid values", () => {
+  expect(loadWorkerQueueConcurrency({})).toBe(1);
+  expect(loadWorkerQueueConcurrency({ WORKER_QUEUE_CONCURRENCY: "" })).toBe(1);
+  expect(loadWorkerQueueConcurrency({ WORKER_QUEUE_CONCURRENCY: "4" })).toBe(4);
+  expect(() => loadWorkerQueueConcurrency({ WORKER_QUEUE_CONCURRENCY: "0" })).toThrow(/Invalid WORKER_QUEUE_CONCURRENCY/);
+  expect(() => loadWorkerQueueConcurrency({ WORKER_QUEUE_CONCURRENCY: "2.5" })).toThrow(/Invalid WORKER_QUEUE_CONCURRENCY/);
+});
+
+test("worker max queued jobs env loader defaults to 0 (unlimited), parses, and rejects invalid values", () => {
+  expect(loadWorkerMaxQueuedJobs({})).toBe(0);
+  expect(loadWorkerMaxQueuedJobs({ WORKER_MAX_QUEUED_JOBS: "" })).toBe(0);
+  expect(loadWorkerMaxQueuedJobs({ WORKER_MAX_QUEUED_JOBS: "0" })).toBe(0);
+  expect(loadWorkerMaxQueuedJobs({ WORKER_MAX_QUEUED_JOBS: "50" })).toBe(50);
+  expect(() => loadWorkerMaxQueuedJobs({ WORKER_MAX_QUEUED_JOBS: "-1" })).toThrow(/Invalid WORKER_MAX_QUEUED_JOBS/);
+  expect(() => loadWorkerMaxQueuedJobs({ WORKER_MAX_QUEUED_JOBS: "1.5" })).toThrow(/Invalid WORKER_MAX_QUEUED_JOBS/);
 });
 
 // Resolves the Task 3 migration SQL from repo root or package-local test cwd.
@@ -317,6 +353,122 @@ test("outbox publisher replays pending rows and does not duplicate sent jobs", a
     expect(row?.attemptCount).toBe(1);
     expect(depth.waiting + depth.delayed + depth.active).toBe(1);
   } finally {
+    await client.close();
+  }
+});
+
+test("queue worker applies the configured BullMQ concurrency (092 WORKER_QUEUE_CONCURRENCY)", async () => {
+  const workerRunRepository = new WorkerRunRepository(pool);
+  const worker = createQueueWorker({
+    config: redisConfig,
+    queueName: "profile-build",
+    workerRunRepository,
+    concurrency: 4,
+    handler: async () => {}
+  });
+
+  try {
+    // The injected concurrency reaches the BullMQ WorkerOptions instead of the implicit default of 1.
+    expect(worker.opts.concurrency).toBe(4);
+  } finally {
+    await worker.close();
+  }
+});
+
+test("outbox publisher applies WORKER_MAX_QUEUED_JOBS backpressure without losing jobs (092 slice 1)", async () => {
+  const repository = new QueueOutboxRepository(pool);
+  const client = new BullMqTaskClient(redisConfig);
+  await client.obliterateAllQueues();
+
+  try {
+    const taskA = profileBuildTask("run_backpressure_a");
+    const taskB = profileBuildTask("run_backpressure_b");
+    const idA = `outbox_${randomUUID()}`;
+    const idB = `outbox_${randomUUID()}`;
+    await repository.enqueueInTransaction({ id: idA, workspaceId: "workspace_test", task: taskA, jobId: buildDeterministicJobId(taskA) });
+    await repository.enqueueInTransaction({ id: idB, workspaceId: "workspace_test", task: taskB, jobId: buildDeterministicJobId(taskB) });
+
+    // Cap the profile-build backlog at 1: the first row publishes, the second is skipped (queue at cap).
+    const before = Date.now();
+    const result = await publishPendingOutbox({
+      repository,
+      taskClient: client,
+      batchSize: 5,
+      maxQueuedJobs: 1,
+      backpressureRequeueDelayMs: 60_000
+    });
+    const rowA = await repository.getById(idA);
+    const rowB = await repository.getById(idB);
+    const depth = await client.getQueueDepth("profile-build");
+
+    expect(result.claimed).toBe(2);
+    expect(result.published).toBe(1);
+    expect(result.skippedBackpressure).toBe(1);
+    // The skipped row is left publishable (re-claimed next poll), never dropped or marked failed.
+    expect([rowA?.status, rowB?.status].sort()).toEqual(["pending", "sent"]);
+    // The claim's attempt_count increment is undone so a backpressure skip is not counted as an attempt.
+    const pendingRow = rowA?.status === "pending" ? rowA : rowB;
+    expect(pendingRow?.attemptCount).toBe(0);
+    // The skip pushes next_attempt_at into the future so the row yields its FIFO claim slot this window
+    // instead of being immediately re-claimed (head-of-line blocking younger rows of other queues).
+    expect(pendingRow?.nextAttemptAt).toBeInstanceOf(Date);
+    expect(pendingRow?.nextAttemptAt?.getTime() ?? 0).toBeGreaterThan(before);
+    expect(depth.waiting + depth.delayed).toBe(1);
+  } finally {
+    await client.close();
+  }
+});
+
+test("outbox backpressure delay lets younger rows of healthy queues past a saturated queue's older rows (092 fix)", async () => {
+  const repository = new QueueOutboxRepository(pool);
+  const client = new BullMqTaskClient(redisConfig);
+  await client.obliterateAllQueues();
+
+  try {
+    // Saturate profile-build so every profile-build outbox row is backpressure-skipped this round.
+    await client.enqueue(profileBuildTask("run_starvation_saturate"));
+
+    // Two OLD profile-build rows (saturated queue) and one YOUNG chat-response row (healthy queue).
+    const oldTaskA = profileBuildTask("run_starvation_old_a");
+    const oldTaskB = profileBuildTask("run_starvation_old_b");
+    const youngTask = chatResponseTask("message_starvation_young");
+    const oldIdA = `outbox_${randomUUID()}`;
+    const oldIdB = `outbox_${randomUUID()}`;
+    const youngId = `outbox_${randomUUID()}`;
+    await repository.enqueueInTransaction({ id: oldIdA, workspaceId: "workspace_test", task: oldTaskA, jobId: buildDeterministicJobId(oldTaskA) });
+    await repository.enqueueInTransaction({ id: oldIdB, workspaceId: "workspace_test", task: oldTaskB, jobId: buildDeterministicJobId(oldTaskB) });
+    await repository.enqueueInTransaction({ id: youngId, workspaceId: "workspace_test", task: youngTask, jobId: buildDeterministicJobId(youngTask) });
+    // Force the global FIFO order: the two profile-build rows are strictly older than the chat-response row.
+    await pool.query("UPDATE queue_outbox SET created_at = now() - interval '10 seconds' WHERE id = $1", [oldIdA]);
+    await pool.query("UPDATE queue_outbox SET created_at = now() - interval '9 seconds' WHERE id = $1", [oldIdB]);
+    await pool.query("UPDATE queue_outbox SET created_at = now() - interval '1 second' WHERE id = $1", [youngId]);
+
+    // batchSize (2) < total rows (3): the first FIFO batch is entirely the saturated queue's old rows.
+    const publishArgs = { repository, taskClient: client, batchSize: 2, maxQueuedJobs: 1, backpressureRequeueDelayMs: 60_000 } as const;
+
+    // Round 1: the two old profile-build rows fill the batch and are all skipped; the young row is not reached.
+    const round1 = await publishPendingOutbox(publishArgs);
+    expect(round1.claimed).toBe(2);
+    expect(round1.published).toBe(0);
+    expect(round1.skippedBackpressure).toBe(2);
+    expect((await repository.getById(youngId))?.status).toBe("pending");
+
+    // Round 2: the skipped old rows are delayed out of the claim window, so the young chat-response row
+    // finally gets claimed and published. On the pre-fix behavior (next_attempt_at = NULL) the old rows
+    // would be re-claimed and skipped again here, starving the young row forever.
+    const round2 = await publishPendingOutbox(publishArgs);
+    expect(round2.claimed).toBe(1);
+    expect(round2.published).toBe(1);
+    expect(round2.skippedBackpressure).toBe(0);
+    expect((await repository.getById(youngId))?.status).toBe("sent");
+    expect((await repository.getById(oldIdA))?.status).toBe("pending");
+    expect((await repository.getById(oldIdB))?.status).toBe("pending");
+    const chatDepth = await client.getQueueDepth("chat-response");
+    expect(chatDepth.waiting + chatDepth.delayed).toBe(1);
+  } finally {
+    // Drain the real jobs this test published so a later chat-response worker (exhaustion tests) does not
+    // consume the leftover young reply job and record a spurious extra exhaustion.
+    await client.obliterateAllQueues();
     await client.close();
   }
 });
@@ -657,10 +809,14 @@ test("core section schema failure retries once in-delivery then fails the run te
   );
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
-  // Fail-fast: the four non-core domains were never attempted (no spend after the core failure).
-  expect(provider.callCount()).toBe(2);
+  // 092 slice 1: the fail-fast serial gate is retired — all five domains run in the concurrency pool
+  // (role_profile twice for its bounded in-delivery retry; the four non-core domains once each, landing
+  // noEvidence on the default responder). The core validation failure still fails the run terminally
+  // after the aggregation pass, and noEvidence domains write a parsed provider trace but zero product
+  // memory, so no observations/evidence leak from the failed run.
+  expect(provider.callCount()).toBe(6);
   expect(provider.sectionCallCount("role_profile")).toBe(2);
-  expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["rejected"]);
+  expect(countParseStatuses(traceRows.rows)).toEqual({ rejected: 1, parsed: 4 });
   expect(memoryCounts.observationRecords).toBe(0);
   expect(memoryCounts.evidenceRefs).toBe(0);
 });
@@ -691,7 +847,10 @@ test("profile build handler rejects core-section schema output without product m
   );
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
-  expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["rejected"]);
+  // 092 slice 1: core-section schema rejection still fails the run terminally, but the four non-core
+  // domains now run concurrently and land noEvidence (parsed trace, zero product memory) instead of
+  // being skipped by the retired fail-fast gate.
+  expect(countParseStatuses(traceRows.rows)).toEqual({ rejected: 1, parsed: 4 });
   expect(memoryCounts).toEqual({
     evidenceRefs: 0,
     observationRecords: 0,
@@ -1199,7 +1358,10 @@ test("profile build worker run classifies provider failures as retryable", async
 
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({ status: "retryable_failed", queueName: "profile-build" });
-  expect(traceRows.rows.map((row) => row.parse_status)).toEqual(["failed"]);
+  // 092 slice 1: every domain runs in the concurrency pool, so a provider that fails for all sections
+  // records five failed provider traces (was one under the retired fail-fast gate). The core failure
+  // still classifies the run as retryable_provider.
+  expect(countParseStatuses(traceRows.rows)).toEqual({ failed: 5 });
 });
 
 test("agent chat transcript import handler queues user-owned profile build", async () => {
@@ -2239,6 +2401,15 @@ function sectionFromRequestGuidance(providerInput: Record<string, unknown>): str
 }
 
 // Builds a per-section emit response echoing the pinned section (the B4 provider output shape).
+// Tallies provider_traces parse_status values into a count map so assertions stay order-independent
+// under the 092 slice 1 concurrent five-domain fan-out (row order is no longer deterministic).
+function countParseStatuses(rows: ReadonlyArray<{ parse_status: string }>): Record<string, number> {
+  return rows.reduce<Record<string, number>>((acc, row) => {
+    acc[row.parse_status] = (acc[row.parse_status] ?? 0) + 1;
+    return acc;
+  }, {});
+}
+
 function sectionEmitResponse(section: string, body: Record<string, unknown>): ProfileExtractionProviderResponse {
   return {
     responseId: `resp_${section}`,

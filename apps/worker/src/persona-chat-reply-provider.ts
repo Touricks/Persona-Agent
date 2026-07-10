@@ -12,7 +12,8 @@ import {
   resolveActivePromptBinding,
   ActivePromptResolutionError,
   type JsonSchemaObject,
-  type ProviderPromptTemplateEntry
+  type ProviderPromptTemplateEntry,
+  type ReasoningEffort
 } from "@persona-memory/ai";
 import {
   ArkResponsesClient,
@@ -60,9 +61,19 @@ export class PersonaChatReplyProviderError extends Error {
 export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvider {
   private readonly client: ArkResponsesClient;
   private readonly jsonSchema: JsonSchemaObject;
+  private readonly reasoningEffort: ReasoningEffort;
 
   // Creates a Persona Chat final reply provider on the shared Responses client with local JSONL tracing.
-  constructor(config: TextProviderConfig = loadTextProviderConfig(), localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig()) {
+  // reasoningEffort (092 slice 1, env PERSONA_CHAT_REPLY_REASONING_EFFORT) defaults to medium (091/D4).
+  // modelCallTraceHook (092 slice 2) is composed alongside the local JSONL hook so the final reply also
+  // lands one 087-A model-call reference row when PERSONA_PROVIDER_TRACE is enabled; omit it to keep the
+  // historical local-only tracing byte-identical.
+  constructor(
+    config: TextProviderConfig = loadTextProviderConfig(),
+    localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig(),
+    reasoningEffort: ReasoningEffort = "medium",
+    modelCallTraceHook?: ArkCallTraceHook
+  ) {
     const surface = getToolSurface(personaReplySurfaceId);
     const outputSchema = getProviderResponseSchema(personaReplyOutputSchemaId);
     if (surface === undefined || surface.runtime !== "provider" || surface.dbWritePermission !== "trace_only") {
@@ -71,8 +82,13 @@ export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvid
     if (outputSchema === undefined || outputSchema.surfaceId !== personaReplySurfaceId) {
       throw new PersonaChatReplyProviderError("Persona Chat reply provider output schema is not registered.", false);
     }
-    this.client = new ArkResponsesClient(config, { onCall: createLocalTraceArkCallHook(localTraceConfig) });
+    const hooks = [
+      createLocalTraceArkCallHook(localTraceConfig),
+      ...(modelCallTraceHook === undefined ? [] : [modelCallTraceHook])
+    ];
+    this.client = new ArkResponsesClient(config, { onCall: hooks });
     this.jsonSchema = outputSchema.jsonSchema;
+    this.reasoningEffort = reasoningEffort;
   }
 
   // Calls the configured Responses API endpoint and returns parsed final reply output. The
@@ -95,7 +111,7 @@ export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvid
         providerInput: userFacingInput,
         schemaName: personaReplyOutputSchemaId,
         jsonSchema: this.jsonSchema,
-        reasoningEffort: "medium",
+        reasoningEffort: this.reasoningEffort,
         maxOutputTokens: 1024,
         traceContext: {
           jsonSchemaId: personaReplyOutputSchemaId,

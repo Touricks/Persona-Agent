@@ -282,6 +282,28 @@ export interface CompleteProfileBuildNoDeltaResult {
   run: ProfileBuildRun;
 }
 
+// 092 R6: savePersonaVersion input widened with an internal finalize toggle. When finalizeRunStatus is
+// false the version/head/blocks/trace rows are still written per target, but the run terminal-status write
+// is deferred to the orchestrator's post-loop aggregate (finalizeProfileBuildRunCompleted /
+// completeProfileBuildNoDelta) so a multi-target run stays running until every target is saved. It is not
+// part of the persisted contract, so it lives on the repository input type rather than the wire schema.
+export interface SavePersonaVersionInput extends SavePersonaVersionRequest {
+  finalizeRunStatus?: boolean;
+}
+
+// 092 R6 aggregate terminal write: finalizes a run as completed once at least one target produced a real
+// commit. Kept distinct from completeProfileBuildNoDelta (which also writes the skipped save trace); here
+// the save trace was already written succeeded per target, so this only advances the run status.
+export interface FinalizeProfileBuildRunCompletedInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  resultSummary: Record<string, unknown>;
+}
+
+export interface FinalizeProfileBuildRunCompletedResult {
+  run: ProfileBuildRun;
+}
+
 export interface FinalizeProfileBuildTraceInput {
   profileBuildRunId: string;
   summary: Record<string, unknown>;
@@ -1358,8 +1380,12 @@ export class ProfileBuildRepository {
     }
   }
 
-  // Saves a merged PersonaDocument version and moves the active head transactionally.
-  async savePersonaVersion(input: SavePersonaVersionRequest): Promise<SavePersonaVersionResult> {
+  // Saves a merged PersonaDocument version and moves the active head transactionally. The run terminal
+  // status is written inline by default; the orchestrator passes finalizeRunStatus=false so the terminal
+  // write is deferred to a single post-loop aggregate (092 R6), leaving a multi-target run running until
+  // every target is saved.
+  async savePersonaVersion(input: SavePersonaVersionInput): Promise<SavePersonaVersionResult> {
+    const finalizeRunStatus = input.finalizeRunStatus ?? true;
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -1370,12 +1396,14 @@ export class ProfileBuildRepository {
       const documentHash = buildPersonaDocumentHash(input.personaDocument);
       const existing = await findExistingVersionByHash(client, input.workspaceId, input.targetRoleId, documentHash);
       if (existing !== undefined) {
-        const updatedRun = await updateProfileBuildRunFinalStatus(client, run, "completed_no_delta", {
-          targetRoleId: input.targetRoleId,
-          documentHash,
-          reason: "duplicate_document_hash"
-        });
-        await upsertVersionSaveTrace(client, updatedRun, "skipped", {
+        const finalizedRun = finalizeRunStatus
+          ? await updateProfileBuildRunFinalStatus(client, run, "completed_no_delta", {
+              targetRoleId: input.targetRoleId,
+              documentHash,
+              reason: "duplicate_document_hash"
+            })
+          : run;
+        await upsertVersionSaveTrace(client, finalizedRun, "skipped", {
           ...input.profileChangeSummary,
           targetRoleId: input.targetRoleId,
           documentHash,
@@ -1385,7 +1413,7 @@ export class ProfileBuildRepository {
 
         return savePersonaVersionResultSchema.parse({
           status: "completed_no_delta",
-          run: updatedRun,
+          run: finalizedRun,
           commit: existing.commit,
           document: existing.document,
           ...(existing.head === undefined ? {} : { head: existing.head }),
@@ -1399,11 +1427,13 @@ export class ProfileBuildRepository {
       await insertPersonaProfileBlocks(client, input.personaDocument, documentHash, extractRecentTonePatternIds(input.profileChangeSummary));
       const head = await upsertPersonaHead(client, input.workspaceId, input.targetRoleId, input.personaDocument.personaCommitId);
       const auditId = await insertHeadMovementAudit(client, input, parentHead?.activeCommitId);
-      const updatedRun = await updateProfileBuildRunFinalStatus(client, run, "completed", {
-        targetRoleId: input.targetRoleId,
-        commitId: commit.id,
-        documentHash
-      });
+      const updatedRun = finalizeRunStatus
+        ? await updateProfileBuildRunFinalStatus(client, run, "completed", {
+            targetRoleId: input.targetRoleId,
+            commitId: commit.id,
+            documentHash
+          })
+        : run;
       await upsertVersionSaveTrace(client, updatedRun, "succeeded", {
         ...input.profileChangeSummary,
         targetRoleId: input.targetRoleId,
@@ -1421,6 +1451,28 @@ export class ProfileBuildRepository {
         headMovementAuditId: auditId,
         documentHash
       });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Finalizes a run as completed once the orchestrator has confirmed at least one target committed a real
+  // version (092 R6 aggregate terminal write). The per-target save traces are already durable, so this only
+  // advances the run status. assertRunNotTerminal rejects a reclaimed-failed run; the SQL guard on
+  // updateProfileBuildRunFinalStatus admits completed→completed so a crash-redelivery re-finalize is a no-op.
+  async finalizeProfileBuildRunCompleted(input: FinalizeProfileBuildRunCompletedInput): Promise<FinalizeProfileBuildRunCompletedResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const run = await getProfileBuildRun(client, { workspaceId: input.workspaceId, profileBuildRunId: input.profileBuildRunId });
+      assertRunNotTerminal(run);
+      const updatedRun = await updateProfileBuildRunFinalStatus(client, run, "completed", input.resultSummary);
+      await client.query("COMMIT");
+
+      return { run: updatedRun };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;

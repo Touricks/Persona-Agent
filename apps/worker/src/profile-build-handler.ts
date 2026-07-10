@@ -8,6 +8,7 @@ import {
   type MarkProfileBuildStartedResult
 } from "@persona-memory/db";
 import { startProfileBuildTaskSchema, type QueueTask } from "@persona-memory/contracts/queue";
+import type { ReasoningEffort } from "@persona-memory/ai";
 import { redactWorkerError, WorkerFinalInvariantError, WorkerFinalValidationError } from "./errors";
 import type { ProfileBuildLangChainModel } from "@persona-memory/deepagent-runtime";
 import {
@@ -40,6 +41,9 @@ export interface HandleProfileBuildTaskInput {
   buildRuntime?: ProfileBuildRuntime;
   buildLangchainModel?: ProfileBuildLangChainModel;
   sectionConcurrency?: number;
+  // 092 slice 1: env PROFILE_EXTRACTION_REASONING_EFFORT, threaded into the extraction service to
+  // override the per-section budget effort (default medium keeps 091/D4 behavior).
+  reasoningEffort?: ReasoningEffort;
   attemptContext?: ProfileBuildAttemptContext;
   lease?: ProfileBuildLease;
 }
@@ -122,6 +126,7 @@ export async function handleProfileBuildTask(input: HandleProfileBuildTaskInput)
         ...(input.buildRuntime === undefined ? {} : { runtime: input.buildRuntime }),
         ...(input.buildLangchainModel === undefined ? {} : { langchainModel: input.buildLangchainModel }),
         ...(input.sectionConcurrency === undefined ? {} : { sectionConcurrency: input.sectionConcurrency }),
+        ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
         ...(input.attemptContext === undefined ? {} : { attemptContext: input.attemptContext })
       });
       const merge = await runProfileMergeAndVersion({

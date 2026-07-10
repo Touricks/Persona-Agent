@@ -93,6 +93,29 @@ export class QueueOutboxRepository {
     );
   }
 
+  // Reverts a claimed row back to pending without recording an error (092 slice 1 WORKER_MAX_QUEUED_JOBS
+  // backpressure): the target queue is at capacity this round, so the row is left publishable for the
+  // next poll instead of being lost or marked failed. The claim's attempt_count increment is undone so a
+  // backpressure skip never counts as a real publish attempt.
+  //
+  // delayMs > 0 pushes next_attempt_at into the future so the skipped row yields its global-FIFO claim
+  // slot for that window. claimPublishable orders by created_at ASC with no per-queue fairness, so
+  // without a delay a saturated queue's oldest rows would be re-claimed and skipped every poll, head-of-
+  // line blocking younger rows of other (healthy) queues indefinitely. delayMs = 0 keeps the legacy
+  // immediate-re-claim behavior.
+  async requeuePending(id: string, delayMs = 0): Promise<void> {
+    await this.pool.query(
+      `UPDATE queue_outbox
+          SET status = 'pending',
+              attempt_count = GREATEST(attempt_count - 1, 0),
+              last_error_redacted = NULL,
+              next_attempt_at = CASE WHEN $2::int > 0 THEN now() + ($2::int * interval '1 millisecond') ELSE NULL END,
+              updated_at = now()
+        WHERE id = $1`,
+      [id, delayMs]
+    );
+  }
+
   // Marks an outbox row failed and records a redacted operator-visible error.
   async markFailed(id: string, status: "failed_retryable" | "failed_final", redactedError: string): Promise<void> {
     await this.pool.query(

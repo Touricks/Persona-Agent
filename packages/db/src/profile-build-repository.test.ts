@@ -942,6 +942,125 @@ async function expectSavePersonaVersionDuplicateHashCompletesNoDelta(): Promise<
   expect(counts.documents).toBe(1);
 }
 
+// 092 R6: a save with finalizeRunStatus=false persists the version/head/blocks per target but defers the
+// run terminal-status write, so the run stays running until finalizeProfileBuildRunCompleted advances it.
+// The aggregate write is idempotent (a second call keeps it completed).
+async function expectSaveVersionWithoutFinalizeDefersTerminalStatus(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: started.run.id });
+
+  const result = await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: scope.targetRoleId,
+    finalizeRunStatus: false,
+    documentVersion: personaDocumentVersion,
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_defer_1", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+
+  // The commit outcome is completed, but the run itself is still running (terminal write deferred).
+  expect(result.status).toBe("completed");
+  expect(result.run.status).toBe("running");
+  const midRun = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+  expect(midRun.rows[0]?.status).toBe("running");
+  const counts = await countVersionRows(scope.workspaceId, scope.targetRoleId, started.run.id);
+  expect(counts).toMatchObject({ commits: 1, documents: 1, heads: 1, audits: 1 });
+
+  const finalized = await profileBuildRepository.finalizeProfileBuildRunCompleted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    resultSummary: { status: "completed", committedTargetRoleIds: [scope.targetRoleId] }
+  });
+  expect(finalized.run.status).toBe("completed");
+  const finalRun = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+  expect(finalRun.rows[0]?.status).toBe("completed");
+
+  // Idempotent re-finalize (crash-redelivery re-reaches the aggregate write) keeps it completed.
+  const refinalized = await profileBuildRepository.finalizeProfileBuildRunCompleted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    resultSummary: { status: "completed", committedTargetRoleIds: [scope.targetRoleId] }
+  });
+  expect(refinalized.run.status).toBe("completed");
+}
+
+// 092 R6: in a double-target run the first target's save leaves the run running, the second target's save
+// also leaves it running, and only the post-loop aggregate finalize advances it to completed.
+async function expectDoubleTargetStaysRunningUntilAggregateFinalize(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const secondTarget = await roleRepository.createWorkspaceRole({
+    workspaceId: scope.workspaceId,
+    displayName: "Target Two",
+    profileClass: "target"
+  });
+  const started = await profileBuildRepository.startProfileBuild({
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId, secondTarget.id],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  });
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: started.run.id });
+
+  const first = await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: scope.targetRoleId,
+    finalizeRunStatus: false,
+    documentVersion: personaDocumentVersion,
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_dt_1", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+  expect(first.run.status).toBe("running");
+  const afterFirst = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+  expect(afterFirst.rows[0]?.status).toBe("running");
+
+  const second = await profileBuildRepository.savePersonaVersion({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    targetRoleId: secondTarget.id,
+    finalizeRunStatus: false,
+    documentVersion: personaDocumentVersion,
+    personaDocument: validPersonaDocumentFor(scope.workspaceId, secondTarget.id, "commit_dt_2", scope.contextRoleId),
+    sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+    profileChangeSummary: { changedSections: ["role_profile"] }
+  });
+  expect(second.run.status).toBe("running");
+  const afterSecond = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+  expect(afterSecond.rows[0]?.status).toBe("running");
+
+  const finalized = await profileBuildRepository.finalizeProfileBuildRunCompleted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    resultSummary: { status: "completed", committedTargetRoleIds: [scope.targetRoleId, secondTarget.id] }
+  });
+  expect(finalized.run.status).toBe("completed");
+}
+
+// 092 R6 terminal-write guard: finalizeProfileBuildRunCompleted against a reclaimed-failed run throws and
+// never resurrects the run to completed.
+async function expectFinalizeRunCompletedRejectsTerminalRun(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await pool.query("UPDATE profile_build_runs SET status = 'failed' WHERE id = $1", [scope.profileBuildRunId]);
+
+  await expect(
+    profileBuildRepository.finalizeProfileBuildRunCompleted({
+      workspaceId: scope.workspaceId,
+      profileBuildRunId: scope.profileBuildRunId,
+      resultSummary: { status: "completed" }
+    })
+  ).rejects.toMatchObject({ code: "PROFILE_BUILD_RUN_ALREADY_TERMINAL" } satisfies Partial<ProfileBuildRepositoryError>);
+
+  const run = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [scope.profileBuildRunId]);
+  expect(run.rows[0]?.status).toBe("failed");
+}
+
 // Verifies invalid target role saves roll back without moving heads.
 async function expectSavePersonaVersionRejectsContextRoleWithoutPartialRows(): Promise<void> {
   const scope = await createReadyBuildScope();
@@ -2589,6 +2708,9 @@ test("verifier dedupes duplicate candidates", expectVerifierDedupesDuplicateCand
 test("saves changed PersonaDocument version transactionally", expectSavePersonaVersionCreatesCommitDocumentAndHead);
 test("renders NL memory-note blocks with two-tier tone and counterpart view lines", expectSavePersonaVersionRendersNlMemoryNotes);
 test("completes no-delta for duplicate PersonaDocument hashes", expectSavePersonaVersionDuplicateHashCompletesNoDelta);
+test("defers the run terminal status when finalizeRunStatus is false and finalizes idempotently", expectSaveVersionWithoutFinalizeDefersTerminalStatus);
+test("keeps a double-target run running until the aggregate finalize", expectDoubleTargetStaysRunningUntilAggregateFinalize);
+test("rejects finalizeProfileBuildRunCompleted for a run reclaimed terminal", expectFinalizeRunCompletedRejectsTerminalRun);
 test("rejects context-role PersonaDocument save without partial rows", expectSavePersonaVersionRejectsContextRoleWithoutPartialRows);
 test("restores existing PersonaHead without creating versions", expectRestorePersonaHeadMovesHeadWithoutNewCommit);
 test("cleans up discard retention without deleting PersonaDocuments", expectRetentionCleanupDiscardsSourceWithoutDeletingDocuments);

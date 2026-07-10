@@ -322,44 +322,64 @@ function TraceEventTimeline({
   );
 }
 
-// Renders one read-only timeline item with optional detail-route navigation.
+// Renders one read-only timeline item with a real inline detail expander and optional detail-route
+// navigation. The card select affordance, the expand toggle, and the detail-page link are siblings —
+// never nested interactive elements — so the "展开详情" control actually toggles and the HTML is valid.
 function TraceEventTimelineItem({ event, onSelect, selected, t }: { event: TraceEvent; onSelect(event: TraceEvent): void; selected: boolean; t: TFunction<"trace"> }): ReactNode {
+  const [detailExpanded, setDetailExpanded] = useState(false);
+  const detailRegionId = `trace-event-detail-${event.id}`;
+
   return (
     <Box sx={{ borderLeft: "2px solid rgba(255, 255, 255, 0.09)", pb: 1.5, pl: 2.25, position: "relative" }}>
       <Box aria-hidden="true" sx={{ bgcolor: chipColor(event.tone), borderRadius: "999px", height: 10, left: -0.75, position: "absolute", top: 14, width: 10 }} />
-      <Box component="button" onClick={() => onSelect(event)} sx={{ ...timelineItemSx, borderColor: selected ? "rgba(103, 232, 249, 0.42)" : eventBorderColor(event.tone) }} type="button">
-        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, mb: 0.75 }}>
-          <Typography component="span" sx={{ color: "#9aa3b5", fontSize: "0.68rem", fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase" }}>
-            {categoryLabel(t, event.category)}
+      <Box sx={{ ...timelineItemSx, borderColor: selected ? "rgba(103, 232, 249, 0.42)" : eventBorderColor(event.tone) }}>
+        <Box
+          component="button"
+          onClick={() => onSelect(event)}
+          sx={{ background: "transparent", border: 0, color: "inherit", cursor: "pointer", display: "block", p: 0, textAlign: "left", width: "100%" }}
+          type="button"
+        >
+          <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, mb: 0.75 }}>
+            <Typography component="span" sx={{ color: "#9aa3b5", fontSize: "0.68rem", fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+              {categoryLabel(t, event.category)}
+            </Typography>
+            <Typography component="span" sx={{ color: "#5a6478", fontSize: "0.68rem" }}>
+              {formatLocalDateTime(event.occurredAt, undefined, "short")}
+            </Typography>
+            <Box sx={{ flex: 1 }} />
+            <Chip label={event.chips[0]?.label ?? event.tone} size="small" sx={chipSx(event.tone)} />
+          </Box>
+          <Typography sx={{ color: "#F5F7FB", fontWeight: 900, mb: 0.3, overflowWrap: "anywhere", textAlign: "left" }}>{event.title}</Typography>
+          <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", mb: 0.75, overflow: "hidden", textAlign: "left", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {event.subtitle}
           </Typography>
-          <Typography component="span" sx={{ color: "#5a6478", fontSize: "0.68rem" }}>
-            {formatLocalDateTime(event.occurredAt, undefined, "short")}
-          </Typography>
-          <Box sx={{ flex: 1 }} />
-          <Chip label={event.chips[0]?.label ?? event.tone} size="small" sx={chipSx(event.tone)} />
+          <Typography sx={{ color: "#c7cede", fontSize: "0.76rem", lineHeight: 1.55, textAlign: "left" }}>{event.detailRows[0]?.value ?? event.subtitle}</Typography>
         </Box>
-        <Typography sx={{ color: "#F5F7FB", fontWeight: 900, mb: 0.3, overflowWrap: "anywhere", textAlign: "left" }}>{event.title}</Typography>
-        <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", mb: 0.75, overflow: "hidden", textAlign: "left", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {event.subtitle}
-        </Typography>
-        <Typography sx={{ color: "#c7cede", fontSize: "0.76rem", lineHeight: 1.55, mb: 1, textAlign: "left" }}>{event.detailRows[0]?.value ?? event.subtitle}</Typography>
-        <Typography component="span" sx={{ color: "#67e8f9", fontSize: "0.72rem", fontWeight: 800 }}>
-          {t("workspaceView.timeline.expandDetails")}
-        </Typography>
-        {event.href === undefined ? null : (
+        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
           <Button
-            LinkComponent={Link}
-            href={event.href}
-            onClick={(clickEvent) => {
-              clickEvent.stopPropagation();
-            }}
+            aria-controls={detailRegionId}
+            aria-expanded={detailExpanded}
+            data-testid="trace-event-expand-details"
+            onClick={() => setDetailExpanded((previous) => !previous)}
             size="small"
-            sx={{ ml: 1 }}
-            variant="outlined"
+            sx={{ color: "#67e8f9", fontSize: "0.72rem", fontWeight: 800, minWidth: 0, px: 0.5 }}
+            variant="text"
           >
-            {event.linkLabel}
+            {detailExpanded ? t("workspaceView.timeline.collapseDetails") : t("workspaceView.timeline.expandDetails")}
           </Button>
-        )}
+          {event.href === undefined ? null : (
+            <Button LinkComponent={Link} href={event.href} size="small" variant="outlined">
+              {event.linkLabel}
+            </Button>
+          )}
+        </Box>
+        {detailExpanded ? (
+          <Stack id={detailRegionId} spacing={1} sx={{ mt: 1 }}>
+            {event.detailRows.map((row) => (
+              <TraceDetailRow key={row.label} label={row.label} value={row.value} />
+            ))}
+          </Stack>
+        ) : null}
       </Box>
     </Box>
   );

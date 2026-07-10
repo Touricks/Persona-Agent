@@ -25,7 +25,7 @@ import {
 } from "@persona-memory/db";
 import type { PersonaEmbeddingIndexer, PersonaEmbeddingIndexSummary } from "./persona-embedding-indexer";
 import { WorkerFinalInvariantError } from "./errors";
-import type { ProfileMergeProvider } from "./profile-merge-provider";
+import { ProfileMergeProviderError, truncationRetryMaxOutputTokens, type ProfileMergeProvider } from "./profile-merge-provider";
 import {
   applySectionDecisions,
   createMergeApplyContext,
@@ -174,6 +174,9 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
           workspaceId: input.workspaceId,
           profileBuildRunId: input.profileBuildRunId,
           targetRoleId,
+          // 092 R6: defer the run terminal-status write to the post-loop aggregate below so a double-target
+          // run stays running after target①'s save (persisting version/head/blocks/trace is still per target).
+          finalizeRunStatus: false,
           documentVersion: personaDocumentVersion,
           personaDocument: mergeResult.document,
           sourceManifest: {
@@ -243,24 +246,14 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
           warnings: mergeResult.warnings
         });
       }
-
-      if (saveResults.length === 0) {
-        const noDeltaTarget = mergeResults[0];
-        await input.repository.completeProfileBuildNoDelta({
-          workspaceId: input.workspaceId,
-          profileBuildRunId: input.profileBuildRunId,
-          targetRoleId: noDeltaTarget?.targetRoleId ?? run.targetRoleIds[0] ?? "target_unknown",
-          reason: "no_valid_delta",
-          resultSummary: {
-            profileBuildRunId: input.profileBuildRunId,
-            status: "completed_no_delta",
-            mergePolicyVersion: noDeltaTarget?.mergePolicyVersion ?? mergePolicyVersion,
-            mergeStrategies: mergeResults.map((result) => result.mergeStrategy),
-            completedNoDeltaTargets: mergeResults.map((result) => result.targetRoleId)
-          }
-        });
-      }
     }
+
+    // 092 R6 aggregate terminal-status write: after every target is merged/saved (or reconstructed on
+    // redelivery), write the run terminal status exactly once — any real commit → completed, otherwise
+    // (every target no-delta) → completed_no_delta. This keeps the terminal → retention → write_trace
+    // order intact (retention asserts a completed run) and, being idempotent (updateProfileBuildRunFinalStatus
+    // admits completed→completed), stays crash-redelivery safe.
+    await finalizeAggregateRunStatus(input, run, mergeResults);
 
     const retention = await getOrRunRetentionCleanup(
       input.repository,
@@ -294,6 +287,49 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
 
     throw error;
   }
+}
+
+// Writes the run terminal status once from the aggregated per-target results (092 R6). A target that
+// produced a real new commit (not completedNoDelta) finalizes the run as completed; when every target is
+// no-delta the run finalizes as completed_no_delta (reusing completeProfileBuildNoDelta so the skipped
+// save trace stays present for redelivery). Both writes are idempotent, so a crash-redelivery that
+// re-reaches this after the terminal write already landed is a no-op re-finalize.
+async function finalizeAggregateRunStatus(
+  input: RunProfileMergeAndVersionInput,
+  run: { targetRoleIds: string[] },
+  mergeResults: ProfileMergeTargetResult[]
+): Promise<void> {
+  const committedTargetRoleIds = mergeResults.filter((result) => !result.completedNoDelta).map((result) => result.targetRoleId);
+  if (committedTargetRoleIds.length > 0) {
+    await input.repository.finalizeProfileBuildRunCompleted({
+      workspaceId: input.workspaceId,
+      profileBuildRunId: input.profileBuildRunId,
+      resultSummary: {
+        profileBuildRunId: input.profileBuildRunId,
+        status: "completed",
+        mergePolicyVersion: mergeResults[0]?.mergePolicyVersion ?? mergePolicyVersion,
+        mergeStrategies: mergeResults.map((result) => result.mergeStrategy),
+        committedTargetRoleIds,
+        completedNoDeltaTargets: mergeResults.filter((result) => result.completedNoDelta).map((result) => result.targetRoleId)
+      }
+    });
+    return;
+  }
+
+  const noDeltaTarget = mergeResults[0];
+  await input.repository.completeProfileBuildNoDelta({
+    workspaceId: input.workspaceId,
+    profileBuildRunId: input.profileBuildRunId,
+    targetRoleId: noDeltaTarget?.targetRoleId ?? run.targetRoleIds[0] ?? "target_unknown",
+    reason: "no_valid_delta",
+    resultSummary: {
+      profileBuildRunId: input.profileBuildRunId,
+      status: "completed_no_delta",
+      mergePolicyVersion: noDeltaTarget?.mergePolicyVersion ?? mergePolicyVersion,
+      mergeStrategies: mergeResults.map((result) => result.mergeStrategy),
+      completedNoDeltaTargets: mergeResults.map((result) => result.targetRoleId)
+    }
+  });
 }
 
 interface TargetMergeComputation {
@@ -340,6 +376,10 @@ async function computeTargetMerge(
 
   let modelOutput: ProfileMergeModelOutput | undefined;
   let lastFallbackReason = "provider_error:unknown";
+  // 092 S1 truncation stop-loss: attempt 1 uses the provider default budget; when it truncates (provider
+  // status=incomplete) a byte-identical replay would fail identically, so the next attempt escalates
+  // max_output_tokens. Non-truncation failures leave this undefined so the retry keeps the same params.
+  let nextMaxOutputTokens: number | undefined;
   for (let attempt = 1; attempt <= 2 && modelOutput === undefined; attempt += 1) {
     try {
       const response = await input.provider.generateProfileMergeDecisions({
@@ -350,7 +390,8 @@ async function computeTargetMerge(
         policyVersion: registry.surface.policyVersion,
         promptTemplateId: registry.prompt.promptTemplateId,
         providerInput,
-        providerSurfaceId: registry.surface.surfaceId
+        providerSurfaceId: registry.surface.surfaceId,
+        ...(nextMaxOutputTokens === undefined ? {} : { maxOutputTokens: nextMaxOutputTokens })
       });
       const parsed = profileMergeModelOutputSchema.safeParse(response.parsedJson);
       if (!parsed.success) {
@@ -415,6 +456,10 @@ async function computeTargetMerge(
         rejectionReason: failureReason
       });
       lastFallbackReason = `provider_error:${failureReason}`;
+      // Only a truncation escalates the next attempt's budget; other provider errors retry unchanged.
+      if (error instanceof ProfileMergeProviderError && error.truncated) {
+        nextMaxOutputTokens = truncationRetryMaxOutputTokens;
+      }
     }
   }
   if (modelOutput === undefined) {

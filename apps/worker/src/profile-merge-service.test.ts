@@ -3,7 +3,12 @@ import { expect, test, vi } from "vitest";
 import type { PersonaDocument, ProfileCandidateObservationView, ProfileMergeModelOutput } from "@persona-memory/contracts";
 import type { ProfileBuildRepository, ProfileMergeTargetInput } from "@persona-memory/db";
 import { runProfileMergeAndVersion } from "./profile-merge-service";
-import { ProfileMergeProviderError, type ProfileMergeProvider } from "./profile-merge-provider";
+import {
+  ProfileMergeProviderError,
+  truncationRetryMaxOutputTokens,
+  type ProfileMergeProvider,
+  type ProfileMergeProviderRequest
+} from "./profile-merge-provider";
 
 // Verifies accepted relationship observations can resolve counterparts from backend-owned scope hints.
 test("merge writes relationship memory from accepted scope counterpart when evidence is target support", async () => {
@@ -56,6 +61,7 @@ test("merge writes relationship memory from accepted scope counterpart when evid
       }) as ProfileMergeTargetInput & { counterpartCandidates: Array<{ labels: string[]; roleId: string }> },
     markProfileBuildMergeSucceeded: async () => undefined,
     completeProfileBuildNoDelta: async () => undefined,
+    finalizeProfileBuildRunCompleted: async () => ({ run: { status: "completed" } }),
     savePersonaVersion: async (input: { personaDocument: PersonaDocument }) => {
       savedDocument = input.personaDocument;
       return { status: "completed", commit: { id: "persona_commit_1" }, documentHash: "hash_1" };
@@ -135,6 +141,7 @@ test("merge resolves parenthetical counterpart hints and attaches the evidenced 
       }) as ProfileMergeTargetInput & { counterpartCandidates: Array<{ labels: string[]; roleId: string }> },
     markProfileBuildMergeSucceeded: async () => undefined,
     completeProfileBuildNoDelta: async () => undefined,
+    finalizeProfileBuildRunCompleted: async () => ({ run: { status: "completed" } }),
     savePersonaVersion: async (input: { personaDocument: PersonaDocument }) => {
       savedDocument = input.personaDocument;
       return { status: "completed", commit: { id: "persona_commit_1" }, documentHash: "hash_1" };
@@ -357,6 +364,7 @@ test("merge does not mark merge_profile_patch running when the save step already
       stepRunningCalls.push(input.stepName);
       return undefined;
     },
+    finalizeProfileBuildRunCompleted: async () => ({ run: { status: "completed" } }),
     cleanupSourceRetentionAfterMerge: async () => ({
       workspaceId: "workspace_1",
       profileBuildRunId: "profile_build_run_1",
@@ -395,6 +403,7 @@ test("retention cleanup does not mark running when a persisted result is replaye
       stepRunningCalls.push(input.stepName);
       return undefined;
     },
+    finalizeProfileBuildRunCompleted: async () => ({ run: { status: "completed" } }),
     finalizeProfileBuildTrace: async () => ({ profileBuildRunId: "profile_build_run_1" })
   } as unknown as ProfileBuildRepository;
 
@@ -543,12 +552,79 @@ test("llm merge deduplicates a normalized-equal fact statement into a single ite
   expect(harness.savedDocument?.roleProfile.identityFacts).toHaveLength(1);
 });
 
+// 092 S1: a truncation (provider status=incomplete) on the first attempt escalates the second attempt's
+// max_output_tokens so it is not a byte-identical replay; the escalated attempt then succeeds as llm.
+test("llm merge escalates max_output_tokens on the second attempt after a truncation", async () => {
+  const harness = createLlmHarness({
+    acceptedObservations: [dialogueObservation("observation_add")],
+    modelOutput: { decisions: [{ observationRecordId: "observation_add", action: "add", subsection: "tonePatterns" }] },
+    providerErrors: [new ProfileMergeProviderError("Provider response status was 'incomplete'.", { providerStatus: "incomplete", truncated: true })]
+  });
+
+  const result = await runProfileMergeAndVersion(harness.input);
+
+  expect(harness.provider.calls).toBe(2);
+  expect(harness.providerRequests[0]?.maxOutputTokens).toBeUndefined();
+  expect(harness.providerRequests[1]?.maxOutputTokens).toBe(truncationRetryMaxOutputTokens);
+  expect(result.mergeResults[0]?.mergeStrategy).toBe("llm");
+});
+
+// 092 S1: a non-truncation provider error retries with unchanged params (no budget escalation).
+test("llm merge retries a non-truncation provider error with unchanged max_output_tokens", async () => {
+  const harness = createLlmHarness({
+    acceptedObservations: [dialogueObservation("observation_add")],
+    modelOutput: { decisions: [{ observationRecordId: "observation_add", action: "add", subsection: "tonePatterns" }] },
+    providerErrors: [new ProfileMergeProviderError("Provider request failed with HTTP 500.")]
+  });
+
+  const result = await runProfileMergeAndVersion(harness.input);
+
+  expect(harness.provider.calls).toBe(2);
+  expect(harness.providerRequests[0]?.maxOutputTokens).toBeUndefined();
+  expect(harness.providerRequests[1]?.maxOutputTokens).toBeUndefined();
+  expect(result.mergeResults[0]?.mergeStrategy).toBe("llm");
+});
+
+// 092 R6 aggregate rule: a target that produced a real commit finalizes the run as completed via the
+// aggregate completed write, never through the no-delta path.
+test("merge finalizes a committed run via finalizeProfileBuildRunCompleted, not completeProfileBuildNoDelta", async () => {
+  const harness = createLlmHarness({
+    acceptedObservations: [dialogueObservation("observation_add")],
+    modelOutput: { decisions: [{ observationRecordId: "observation_add", action: "add", subsection: "tonePatterns" }] }
+  });
+
+  await runProfileMergeAndVersion(harness.input);
+
+  expect(harness.saveCalls).toBe(1);
+  expect(harness.completedFinalizeCalls).toBe(1);
+  expect(harness.noDeltaCalls).toBe(0);
+});
+
+// 092 R6 aggregate rule: an all-no-delta run finalizes through completeProfileBuildNoDelta only.
+test("merge finalizes an all-no-delta run via completeProfileBuildNoDelta only", async () => {
+  const harness = createLlmHarness({
+    acceptedObservations: [dialogueObservation("observation_dup")],
+    previousDocument: previousDocumentWithTonePattern(),
+    modelOutput: {
+      decisions: [{ observationRecordId: "observation_dup", action: "duplicate", subsection: "tonePatterns", targetItemId: "profile_pattern_existing" }]
+    }
+  });
+
+  await runProfileMergeAndVersion(harness.input);
+
+  expect(harness.saveCalls).toBe(0);
+  expect(harness.noDeltaCalls).toBe(1);
+  expect(harness.completedFinalizeCalls).toBe(0);
+});
+
 interface LlmHarnessOptions {
   acceptedObservations: ProfileCandidateObservationView[];
   previousDocument?: PersonaDocument;
   modelOutput?: ProfileMergeModelOutput;
   rawModelJson?: unknown;
   providerError?: Error;
+  // Per-attempt provider errors (092 S1): index i throws on attempt i+1, then a later attempt succeeds.
+  providerErrors?: Error[];
   mergeStepOutputSummary?: Record<string, unknown>;
 }
 
@@ -557,9 +633,11 @@ interface LlmHarness {
   provider: { calls: number };
   mergeTraces: Array<Record<string, unknown>>;
   mergeSummaries: Array<Record<string, unknown>>;
+  providerRequests: ProfileMergeProviderRequest[];
   savedDocument?: PersonaDocument;
   saveCalls: number;
   noDeltaCalls: number;
+  completedFinalizeCalls: number;
   stepRunningCalls: string[];
   callOrder: string[];
 }
@@ -571,8 +649,10 @@ function createLlmHarness(options: LlmHarnessOptions): LlmHarness {
     provider: providerState,
     mergeTraces: [],
     mergeSummaries: [],
+    providerRequests: [],
     saveCalls: 0,
     noDeltaCalls: 0,
+    completedFinalizeCalls: 0,
     stepRunningCalls: [],
     callOrder: []
   } as unknown as LlmHarness;
@@ -612,6 +692,10 @@ function createLlmHarness(options: LlmHarnessOptions): LlmHarness {
       harness.noDeltaCalls += 1;
       return undefined;
     },
+    finalizeProfileBuildRunCompleted: async () => {
+      harness.completedFinalizeCalls += 1;
+      return { run };
+    },
     savePersonaVersion: async (input: { personaDocument: PersonaDocument }) => {
       harness.saveCalls += 1;
       harness.savedDocument = input.personaDocument;
@@ -626,11 +710,16 @@ function createLlmHarness(options: LlmHarnessOptions): LlmHarness {
     finalizeProfileBuildTrace: async () => ({ profileBuildRunId: "profile_build_run_1" })
   } as unknown as ProfileBuildRepository;
   const provider: ProfileMergeProvider = {
-    generateProfileMergeDecisions: vi.fn(async () => {
+    generateProfileMergeDecisions: vi.fn(async (request: ProfileMergeProviderRequest) => {
       providerState.calls += 1;
+      harness.providerRequests.push(request);
       harness.callOrder.push("provider_call");
       if (options.providerError !== undefined) {
         throw options.providerError;
+      }
+      const attemptError = options.providerErrors?.[providerState.calls - 1];
+      if (attemptError !== undefined) {
+        throw attemptError;
       }
       return {
         responseId: "resp_merge_1",

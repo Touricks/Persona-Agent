@@ -11,6 +11,7 @@ import { expect, test } from "vitest";
 import { LocalArtifactStore } from "@persona-memory/object-store";
 import {
   AgentChatTranscriptImportRepository,
+  PersonaChatModelCallRepository,
   PersonaChatTraceRepository,
   ProfileBuildRepository,
   ProfilePreviewRepository,
@@ -23,6 +24,7 @@ import {
   WorkspaceRepository
 } from "@persona-memory/db";
 import {
+  buildPersonaChatModelCallArtifactKey,
   maxBulkDeleteWorkspaceCount,
   personaDocumentVersion,
   profileBuildWorkerUnavailableErrorCode,
@@ -161,7 +163,11 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const profilePreviewService = new ProfilePreviewService({ profileBuildRepository, profilePreviewRepository });
   const personaChatService = new PersonaChatService({ personaChatTraceRepository: chatRepository, profilePreviewService });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
-  const traceConsoleService = new TraceConsoleService({ traceConsoleRepository });
+  const traceConsoleService = new TraceConsoleService({
+    traceConsoleRepository,
+    personaChatModelCallRepository: new PersonaChatModelCallRepository(pool),
+    modelCallArtifactStore: artifactStore
+  });
   const authService = new AuthService({
     userRepository: new UserRepository(pool),
     sessionRepository: new SessionRepository(pool),
@@ -448,6 +454,10 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls");
+    expect(Object.keys(document.paths)).toContain(
+      "/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls/:modelCallId/payload"
+    );
     expect(Object.keys(document.paths)).not.toContain("/test");
   });
 });
@@ -2416,6 +2426,105 @@ test("trace console chat route returns reply-status audit detail", async () => {
       personaMessageCount: 1,
       statusToolCallSeenBeforePersonaMessage: true
     });
+  });
+});
+
+test("trace console model-call routes list refs and lazily read payload blobs (092)", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const scope = await prepareTraceConsoleApiScope(fixture);
+    const modelCallRepository = new PersonaChatModelCallRepository(fixture.pool);
+
+    // Seed a "full" reference (retrieval loop) whose payload blob lives in the artifact store, plus a
+    // "meta_only" reference (final reply) with no artifact — mirrors the two worker gate modes.
+    const payloadKey = buildPersonaChatModelCallArtifactKey({
+      workspaceId: scope.workspaceId,
+      sessionId: scope.chatSessionId,
+      userMessageId: scope.userMessageId,
+      callSeq: 1,
+      callKind: "retrieval_loop"
+    });
+    const stored = await fixture.artifactStore.put({
+      key: payloadKey,
+      body: JSON.stringify({
+        request: { instructions: "system\n\ntask", input: [{ role: "user", content: [{ type: "input_text", text: "hi" }] }] },
+        response: { status: "completed", output: [{ content: [{ type: "output_text", text: "hello" }] }] },
+        meta: { modelRef: "endpoint_test", durationMs: 1234 }
+      }),
+      contentType: "application/json"
+    });
+    await modelCallRepository.insertModelCallRef({
+      id: "mcref_full_1",
+      workspaceId: scope.workspaceId,
+      sessionId: scope.chatSessionId,
+      userMessageId: scope.userMessageId,
+      callSeq: 1,
+      callKind: "retrieval_loop",
+      modelRef: "endpoint_test",
+      status: "succeeded",
+      httpStatus: 200,
+      latencyMs: 1234,
+      tokenUsage: { input_tokens: 1200, output_tokens: 340, total_tokens: 1540, output_tokens_details: { reasoning_tokens: 256 } },
+      reasoningEffort: "medium",
+      thinkingType: "disabled",
+      artifactUri: stored.storageUri,
+      payloadSha256: stored.sha256,
+      payloadBytes: stored.byteLength,
+      truncated: false
+    });
+    await modelCallRepository.insertModelCallRef({
+      id: "mcref_meta_2",
+      workspaceId: scope.workspaceId,
+      sessionId: scope.chatSessionId,
+      userMessageId: scope.userMessageId,
+      callSeq: 2,
+      callKind: "final_reply",
+      modelRef: "endpoint_test",
+      status: "succeeded",
+      latencyMs: 5678,
+      truncated: false
+    });
+
+    const listResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}/model-calls`
+    });
+    const listBody = listResponse.json() as {
+      modelCalls: Array<{ id: string; callSeq: number; callKind: string; latencyMs: number; tokenUsage?: Record<string, unknown> }>;
+    };
+
+    expect(listResponse.statusCode).toBe(200);
+    expect(listBody.modelCalls.map((call) => call.id)).toEqual(["mcref_full_1", "mcref_meta_2"]);
+    expect(listBody.modelCalls[0]).toMatchObject({ callSeq: 1, callKind: "retrieval_loop", latencyMs: 1234 });
+    expect(listBody.modelCalls[0]?.tokenUsage).toMatchObject({ output_tokens_details: { reasoning_tokens: 256 } });
+
+    const payloadResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}/model-calls/mcref_full_1/payload`
+    });
+    const payloadBody = payloadResponse.json() as { ref: { id: string }; payload: Record<string, unknown> | null; reason?: string };
+
+    expect(payloadResponse.statusCode).toBe(200);
+    expect(payloadBody.ref.id).toBe("mcref_full_1");
+    expect(JSON.stringify(payloadBody.payload)).toContain("hello");
+    expect(payloadBody.reason).toBeUndefined();
+
+    const metaPayloadResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}/model-calls/mcref_meta_2/payload`
+    });
+    const metaPayloadBody = metaPayloadResponse.json() as { payload: null; reason: string };
+
+    expect(metaPayloadResponse.statusCode).toBe(200);
+    expect(metaPayloadBody.payload).toBeNull();
+    expect(metaPayloadBody.reason).toBe("payload_missing");
+
+    const missingResponse = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}/model-calls/mcref_unknown/payload`
+    });
+
+    expect(missingResponse.statusCode).toBe(404);
+    expect(missingResponse.json()).toMatchObject({ error: { code: "MODEL_CALL_NOT_FOUND" } });
   });
 });
 

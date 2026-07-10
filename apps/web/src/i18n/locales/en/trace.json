@@ -86,6 +86,36 @@
       "emptySection": "empty section",
       "outputLength": "{{count}} chars"
     },
+    "modelCalls": {
+      "heading": "Provider model calls",
+      "description": "Latency, tokens, and call time for every provider call in this turn (each retrieval-loop round plus the final reply). Expand a row to lazily load the redacted prompt input and output. Recorded only when PERSONA_PROVIDER_TRACE is enabled.",
+      "loading": "Loading model calls…",
+      "error": "Model calls unavailable: {{message}}",
+      "empty": "No provider model calls recorded for this turn (PERSONA_PROVIDER_TRACE may be off).",
+      "kind": {
+        "retrieval_loop": "Retrieval loop",
+        "final_reply": "Final reply"
+      },
+      "latency": "{{count}} ms",
+      "reasoningEffort": "reasoning {{value}}",
+      "thinking": "thinking {{value}}",
+      "timestamp": "Called {{value}}",
+      "tokens": {
+        "prompt": "{{count}} prompt tokens",
+        "completion": "{{count}} completion tokens",
+        "reasoning": "{{count}} reasoning tokens",
+        "total": "{{count}} total tokens",
+        "none": "No token usage recorded"
+      },
+      "expandPayload": "Expand input/output",
+      "collapsePayload": "Collapse input/output",
+      "payloadLoading": "Loading call payload…",
+      "payloadMissing": "No payload stored for this call (meta_only gate or object missing).",
+      "promptLabel": "Prompt input",
+      "outputLabel": "Output",
+      "errorLabel": "Error",
+      "truncated": "Content is long and was truncated for display."
+    },
     "issues": {
       "heading": "Issues"
     }
@@ -139,7 +169,22 @@
       "rejected": "{{count}} rejected",
       "failed": "{{count}} failed",
       "empty": "No provider traces have been recorded.",
-      "dialogTitle": "Provider traces"
+      "dialogTitle": "Provider traces",
+      "latency": "{{count}} ms",
+      "reasoningTokens": "{{count}} reasoning tokens",
+      "totalTokens": "{{count}} total tokens",
+      "expandDetails": "Expand call details",
+      "collapseDetails": "Collapse call details",
+      "promptTemplate": "Prompt template",
+      "jsonSchema": "Output schema",
+      "policyVersion": "Policy version",
+      "modelRef": "Model",
+      "calledAt": "Called at",
+      "tokenUsage": "Token usage",
+      "tokenUsageValue": "prompt {{prompt}} / completion {{completion}} / reasoning {{reasoning}} / total {{total}}",
+      "redactedRequest": "Redacted request (prompt input reference)",
+      "redactedResponse": "Redacted response (output summary)",
+      "rejectionReason": "Rejection reason"
     },
     "workflow": {
       "empty": "No workflow tool calls have been recorded.",
@@ -205,7 +250,8 @@
       "description": "Read-only detail drawer opens from timeline rows; links stay on workspace-scoped trace routes.",
       "total": "{{count}} total",
       "expand": "Expand",
-      "expandDetails": "Expand details →"
+      "expandDetails": "Expand details",
+      "collapseDetails": "Collapse details"
     },
     "detail": {
       "heading": "Read-only detail drawer",
