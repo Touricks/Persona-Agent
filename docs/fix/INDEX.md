@@ -18,3 +18,4 @@
 | 080 | web | [web] | 页面溢出 / 视口回流（Reflow）修复 |
 | 083 | web | [web,contracts,db] | 工作台 UI 渲染四问题修复（Loading 闪烁 / 落地页精简 / 动态区拆卡补空态 / 界面全量中文化） |
 | 085 | personaBuild | [db,contracts,api,web] | Profile Build 触发幂等：5min 无反馈诊断 + workspace 单飞行 409 |
+| 091 | chat | [infra,worker,db,contracts] | Chat 启动 Roleplay 照搬源场景台词矫正（v4 中文契约 + gist-only 供给 + 推理档位分治；087-A Trace 观测半成品遗留） |
