@@ -696,6 +696,25 @@ async function expectMergeInputIncludesContextCounterpartCandidates(): Promise<v
   });
 }
 
+// Locks the target-class inclusion in buildMergeCounterpartCandidates: a target-bound speaker (Speaker A
+// -> Target) must surface as a counterpart candidate so a dual-target build can resolve one target as
+// another's relationship counterpart. Reverting the `|| target` filter to context-only would drop this
+// entry and fail here, where the context-only assertion above would still pass.
+async function expectMergeInputIncludesTargetCounterpartCandidates(): Promise<void> {
+  const scope = await createRunningBuildScope();
+
+  const mergeInput = await profileBuildRepository.getProfileMergeInput({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    targetRoleId: scope.targetRoleId
+  });
+
+  expect(mergeInput.counterpartCandidates).toContainEqual({
+    roleId: scope.targetRoleId,
+    labels: ["Speaker A", "Target"]
+  });
+}
+
 // Verifies unsupported quantitative claims are rejected with a backend reason.
 async function expectVerifierRejectsUnsupportedNumericClaim(): Promise<void> {
   const scope = await createRunningBuildScope();
@@ -2564,6 +2583,7 @@ test("verifier rejects other role evidence", expectVerifierRejectsOtherRoleEvide
 test("verifier rejects unbound speaker", expectVerifierRejectsUnboundSpeaker);
 test("verifier accepts context only as relationship counterpart", expectVerifierAcceptsContextCounterpartOnlyForRelationshipMemory);
 test("merge input includes context counterpart candidates", expectMergeInputIncludesContextCounterpartCandidates);
+test("merge input includes target counterpart candidates", expectMergeInputIncludesTargetCounterpartCandidates);
 test("verifier rejects unsupported numeric claims", expectVerifierRejectsUnsupportedNumericClaim);
 test("verifier dedupes duplicate candidates", expectVerifierDedupesDuplicateCandidates);
 test("saves changed PersonaDocument version transactionally", expectSavePersonaVersionCreatesCommitDocumentAndHead);

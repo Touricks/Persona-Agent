@@ -135,7 +135,7 @@ Verification is backend-owned.
 | Message id | Must be from allowed source/window/chunk. Extraction input feeds source-qualified ids (`src{N}:{sourceMessageId}`, N = 1-based index in the sorted run source list) so references stay unique across a multi-source build; verification indexes the same qualified form plus bare ids for single-source backward compatibility. Bare ids that collide across sources stay conservatively rejected (recorded as `message_outside_build_scope`). See `docs/logs/issues/multisource_evidence_id_collision/`. |
 | Quote | Must match canonical message exactly or accepted normalized match. |
 | Speaker binding | Source speaker must be confirmed or allowed as context; unknown/ignore cannot become target memory. |
-| Role class | Target can own profile; context can be counterpart only; other excluded. |
+| Role class | Target can own profile; context can serve as counterpart only; in a dual-target build another target role may also be a relationship counterpart when the accepted `scopeHint.counterpartSpeakerLabel` names it (its evidence is admissible for the counterpart side, not judged `target_role_mismatch`); other excluded. |
 | Numeric guard | Reject unsupported percentages/frequencies/long-term claims. |
 | Scope resolver | Convert weak scope hints to role/topic/situation only when unambiguous. |
 | Duplicate evidence | Dedupe by source/message/span/hash. |
@@ -149,9 +149,9 @@ Rules:
 1. Merge cannot use raw provider output directly.
 2. Merge can create profile patterns only inside five PersonaDocument sections.
 3. RelationshipMemory is directed and owner-target-bound.
-4. Context roles can appear only as relationship counterparts.
+4. Context roles can appear only as relationship counterparts; a target role can additionally appear as another target's relationship counterpart in a dual-target build (never as its own).
 5. Other roles are excluded from PersonaDocument.
-6. RelationshipMemory counterpart resolution uses verified non-target evidence role ids first, then an unambiguous accepted `scopeHint.counterpartSpeakerLabel` matched against confirmed context speaker bindings for the build sources.
+6. RelationshipMemory counterpart resolution uses verified non-target evidence role ids first, then an unambiguous accepted `scopeHint.counterpartSpeakerLabel` matched against confirmed context **or target** speaker bindings for the build sources, with the observation's own target role excluded before the uniqueness check.
 7. Evidence gaps do not enter PersonaDocument.
 8. Merge warnings enter `ProfileBuildRun.warnings[]` and `TraceIssue[]`.
 9. If no valid delta exists, run status becomes `completed_no_delta` and no commit is created.

@@ -94,6 +94,9 @@ export interface VerificationContext {
   messagesByMessageId: Map<string, ProfileExtractionCanonicalMessage[]>;
   sourceIndexByDocumentId: Map<string, number>;
   targetRoleByHint: Map<string, ProfileExtractionTargetRole | "ambiguous">;
+  // Speaker/role labels stripped from a claim before the numeric red line so a bound label like
+  // 「说话人 2」 is not mistaken for a quantitative assertion (pure-numeric labels are excluded here).
+  numericGuardIgnoredLabels: readonly string[];
 }
 
 // One candidate handed to the stateless dry-run verifier.
@@ -163,8 +166,28 @@ export function buildVerificationContext(input: VerificationContextInput): Verif
     bindingsBySpeaker,
     messagesByMessageId,
     sourceIndexByDocumentId,
-    targetRoleByHint
+    targetRoleByHint,
+    numericGuardIgnoredLabels: buildNumericGuardIgnoredLabels(input)
   };
+}
+
+// Collects the speaker/role labels the numeric red line must strip from a claim before extracting
+// numeric/frequency tokens: every binding's source speaker label, its non-null role display name, and
+// every target role display name. Pure-numeric labels (digits/./% after whitespace removal) are
+// excluded so a genuine quantitative claim whose text equals a label can never be masked.
+function buildNumericGuardIgnoredLabels(input: VerificationContextInput): string[] {
+  const labels = new Set<string>();
+  for (const binding of input.speakerBindings) {
+    labels.add(binding.sourceSpeakerLabel);
+    if (binding.workspaceRoleDisplayName !== null) {
+      labels.add(binding.workspaceRoleDisplayName);
+    }
+  }
+  for (const role of input.targetRoles) {
+    labels.add(role.displayName);
+  }
+
+  return [...labels].filter((label) => label.trim().length > 0 && !isPureNumericLabel(label));
 }
 
 // Adds a canonical message alias while preserving ambiguity.
@@ -280,7 +303,10 @@ export function verifyCandidateObservation(
     rejectionReason = "no_valid_evidence";
   }
 
-  if (rejectionReason === undefined && hasUnsupportedNumericOrFrequencyClaim(observation.claim, evidence.map((item) => item.quote))) {
+  if (
+    rejectionReason === undefined &&
+    hasUnsupportedNumericOrFrequencyClaim(observation.claim, evidence.map((item) => item.quote), context.numericGuardIgnoredLabels)
+  ) {
     rejectionReason = "unsupported_numeric_or_frequency_claim";
   }
 
@@ -434,20 +460,39 @@ function verifySpeakerRoleForCandidate(
   }
 
   if (binding.profileClass === "target") {
-    return binding.workspaceRoleId === targetRoleId ? undefined : "target_role_mismatch";
+    // The build's own target speaks freely for its own profile. Another target role's speech is
+    // admissible only as the relationship counterpart of a relationship_memory observation whose
+    // accepted scope hint names it — the dual-target case where one target is the other's counterpart.
+    if (binding.workspaceRoleId === targetRoleId) {
+      return undefined;
+    }
+
+    return section === "relationship_memory" && matchesCounterpartLabel(binding, counterpartSpeakerLabel)
+      ? undefined
+      : "target_role_mismatch";
   }
 
   if (binding.profileClass === "context") {
-    const counterpartMatches =
-      section === "relationship_memory" &&
-      counterpartSpeakerLabel !== undefined &&
-      (normalizeForMatch(counterpartSpeakerLabel) === normalizeForMatch(binding.sourceSpeakerLabel) ||
-        normalizeForMatch(counterpartSpeakerLabel) === normalizeForMatch(binding.workspaceRoleDisplayName ?? ""));
-
+    const counterpartMatches = section === "relationship_memory" && matchesCounterpartLabel(binding, counterpartSpeakerLabel);
     return counterpartMatches ? undefined : "context_role_only_counterpart";
   }
 
   return "speaker_binding_missing";
+}
+
+// Reports whether a binding is the relationship counterpart named by an accepted scope hint: the
+// hint's `counterpartSpeakerLabel` normalizes to the binding's source speaker label or its role
+// display name. An undefined hint never matches.
+function matchesCounterpartLabel(binding: ProfileExtractionSpeakerBinding, counterpartSpeakerLabel: string | undefined): boolean {
+  if (counterpartSpeakerLabel === undefined) {
+    return false;
+  }
+
+  const normalizedCounterpart = normalizeForMatch(counterpartSpeakerLabel);
+  return (
+    normalizedCounterpart === normalizeForMatch(binding.sourceSpeakerLabel) ||
+    normalizedCounterpart === normalizeForMatch(binding.workspaceRoleDisplayName ?? "")
+  );
 }
 
 // Classifies a quote match without accepting hallucinated text.
@@ -461,14 +506,57 @@ export function matchQuote(messageText: string, quote: string): "exact" | "norma
 
 // Rejects unsupported quantitative/frequency claims unless the same signal is present in evidence text.
 // Frequency tokens cover English plus the Chinese red-line additions from ADR-015 §3.
-export function hasUnsupportedNumericOrFrequencyClaim(claim: string, quotes: string[]): boolean {
-  const normalizedClaim = normalizeForMatch(claim);
+// `ignoredLabels` are speaker/role labels stripped from the claim before token extraction (whitespace
+// insensitively), so a bound label like 「说话人 2」 written 「说话人2」 in a claim does not read as the
+// number 2. Pure-numeric labels are never stripped, so a genuine quantitative claim still trips the line.
+export function hasUnsupportedNumericOrFrequencyClaim(claim: string, quotes: string[], ignoredLabels: readonly string[] = []): boolean {
+  const strippedClaim = stripIgnoredLabels(claim, ignoredLabels);
+  const normalizedClaim = normalizeForMatch(strippedClaim);
   const normalizedEvidence = normalizeForMatch(quotes.join(" "));
-  const numericTokens = claim.match(/\b\d+(?:\.\d+)?%?\b/g) ?? [];
+  const numericTokens = strippedClaim.match(/\b\d+(?:\.\d+)?%?\b/g) ?? [];
   const frequencyTokens = [...englishFrequencyTokens, ...chineseFrequencyTokens].filter((token) => normalizedClaim.includes(token));
   const tokens = [...numericTokens, ...frequencyTokens];
 
   return tokens.some((token) => !normalizedEvidence.includes(normalizeForMatch(token)));
+}
+
+// Removes every occurrence of each ignored label from the claim, whitespace-insensitively, replacing
+// each with a single space so adjacent digits are never glued into a spurious number. Pure-numeric and
+// empty labels are skipped (a numeric label is a real quantity signal, not a name to strip).
+function stripIgnoredLabels(claim: string, ignoredLabels: readonly string[]): string {
+  let stripped = claim;
+  for (const label of ignoredLabels) {
+    if (isPureNumericLabel(label)) {
+      continue;
+    }
+
+    stripped = stripped.replace(buildWhitespaceInsensitiveLabelPattern(label), " ");
+  }
+
+  return stripped;
+}
+
+// True when a label carries no strippable name signal: empty/whitespace-only, or only digits, decimal
+// points, and percent signs once whitespace is removed. Stripping such a label would mask a real number.
+function isPureNumericLabel(label: string): boolean {
+  const whitespaceless = label.replace(/\s+/g, "");
+  return whitespaceless.length === 0 || /^[\d.%]+$/.test(whitespaceless);
+}
+
+// Builds a global, case-insensitive pattern that matches a label with any (or no) whitespace between
+// its non-whitespace characters, so 「说话人 2」 also strips 「说话人2」 and 「说话人  2」. Each character
+// is regex-escaped and joined by `\s*`; the label's own whitespace is dropped rather than required.
+function buildWhitespaceInsensitiveLabelPattern(label: string): RegExp {
+  const source = [...label]
+    .filter((char) => !/\s/.test(char))
+    .map((char) => escapeRegExp(char))
+    .join("\\s*");
+  return new RegExp(source, "gi");
+}
+
+// Escapes the RegExp metacharacters in a single label character before it enters a whitespace pattern.
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // Normalizes free-form labels for deterministic matching.

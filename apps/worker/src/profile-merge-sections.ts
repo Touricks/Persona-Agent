@@ -910,7 +910,7 @@ export function resolveRelationshipCounterpartRoleId(
   const scopeHint = parseRecord(observation.scope.scopeHint);
   const counterpartLabel = typeof scopeHint.counterpartSpeakerLabel === "string" ? scopeHint.counterpartSpeakerLabel.trim() : "";
   if (counterpartLabel.length === 0) {
-    warnings.push(`relationship observation ${observation.observationRecordId} skipped without context counterpart hint`);
+    warnings.push(`relationship observation ${observation.observationRecordId} skipped without a counterpart scope hint`);
     return undefined;
   }
 
@@ -918,7 +918,9 @@ export function resolveRelationshipCounterpartRoleId(
   const matches = counterpartCandidates.filter((candidate) =>
     candidate.labels.some((label) => labelVariants.includes(normalizeForMatch(label)))
   );
-  const roleIds = uniqueStrings(matches.map((candidate) => candidate.roleId));
+  // A role can never be its own relationship counterpart: in a dual-target build the label may resolve
+  // to the document's own target role and the true counterpart, so drop self before uniqueness.
+  const roleIds = uniqueStrings(matches.map((candidate) => candidate.roleId)).filter((roleId) => roleId !== document.targetRoleId);
   if (roleIds.length === 1) {
     return roleIds[0];
   }

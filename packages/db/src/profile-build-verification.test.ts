@@ -57,6 +57,40 @@ function observation(messageId: string, quote: string, claim = "Target claim."):
 }
 
 const dialogueStyle: ProfileSection = "dialogue_style";
+const relationshipMemory: ProfileSection = "relationship_memory";
+const roleProfile: ProfileSection = "role_profile";
+
+// The 07101623Test dual-target speaker map: 说话人 1 -> 我 (target), 说话人 2 -> 字节一面面试官 (target),
+// 说话人 3 -> other. All labels carry the interior space the workspace binding stores.
+const selfRole: ProfileExtractionTargetRole = { id: "role_self", displayName: "我", profileClass: "target" };
+const interviewerRole: ProfileExtractionTargetRole = { id: "role_interviewer", displayName: "字节一面面试官", profileClass: "target" };
+
+// Assembles the dual-target verification context input around three canonical messages.
+function dualTargetInput(): VerificationContextInput {
+  return {
+    messages: [
+      message({ id: "cm1", sourceDocumentId: "doc1", sourceMessageId: "m1", sourceSpeakerLabel: "说话人 1", text: "我准备了项目复盘和算法题。" }),
+      message({ id: "cm2", sourceDocumentId: "doc1", sourceMessageId: "m2", sourceSpeakerLabel: "说话人 2", text: "请你先做个自我介绍吧。" }),
+      message({ id: "cm3", sourceDocumentId: "doc1", sourceMessageId: "m3", sourceSpeakerLabel: "说话人 3", text: "旁边的同学在小声讨论。" })
+    ],
+    sourceDocumentIds: ["doc1"],
+    speakerBindings: [
+      { sourceDocumentId: "doc1", sourceSpeakerLabel: "说话人 1", workspaceRoleId: "role_self", workspaceRoleDisplayName: "我", profileClass: "target", action: "bind_existing_target" },
+      { sourceDocumentId: "doc1", sourceSpeakerLabel: "说话人 2", workspaceRoleId: "role_interviewer", workspaceRoleDisplayName: "字节一面面试官", profileClass: "target", action: "bind_existing_target" },
+      { sourceDocumentId: "doc1", sourceSpeakerLabel: "说话人 3", workspaceRoleId: null, workspaceRoleDisplayName: null, profileClass: "other", action: "other" }
+    ],
+    targetRoles: [selfRole, interviewerRole]
+  };
+}
+
+// Builds a relationship observation citing one message, with an optional counterpart scope hint.
+function relationshipObservation(messageId: string, quote: string, claim: string, counterpartSpeakerLabel?: string): CandidateObservation {
+  return {
+    claim,
+    evidencePointers: [{ messageId, quote }],
+    ...(counterpartSpeakerLabel === undefined ? {} : { scopeHint: { counterpartSpeakerLabel } })
+  };
+}
 
 describe("deterministic pointer repair", () => {
   test("repairs a mis-transcribed message id when the quote uniquely and exactly locates one message", () => {
@@ -247,5 +281,154 @@ describe("Chinese frequency red line (ADR-015 §3)", () => {
 
     expect(rejected.rejectionReason).toBe("unsupported_numeric_or_frequency_claim");
     expect(accepted.rejectionReason).toBeUndefined();
+  });
+});
+
+describe("dual-target relationship counterpart", () => {
+  // A: another target's speech grounds a relationship_memory observation for 我 when the accepted scope
+  // hint names that target by its source speaker label (说话人 2).
+  test("accepts a counterpart named by source speaker label", () => {
+    const context = buildVerificationContext(dualTargetInput());
+
+    const decision = verifyCandidateObservation(
+      context,
+      "我",
+      relationshipMemory,
+      relationshipObservation("m2", "自我介绍", "我在面试里配合面试官完成了自我介绍", "说话人 2")
+    );
+
+    expect(decision.rejectionReason).toBeUndefined();
+    expect(decision.targetRoleId).toBe("role_self");
+    expect(decision.evidence).toHaveLength(1);
+    expect(decision.evidence[0]?.speakerRoleId).toBe("role_interviewer");
+  });
+
+  // B: the same counterpart named by its workspace role display name (字节一面面试官) is equally accepted.
+  test("accepts a counterpart named by role display name", () => {
+    const context = buildVerificationContext(dualTargetInput());
+
+    const decision = verifyCandidateObservation(
+      context,
+      "我",
+      relationshipMemory,
+      relationshipObservation("m2", "自我介绍", "我在面试里配合面试官完成了自我介绍", "字节一面面试官")
+    );
+
+    expect(decision.rejectionReason).toBeUndefined();
+    expect(decision.evidence).toHaveLength(1);
+  });
+
+  // C: a scope hint that names a different label (说话人 3), or no hint at all, leaves the other target's
+  // speech inadmissible for 我 — the dual-target relaxation is scoped strictly to the named counterpart.
+  test("rejects when the counterpart label does not match the cited speaker", () => {
+    const context = buildVerificationContext(dualTargetInput());
+
+    const mismatched = verifyCandidateObservation(
+      context,
+      "我",
+      relationshipMemory,
+      relationshipObservation("m2", "自我介绍", "我在面试里配合面试官完成了自我介绍", "说话人 3")
+    );
+    const missingHint = verifyCandidateObservation(
+      context,
+      "我",
+      relationshipMemory,
+      relationshipObservation("m2", "自我介绍", "我在面试里配合面试官完成了自我介绍")
+    );
+
+    expect(mismatched.rejectionReason).toBe("target_role_mismatch");
+    expect(missingHint.rejectionReason).toBe("target_role_mismatch");
+  });
+
+  // D: the dual-target relaxation is relationship-only — another target's speech never grounds a
+  // non-relationship section for 我, even with a matching counterpart hint.
+  test("rejects another target's speech for a non-relationship section", () => {
+    const context = buildVerificationContext(dualTargetInput());
+
+    const decision = verifyCandidateObservation(
+      context,
+      "我",
+      roleProfile,
+      relationshipObservation("m2", "自我介绍", "我的自我介绍表明我准备充分", "说话人 2")
+    );
+
+    expect(decision.rejectionReason).toBe("target_role_mismatch");
+  });
+});
+
+describe("numeric red line label stripping", () => {
+  // E: a bound speaker label written without its interior space (说话人2) inside an otherwise
+  // number-free claim must not read as the quantity 2, so the full path accepts it.
+  test("does not flag a speaker label as a numeric claim", () => {
+    const context = buildVerificationContext(dualTargetInput());
+
+    const decision = verifyCandidateObservation(
+      context,
+      "我",
+      relationshipMemory,
+      relationshipObservation("m2", "自我介绍", "我配合说话人2完成了自我介绍", "说话人 2")
+    );
+
+    expect(decision.rejectionReason).toBeUndefined();
+    expect(decision.evidence).toHaveLength(1);
+  });
+
+  // F: a genuine quantity (9点) in the claim, ungrounded by any evidence quote, still trips the red line
+  // even though the counterpart label passed the role check.
+  test("still flags a genuine ungrounded quantity", () => {
+    const context = buildVerificationContext(dualTargetInput());
+
+    const decision = verifyCandidateObservation(
+      context,
+      "我",
+      relationshipMemory,
+      relationshipObservation("m2", "自我介绍", "说话人2按9点开始面试引导我自我介绍", "说话人 2")
+    );
+
+    expect(decision.rejectionReason).toBe("unsupported_numeric_or_frequency_claim");
+  });
+
+  // G: unit-level coverage of the whitespace-insensitive label stripping and the pure-numeric guard.
+  test("strips ignored labels whitespace-insensitively before extracting numeric tokens", () => {
+    // The label 说话人 2 masks 说话人2 in the claim (no residual quantity signal remains).
+    expect(hasUnsupportedNumericOrFrequencyClaim("配合说话人2完成", [], ["说话人 2"])).toBe(false);
+    // Without the ignored label the same 2 reads as an ungrounded quantity.
+    expect(hasUnsupportedNumericOrFrequencyClaim("配合说话人2完成", [])).toBe(true);
+    // A pure-numeric label is never stripped, so a real count still trips the line.
+    expect(hasUnsupportedNumericOrFrequencyClaim("迟到2次", [], ["2"])).toBe(true);
+    // Stripping a name label leaves the genuine quantity: ungrounded rejects, grounded passes.
+    expect(hasUnsupportedNumericOrFrequencyClaim("我做了9点的自我介绍", [], ["我"])).toBe(true);
+    expect(hasUnsupportedNumericOrFrequencyClaim("我做了9点的自我介绍", ["9点开始"], ["我"])).toBe(false);
+  });
+});
+
+describe("dual-target dry-run and authoritative parity", () => {
+  test("dryRunVerifyCandidates matches verifyCandidateObservation for accept and counterpart-mismatch reject", () => {
+    const input = dualTargetInput();
+    const candidates = [
+      {
+        targetRoleHint: "我",
+        section: relationshipMemory,
+        observation: relationshipObservation("m2", "自我介绍", "我在面试里配合面试官完成了自我介绍", "说话人 2")
+      },
+      {
+        targetRoleHint: "我",
+        section: relationshipMemory,
+        observation: relationshipObservation("m2", "自我介绍", "我在面试里配合面试官完成了自我介绍", "说话人 3")
+      }
+    ];
+    const context = buildVerificationContext(input);
+
+    const dryRun = dryRunVerifyCandidates({ ...input, candidates });
+
+    candidates.forEach((candidate, index) => {
+      const authoritative = verifyCandidateObservation(context, candidate.targetRoleHint, candidate.section, candidate.observation);
+      const accepted = authoritative.rejectionReason === undefined && authoritative.targetRoleId !== undefined;
+      expect(dryRun[index]?.decision).toBe(accepted ? "accept" : "reject");
+      expect(dryRun[index]?.rejectionReason).toBe(authoritative.rejectionReason);
+      expect(dryRun[index]?.pointerRepaired).toBe(authoritative.pointerRepaired);
+    });
+    expect(dryRun.map((decision) => decision.decision)).toEqual(["accept", "reject"]);
+    expect(dryRun[1]?.rejectionReason).toBe("target_role_mismatch");
   });
 });

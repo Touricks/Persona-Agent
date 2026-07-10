@@ -45,7 +45,7 @@ Workspace
     Source Speaker
       Speaker Binding -> Workspace Role
   Workspace Role
-    target -> PersonaDocument + Persona Agent
+    target -> PersonaDocument + Persona Agent; may also be another target's relationship counterpart
     context -> relationship counterpart only
     other -> excluded from profile memory
 ```
@@ -74,7 +74,7 @@ SourceRetentionPolicy = discard_after_successful_merge | retain_until_user_delet
 
 - Other roles do not appear in Role Registry or PersonaDocument preview.
 - Context roles cannot own PersonaDocument.
-- RelationshipMemory is directed owner target -> counterpart.
+- RelationshipMemory is directed owner target -> counterpart; in a dual-target build one target may be another target's counterpart (never its own).
 - Explicit chat import does not directly write PersonaDocument.
 
 ## 7. Open Decisions

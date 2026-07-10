@@ -1909,11 +1909,13 @@ async function listExtractionSpeakerBindings(client: PoolClient, run: ProfileBui
   }));
 }
 
-// Builds the context-role alias set used by merge to resolve accepted relationship scope hints.
+// Builds the counterpart-role alias set used by merge to resolve accepted relationship scope hints.
+// Both context- and target-class bindings are collected: in a dual-target build one target role is the
+// relationship counterpart of another, so its labels must be resolvable as a counterpart too.
 function buildMergeCounterpartCandidates(bindings: ProfileExtractionSpeakerBinding[]): ProfileMergeCounterpartCandidate[] {
   const byRoleId = new Map<string, Set<string>>();
   for (const binding of bindings) {
-    if (binding.profileClass !== "context" || binding.workspaceRoleId === null) {
+    if ((binding.profileClass !== "context" && binding.profileClass !== "target") || binding.workspaceRoleId === null) {
       continue;
     }
 
