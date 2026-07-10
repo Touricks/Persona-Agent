@@ -107,64 +107,46 @@ export function hasInFlightProfileBuildRun(runDetailState: ProfileBuildRunDetail
   return runDetailState.status === "ready" && shouldPollProfileBuildRun(runDetailState.detail.run.status);
 }
 
-// Renders the stateful Profile Build page inside the workspace shell.
-export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactNode {
-  const { t } = useTranslation("profile");
-  const [viewState, setViewState] = useState<ProfileBuildViewState>({ status: "loading" });
-  const [mutationKind, setMutationKind] = useState<ProfileBuildMutationKind>("idle");
-  const [actionError, setActionError] = useState<ProfileBuildApiErrorState>();
+// Owns the persisted run-detail poll loop plus the mount-restore of this workspace's newest run.
+//
+// pollGeneration is the 089 deadlock fix. The 409 takeover path adopts the run the backend is already
+// tracking, which is usually the SAME run this browser already made active; `setActiveRunId(sameId)` is
+// a same-value update React bails out of, so the poll effect (keyed on activeRunId) never re-runs and
+// the page is stranded on the "loading" banner with zero further requests until a manual reload. Bumping
+// a monotonic generation counter on every reconnect changes the effect deps, so React tears down and
+// re-runs the poll effect even when the adopted run id is unchanged, restarting polling. The bump is
+// applied to every reconnect (409 takeover and fresh start alike) for symmetry: a fresh start hands back
+// a new run id that already differs, so its bump is a harmless no-op that keeps one reconnect entry point
+// instead of two subtly different ones.
+export function useProfileBuildRunPolling(workspaceId: string): {
+  reconnectRun(profileBuildRunId: string): void;
+  runDetailState: ProfileBuildRunDetailState;
+} {
   const [activeRunId, setActiveRunId] = useState<string>();
+  const [pollGeneration, setPollGeneration] = useState(0);
   const [runDetailState, setRunDetailState] = useState<ProfileBuildRunDetailState>({ status: "idle" });
-  const [startConflictRunId, setStartConflictRunId] = useState<string>();
-  // Synchronous single-flight latch: two clicks fired in the same frame both read the stale
-  // mutationKind/runDetailState from their closures, but the ref flips before the second one runs.
-  const startInFlightRef = useRef(false);
 
-  // Resolves the run already queued/running for this workspace (newest-first), or undefined. Used by
-  // the 409 conflict path to trust the same server-owned run truth (086 takeover semantics).
-  const resolveInFlightRunId = useCallback(async (): Promise<string | undefined> => {
-    const result = await getTraceConsoleOverview(workspaceId, { limit: 1 });
-    if (result.status !== "ready") {
-      return undefined;
-    }
-
-    return selectResumableProfileBuildRunId(result.data.profileBuilds);
-  }, [workspaceId]);
-
-  // Resolves the newest run for this workspace regardless of status (D3), or undefined. Used by the
-  // mount-restore path so reloading after a run has finished still shows its read-only detail instead
-  // of "not available yet"; a terminal run is fetched once and never re-polled.
-  const resolveLatestRunId = useCallback(async (): Promise<string | undefined> => {
-    const result = await getTraceConsoleOverview(workspaceId, { limit: 1 });
-    if (result.status !== "ready") {
-      return undefined;
-    }
-
-    return selectLatestProfileBuildRunId(result.data.profileBuilds);
-  }, [workspaceId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setViewState({ status: "loading" });
-    void loadProfileBuildView(workspaceId).then((nextState) => {
-      if (!cancelled) {
-        setViewState(nextState);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId]);
+  // Adopts a run as server truth, resets the detail to loading, and bumps the poll generation so the
+  // poll effect restarts even when profileBuildRunId equals the currently active run (the 409 takeover
+  // deadlock). Used by both the 409 conflict takeover and the fresh-start success path.
+  const reconnectRun = useCallback((profileBuildRunId: string): void => {
+    setActiveRunId(profileBuildRunId);
+    setRunDetailState({ status: "loading", profileBuildRunId });
+    setPollGeneration((generation) => generation + 1);
+  }, []);
 
   // Restores the newest run for this workspace on mount, regardless of status (D3): a terminal run is
   // rendered read-only and the poller stops after one fetch, while a queued/running run resumes
   // polling. Non-clobbering (current ?? latest) so a run this browser session just started via
-  // handleStartBuild is never overwritten by an older latest run.
+  // reconnectRun is never overwritten by an older latest run (088 mount-restore semantics).
   useEffect(() => {
     let cancelled = false;
-    void resolveLatestRunId().then((latestRunId) => {
-      if (cancelled || latestRunId === undefined) {
+    void getTraceConsoleOverview(workspaceId, { limit: 1 }).then((result) => {
+      if (cancelled || result.status !== "ready") {
+        return;
+      }
+      const latestRunId = selectLatestProfileBuildRunId(result.data.profileBuilds);
+      if (latestRunId === undefined) {
         return;
       }
       setActiveRunId((current) => current ?? latestRunId);
@@ -173,7 +155,7 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
     return () => {
       cancelled = true;
     };
-  }, [resolveLatestRunId]);
+  }, [workspaceId]);
 
   useEffect(() => {
     if (activeRunId === undefined) {
@@ -213,7 +195,49 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
         clearTimeout(timer);
       }
     };
-  }, [activeRunId, workspaceId]);
+    // pollGeneration is intentionally a dep so a same-value activeRunId reconnect (409 takeover) still
+    // tears down and restarts this effect; see the useProfileBuildRunPolling header for the deadlock.
+  }, [activeRunId, workspaceId, pollGeneration]);
+
+  return { reconnectRun, runDetailState };
+}
+
+// Renders the stateful Profile Build page inside the workspace shell.
+export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactNode {
+  const { t } = useTranslation("profile");
+  const [viewState, setViewState] = useState<ProfileBuildViewState>({ status: "loading" });
+  const [mutationKind, setMutationKind] = useState<ProfileBuildMutationKind>("idle");
+  const [actionError, setActionError] = useState<ProfileBuildApiErrorState>();
+  const [startConflictRunId, setStartConflictRunId] = useState<string>();
+  // Synchronous single-flight latch: two clicks fired in the same frame both read the stale
+  // mutationKind/runDetailState from their closures, but the ref flips before the second one runs.
+  const startInFlightRef = useRef(false);
+  const { reconnectRun, runDetailState } = useProfileBuildRunPolling(workspaceId);
+
+  // Resolves the run already queued/running for this workspace (newest-first), or undefined. Used by
+  // the 409 conflict path to trust the same server-owned run truth (086 takeover semantics).
+  const resolveInFlightRunId = useCallback(async (): Promise<string | undefined> => {
+    const result = await getTraceConsoleOverview(workspaceId, { limit: 1 });
+    if (result.status !== "ready") {
+      return undefined;
+    }
+
+    return selectResumableProfileBuildRunId(result.data.profileBuilds);
+  }, [workspaceId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setViewState({ status: "loading" });
+    void loadProfileBuildView(workspaceId).then((nextState) => {
+      if (!cancelled) {
+        setViewState(nextState);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
 
   // Starts a queued Profile Build using processed sources and target/context roles.
   async function handleStartBuild(): Promise<void> {
@@ -246,8 +270,7 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
           // polling to it. If the run has already terminated (rare race), fall back to the error.
           const runId = await resolveInFlightRunId();
           if (runId !== undefined) {
-            setActiveRunId(runId);
-            setRunDetailState({ status: "loading", profileBuildRunId: runId });
+            reconnectRun(runId);
             setStartConflictRunId(runId);
             return;
           }
@@ -257,8 +280,7 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
         return;
       }
 
-      setActiveRunId(result.run.id);
-      setRunDetailState({ status: "loading", profileBuildRunId: result.run.id });
+      reconnectRun(result.run.id);
     } finally {
       startInFlightRef.current = false;
       setMutationKind("idle");
