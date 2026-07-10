@@ -17,7 +17,7 @@ import {
 } from "@mui/material";
 import type { TFunction } from "i18next";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import type {
   TraceConsoleProfileBuildDomainProgress,
   TraceConsoleProfileBuildExplainabilityResponse,
@@ -26,10 +26,12 @@ import type {
 
 import { profileBuildStepSlug } from "../i18n/build-step-labels";
 import { useTranslation } from "../i18n/config";
+import { formatLocalDateTime } from "../i18n/datetime";
 import {
   groupProfileBuildToolCallsBySection,
   selectAgentRunSummary,
   selectSectionStatus,
+  summarizeSectionStepProgress,
   type ProfileBuildToolCallSectionGroup
 } from "../profile/profile-build-explainability";
 import { AppShell } from "../shell/AppShell";
@@ -145,7 +147,7 @@ function renderRunSummary(t: TFunction<"trace">, detail: TraceConsoleProfileBuil
           <Chip label={t("profileBuild.runSummary.sources", { count: detail.run.sourceDocumentIds.length })} size="small" sx={infoChipSx} />
           <Chip label={t("profileBuild.runSummary.targets", { count: detail.run.targetRoleIds.length })} size="small" sx={infoChipSx} />
           <Chip label={t("profileBuild.runSummary.contextRoles", { count: detail.run.contextRoleIds.length })} size="small" sx={infoChipSx} />
-          <Chip label={t("profileBuild.runSummary.updated", { date: formatDate(detail.run.updatedAt) })} size="small" sx={neutralChipSx} />
+          <Chip label={t("profileBuild.runSummary.updated", { date: formatLocalDateTime(detail.run.updatedAt) })} size="small" sx={neutralChipSx} />
         </Box>
         <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>
           {t("profileBuild.runSummary.description")}
@@ -155,7 +157,9 @@ function renderRunSummary(t: TFunction<"trace">, detail: TraceConsoleProfileBuil
   );
 }
 
-// Renders logical build steps derived from persisted step rows.
+// Renders logical build steps derived from persisted step rows. The five per-section extraction steps
+// are rendered indented under the extract rollup, which carries an n/5 progress chip. This audit view
+// keeps every sub-step expanded (no fold control) for full-read auditing.
 function renderStepTimeline(t: TFunction<"trace">, steps: TraceConsoleProfileBuildStepView[]): ReactNode {
   return (
     <Box sx={glassPanelSx}>
@@ -165,36 +169,66 @@ function renderStepTimeline(t: TFunction<"trace">, steps: TraceConsoleProfileBui
         </Typography>
         <Stack spacing={1.25}>
           {steps.map((step, index) => {
-            const stepSlug = profileBuildStepSlug[step.stepName];
+            const children = step.children ?? [];
+            const progress = children.length > 0 ? summarizeSectionStepProgress(children) : undefined;
             return (
-            <Stack key={step.stepName} spacing={0.75} sx={{ borderTop: index === 0 ? 0 : "1px solid rgba(255, 255, 255, 0.08)", pt: index === 0 ? 0 : 1.25 }}>
-              <Box sx={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-                <Stack spacing={0.25}>
-                  <Typography sx={{ fontWeight: 900 }}>{stepSlug ? t(`common:buildStep.${stepSlug}.label`) : step.label}</Typography>
-                  <Typography sx={{ color: "text.secondary", lineHeight: 1.55 }}>
-                    {stepSlug ? t(`common:buildStep.${stepSlug}.description`) : step.description}
-                  </Typography>
-                </Stack>
-                <Chip label={step.status} size="small" sx={stepChipSx(step.status)} />
-              </Box>
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                <Chip label={step.hasPersistedRow ? t("profileBuild.steps.persistedRow") : t("profileBuild.steps.notPersisted")} size="small" sx={neutralChipSx} />
-                {step.startedAt === undefined ? null : <Chip label={t("profileBuild.steps.started", { date: formatDate(step.startedAt) })} size="small" sx={neutralChipSx} />}
-                {step.finishedAt === undefined ? null : <Chip label={t("profileBuild.steps.finished", { date: formatDate(step.finishedAt) })} size="small" sx={neutralChipSx} />}
-                <Chip label={t("profileBuild.steps.outputFields", { count: Object.keys(step.outputSummary).length })} size="small" sx={infoChipSx} />
-              </Box>
-              {renderAgentRunSummaryLine(t, step.outputSummary)}
-              {step.errorSummary === undefined ? null : (
-                <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
-                  {t("profileBuild.steps.redactedError", { count: summaryFieldCount(step.errorSummary) })}
-                </Alert>
-              )}
-            </Stack>
+              <Fragment key={step.stepName}>
+                {renderProfileBuildTraceStepRow(t, step, { first: index === 0, isChild: false, progress })}
+                {children.map((child) => renderProfileBuildTraceStepRow(t, child, { first: false, isChild: true }))}
+              </Fragment>
             );
           })}
         </Stack>
       </Stack>
     </Box>
+  );
+}
+
+// Renders one Profile Build trace step row (top-level or an indented section child). The rollup row
+// shows an n/5 progress chip; child rows are indented under it.
+function renderProfileBuildTraceStepRow(
+  t: TFunction<"trace">,
+  step: TraceConsoleProfileBuildStepView,
+  options: { first: boolean; isChild: boolean; progress?: { completed: number; total: number } | undefined }
+): ReactNode {
+  const stepSlug = profileBuildStepSlug[step.stepName];
+  return (
+    <Stack
+      key={step.stepName}
+      spacing={0.75}
+      sx={{
+        borderTop: options.first ? 0 : "1px solid rgba(255, 255, 255, 0.08)",
+        pl: options.isChild ? 1.75 : 0,
+        pt: options.first ? 0 : 1.25
+      }}
+    >
+      <Box sx={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
+        <Stack spacing={0.25}>
+          <Typography sx={{ fontWeight: 900 }}>{stepSlug ? t(`common:buildStep.${stepSlug}.label`) : step.label}</Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.55 }}>
+            {stepSlug ? t(`common:buildStep.${stepSlug}.description`) : step.description}
+          </Typography>
+        </Stack>
+        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          {options.progress === undefined ? null : (
+            <Chip label={t("profile:build.timeline.sectionProgress", options.progress)} size="small" sx={infoChipSx} />
+          )}
+          <Chip label={step.status} size="small" sx={stepChipSx(step.status)} />
+        </Box>
+      </Box>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+        <Chip label={step.hasPersistedRow ? t("profileBuild.steps.persistedRow") : t("profileBuild.steps.notPersisted")} size="small" sx={neutralChipSx} />
+        {step.startedAt === undefined ? null : <Chip label={t("profileBuild.steps.started", { date: formatLocalDateTime(step.startedAt) })} size="small" sx={neutralChipSx} />}
+        {step.finishedAt === undefined ? null : <Chip label={t("profileBuild.steps.finished", { date: formatLocalDateTime(step.finishedAt) })} size="small" sx={neutralChipSx} />}
+        <Chip label={t("profileBuild.steps.outputFields", { count: Object.keys(step.outputSummary).length })} size="small" sx={infoChipSx} />
+      </Box>
+      {renderAgentRunSummaryLine(t, step.outputSummary)}
+      {step.errorSummary === undefined ? null : (
+        <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
+          {t("profileBuild.steps.redactedError", { count: summaryFieldCount(step.errorSummary) })}
+        </Alert>
+      )}
+    </Stack>
   );
 }
 
@@ -484,7 +518,7 @@ function renderMergeVersionHead(t: TFunction<"trace">, detail: TraceConsoleProfi
               <TraceRow
                 key={movement.id}
                 label={movement.reason}
-                value={t("profileBuild.merge.pairValue", { left: movement.requestedBy, right: formatDate(movement.createdAt) })}
+                value={t("profileBuild.merge.pairValue", { left: movement.requestedBy, right: formatLocalDateTime(movement.createdAt) })}
               />
             ))}
           </Stack>
@@ -521,7 +555,7 @@ function renderVersionCommitRow(t: TFunction<"trace">, commit: TraceConsoleProfi
     <TraceRow
       key={commit.id}
       label={t("profileBuild.merge.versionLabel", { number: commit.commitNumber })}
-      value={t("profileBuild.merge.pairValue", { left: commit.trigger, right: formatDate(commit.createdAt) })}
+      value={t("profileBuild.merge.pairValue", { left: commit.trigger, right: formatLocalDateTime(commit.createdAt) })}
     />
   );
 }
@@ -579,14 +613,6 @@ const profileDomainLabelSlug: Record<TraceConsoleProfileBuildDomainProgress["sec
 // Formats profile domain enums as user-facing labels via the shared personaDomain source.
 function profileDomainDisplayLabel(t: TFunction<"trace">, section: TraceConsoleProfileBuildDomainProgress["section"]): string {
   return t(`common:personaDomain.${profileDomainLabelSlug[section]}`);
-}
-
-// Formats an ISO timestamp for trace rows.
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(new Date(value));
 }
 
 // Shortens stable ids for secondary metadata chips.

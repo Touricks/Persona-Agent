@@ -90,6 +90,7 @@ import {
   startProfileBuildResponseSchema,
   traceConsoleChatDetailResponseSchema,
   traceConsoleProfileBuildExplainabilityResponseSchema,
+  traceConsoleProfileBuildStepViewSchema,
   traceConsoleOverviewResponseSchema,
   traceConsoleProfileBuildDetailResponseSchema,
   traceIssueSchema,
@@ -605,7 +606,49 @@ function expectCanonicalDtoSchemasToParse(): void {
         description: "Run extraction.",
         status: "not_started",
         hasPersistedRow: false,
-        outputSummary: {}
+        outputSummary: {},
+        children: [
+          {
+            stepName: "extract_profile_patch:role_profile",
+            label: "Extract Role & Identity candidates",
+            description: "Run role extraction.",
+            status: "not_started",
+            hasPersistedRow: false,
+            outputSummary: {}
+          },
+          {
+            stepName: "extract_profile_patch:dialogue_style",
+            label: "Extract Dialogue Style candidates",
+            description: "Run dialogue extraction.",
+            status: "not_started",
+            hasPersistedRow: false,
+            outputSummary: {}
+          },
+          {
+            stepName: "extract_profile_patch:decision_action",
+            label: "Extract Decision / Action candidates",
+            description: "Run decision extraction.",
+            status: "not_started",
+            hasPersistedRow: false,
+            outputSummary: {}
+          },
+          {
+            stepName: "extract_profile_patch:relationship_memory",
+            label: "Extract Relationship Memory candidates",
+            description: "Run relationship extraction.",
+            status: "not_started",
+            hasPersistedRow: false,
+            outputSummary: {}
+          },
+          {
+            stepName: "extract_profile_patch:topic_memory",
+            label: "Extract Topic Memory candidates",
+            description: "Run topic extraction.",
+            status: "not_started",
+            hasPersistedRow: false,
+            outputSummary: {}
+          }
+        ]
       }
     ],
     domainProgress: [
@@ -621,6 +664,32 @@ function expectCanonicalDtoSchemasToParse(): void {
   });
   expect(profileBuildExplainabilityResponse.stepViews).toContainEqual(expect.objectContaining({ label: "Prepare build" }));
   expect(profileBuildExplainabilityResponse.domainProgress).toContainEqual(expect.objectContaining({ label: "Role & Identity" }));
+  // The five per-section extraction steps nest under the rollup; the top level never flattens them.
+  const explainabilityExtractStep = profileBuildExplainabilityResponse.stepViews.find((step) => step.stepName === "extract_profile_patch");
+  expect(explainabilityExtractStep?.children).toHaveLength(5);
+  expect(profileBuildExplainabilityResponse.stepViews.every((step) => !step.stepName.includes(":"))).toBe(true);
+  // Nesting is one level deep only: a child (base) node rejects its own children under strict parsing.
+  expect(
+    traceConsoleProfileBuildStepViewSchema.safeParse({
+      stepName: "extract_profile_patch:role_profile",
+      label: "Extract Role & Identity candidates",
+      description: "Run role extraction.",
+      status: "not_started",
+      hasPersistedRow: false,
+      outputSummary: {},
+      children: [
+        {
+          stepName: "extract_profile_patch:role_profile",
+          label: "Nested",
+          description: "Nested",
+          status: "not_started",
+          hasPersistedRow: false,
+          outputSummary: {},
+          children: []
+        }
+      ]
+    }).success
+  ).toBe(false);
 
   expect(
     candidateObservationSchema.parse({
