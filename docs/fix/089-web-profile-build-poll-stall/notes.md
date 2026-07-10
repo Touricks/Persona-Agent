@@ -1,3 +1,11 @@
+---
+type: fix
+scope: web
+layers: [web]
+status: completed
+date: 2026-07-10
+---
+
 # 089 — Profile Build 409 同 runId 接管后轮询永久卡 loading
 
 - 创建: 2026-07-10
@@ -52,6 +60,6 @@
 
 - [x] 机制亲核（主会话读码确认）
 - [x] executor 实现
-- [ ] reviewer 复核
+- [x] 验收：主会话亲核全量 diff（hook 语义迁移逐字比对、086/088 约束逐条核）+ executor 红→绿证据 + 263/263 测试；独立 reviewer 复核未另行执行（用户裁决直接收尾归档）
 - [x] gates（见上，lint/test 以排除 stale worktree 的等价命令为证据）
-- [ ] commit (fix)
+- [x] commit: 79483836 `fix(web): 画像构建 409 同 runId 接管后轮询永久卡 loading——pollGeneration 计数器强制重启轮询 effect (089)`（按 hunk 精确切分，未混入并行 090 改动）

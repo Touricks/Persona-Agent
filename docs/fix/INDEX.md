@@ -20,3 +20,4 @@
 | 085 | personaBuild | [db,contracts,api,web] | Profile Build 触发幂等：5min 无反馈诊断 + workspace 单飞行 409 |
 | 087 | web | [web] | 角色模块"查看历史"点击无反馈：选中来源滚动+高亮反馈与"正在查看"态 |
 | 088 | web | [web,contracts] | 画像构建进度 UX：本地时区时间 / 层级时间线 / 终态刷新只读恢复 / 移除运行元数据模块+侧栏构建警告 badge |
+| 089 | web | [web] | 画像构建 409 同 runId 接管后轮询永久卡 loading：pollGeneration 强制重启轮询 effect |
