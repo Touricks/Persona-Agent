@@ -105,8 +105,9 @@ Trace records are audit data, not product truth. Product memory is still created
 Each surface has one registered default prompt binding in `packages/ai`. Switching the active prompt is allowed only between registered immutable templates, via the env override `AI_PROMPT_OVERRIDES="surfaceId=promptTemplateId,..."`; runtimes resolve through `resolveActivePrompt(surfaceId, env?)`.
 
 - An override naming an unregistered surface, an unregistered template, or a mutable external tag fails fast at startup instead of degrading silently.
-- Templates stay paired with their matching input schema (for `persona.reply.generate.v1`, prompt v1 ↔ input schema v1 and prompt v2 ↔ input schema v2).
-- Trace records carry the actually effective `promptVersion`/`inputSchemaId`, so an override is always auditable.
+- Templates stay paired with their matching input schema (for `persona.reply.generate.v1`, prompt v1 ↔ input schema v1; prompts v2/v3/v4 ↔ input schema v3). The active default is **prompt v4**（091: 全中文四层模板，L0 全局契约来自共享冻结常量 `personaChatGlobalContractV1`）; v3 is the only rollback arm.
+- **Retired templates（091）**: `retiredPromptTemplateIds`（首批 `prompt.persona.reply.generate.v1/.v2`——v1 的 "using only retrieved blocks" 措辞鼓励照搬，为已知有害版本）保留注册与历史 trace 可解释性，但被 `AI_PROMPT_OVERRIDES` 激活时启动即抛错。回滚臂只允许候选可用版本，registry 不是博物馆式 A/B 池。
+- Trace records carry the actually effective `promptVersion`/`inputSchemaId`, so an override is always auditable. 091 起 orchestrator 在组装身份供给**之前**解析 active prompt 并按 `promptVersion` 分支供给布局（v4 → 四层新布局，其余 → 旧布局字节一致），使 `promptVersion` 真正唯一标识"模板+供给"整套行为；`fetch_persona_identity` 的 outputSummary 另记 `identityComposeVersion` 与 `sampleSectionStripped`。
 
 ## 10. Provider transport
 

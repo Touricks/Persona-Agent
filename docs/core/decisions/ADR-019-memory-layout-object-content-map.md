@@ -83,3 +83,11 @@ Agentopia 的数字量表（性格年 ±5、天赋 ±3）是作者预设的虚�
 ### B4 会话沉淀候选（维持 E6 既有设计）
 
 "用户自由选择是否将当前对话导入记忆、导入只影响用户自己的 profile、不影响对话人物（防漂移）"即 ADR-003 Addendum 既有裁决（self 会话显式沉淀动作 + 提取资格矩阵 + 目标人格五域零触碰）。不引入 agent 主动标记机制，**计划零改动**。
+
+## Addendum C（2026-07-10，fix/091）：renderVersion nl-memory-note.v2——语感样本退出 chat 供给块
+
+091 实证「语感样本 imitate-don't-copy 标签」在 minimal reasoning 下无约束力（源转写台词被逐字回放）。裁决：chat 供给走 gist-only——
+
+- 构建侧 `formatDialogueStyleBody` 不再渲染语感样本段进 dialogue_style chat 供给块，renderVersion 锚点 bump `nl-memory-note.v1 → v2`；样本数据（pattern.examples）仍存 persona_documents，文档 schema 不变。
+- 存量 v1 块（persona commit 不可变）由 deepagent-runtime 读时剥离覆盖：标签行冻结常量 `DIALOGUE_SAMPLE_LABEL` 上收 contracts 作单一真值，剥离自标签行至块闭合前、异常时 fail-closed（宁多剥），`sampleSectionStripped` 落 trace。
+- 本 Addendum 只改渲染/供给层；B2 两级语气基调布局、E3 decision 分块、B1 perceivedCounterpartView 等本 ADR 其余裁决不变。拟真度损失量化与样本回补臂（如降位 user 位）见 `docs/fix/091-chat-roleplay-startup-trace/prompt-assembly-redesign.md` §5/§9（后置）。

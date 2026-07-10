@@ -30,3 +30,12 @@ voice 是人格的存在方式而非证据，必须走确定性通道常开；�
 - 工具面 v2 的 registry surface 增删走 `packages/ai` 注册通道；旧 surface（`profile.read.role_block.v1` 的 role_profile/dialogue_style section）废止。
 - 后续 ADR-019 生效后，`get_decision_block` 升级为 `search_decision_memory`（decision 域 Map 化后进入 RAG 域），属本 ADR 已解冻范围内的工具面演进。
 - **补注（2026-07-05 晚）**：因 ADR-019 Addendum 将 v12 迁移插入 chat 执行流 E2（先于工具面 v2 的 E3），`get_decision_block` 过渡形态**直接取消**——工具面 v2 一次性以三个统一 `search_*_memory({对象键?, query})` 工具出货，v2 的七工具清单相应为：`list_workspace_roles`、`search_relationship_memory`、`search_topic_memory`、`search_decision_memory`、`list_history_sessions`、`get_history_messages`、`emit_persona_reply_signals`。
+
+## Addendum（2026-07-10，fix/091）：Voice-Core 身份供给布局演进（v4 四层 + gist-only）
+
+091 实证了 Voice-Core 供给的一个失效模式：dialogue_style 块的语感样本段把源转写台词逐字送进 system 位，冷启动（零检索寒暄轮）+ minimal reasoning 下模型将其当作台词库回放（照搬面试开场白、媒介错位）。裁决与落地：
+
+- **供给布局按 promptVersion 分支**：`persona.reply.generate.v1` surface 绑定 v4（全中文）时，orchestrator 组装四层布局——L0 全局行为契约（共享冻结常量，含新对话契约/媒介一致/改述纪律/冲突裁决/身份元规则）→ L1 会话世界观 → L2 人格材料区（定界语包裹，指令不入材料）→ L3 输出规则；绑定 v3 及以下时走旧布局（字节一致回滚臂）。本 ADR 的负空间断言不变：`personaIdentity` 在有 commit 会话恒非空、identity 注入不改变 status 决策输入。
+- **gist-only 供给（D1 裁决）**：语感样本一律不入 chat 供给——构建侧 `nl-memory-note.v2` 不再渲染该段，存量 v1 块由 orchestrator 读时按 contracts 冻结常量 `DIALOGUE_SAMPLE_LABEL` 剥离（fail-closed）。样本数据保留于 persona_documents 供后续 surface/A-B 使用。
+- **档位（D4 裁决）**：最终成稿 reasoning.effort minimal→medium；检索环 thinking 保持 disabled（与 profile-build loop 的 enabled 分治）。
+- 运行时复现证据与完整设计：`docs/fix/091-chat-roleplay-startup-trace/`（prompt-assembly-redesign.md、evidence-note.md）。

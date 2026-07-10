@@ -1,6 +1,6 @@
 # Persona Chat 模块（现状真值）
 
-Status: E1–E6 completed，E7（收口 + 盲测#2）未开始（audited 2026-07-06）
+Status: E1–E6 completed，E7（收口 + 盲测#2）未开始；fix/091 Roleplay 照搬矫正已落地（audited 2026-07-10）
 Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会话身份——本模块现状真值单页
 
 > 本页为 chat 模块的现状真值（module single source of truth）：并入原 `modules/chat/README.md` 索引与 `modules/chat/CLAUDE.md` 验收成本约束；过程/设计文档已外迁类型目录（见下表新路径）。
@@ -23,6 +23,13 @@ Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会�
 - `docs/core/decisions/ADR-019-memory-layout-object-content-map.md`（含 Addendum A/B）：记忆布局对齐 Agentopia memory files，PersonaDocument v12（decision 扁平 append、topic entries、relationship perceivedCounterpartView）。
 - `docs/core/decisions/ADR-021-chat-message-single-truth.md`：消息单一真值——契约消息行（sender 四值 `user|assistant|system|tool` + `channel: chat|trace` + content union）为唯一持久真值，BaseMessage 与 provider wire 为纯函数投影（message-bridge 适配对）；中间轮落库 channel=trace 与 trace 面板同源；chat 流 chips 按 sender/toolKind 细分（reply_status 沉默）。
 - 基础 API 事实：会话/消息 API 基线见 `docs/core/techstack/14-chat-session-message-api.md`（消息形态以 ADR-021 为准，`persona_agent`/顶层 `text` 已废除）；运行时编排原则见 `docs/core/techstack/04-deepagent-toolcall-runtime.md`（工具面以 ADR-017 为准）。
+
+## fix/091 现状事实（2026-07-10 落地）
+
+- **最终成稿 prompt**：默认绑定 `persona-reply-generate.v4`（全中文四层：L0 全局契约常量 `personaChatGlobalContractV1` / L1 世界观 / L2 材料区 / L3 输出规则）；v3 为唯一回滚臂，v1/v2 retired（override 激活即抛错）。供给布局由 orchestrator 按 active promptVersion 分支（`composePersonaSupply`），trace 另记 `identityComposeVersion` 与 `sampleSectionStripped`。见 ADR-017 Addendum（2026-07-10）。
+- **gist-only 供给**：语感样本不入 chat 供给（构建侧 `nl-memory-note.v2` + 存量块读时剥离，`DIALOGUE_SAMPLE_LABEL` 常量在 contracts）。见 ADR-019 Addendum C。
+- **档位**：`reasoning.effort` 全链路 medium（chat 成稿/merge/extraction；chat-session-summarize 保持 low）；thinking 分治——chat 检索环 disabled、profile-build langchain loop enabled（dev-worker 双模型实例）。
+- **遗留（未验收，勿当现状）**：087-A provider 调用观测仅 W1/W2 后端半成品落库（`persona_chat_model_call_refs` 表 + worker hook 未装配，运行时不生效），W3 API/W4 Web 未实施；eval 检查体系、拟真度量化后置。恢复点与完整记录见 `docs/fix/091-chat-roleplay-startup-trace/`。
 
 ## 验收成本约束（2026-07-05 起生效；并入原 `modules/chat/CLAUDE.md`）
 
