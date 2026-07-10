@@ -514,6 +514,41 @@ export const personaChatTraces = pgTable(
   (table) => [index("chat_traces_session_idx").on(table.sessionId, table.createdAt)]
 );
 
+// 087-A provider model-call observability: one reference row per Persona Chat provider call (every
+// langchain retrieval loop round plus the final reply). The large request/response blob lives in the
+// ArtifactStore (MinIO/local); this table holds only "answerable without opening the object" metadata
+// plus the artifact URI. Debug-only surface gated by PERSONA_PROVIDER_TRACE; not product truth and not
+// migrated from the existing persona_chat_traces/tool_calls audit tables.
+export const personaChatModelCallRefs = pgTable(
+  "persona_chat_model_call_refs",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull().references(() => personaChatSessions.id, { onDelete: "cascade" }),
+    userMessageId: text("user_message_id").notNull().references(() => personaChatMessages.id, { onDelete: "cascade" }),
+    callSeq: integer("call_seq").notNull(),
+    callKind: text("call_kind").notNull(),
+    modelRef: text("model_ref").notNull(),
+    status: text("status").notNull(),
+    httpStatus: integer("http_status"),
+    latencyMs: integer("latency_ms").notNull(),
+    tokenUsage: jsonb("token_usage"),
+    promptTemplateId: text("prompt_template_id"),
+    policyVersion: text("policy_version"),
+    reasoningEffort: text("reasoning_effort"),
+    thinkingType: text("thinking_type"),
+    artifactUri: text("artifact_uri"),
+    payloadSha256: text("payload_sha256"),
+    payloadBytes: integer("payload_bytes"),
+    truncated: boolean("truncated").notNull().default(false),
+    errorMessage: text("error_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index("persona_chat_model_call_refs_scope_idx").on(table.workspaceId, table.sessionId, table.userMessageId, table.callSeq)
+  ]
+);
+
 export const workflowToolCalls = pgTable(
   "workflow_tool_calls",
   {
@@ -651,6 +686,7 @@ export const schemaTableNames = [
   "persona_chat_messages",
   "persona_chat_tool_calls",
   "persona_chat_traces",
+  "persona_chat_model_call_refs",
   "workflow_tool_calls",
   "trace_issues",
   "queue_outbox",

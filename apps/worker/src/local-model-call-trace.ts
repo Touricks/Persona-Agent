@@ -1,6 +1,7 @@
 // Local JSONL debug trace writer for external model calls.
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { redactSecrets } from "./redact-secrets";
 
 export interface LocalModelCallTraceConfig {
   enabled: boolean;
@@ -79,26 +80,4 @@ function parseEnabledFlag(value: string | undefined): boolean {
   }
 
   return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
-}
-
-// Redacts secret-looking fields recursively before file output.
-function redactSecrets(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => redactSecrets(item));
-  }
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([key, rawValue]) => [
-      key,
-      isSecretKey(key) ? "[REDACTED]" : redactSecrets(rawValue)
-    ])
-  );
-}
-
-// Detects known credential/header fields that must not be persisted locally.
-function isSecretKey(key: string): boolean {
-  return /authorization|api[_-]?key|token|secret|password|bearer/iu.test(key);
 }

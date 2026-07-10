@@ -22,3 +22,4 @@
 | 088 | web | [web,contracts] | 画像构建进度 UX：本地时区时间 / 层级时间线 / 终态刷新只读恢复 / 移除运行元数据模块+侧栏构建警告 badge |
 | 089 | web | [web] | 画像构建 409 同 runId 接管后轮询永久卡 loading：pollGeneration 强制重启轮询 effect |
 | 090 | web | [web] | 画像构建页构建后状态文案：运行块提示收敛 / completedBody 语病 / 可构建来源空态双分支+标题消歧 / 绑定就绪度中性归档 |
+| 091 | chat | [infra,worker,db,contracts] | Chat 启动 Roleplay 照搬源场景台词矫正（v4 中文契约 + gist-only 供给 + 推理档位分治；087-A Trace 观测半成品遗留） |

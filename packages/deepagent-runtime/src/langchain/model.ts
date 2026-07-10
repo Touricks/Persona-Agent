@@ -31,6 +31,10 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
   private readonly clientConfig: ArkResponsesChatModelConfig;
   private readonly boundTools: readonly (PersonaChatProviderToolSchema | BindToolsInput)[];
   private readonly boundOptions: Partial<ArkResponsesChatModelCallOptions>;
+  // 087 D4 thinking split: undefined leaves the shared client at its default (thinking disabled), which
+  // keeps the chat retrieval loop byte-identical; false explicitly enables provider thinking for the
+  // profile-build extraction loop. The flag is instance-level so it survives bindTools.
+  private readonly thinkingDisabled: boolean | undefined;
 
   // Creates a LangChain chat model backed by the shared Ark Responses client.
   constructor(
@@ -38,6 +42,7 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
     bound: {
       tools?: readonly (PersonaChatProviderToolSchema | BindToolsInput)[];
       options?: Partial<ArkResponsesChatModelCallOptions>;
+      thinkingDisabled?: boolean;
     } = {}
   ) {
     super({});
@@ -45,11 +50,17 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
     this.client = new ArkResponsesClient(config);
     this.boundTools = bound.tools ?? [];
     this.boundOptions = bound.options ?? {};
+    this.thinkingDisabled = bound.thinkingDisabled;
   }
 
-  // Binds tool definitions into the model call options used by LangGraph/LangChain.
+  // Binds tool definitions into the model call options used by LangGraph/LangChain. The thinking
+  // configuration is preserved onto the new instance so bound models keep the same thinking posture.
   override bindTools(tools: BindToolsInput[], kwargs?: Partial<ArkResponsesChatModelCallOptions>) {
-    return new ArkResponsesChatModel(this.clientConfig, { tools, options: kwargs ?? {} }) as never;
+    return new ArkResponsesChatModel(this.clientConfig, {
+      tools,
+      options: kwargs ?? {},
+      ...(this.thinkingDisabled === undefined ? {} : { thinkingDisabled: this.thinkingDisabled })
+    }) as never;
   }
 
   // Returns the LangChain model type marker.
@@ -76,7 +87,8 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
         inputItems: messages.flatMap(messageToResponseInputItems),
         tools: normalizeProviderTools(mergedOptions.tools ?? []),
         toolChoice: normalizeToolChoice(mergedOptions.tool_choice),
-        maxOutputTokens: mergedOptions.maxOutputTokens ?? 1024
+        maxOutputTokens: mergedOptions.maxOutputTokens ?? 1024,
+        ...(this.thinkingDisabled === undefined ? {} : { thinkingDisabled: this.thinkingDisabled })
       });
     } catch (error) {
       throw toCapabilityError(error);
@@ -118,9 +130,13 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
   }
 }
 
-// Builds the model adapter from the worker text provider config shape.
-export function createArkResponsesChatModel(config: ArkResponsesChatModelConfig): ArkResponsesChatModel {
-  return new ArkResponsesChatModel(config);
+// Builds the model adapter from the worker text provider config shape. Pass thinkingDisabled:false to
+// enable provider thinking (087 D4 profile-build loop); omit it to keep the client default (disabled).
+export function createArkResponsesChatModel(
+  config: ArkResponsesChatModelConfig,
+  options: { thinkingDisabled?: boolean } = {}
+): ArkResponsesChatModel {
+  return new ArkResponsesChatModel(config, options.thinkingDisabled === undefined ? {} : { thinkingDisabled: options.thinkingDisabled });
 }
 
 // Wraps transport failures into the capability error that triggers fixed-runtime fallback.

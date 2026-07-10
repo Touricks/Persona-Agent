@@ -69,7 +69,7 @@ export const personaChatToolSurfaces = [
     "schema.persona.reply.generate.input.v1",
     "schema.persona.reply.generate.output.v1",
     "@persona-memory/contracts.personaChatFinalOutputSchema",
-    "prompt.persona.reply.generate.v1",
+    "prompt.persona.reply.generate.v4",
     ["persona_chat"]
   )
 ] as const satisfies readonly ToolSurfaceEntry[];

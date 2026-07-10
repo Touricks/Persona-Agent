@@ -46,8 +46,10 @@ export function buildPersonaDocumentHash(document: PersonaDocument): string {
 const relationshipBlockEntryLimit = 3;
 const topicBlockEntryLimit = 3;
 // Render version anchor written into every block so old-render and NL-render blocks never mix
-// silently across rebuilds (p7 L2: 渲染版本号进块).
-const profileBlockRenderVersion = "nl-memory-note.v1";
+// silently across rebuilds (p7 L2: 渲染版本号进块). nl-memory-note.v2 (087 D1): the dialogue_style
+// block no longer renders the verbatim 语感样本 (voice-sample) section — gist-only chat supply.
+// Pre-existing v1 blocks keep their sample section and are covered by the read-time chat-supply strip.
+const profileBlockRenderVersion = "nl-memory-note.v2";
 
 // Inserts rebuildable string profile blocks from the saved PersonaDocument. recentTonePatternIds
 // (ADR-019 B2, sourced from a build's profileChangeSummary) drive the dialogue_style recent-tone
@@ -182,8 +184,12 @@ function formatRoleProfileBody(profile: PersonaDocument["roleProfile"]): string[
 }
 
 // Renders dialogue style with the ADR-019 B2 two-tier tone layout: patterns touched by the most
-// recent build render first under 近期语气基调, the rest under 一贯语气基调. Examples keep their
-// original sentences ONLY in the 语感样本 block with the imitate-don't-copy label (p7 L1/L2).
+// recent build render first under 近期语气基调, the rest under 一贯语气基调. nl-memory-note.v2
+// (087 D1 gist-only): the verbatim 语感样本 (voice-sample) section is NO LONGER rendered into the
+// chat supply block — the sample sentences stayed too close to verbatim ammunition under minimal
+// effort. The sample data still lives in persona_documents (pattern.examples, doc schema unchanged)
+// for future surfaces / A-B arms; the shared frozen label constant (DIALOGUE_SAMPLE_LABEL in
+// contracts) is the single source of truth for the read-time strip of pre-existing v1 blocks.
 function formatDialogueStyleBody(profile: PersonaDocument["dialogueStyleProfile"], recentTonePatternIds: readonly string[]): string[] {
   const recentIds = new Set(recentTonePatternIds);
   const recentTones = profile.tonePatterns.filter((pattern) => recentIds.has(pattern.patternId));
@@ -200,12 +206,6 @@ function formatDialogueStyleBody(profile: PersonaDocument["dialogueStyleProfile"
   }
   if (profile.repairAndBoundaryPatterns.length > 0) {
     lines.push("修复与边界习惯：", ...profile.repairAndBoundaryPatterns.map((pattern) => `- ${pattern.summary}`));
-  }
-  const examples = [...profile.tonePatterns, ...profile.expressionPatterns, ...profile.repairAndBoundaryPatterns].flatMap(
-    (pattern) => pattern.examples ?? []
-  );
-  if (examples.length > 0) {
-    lines.push("语感样本——模仿其节奏与用词习惯，禁止逐字照搬：", ...examples.map((example) => `- ${example}`));
   }
 
   return lines;

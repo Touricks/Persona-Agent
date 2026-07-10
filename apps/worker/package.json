@@ -6,13 +6,14 @@
   "scripts": {
     "dev": "tsx src/dev-worker.ts",
     "ready": "tsx src/readiness-cli.ts",
-    "worker:check": "vitest run src/queue-runtime.test.ts"
+    "worker:check": "vitest run src/queue-runtime.test.ts src/provider-call-context.test.ts src/provider-model-call-trace-hook.test.ts src/local-model-call-trace.test.ts"
   },
   "dependencies": {
     "@persona-memory/contracts": "workspace:^",
     "@persona-memory/db": "workspace:*",
     "@persona-memory/deepagent-runtime": "workspace:*",
     "@persona-memory/ai": "workspace:*",
+    "@persona-memory/object-store": "workspace:*",
     "bullmq": "^5.79.2",
     "ioredis": "^5.10.1",
     "pg": "^8.22.0",
