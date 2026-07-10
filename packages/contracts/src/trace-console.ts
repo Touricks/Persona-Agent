@@ -112,7 +112,10 @@ export const traceConsoleProfileBuildDetailResponseSchema = strictContractObject
   issues: z.array(traceIssueSchema)
 });
 
-export const traceConsoleProfileBuildStepViewSchema = strictContractObject({
+// One flat step-view node. The aggregate `extract_profile_patch` rollup carries its five per-section
+// steps as `children` (one level of nesting only — a child never has `children`), so the timeline can
+// render the section sub-steps indented under their rollup without changing any step-name coordinate.
+const traceConsoleProfileBuildStepViewBaseShape = {
   stepName: profileBuildExplainabilityStepNameSchema,
   label: z.string().min(1),
   description: z.string().min(1),
@@ -122,6 +125,13 @@ export const traceConsoleProfileBuildStepViewSchema = strictContractObject({
   errorSummary: z.record(z.string(), z.unknown()).optional(),
   startedAt: isoDateTimeStringSchema.optional(),
   finishedAt: isoDateTimeStringSchema.optional()
+} as const;
+
+export const traceConsoleProfileBuildStepViewBaseSchema = strictContractObject(traceConsoleProfileBuildStepViewBaseShape);
+
+export const traceConsoleProfileBuildStepViewSchema = strictContractObject({
+  ...traceConsoleProfileBuildStepViewBaseShape,
+  children: z.array(traceConsoleProfileBuildStepViewBaseSchema).optional()
 });
 
 export const traceConsoleProfileBuildDomainProgressSchema = strictContractObject({

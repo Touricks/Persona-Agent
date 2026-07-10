@@ -3,22 +3,24 @@
 "use client";
 
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import {
   Alert,
   Box,
   Button,
   Chip,
   CircularProgress,
+  Collapse,
   Grid,
   Stack,
   Typography
 } from "@mui/material";
 import type { TFunction } from "i18next";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   profileBuildDomainMetadataMap,
-  profileBuildExplainabilityStepNames,
+  profileBuildSectionStepNames,
   profileBuildRunConflictErrorCode,
   profileBuildRunLeaseExpiredErrorCode,
   profileBuildStepMetadataMap,
@@ -32,6 +34,7 @@ import {
 } from "@persona-memory/contracts";
 import { profileBuildStepSlug } from "../i18n/build-step-labels";
 import { useTranslation } from "../i18n/config";
+import { formatLocalDateTime } from "../i18n/datetime";
 import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
@@ -40,11 +43,14 @@ import { ScrollFillPane } from "../shell/ScrollFillPane";
 import { getTraceConsoleOverview } from "../trace/trace-console-client";
 import {
   isProfileBuildRunQueuedOverdue,
+  profileBuildTopLevelStepNames,
   selectAgentRunSummary,
+  selectLatestProfileBuildRunId,
   selectResumableProfileBuildRunId,
   selectRunFailureCode,
   selectSectionStatus,
-  shouldPollProfileBuildRun
+  shouldPollProfileBuildRun,
+  summarizeSectionStepProgress
 } from "./profile-build-explainability";
 import {
   buildDefaultProfileBuildRequest,
@@ -71,7 +77,6 @@ interface ProfileBuildContentProps {
   onStartBuild(): void;
   runDetailState: ProfileBuildRunDetailState;
   state: ProfileBuildViewState;
-  workspaceId: string;
 }
 
 type ProfileBuildMutationKind = "idle" | "starting";
@@ -81,10 +86,11 @@ type ProfileBuildRunDetailState =
   | { status: "ready"; detail: TraceConsoleProfileBuildExplainabilityResponse }
   | (ProfileBuildApiErrorState & { profileBuildRunId: string });
 type TimelineStepStatus = TraceConsoleProfileBuildStepView["status"] | "not_available";
-type TimelineStepRow = Omit<TraceConsoleProfileBuildStepView, "status" | "hasPersistedRow" | "outputSummary"> & {
-  status: TimelineStepStatus;
+type TimelineStepRow = Omit<TraceConsoleProfileBuildStepView, "children" | "hasPersistedRow" | "outputSummary" | "status"> & {
+  children?: TimelineStepRow[] | undefined;
   hasPersistedRow?: boolean;
   outputSummary?: Record<string, unknown>;
+  status: TimelineStepStatus;
 };
 type DomainProgressStatus = TraceConsoleProfileBuildDomainProgress["status"] | "not_available";
 type DomainProgressRow = Omit<TraceConsoleProfileBuildDomainProgress, "candidateCount" | "rejectedCount" | "status" | "verifiedCount"> & {
@@ -114,8 +120,8 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
   // mutationKind/runDetailState from their closures, but the ref flips before the second one runs.
   const startInFlightRef = useRef(false);
 
-  // Resolves the run already queued/running for this workspace (newest-first), or undefined. Shared by
-  // the mount resume path and the 409 conflict path so both trust the same server-owned run truth.
+  // Resolves the run already queued/running for this workspace (newest-first), or undefined. Used by
+  // the 409 conflict path to trust the same server-owned run truth (086 takeover semantics).
   const resolveInFlightRunId = useCallback(async (): Promise<string | undefined> => {
     const result = await getTraceConsoleOverview(workspaceId, { limit: 1 });
     if (result.status !== "ready") {
@@ -123,6 +129,18 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
     }
 
     return selectResumableProfileBuildRunId(result.data.profileBuilds);
+  }, [workspaceId]);
+
+  // Resolves the newest run for this workspace regardless of status (D3), or undefined. Used by the
+  // mount-restore path so reloading after a run has finished still shows its read-only detail instead
+  // of "not available yet"; a terminal run is fetched once and never re-polled.
+  const resolveLatestRunId = useCallback(async (): Promise<string | undefined> => {
+    const result = await getTraceConsoleOverview(workspaceId, { limit: 1 });
+    if (result.status !== "ready") {
+      return undefined;
+    }
+
+    return selectLatestProfileBuildRunId(result.data.profileBuilds);
   }, [workspaceId]);
 
   useEffect(() => {
@@ -139,21 +157,23 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
     };
   }, [workspaceId]);
 
-  // Resumes polling for a run already queued/running for this workspace, without clobbering a run
-  // this browser session just started via handleStartBuild.
+  // Restores the newest run for this workspace on mount, regardless of status (D3): a terminal run is
+  // rendered read-only and the poller stops after one fetch, while a queued/running run resumes
+  // polling. Non-clobbering (current ?? latest) so a run this browser session just started via
+  // handleStartBuild is never overwritten by an older latest run.
   useEffect(() => {
     let cancelled = false;
-    void resolveInFlightRunId().then((resumableRunId) => {
-      if (cancelled || resumableRunId === undefined) {
+    void resolveLatestRunId().then((latestRunId) => {
+      if (cancelled || latestRunId === undefined) {
         return;
       }
-      setActiveRunId((current) => current ?? resumableRunId);
+      setActiveRunId((current) => current ?? latestRunId);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [resolveInFlightRunId]);
+  }, [resolveLatestRunId]);
 
   useEffect(() => {
     if (activeRunId === undefined) {
@@ -276,7 +296,6 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
           }}
           runDetailState={runDetailState}
           state={viewState}
-          workspaceId={workspaceId}
         />
       </PageScrollShell>
     </AppShell>
@@ -316,7 +335,6 @@ export function ProfileBuildContent({
   runDetailState,
   isStarting,
   onStartBuild,
-  workspaceId,
   expandListsForServerRender = false
 }: ProfileBuildContentProps): ReactNode {
   const { t } = useTranslation("profile");
@@ -351,7 +369,6 @@ export function ProfileBuildContent({
       onStartBuild={onStartBuild}
       runDetailState={runDetailState}
       state={state}
-      workspaceId={workspaceId}
     />
   );
 }
@@ -362,7 +379,6 @@ function ProfileBuildReadyContent({
   runDetailState,
   isStarting,
   onStartBuild,
-  workspaceId,
   expandListsForServerRender = false
 }: {
   expandListsForServerRender?: boolean;
@@ -370,7 +386,6 @@ function ProfileBuildReadyContent({
   onStartBuild(): void;
   runDetailState: ProfileBuildRunDetailState;
   state: ProfileBuildReadyState;
-  workspaceId: string;
 }): ReactNode {
   const processedSources = useMemo(() => selectProcessedSources(state.sources), [state.sources]);
   const unavailableProcessedSources = useMemo(() => selectUnavailableProcessedSources(state.sources), [state.sources]);
@@ -400,15 +415,6 @@ function ProfileBuildReadyContent({
           <ScrollFillPane as="stack" dataTestId="profile-build-primary-column" spacing={2.25}>
             <ProfileBuildDomainProgressCards domainProgress={runDetail?.domainProgress} />
             <ProfileBuildSteps expandListsForServerRender={expandListsForServerRender} steps={runDetail?.stepViews} />
-            {runDetail === undefined ? null : (
-              <PersistedBuildRun
-                detail={runDetail}
-                expandListsForServerRender={expandListsForServerRender}
-                roles={state.roles}
-                sources={state.sources}
-                workspaceId={workspaceId}
-              />
-            )}
           </ScrollFillPane>
         </Grid>
         <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
@@ -426,7 +432,6 @@ function ProfileBuildReadyContent({
               processedSources={processedSources}
               targetRoles={targetRoles}
             />
-            <ProfileBuildTraceLink runDetailState={runDetailState} workspaceId={workspaceId} />
           </ScrollFillPane>
         </Grid>
       </Grid>
@@ -695,7 +700,7 @@ function SourceScopeItem({ source }: { source: SourceBindingSummary }): ReactNod
           <Stack spacing={0.5} sx={{ minWidth: 0 }}>
             <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{source.filename ?? t("build.scope.sourceUntitled")}</Typography>
             <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
-              {t("build.scope.sourceImported", { date: source.createdAt })}
+              {t("build.scope.sourceImported", { date: formatLocalDateTime(source.createdAt) })}
             </Typography>
           </Stack>
           <Chip label={source.bindingStatus} size="small" sx={successChipSx} />
@@ -774,27 +779,6 @@ function ProfileBuildActionCard({
   );
 }
 
-// Renders the read-only trace console link for the latest run state.
-function ProfileBuildTraceLink({
-  runDetailState,
-  workspaceId
-}: {
-  runDetailState: ProfileBuildRunDetailState;
-  workspaceId: string;
-}): ReactNode {
-  const { t } = useTranslation("profile");
-  const traceHref =
-    runDetailState.status === "ready"
-      ? `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(runDetailState.detail.run.id)}`
-      : `/workspaces/${encodeURIComponent(workspaceId)}/trace`;
-
-  return (
-    <Button LinkComponent={Link} fullWidth href={traceHref} sx={{ justifyContent: "space-between" }} variant="outlined">
-      {runDetailState.status === "ready" ? t("build.run.openBuildTrace") : t("build.run.openTraceConsole")}
-    </Button>
-  );
-}
-
 // Renders the latest Profile Build run status without inventing run truth.
 function renderRunDetailState(t: TFunction<"profile">, runDetailState: ProfileBuildRunDetailState): ReactNode {
   if (runDetailState.status === "idle") {
@@ -817,128 +801,6 @@ function renderRunDetailState(t: TFunction<"profile">, runDetailState: ProfileBu
   }
 
   return <BuildRunOutcomeBanner detail={runDetailState.detail} />;
-}
-
-// Renders persisted run detail from the Trace Console proxy.
-function PersistedBuildRun({
-  detail,
-  expandListsForServerRender = false,
-  sources,
-  roles,
-  workspaceId
-}: {
-  detail: TraceConsoleProfileBuildExplainabilityResponse;
-  expandListsForServerRender?: boolean;
-  roles: WorkspaceRole[];
-  sources: SourceBindingSummary[];
-  workspaceId: string;
-}): ReactNode {
-  const { t } = useTranslation("profile");
-  const sourceById = new Map(sources.map((source) => [source.sourceDocumentId, source]));
-  const roleById = new Map(roles.map((role) => [role.id, role]));
-  const traceDetailHref = `/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(detail.run.id)}`;
-
-  return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 211, 238, 0.24)" }}>
-      <Stack spacing={1}>
-        <Typography component="h2" sx={panelEyebrowSx}>
-          {t("build.run.metadataTitle")}
-        </Typography>
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={t("build.run.metaStatus", { value: detail.run.status })} size="small" sx={runStatusChipSx(detail.run.status)} />
-          <Chip label={t("build.run.metaPolicy", { value: detail.run.policyVersion })} size="small" sx={neutralChipSx} />
-          <Chip label={t("build.run.metaPrompt", { value: detail.run.promptVersion })} size="small" sx={neutralChipSx} />
-          <Chip label={t("build.run.metaUpdated", { value: detail.run.updatedAt })} size="small" sx={neutralChipSx} />
-        </Box>
-      </Stack>
-
-      <Grid container spacing={2} sx={{ mt: 2 }}>
-        <Grid size={{ xs: 12, md: 6 }}>
-          <BuildRunSummaryList
-            emptyLabel={t("build.run.sourceDocumentsEmpty")}
-            ids={detail.run.sourceDocumentIds}
-            renderItem={(sourceDocumentId) => {
-              const source = sourceById.get(sourceDocumentId);
-
-              return source === undefined
-                ? t("build.run.sourceRecorded")
-                : t("build.run.sourceLine", { filename: source.filename ?? t("build.scope.sourceUntitled"), count: source.canonicalMessageCount });
-            }}
-            title={t("build.run.sourceDocumentsTitle")}
-          />
-        </Grid>
-        <Grid size={{ xs: 12, md: 6 }}>
-          <BuildRunSummaryList
-            emptyLabel={t("build.run.targetRolesEmpty")}
-            ids={detail.run.targetRoleIds}
-            renderItem={(roleId) => {
-              const role = roleById.get(roleId);
-
-              return role === undefined
-                ? t("build.run.roleRecorded")
-                : t("build.run.roleLine", { name: role.displayName, profileClass: role.profileClass });
-            }}
-            title={t("build.run.targetRolesTitle")}
-          />
-        </Grid>
-      </Grid>
-
-      <Grid container spacing={2} sx={{ mt: 2 }}>
-        <Grid size={{ xs: 12, lg: 4 }}>
-          <ProviderTraceSummary disablePortalForServerRender={expandListsForServerRender} providerTraces={detail.providerTraces} />
-        </Grid>
-        <Grid size={{ xs: 12, lg: 4 }}>
-          <CandidateAndRejectionSummary detail={detail} disablePortalForServerRender={expandListsForServerRender} roleById={roleById} />
-        </Grid>
-        <Grid size={{ xs: 12, lg: 4 }}>
-          <MergeVersionRetentionSummary detail={detail} disablePortalForServerRender={expandListsForServerRender} roleById={roleById} sourceById={sourceById} />
-        </Grid>
-      </Grid>
-
-      {detail.issues.length === 0 ? null : (
-        <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)", mt: 2 }}>
-          <Typography component="p" sx={{ fontWeight: 900 }}>
-            {t("build.run.issuesTitle")}
-          </Typography>
-          <ExpandableListSection
-            count={detail.issues.length}
-            dialogTitle={t("build.run.issuesDialogTitle")}
-            disablePortalForServerRender={expandListsForServerRender}
-            initialExpanded={expandListsForServerRender}
-            latest={renderBuildIssue(t, detail.issues[detail.issues.length - 1])}
-          >
-            <Stack spacing={0.75}>{detail.issues.map((issue) => renderBuildIssue(t, issue))}</Stack>
-          </ExpandableListSection>
-        </Box>
-      )}
-
-      {detail.run.warnings.length === 0 ? null : (
-        <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)", mt: 2 }}>
-          <Typography component="p" sx={{ fontWeight: 900 }}>
-            {t("build.run.warningsTitle")}
-          </Typography>
-          <ExpandableListSection
-            count={detail.run.warnings.length}
-            dialogTitle={t("build.run.warningsDialogTitle")}
-            disablePortalForServerRender={expandListsForServerRender}
-            initialExpanded={expandListsForServerRender}
-            latest={renderBuildWarning(detail.run.warnings[detail.run.warnings.length - 1])}
-          >
-            <Stack spacing={0.75}>{detail.run.warnings.map((warning) => renderBuildWarning(warning))}</Stack>
-          </ExpandableListSection>
-        </Box>
-      )}
-
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "stretch", sm: "center" }, mt: 2 }}>
-        <Button LinkComponent={Link} href={`/workspaces/${encodeURIComponent(workspaceId)}/trace`} variant="outlined">
-          {t("build.run.openTraceConsole")}
-        </Button>
-        <Button LinkComponent={Link} href={traceDetailHref} variant="outlined">
-          {t("build.run.openBuildTrace")}
-        </Button>
-      </Stack>
-    </Box>
-  );
 }
 
 // Renders user-facing status copy for the persisted build run status. A queued run that has waited
@@ -989,328 +851,6 @@ function selectFailedOutcomeBody(t: TFunction<"profile">, failureCode: string | 
   return t("build.outcome.failedBody");
 }
 
-// Renders one redacted Profile Build issue row for collapsed and expanded views.
-function renderBuildIssue(t: TFunction<"profile">, issue: TraceConsoleProfileBuildExplainabilityResponse["issues"][number] | undefined): ReactNode {
-  if (issue === undefined) {
-    return null;
-  }
-
-  return (
-    <Typography key={`${issue.issueCode}:${issue.createdAt}`} component="p">
-      {t("build.run.issueLine", { code: issue.issueCode, message: issue.message })}
-    </Typography>
-  );
-}
-
-// Renders one redacted Profile Build warning row for collapsed and expanded views.
-function renderBuildWarning(warning: string | undefined): ReactNode {
-  if (warning === undefined) {
-    return null;
-  }
-
-  return (
-    <Typography key={warning} component="p">
-      {warning}
-    </Typography>
-  );
-}
-
-// Renders redacted provider-trace counts and a per-trace list including rejection reasons.
-function ProviderTraceSummary({
-  disablePortalForServerRender = false,
-  providerTraces
-}: {
-  disablePortalForServerRender?: boolean;
-  providerTraces: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"];
-}): ReactNode {
-  const { t } = useTranslation("profile");
-  const providerTraceSummary = summarizeProviderTraces(providerTraces);
-
-  return (
-    <Box sx={{ ...subtlePanelSx, height: "100%" }}>
-      <Stack spacing={1}>
-        <Typography component="h3" sx={panelEyebrowSx}>
-          {t("build.run.providerTracesTitle")}
-        </Typography>
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={t("build.run.providerTotal", { count: providerTraceSummary.total })} size="small" sx={neutralChipSx} />
-          <Chip label={t("build.run.providerParsed", { count: providerTraceSummary.parsed })} size="small" sx={successChipSx} />
-          <Chip label={t("build.run.providerRejected", { count: providerTraceSummary.rejected })} size="small" sx={warningChipSx} />
-          <Chip
-            label={t("build.run.providerFailed", { count: providerTraceSummary.failed })}
-            size="small"
-            sx={providerTraceSummary.failed > 0 ? errorChipSx : neutralChipSx}
-          />
-        </Box>
-        {providerTraces.length === 0 ? (
-          <Box sx={noticePanelSx}>{t("build.run.extractionNotRun")}</Box>
-        ) : (
-          <ExpandableListSection
-            count={providerTraces.length}
-            dialogTitle={t("build.run.providerTracesTitle")}
-            disablePortalForServerRender={disablePortalForServerRender}
-            initialExpanded={disablePortalForServerRender}
-            latest={renderProviderTraceRow(providerTraces[providerTraces.length - 1])}
-          >
-            <Stack spacing={1}>{providerTraces.map((trace) => renderProviderTraceRow(trace))}</Stack>
-          </ExpandableListSection>
-        )}
-      </Stack>
-    </Box>
-  );
-}
-
-// Renders one provider trace row, surfacing the redacted rejection reason when not parsed.
-function renderProviderTraceRow(
-  trace: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"][number] | undefined
-): ReactNode {
-  if (trace === undefined) {
-    return null;
-  }
-
-  return (
-    <Box key={trace.id} sx={nestedPanelSx}>
-      <Stack spacing={0.5}>
-        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-          <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{trace.providerSurfaceId}</Typography>
-          <Chip
-            label={trace.parseStatus}
-            size="small"
-            sx={trace.parseStatus === "parsed" ? successChipSx : trace.parseStatus === "rejected" ? warningChipSx : errorChipSx}
-          />
-        </Box>
-        {trace.parseStatus === "parsed" || trace.rejectionReason === undefined ? null : (
-          <Typography sx={{ color: "text.secondary", overflowWrap: "anywhere" }} variant="body2">
-            {trace.rejectionReason}
-          </Typography>
-        )}
-      </Stack>
-    </Box>
-  );
-}
-
-// Renders candidate and rejection count summaries from persisted verification rows.
-function CandidateAndRejectionSummary({
-  detail,
-  disablePortalForServerRender = false,
-  roleById
-}: {
-  disablePortalForServerRender?: boolean;
-  detail: TraceConsoleProfileBuildExplainabilityResponse;
-  roleById: Map<string, WorkspaceRole>;
-}): ReactNode {
-  const { t } = useTranslation("profile");
-  const summaries = detail.candidateDetail.summaries;
-  if (summaries.length === 0) {
-    return <Box sx={{ ...subtlePanelSx, height: "100%" }}>{t("build.run.candidateSummaryEmpty")}</Box>;
-  }
-  const latestSummary = summaries[summaries.length - 1];
-
-  return (
-    <Box sx={{ ...subtlePanelSx, height: "100%" }}>
-      <Stack spacing={1.25}>
-        <Typography component="h3" sx={panelEyebrowSx}>
-          {t("build.run.candidateSummaryTitle")}
-        </Typography>
-        <ExpandableListSection
-          count={summaries.length}
-          dialogTitle={t("build.run.candidateSummaryTitle")}
-          disablePortalForServerRender={disablePortalForServerRender}
-          initialExpanded={disablePortalForServerRender}
-          latest={renderCandidateSummaryCard(t, latestSummary, roleById)}
-        >
-          <Stack spacing={1}>{summaries.map((summary) => renderCandidateSummaryCard(t, summary, roleById))}</Stack>
-        </ExpandableListSection>
-      </Stack>
-    </Box>
-  );
-}
-
-// Renders one persisted candidate summary card for collapsed and expanded views.
-function renderCandidateSummaryCard(
-  t: TFunction<"profile">,
-  summary: TraceConsoleProfileBuildExplainabilityResponse["candidateDetail"]["summaries"][number] | undefined,
-  roleById: Map<string, WorkspaceRole>
-): ReactNode {
-  if (summary === undefined) {
-    return null;
-  }
-
-  const roleName =
-    summary.targetRoleId === undefined
-      ? t("build.run.candidateUnassigned")
-      : roleById.get(summary.targetRoleId)?.displayName ?? t("build.run.candidateTargetRecorded");
-
-  return (
-    <Box key={`${summary.targetRoleId ?? "unassigned"}:${summary.section}`} sx={nestedPanelSx}>
-      <Stack spacing={1}>
-        <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-          <Stack spacing={0.25}>
-            <Typography sx={{ fontWeight: 900 }}>{profileDomainProductName(summary.section)}</Typography>
-            <Typography sx={{ color: "text.secondary" }} variant="body2">
-              {roleName}
-            </Typography>
-          </Stack>
-          <Chip label={profileDomainDisplayLabel(t, summary.section)} size="small" sx={infoChipSx} />
-        </Box>
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={t("build.run.candidateCandidates", { count: summary.totalCount })} size="small" sx={neutralChipSx} />
-          <Chip label={t("build.run.candidateAccepted", { count: summary.acceptedCount })} size="small" sx={successChipSx} />
-          <Chip
-            label={t("build.run.candidateRejected", { count: summary.rejectedCount })}
-            size="small"
-            sx={summary.rejectedCount > 0 ? warningChipSx : neutralChipSx}
-          />
-        </Box>
-        {summary.rejectionReasons.length === 0 ? null : (
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-            {summary.rejectionReasons.map((reason) => (
-              <Chip key={reason.reason} label={t("build.run.candidateReason", { reason: reason.reason, count: reason.count })} size="small" sx={warningChipSx} />
-            ))}
-          </Box>
-        )}
-      </Stack>
-    </Box>
-  );
-}
-
-// Renders persisted merge, version-save, head movement, and retention outcomes.
-function MergeVersionRetentionSummary({
-  detail,
-  disablePortalForServerRender = false,
-  roleById,
-  sourceById
-}: {
-  disablePortalForServerRender?: boolean;
-  detail: TraceConsoleProfileBuildExplainabilityResponse;
-  roleById: Map<string, WorkspaceRole>;
-  sourceById: Map<string, SourceBindingSummary>;
-}): ReactNode {
-  const { t } = useTranslation("profile");
-  const hasMergeSummary = Object.keys(detail.mergeSummary).length > 0;
-  const savedVersions = detail.versionCommits;
-  const retentionResult = detail.retentionResult;
-
-  return (
-    <Box sx={{ ...subtlePanelSx, height: "100%" }}>
-      <Stack spacing={1.25}>
-        <Typography component="h3" sx={panelEyebrowSx}>
-          {t("build.run.mergeSummaryTitle")}
-        </Typography>
-      {hasMergeSummary ? (
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          {Object.entries(detail.mergeSummary).map(([key, value]) => (
-            <Chip key={key} label={t("build.run.mergeChip", { key, value: formatSummaryValue(value) })} size="small" sx={neutralChipSx} />
-          ))}
-        </Box>
-      ) : (
-        <Box sx={noticePanelSx}>{t("build.run.mergeEmpty")}</Box>
-      )}
-
-      {savedVersions.length === 0 ? (
-        <Box sx={noticePanelSx}>{t("build.run.versionEmpty")}</Box>
-      ) : (
-        <ExpandableListSection
-          count={savedVersions.length}
-          dialogTitle={t("build.run.savedVersionsDialogTitle")}
-          disablePortalForServerRender={disablePortalForServerRender}
-          initialExpanded={disablePortalForServerRender}
-          latest={renderSavedVersionCard(t, savedVersions[savedVersions.length - 1], roleById)}
-        >
-          <Stack spacing={1}>{savedVersions.map((commit) => renderSavedVersionCard(t, commit, roleById))}</Stack>
-        </ExpandableListSection>
-      )}
-
-      {detail.headMovements.length === 0 ? null : (
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip label={t("build.run.headMovements", { count: detail.headMovements.length })} size="small" sx={successChipSx} />
-          {detail.headMovements.map((movement) => (
-            <Chip
-              key={movement.id}
-              label={t("build.run.headMovementItem", { reason: movement.reason, requestedBy: movement.requestedBy })}
-              size="small"
-              sx={neutralChipSx}
-            />
-          ))}
-        </Box>
-      )}
-
-      {retentionResult === undefined ? (
-        <Box sx={noticePanelSx}>{t("build.run.retentionEmpty")}</Box>
-      ) : (
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          <Chip
-            label={t("build.run.sourcesDiscarded", { count: retentionResult.discardedSourceDocumentIds.length })}
-            size="small"
-            sx={warningChipSx}
-          />
-          <Chip label={t("build.run.messagesRedacted", { count: retentionResult.redactedCanonicalMessageCount })} size="small" sx={neutralChipSx} />
-          {retentionResult.discardedSourceDocumentIds.map((sourceDocumentId) => {
-            const source = sourceById.get(sourceDocumentId);
-
-            return <Chip key={sourceDocumentId} label={source?.filename ?? t("build.run.retentionSourceRecorded")} size="small" sx={neutralChipSx} />;
-          })}
-        </Box>
-      )}
-      </Stack>
-    </Box>
-  );
-}
-
-// Renders one saved Persona version card without exposing raw commit identifiers.
-function renderSavedVersionCard(
-  t: TFunction<"profile">,
-  commit: TraceConsoleProfileBuildExplainabilityResponse["versionCommits"][number] | undefined,
-  roleById: Map<string, WorkspaceRole>
-): ReactNode {
-  if (commit === undefined) {
-    return null;
-  }
-
-  const roleName = roleById.get(commit.targetRoleId)?.displayName ?? t("build.run.candidateTargetRecorded");
-
-  return (
-    <Box key={commit.id} sx={nestedPanelSx}>
-      <Stack spacing={0.75}>
-        <Typography sx={{ fontWeight: 900 }}>{t("build.run.savedVersionNumber", { number: commit.commitNumber })}</Typography>
-        <Typography sx={{ color: "text.secondary" }} variant="body2">
-          {t("build.run.savedVersionMeta", { role: roleName, trigger: commit.trigger, date: commit.createdAt })}
-        </Typography>
-      </Stack>
-    </Box>
-  );
-}
-
-// Renders source and role id summaries for a persisted build run.
-function BuildRunSummaryList({
-  emptyLabel,
-  ids,
-  renderItem,
-  title
-}: {
-  emptyLabel: string;
-  ids: string[];
-  renderItem(id: string): string;
-  title: string;
-}): ReactNode {
-  return (
-    <Stack spacing={0.75} sx={{ ...subtlePanelSx, height: "100%" }}>
-      <Typography sx={panelEyebrowSx}>{title}</Typography>
-      {ids.length === 0 ? (
-        <Typography sx={{ color: "text.secondary" }} variant="body2">
-          {emptyLabel}
-        </Typography>
-      ) : (
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-          {ids.map((id) => (
-            <Chip key={id} label={renderItem(id)} size="small" sx={neutralChipSx} />
-          ))}
-        </Box>
-      )}
-    </Stack>
-  );
-}
-
 // Renders the logical build steps (workflow steps plus the per-section extraction rollup and its
 // five per-domain steps) with user-facing labels and explanations.
 function ProfileBuildSteps({
@@ -1322,7 +862,10 @@ function ProfileBuildSteps({
 }): ReactNode {
   const { t } = useTranslation("profile");
   const rows: TimelineStepRow[] = steps ?? buildUnavailableStepRows();
-  const currentStep = selectCurrentStepRow(rows);
+  // Flatten (parent followed by its section children, contract order) for the collapsed count chip and
+  // the current-step selector, so the collapsed teaser can be a section sub-step, not just a top row.
+  const flatRows = flattenTimelineStepRows(rows);
+  const currentStep = selectCurrentStepRow(flatRows);
 
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 211, 238, 0.30)" }}>
@@ -1331,7 +874,7 @@ function ProfileBuildSteps({
           {t("build.timeline.title")}
         </Typography>
         <ExpandableListSection
-          count={rows.length}
+          count={flatRows.length}
           dialogTitle={t("build.timeline.title")}
           disablePortalForServerRender={expandListsForServerRender}
           expandLabel={t("build.timeline.expandAll")}
@@ -1340,11 +883,67 @@ function ProfileBuildSteps({
         >
           <Stack spacing={0}>
             {rows.map((step) => (
-              <ProfileBuildStepRow key={step.stepName} step={step} />
+              <ProfileBuildTimelineEntry key={step.stepName} step={step} />
             ))}
           </Stack>
         </ExpandableListSection>
       </Stack>
+    </Box>
+  );
+}
+
+// Flattens the nested timeline rows into parent-then-children order (contract order) for count and
+// current-step selection, without mutating the tree used for rendering.
+function flattenTimelineStepRows(rows: readonly TimelineStepRow[]): TimelineStepRow[] {
+  return rows.flatMap((row) => (row.children === undefined ? [row] : [row, ...row.children]));
+}
+
+// Renders one top-level timeline entry: a plain step row, or a collapsible rollup with its section
+// children indented beneath it when the step carries `children` (the extract_profile_patch rollup).
+function ProfileBuildTimelineEntry({ step }: { step: TimelineStepRow }): ReactNode {
+  if (step.children === undefined || step.children.length === 0) {
+    return <ProfileBuildStepRow step={step} />;
+  }
+
+  return <ProfileBuildSectionStepGroup childRows={step.children} step={step} />;
+}
+
+// Renders a rollup step row (with an n/5 progress chip and a fold toggle) plus its indented, collapsible
+// section sub-steps. Folding is view-only state; it adds no write control and defaults to expanded.
+function ProfileBuildSectionStepGroup({ childRows, step }: { childRows: TimelineStepRow[]; step: TimelineStepRow }): ReactNode {
+  const { t } = useTranslation("profile");
+  const [expanded, setExpanded] = useState(true);
+  const { completed, total } = summarizeSectionStepProgress(childRows);
+
+  return (
+    <Box>
+      <ProfileBuildStepRow
+        progressChip={
+          <Chip label={t("build.timeline.sectionProgress", { completed, total })} size="small" sx={infoChipSx} />
+        }
+        step={step}
+        toggle={
+          <Box
+            aria-expanded={expanded}
+            aria-label={t("build.timeline.toggleSections")}
+            component="button"
+            onClick={() => {
+              setExpanded((previous) => !previous);
+            }}
+            sx={sectionToggleSx}
+            type="button"
+          >
+            {expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+          </Box>
+        }
+      />
+      <Collapse in={expanded}>
+        <Box sx={{ pl: 2.3 }}>
+          {childRows.map((child) => (
+            <ProfileBuildStepRow isChild key={child.stepName} step={child} />
+          ))}
+        </Box>
+      </Collapse>
     </Box>
   );
 }
@@ -1362,14 +961,28 @@ function selectCurrentStepRow(rows: TimelineStepRow[]): TimelineStepRow | undefi
   return lastFinishedStep ?? rows[0];
 }
 
-// Renders one Mission Control timeline step row.
-function ProfileBuildStepRow({ step }: { step: TimelineStepRow }): ReactNode {
+// Renders one Mission Control timeline step row. `progressChip` shows the rollup's n/5 progress and
+// `toggle` the fold control on a parent row; `isChild` tags nested section sub-step rows for tests.
+function ProfileBuildStepRow({
+  step,
+  isChild = false,
+  progressChip,
+  toggle
+}: {
+  isChild?: boolean;
+  progressChip?: ReactNode;
+  step: TimelineStepRow;
+  toggle?: ReactNode;
+}): ReactNode {
   const { t } = useTranslation("profile");
   const stepSlug = profileBuildStepSlug[step.stepName];
   const stepLabel = stepSlug ? t(`common:buildStep.${stepSlug}.label`) : step.label;
   const stepDescription = stepSlug ? t(`common:buildStep.${stepSlug}.description`) : step.description;
   return (
-    <Box sx={{ borderLeft: "2px solid rgba(255, 255, 255, 0.10)", pb: 2, pl: 2.3, position: "relative" }}>
+    <Box
+      data-testid={isChild ? "build-step-child-row" : undefined}
+      sx={{ borderLeft: "2px solid rgba(255, 255, 255, 0.10)", pb: 2, pl: 2.3, position: "relative" }}
+    >
       <Box
         aria-hidden="true"
         sx={{
@@ -1385,8 +998,14 @@ function ProfileBuildStepRow({ step }: { step: TimelineStepRow }): ReactNode {
       />
       <Stack spacing={0.8}>
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-          <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{stepLabel}</Typography>
-          <StepStatusChip status={step.status} />
+          <Box sx={{ alignItems: "center", display: "flex", gap: 0.5, minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 900, overflowWrap: "anywhere" }}>{stepLabel}</Typography>
+            {toggle}
+          </Box>
+          <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+            {progressChip}
+            <StepStatusChip status={step.status} />
+          </Box>
         </Box>
         <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }} variant="body2">
           {stepDescription}
@@ -1407,9 +1026,9 @@ function ProfileBuildStepRow({ step }: { step: TimelineStepRow }): ReactNode {
           </Typography>
         ) : null}
         {renderStepAgentRunLine(t, step.outputSummary)}
-        {step.startedAt === undefined ? null : <BuildRunField label={t("build.run.fieldStartedAt")} value={step.startedAt} />}
+        {step.startedAt === undefined ? null : <BuildRunField label={t("build.run.fieldStartedAt")} value={formatLocalDateTime(step.startedAt)} />}
         {step.status === "running" && step.startedAt !== undefined ? <RunningStepElapsed startedAt={step.startedAt} /> : null}
-        {step.finishedAt === undefined ? null : <BuildRunField label={t("build.run.fieldFinishedAt")} value={step.finishedAt} />}
+        {step.finishedAt === undefined ? null : <BuildRunField label={t("build.run.fieldFinishedAt")} value={formatLocalDateTime(step.finishedAt)} />}
         {step.errorSummary === undefined ? null : <BuildRunField label={t("build.run.fieldRedactedError")} value={JSON.stringify(step.errorSummary)} />}
       </Stack>
     </Box>
@@ -1535,34 +1154,6 @@ function MetricBlock({
   );
 }
 
-// Summarizes provider trace parse statuses without treating traces as profile truth.
-function summarizeProviderTraces(providerTraces: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"]): {
-  failed: number;
-  parsed: number;
-  rejected: number;
-  total: number;
-} {
-  return {
-    total: providerTraces.length,
-    parsed: providerTraces.filter((trace) => trace.parseStatus === "parsed").length,
-    rejected: providerTraces.filter((trace) => trace.parseStatus === "rejected").length,
-    failed: providerTraces.filter((trace) => trace.parseStatus === "failed").length
-  };
-}
-
-// Returns the product-domain name used in PersonaDocument copy.
-function profileDomainProductName(section: TraceConsoleProfileBuildDomainProgress["section"]): string {
-  const names: Record<TraceConsoleProfileBuildDomainProgress["section"], string> = {
-    role_profile: "RoleProfile",
-    dialogue_style: "DialogueStyleProfile",
-    decision_action: "DecisionActionProfile",
-    relationship_memory: "RelationshipMemory",
-    topic_memory: "TopicMemory"
-  };
-
-  return names[section];
-}
-
 // Returns the user-facing display label for a profile domain.
 function profileDomainDisplayLabel(t: TFunction<"profile">, section: TraceConsoleProfileBuildDomainProgress["section"]): string {
   const slug: Record<TraceConsoleProfileBuildDomainProgress["section"], string> = {
@@ -1574,15 +1165,6 @@ function profileDomainDisplayLabel(t: TFunction<"profile">, section: TraceConsol
   };
 
   return t(`common:personaDomain.${slug[section]}`);
-}
-
-// Formats summary values as short labels without exposing raw nested payloads.
-function formatSummaryValue(value: unknown): string {
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  return "recorded";
 }
 
 // Renders one build response metadata field.
@@ -1626,14 +1208,21 @@ export function formatElapsedSeconds(startedAt: string, nowMs: number): string {
   return `${minutes}m ${seconds}s`;
 }
 
-// Builds canonical timeline rows for the pre-run empty state without claiming progress.
+// Builds canonical nested timeline rows for the pre-run empty state without claiming progress: seven
+// top-level rows with the five section rows nested under the extract rollup, all not_available.
 function buildUnavailableStepRows(): TimelineStepRow[] {
-  return profileBuildExplainabilityStepNames.map((stepName) => ({
+  const toRow = (stepName: (typeof profileBuildTopLevelStepNames)[number] | (typeof profileBuildSectionStepNames)[number]): TimelineStepRow => ({
     stepName,
     label: profileBuildStepMetadataMap[stepName].label,
     description: profileBuildStepMetadataMap[stepName].description,
     status: "not_available"
-  }));
+  });
+
+  return profileBuildTopLevelStepNames.map((stepName) =>
+    stepName === "extract_profile_patch"
+      ? { ...toRow(stepName), children: profileBuildSectionStepNames.map((sectionStepName) => toRow(sectionStepName)) }
+      : toRow(stepName)
+  );
 }
 
 // Builds canonical domain rows for the pre-run empty state without inventing counts.
@@ -1704,24 +1293,6 @@ function stepStatusChipSx(status: TimelineStepStatus) {
   return neutralChipSx;
 }
 
-// Returns the chip style for a persisted run status.
-function runStatusChipSx(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]) {
-  if (status === "completed") {
-    return successChipSx;
-  }
-  if (status === "failed") {
-    return errorChipSx;
-  }
-  if (status === "queued" || status === "running") {
-    return infoChipSx;
-  }
-  if (status === "cancelled" || status === "completed_no_delta" || status === "completed_partial") {
-    return warningChipSx;
-  }
-
-  return neutralChipSx;
-}
-
 // Returns the border color for a persisted run status.
 function runStatusBorder(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]): string {
   if (status === "completed") {
@@ -1768,13 +1339,6 @@ const subtlePanelSx = {
   p: 1.5
 } as const;
 
-const nestedPanelSx = {
-  background: "rgba(2, 6, 23, 0.24)",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  borderRadius: 1.5,
-  p: 1.25
-} as const;
-
 const noticePanelSx = {
   background: "rgba(255, 255, 255, 0.035)",
   border: "1px solid rgba(34, 211, 238, 0.18)",
@@ -1791,6 +1355,16 @@ const panelEyebrowSx = {
   fontWeight: 900,
   letterSpacing: "0.06em",
   textTransform: "uppercase"
+} as const;
+
+const sectionToggleSx = {
+  alignItems: "center",
+  background: "transparent",
+  border: 0,
+  color: "text.secondary",
+  cursor: "pointer",
+  display: "inline-flex",
+  p: 0
 } as const;
 
 const successChipSx = {

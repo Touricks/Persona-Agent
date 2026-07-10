@@ -6,30 +6,40 @@ import {
   buildProfileBuildExplainabilityResponse,
   groupProfileBuildToolCallsBySection,
   selectAgentRunSummary,
+  selectLatestProfileBuildRunId,
   selectResumableProfileBuildRunId,
   selectSectionStatus,
-  shouldPollProfileBuildRun
+  shouldPollProfileBuildRun,
+  summarizeSectionStepProgress
 } from "./profile-build-explainability";
 
 const now = "2026-07-01T00:00:00.000Z";
 
-test("builds all step views including per-section extraction steps when persisted detail has only prepare step", () => {
+test("nests the five per-section extraction steps under the extract rollup when only prepare persisted", () => {
   const detail = buildProfileBuildExplainabilityResponse(rawTraceDetail());
 
+  // Seven top-level steps; the section steps are no longer flattened at the top level.
   expect(detail.stepViews.map((step) => step.stepName)).toEqual([
     "prepare_build",
     "extract_profile_patch",
-    "extract_profile_patch:role_profile",
-    "extract_profile_patch:dialogue_style",
-    "extract_profile_patch:decision_action",
-    "extract_profile_patch:relationship_memory",
-    "extract_profile_patch:topic_memory",
     "verify_candidate_signals",
     "merge_profile_patch",
     "save_persona_version",
     "retention_cleanup",
     "write_trace"
   ]);
+  expect(detail.stepViews.every((step) => !step.stepName.includes(":"))).toBe(true);
+
+  const extractStep = detail.stepViews.find((step) => step.stepName === "extract_profile_patch");
+  expect(extractStep?.children?.map((child) => child.stepName)).toEqual([
+    "extract_profile_patch:role_profile",
+    "extract_profile_patch:dialogue_style",
+    "extract_profile_patch:decision_action",
+    "extract_profile_patch:relationship_memory",
+    "extract_profile_patch:topic_memory"
+  ]);
+  expect(extractStep?.children?.every((child) => child.status === "not_started" && child.hasPersistedRow === false)).toBe(true);
+
   expect(detail.stepViews[0]).toMatchObject({
     label: "Prepare build",
     status: "succeeded",
@@ -40,6 +50,25 @@ test("builds all step views including per-section extraction steps when persiste
     status: "not_started",
     hasPersistedRow: false
   });
+});
+
+test("summarizes section step progress as the succeeded count over the child total", () => {
+  expect(
+    summarizeSectionStepProgress([
+      { status: "succeeded" },
+      { status: "succeeded" },
+      { status: "succeeded" },
+      { status: "running" },
+      { status: "not_started" }
+    ])
+  ).toEqual({ completed: 3, total: 5 });
+});
+
+test("summarizes progress from the persisted section children of a built explainability response", () => {
+  const detail = buildProfileBuildExplainabilityResponse(rawTraceDetailWithSectionSteps());
+  const extractStep = detail.stepViews.find((step) => step.stepName === "extract_profile_patch");
+
+  expect(summarizeSectionStepProgress(extractStep?.children ?? [])).toEqual({ completed: 3, total: 5 });
 });
 
 test("builds five zero-count domain progress rows", () => {
@@ -113,6 +142,21 @@ test("does not resume polling when the latest run is terminal", () => {
 
 test("does not resume polling when there are no runs", () => {
   expect(selectResumableProfileBuildRunId([])).toBeUndefined();
+});
+
+test("selects the latest run regardless of status for mount restore", () => {
+  const terminal = [buildSummary({ profileBuildRunId: "run_done", status: "completed" })];
+  // Mount restore adopts a terminal run for read-only render, while the resumable selector does not.
+  expect(selectLatestProfileBuildRunId(terminal)).toBe("run_done");
+  expect(selectResumableProfileBuildRunId(terminal)).toBeUndefined();
+
+  const inFlight = [
+    buildSummary({ profileBuildRunId: "run_live", status: "running" }),
+    buildSummary({ profileBuildRunId: "run_older", status: "completed" })
+  ];
+  expect(selectLatestProfileBuildRunId(inFlight)).toBe("run_live");
+
+  expect(selectLatestProfileBuildRunId([])).toBeUndefined();
 });
 
 test("selects a typed fixed-strategy agent run summary from a section step output", () => {
@@ -218,6 +262,33 @@ function buildSummary(overrides: Partial<TraceProfileBuildSummary>): TraceProfil
     createdAt: now,
     updatedAt: now,
     ...overrides
+  };
+}
+
+// Builds a raw Trace Console detail fixture with prepare plus three succeeded per-section steps, so the
+// built explainability response nests three succeeded children under the extraction rollup.
+function rawTraceDetailWithSectionSteps(): TraceConsoleProfileBuildDetailResponse {
+  const detail = rawTraceDetail();
+  const succeededSectionStep = (stepName: string) => ({
+    id: `step_${stepName}`,
+    workspaceId: "workspace_profile_test",
+    profileBuildRunId: "profile_build_run_test",
+    stepName,
+    status: "succeeded" as const,
+    inputRef: {},
+    outputSummary: { sectionStatus: "extracted" },
+    createdAt: now,
+    finishedAt: now
+  });
+
+  return {
+    ...detail,
+    steps: [
+      ...detail.steps,
+      succeededSectionStep("extract_profile_patch:role_profile"),
+      succeededSectionStep("extract_profile_patch:dialogue_style"),
+      succeededSectionStep("extract_profile_patch:decision_action")
+    ]
   };
 }
 

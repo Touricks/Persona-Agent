@@ -114,32 +114,31 @@ test("profile build content treats discarded processed sources as unavailable", 
   expect(html).not.toContain("discarded_processed.txt");
 });
 
-test("profile build content renders persisted run explainability", () => {
+test("profile build content shows the six build modules without the run-metadata module or trace buttons", () => {
   const html = renderProfileBuildContent({
     state: readyState(),
     runDetailState: { status: "ready", detail: completedRunDetailResponse() }
   });
 
+  // The six modules that ship on the build page (readiness, five-domain, run, scope, people, timeline).
+  expect(html).toContain('data-testid="build-readiness-card"');
+  expect(html).toContain('data-testid="build-domains-title"');
+  expect(html).toContain('data-testid="build-run-title"');
+  expect(html).toContain('data-testid="build-scope-card-title"');
+  expect(html).toContain('data-testid="build-scope-strip-title"');
+  expect(html).toContain('data-testid="build-timeline-title"');
   expect(html).toContain("Build completed");
-  expect(html).toContain("A Persona profile version was saved when the workflow produced accepted changes.");
-  expect(html).toContain("Run metadata");
-  expect(html).not.toContain(">profileBuildRunId<");
   expect(html).toContain("Prepare build");
-  expect(html).toContain("Extract five-domain profile candidates");
-  expect(html).toContain("Redacted provider traces");
   expect(html).toContain("Role &amp; Identity");
-  expect(html).toContain("Dialogue Style");
-  expect(html).toContain("Decision / Action");
-  expect(html).toContain("Relationships");
-  expect(html).toContain("Topics");
-  expect(html).toContain("Candidate and rejection summary");
-  expect(html).toContain("quote_mismatch");
-  expect(html).toContain("Merge, version, and retention summary");
-  expect(html).toContain("version #4");
-  expect(html).toContain("1 source discarded");
-  expect(html).toContain("7 canonical messages redacted");
-  expect(html).toContain("/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web");
-  expect(html).not.toContain("Alice prefers concise replies");
+
+  // The run-metadata module and both trace-link buttons are gone; issues/warnings live in Trace now.
+  expect(html).not.toContain("Run metadata");
+  expect(html).not.toContain("Redacted provider traces");
+  expect(html).not.toContain("Candidate and rejection summary");
+  expect(html).not.toContain("Merge, version, and retention summary");
+  expect(html).not.toContain("Open Trace Console");
+  expect(html).not.toContain("Open profile-build trace");
+  expect(html).not.toContain("/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web");
 });
 
 test("profile build content disables start and explains a queued or running in-flight run", () => {
@@ -162,24 +161,37 @@ test("profile build content keeps start enabled with no in-flight run for a comp
   expect(startButtonTag(html)).not.toContain("disabled");
 });
 
-test("provider trace summary renders rejection reason for failed and rejected traces", () => {
+test("mission control timeline localizes step timestamps instead of rendering raw ISO", () => {
   const detail = completedRunDetailResponse();
-  detail.providerTraces = [
-    ...detail.providerTraces,
-    {
-      id: "provider_trace_failed",
-      workspaceId: "workspace_profile_test",
-      profileBuildRunId: "profile_build_run_web",
-      providerSurfaceId: "profile.extract.signal.v1",
-      promptTemplateId: "profile-build",
-      jsonSchemaId: "profile-signals",
-      policyVersion: "policy.v1",
-      requestHash: "sha256:redacted-failed",
-      redactedRequest: { prompt: "redacted" },
-      parseStatus: "failed",
-      rejectionReason: "fetch failed",
-      createdAt: "2026-06-30T09:02:00.000Z"
-    }
+  const prepareStep = detail.stepViews[0];
+  if (prepareStep === undefined) {
+    throw new Error("Expected a prepare step in the Profile Build fixture.");
+  }
+  // A timeline-only ISO that appears in no other module, so its absence proves the timeline localized it.
+  detail.stepViews[0] = { ...prepareStep, finishedAt: "2026-06-30T09:03:33.000Z" };
+
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail }
+  });
+
+  expect(html).not.toContain("2026-06-30T09:03:33.000Z");
+  expect(html).toContain("2026");
+});
+
+test("mission control timeline nests section sub-steps under the extraction rollup with n/5 progress", () => {
+  const detail = completedRunDetailResponse();
+  const extractStep = detail.stepViews[1];
+  if (extractStep === undefined) {
+    throw new Error("Expected extraction step in Profile Build fixture.");
+  }
+  extractStep.status = "running";
+  extractStep.children = [
+    sectionStepView("extract_profile_patch:role_profile", "Extract Role & Identity candidates", "succeeded"),
+    sectionStepView("extract_profile_patch:dialogue_style", "Extract Dialogue Style candidates", "succeeded"),
+    sectionStepView("extract_profile_patch:decision_action", "Extract Decision / Action candidates", "succeeded"),
+    sectionStepView("extract_profile_patch:relationship_memory", "Extract Relationship Memory candidates", "running"),
+    sectionStepView("extract_profile_patch:topic_memory", "Extract Topic Memory candidates", "not_started")
   ];
 
   const html = renderProfileBuildContent({
@@ -187,7 +199,25 @@ test("provider trace summary renders rejection reason for failed and rejected tr
     runDetailState: { status: "ready", detail }
   });
 
-  expect(html).toContain("fetch failed");
+  // Parent rollup shows 3/5 progress; section children render as indented, tagged sub-step rows.
+  expect(html).toContain("3/5 sections complete");
+  expect(html).toContain("build-step-child-row");
+  expect(html).toContain("Extract Role &amp; Identity candidates");
+});
+
+test("mission control timeline section rollup defaults to expanded with an accessible fold toggle", () => {
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: runDetailResponse() }
+  });
+
+  // The extract rollup exposes a fold toggle labeled by the timeline toggle key and defaults to expanded.
+  // MUI Collapse keeps children mounted even when collapsed, so the default-expanded state is locked on the
+  // toggle's aria-expanded="true", not on child presence; child presence is asserted separately below.
+  const toggleTag = sectionToggleTag(html);
+  expect(toggleTag).toContain('aria-expanded="true"');
+  expect(toggleTag).toContain('aria-label="Toggle section sub-steps"');
+  expect(html).toContain('data-testid="build-step-child-row"');
 });
 
 test("mission control timeline shows elapsed time and domain copy for a running extraction step", () => {
@@ -240,15 +270,6 @@ test("mission control timeline renders per-section agent run fields for a persis
   expect(html).toContain("extracted");
 });
 
-test("provider trace summary does not render a rejection reason for parsed traces", () => {
-  const html = renderProfileBuildContent({
-    state: readyState(),
-    runDetailState: { status: "ready", detail: completedRunDetailResponse() }
-  });
-
-  expect(html).not.toContain("undefined");
-});
-
 test("profile build content explains no-delta and failed run states", () => {
   const noDeltaDetail = completedRunDetailResponse();
   noDeltaDetail.run.status = "completed_no_delta";
@@ -256,7 +277,6 @@ test("profile build content explains no-delta and failed run states", () => {
   noDeltaDetail.headMovements = [];
   const failedDetail = completedRunDetailResponse();
   failedDetail.run.status = "failed";
-  failedDetail.run.warnings = ["Provider timeout was redacted before display."];
   const extractStep = failedDetail.stepViews[1];
   if (extractStep === undefined) {
     throw new Error("Expected extraction step in Profile Build fixture.");
@@ -279,9 +299,9 @@ test("profile build content explains no-delta and failed run states", () => {
   expect(noDeltaHtml).toContain("No profile delta");
   expect(noDeltaHtml).toContain("No profile version was saved for this run.");
   expect(failedHtml).toContain("Build failed");
+  // The redacted step error still surfaces on the timeline; run-level warnings now live in Trace only.
   expect(failedHtml).toContain("Redacted error");
   expect(failedHtml).toContain("PROVIDER_TIMEOUT");
-  expect(failedHtml).toContain("Provider timeout was redacted before display.");
 });
 
 test("profile build content explains a completed_partial run state", () => {
@@ -394,7 +414,6 @@ test("profile build content renders API error state", () => {
         message: "Profile build service is not configured.",
         statusCode: 503
       }}
-      workspaceId="workspace_profile_test"
     />
   );
 
@@ -417,7 +436,6 @@ function renderProfileBuildContent({
       onStartBuild={vi.fn()}
       runDetailState={runDetailState}
       state={state}
-      workspaceId="workspace_profile_test"
     />
   );
 }
@@ -433,6 +451,18 @@ function startButtonTag(html: string): string {
   return html.slice(openIndex, html.indexOf(">", openIndex) + 1);
 }
 
+// Extracts the section fold toggle's opening <button> tag (anchored on its accessible label) so a test
+// can assert its default expanded state and label live on the same control.
+function sectionToggleTag(html: string): string {
+  const marker = 'aria-label="Toggle section sub-steps"';
+  const markerIndex = html.indexOf(marker);
+  if (markerIndex === -1) {
+    throw new Error("Expected a section fold toggle in the rendered markup.");
+  }
+  const openIndex = html.lastIndexOf("<button", markerIndex);
+  return html.slice(openIndex, html.indexOf(">", markerIndex) + 1);
+}
+
 // Renders Profile Build content with collapsed lists, matching production defaults.
 function renderCollapsedProfileBuildContent(state: ProfileBuildReadyState): string {
   return renderToStaticMarkup(
@@ -441,7 +471,6 @@ function renderCollapsedProfileBuildContent(state: ProfileBuildReadyState): stri
       onStartBuild={vi.fn()}
       runDetailState={{ status: "idle" }}
       state={state}
-      workspaceId="workspace_profile_test"
     />
   );
 }
@@ -522,6 +551,22 @@ function contextRole(): WorkspaceRole {
     profileClass: "context",
     createdAt: "2026-06-30T08:05:00.000Z",
     updatedAt: "2026-06-30T08:15:00.000Z"
+  };
+}
+
+// Builds one per-section extraction sub-step view for the nested extraction rollup.
+function sectionStepView(
+  stepName: string,
+  label: string,
+  status: TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["status"]
+): NonNullable<TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["children"]>[number] {
+  return {
+    stepName: stepName as NonNullable<TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["children"]>[number]["stepName"],
+    label,
+    description: `${label} in an isolated per-domain extraction channel.`,
+    status,
+    hasPersistedRow: status !== "not_started",
+    outputSummary: {}
   };
 }
 
@@ -657,7 +702,14 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
         description: "Collect candidate profile observations across the five Persona profile domains without writing product memory.",
         status: "not_started",
         hasPersistedRow: false,
-        outputSummary: {}
+        outputSummary: {},
+        children: [
+          sectionStepView("extract_profile_patch:role_profile", "Extract Role & Identity candidates", "not_started"),
+          sectionStepView("extract_profile_patch:dialogue_style", "Extract Dialogue Style candidates", "not_started"),
+          sectionStepView("extract_profile_patch:decision_action", "Extract Decision / Action candidates", "not_started"),
+          sectionStepView("extract_profile_patch:relationship_memory", "Extract Relationship Memory candidates", "not_started"),
+          sectionStepView("extract_profile_patch:topic_memory", "Extract Topic Memory candidates", "not_started")
+        ]
       },
       {
         stepName: "verify_candidate_signals",

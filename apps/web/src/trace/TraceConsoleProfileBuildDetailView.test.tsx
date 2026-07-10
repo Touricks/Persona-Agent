@@ -30,6 +30,9 @@ test("profile-build trace detail renders read-only workflow evidence", () => {
   expect(html).not.toContain("Repair");
   expect(html).not.toContain("manual DTO");
   expect(html).not.toContain("PersonaDocument editor");
+  // Timestamps are localized (S1): the raw ISO string never reaches the DOM, but the year still does.
+  expect(html).not.toContain(now);
+  expect(html).toContain("2026");
 });
 
 test("profile-build trace detail renders provider trace rejection reasons", () => {
@@ -126,6 +129,33 @@ test("profile-build trace detail renders per-section agent-run fields and groupe
   expect(html).toContain("1 tool call");
 });
 
+test("profile-build trace detail nests section sub-steps with n/5 progress under the extract rollup", () => {
+  const detail = profileBuildTraceDetail();
+  const extractStep = detail.stepViews[1];
+  if (extractStep === undefined) {
+    throw new Error("Expected an extraction rollup step in the trace fixture.");
+  }
+  extractStep.children = [
+    sectionStepView("extract_profile_patch:role_profile", "Extract Role & Identity candidates", "succeeded"),
+    sectionStepView("extract_profile_patch:dialogue_style", "Extract Dialogue Style candidates", "succeeded"),
+    sectionStepView("extract_profile_patch:decision_action", "Extract Decision / Action candidates", "not_started"),
+    sectionStepView("extract_profile_patch:relationship_memory", "Extract Relationship Memory candidates", "not_started"),
+    sectionStepView("extract_profile_patch:topic_memory", "Extract Topic Memory candidates", "not_started")
+  ];
+
+  const html = renderToStaticMarkup(
+    <TraceConsoleProfileBuildDetailView
+      profileBuildRunId="profile_build_run_1"
+      state={{ status: "ready", data: detail }}
+      workspaceId="workspace_trace_test"
+    />
+  );
+
+  expect(html).toContain("2/5 sections complete");
+  expect(html).toContain("Extract Role &amp; Identity candidates");
+  expect(html).toContain("Extract Topic Memory candidates");
+});
+
 test("profile-build trace detail renders typed unavailable state", () => {
   const html = renderToStaticMarkup(
     <TraceConsoleProfileBuildDetailView
@@ -144,6 +174,22 @@ test("profile-build trace detail renders typed unavailable state", () => {
   expect(html).toContain("Profile build run was not found.");
   expect(html).toContain("Status 404");
 });
+
+// Builds one per-section extraction sub-step view nested under the extraction rollup.
+function sectionStepView(
+  stepName: string,
+  label: string,
+  status: TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["status"]
+): NonNullable<TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["children"]>[number] {
+  return {
+    stepName: stepName as NonNullable<TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["children"]>[number]["stepName"],
+    label,
+    description: `${label} in an isolated per-domain extraction channel.`,
+    status,
+    hasPersistedRow: status !== "not_started",
+    outputSummary: {}
+  };
+}
 
 // Builds one per-section extraction workflow tool-call row keyed by the append form the worker uses.
 function sectionToolCall(

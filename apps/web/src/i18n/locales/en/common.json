@@ -36,7 +36,8 @@
     "workspaceUnavailable": "Workspace unavailable",
     "workspaceLoading": "Loading workspace",
     "profileNone": "No profile version yet",
-    "profileCommit": "Profile commit #{{number}}"
+    "profileCommit": "Profile commit #{{number}}",
+    "buildWarningBadge": "The latest profile build recorded issues. Open its trace detail."
   },
   "terms": {
     "workspace": "Workspace",
