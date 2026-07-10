@@ -1,3 +1,11 @@
+---
+type: fix
+scope: web
+layers: [web]
+status: completed
+date: 2026-07-11
+---
+
 # 093 — 画像构建"追踪问题"噪声降级：移除侧栏警告徽章与追踪问题面板
 
 - 创建: 2026-07-10
