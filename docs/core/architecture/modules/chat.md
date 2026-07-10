@@ -21,7 +21,8 @@ Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会�
 - `docs/core/decisions/ADR-017-chat-tool-surface-v2-and-fixed-plan-parity-unfreeze.md`：工具面 v2 七工具终形态 + fixed-plan-parity 三项限定解冻。
 - `docs/core/decisions/ADR-018-memory-rag-qdrant-and-local-embedding.md`（含 Addendum）：记忆 RAG 用 Qdrant + 字节 Ark embedding 端点。
 - `docs/core/decisions/ADR-019-memory-layout-object-content-map.md`（含 Addendum A/B）：记忆布局对齐 Agentopia memory files，PersonaDocument v12（decision 扁平 append、topic entries、relationship perceivedCounterpartView）。
-- 基础 API 事实：会话/消息 API 基线见 `docs/core/techstack/14-chat-session-message-api.md`；运行时编排原则见 `docs/core/techstack/04-deepagent-toolcall-runtime.md`（工具面以 ADR-017 为准）。
+- `docs/core/decisions/ADR-021-chat-message-single-truth.md`：消息单一真值——契约消息行（sender 四值 `user|assistant|system|tool` + `channel: chat|trace` + content union）为唯一持久真值，BaseMessage 与 provider wire 为纯函数投影（message-bridge 适配对）；中间轮落库 channel=trace 与 trace 面板同源；chat 流 chips 按 sender/toolKind 细分（reply_status 沉默）。
+- 基础 API 事实：会话/消息 API 基线见 `docs/core/techstack/14-chat-session-message-api.md`（消息形态以 ADR-021 为准，`persona_agent`/顶层 `text` 已废除）；运行时编排原则见 `docs/core/techstack/04-deepagent-toolcall-runtime.md`（工具面以 ADR-017 为准）。
 
 ## 验收成本约束（2026-07-05 起生效；并入原 `modules/chat/CLAUDE.md`）
 

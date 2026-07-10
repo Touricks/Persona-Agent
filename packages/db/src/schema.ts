@@ -207,10 +207,19 @@ export const profileBuildRuns = pgTable(
     modelRef: text("model_ref"),
     resultSummary: jsonb("result_summary").notNull().default(emptyObjectJson),
     warnings: jsonb("warnings").notNull().default(emptyArrayJson),
+    // Task 086 running lease (operator/runtime state; never mapped into a run DTO): the worker renewal
+    // timer stamps these on the running run and the API sweeper reclaims an expired lease as failed.
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    leaseOwner: text("lease_owner"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
   },
-  (table) => [index("profile_build_runs_workspace_idx").on(table.workspaceId, table.createdAt)]
+  (table) => [
+    index("profile_build_runs_workspace_idx").on(table.workspaceId, table.createdAt),
+    uniqueIndex("profile_build_runs_workspace_single_flight_idx")
+      .on(table.workspaceId)
+      .where(sql`status IN ('queued','running')`)
+  ]
 );
 
 export const profileBuildSteps = pgTable(
@@ -447,12 +456,21 @@ export const personaChatMessages = pgTable(
     workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     sessionId: text("session_id").notNull().references(() => personaChatSessions.id, { onDelete: "cascade" }),
     sender: text("sender").notNull(),
-    text: text("text").notNull(),
+    // 084: channel carries visibility (chat|trace); contentKind + payload carry the content union;
+    // turnIndex gives deterministic same-transaction ordering.
+    channel: text("channel").notNull().default("chat"),
+    contentKind: text("content_kind").notNull().default("text"),
+    text: text("text"),
+    payload: jsonb("payload"),
+    turnIndex: integer("turn_index").notNull().default(0),
     replyStatus: text("reply_status"),
     traceId: text("trace_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },
-  (table) => [index("chat_messages_session_idx").on(table.sessionId, table.createdAt)]
+  (table) => [
+    index("chat_messages_session_idx").on(table.sessionId, table.createdAt),
+    index("chat_messages_session_channel_idx").on(table.sessionId, table.channel, table.createdAt, table.turnIndex)
+  ]
 );
 
 export const personaChatToolCalls = pgTable(
@@ -575,6 +593,16 @@ export const workerRuns = pgTable(
   ]
 );
 
+// Task 086 DB-only worker liveness: one row per worker instance ({hostname}:{pid}), upserted after a
+// successful Redis ping; the API POST /profile-builds health gate reads its freshness. Not product truth.
+export const workerHeartbeats = pgTable("worker_heartbeats", {
+  id: text("id").primaryKey(),
+  workerName: text("worker_name").notNull(),
+  queues: jsonb("queues").notNull().default(emptyArrayJson),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
 export const proactiveMessageProposals = pgTable("proactive_message_proposals", {
   id: text("id").primaryKey(),
   workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
@@ -627,6 +655,7 @@ export const schemaTableNames = [
   "trace_issues",
   "queue_outbox",
   "worker_runs",
+  "worker_heartbeats",
   "proactive_message_proposals",
   "proactive_message_outbox"
 ] as const;

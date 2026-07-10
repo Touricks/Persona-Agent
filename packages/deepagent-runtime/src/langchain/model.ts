@@ -1,5 +1,5 @@
 // Custom Ark Responses chat model adapter bridging LangChain messages onto the shared AI transport client.
-import { AIMessage, BaseMessage } from "@langchain/core/messages";
+import { AIMessage, BaseMessage, isAIMessage, isToolMessage } from "@langchain/core/messages";
 import { BaseChatModel, type BaseChatModelCallOptions, type BindToolsInput } from "@langchain/core/language_models/chat_models";
 import type { ChatResult } from "@langchain/core/outputs";
 import type { JsonSchemaObject } from "@persona-memory/ai";
@@ -145,7 +145,12 @@ function messageToResponseInputItems(message: BaseMessage): Record<string, unkno
   if (messageType === "ai") {
     const toolCalls = extractMessageToolCalls(message);
     return [
-      ...(text.length === 0 ? [] : [{ role: "assistant", content: [{ type: "output_text", text }] }]),
+      // An assistant output_text item echoed back as multi-turn input MUST be a fully-formed
+      // OutputItem: it needs both type:"message" and status:"completed" (Ark Responses rejects it
+      // with HTTP 400 "missing input.type" / "missing input.status" otherwise), matching the fields
+      // already set on the function_call / function_call_output items below. This surfaces only with
+      // the 084 real multi-turn history, where a prior assistant reply re-enters the request.
+      ...(text.length === 0 ? [] : [{ type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text }] }]),
       ...toolCalls.map((toolCall) => ({
         type: "function_call",
         call_id: toolCall.id,
@@ -169,21 +174,31 @@ function messageToResponseInputItems(message: BaseMessage): Record<string, unkno
   return [{ role: "user", content: [{ type: "input_text", text }] }];
 }
 
-// Extracts LangChain AIMessage tool calls for Responses continuation input.
+// Extracts LangChain AIMessage tool calls for Responses continuation input (direction E: reads the
+// typed AIMessage.tool_calls after an isAIMessage guard, no cast).
 function extractMessageToolCalls(message: BaseMessage): Array<{ id: string; name: string; args: Record<string, unknown> }> {
-  const record = message as unknown as { tool_calls?: Array<{ id?: string; name: string; args?: unknown }> };
-  return (record.tool_calls ?? []).map((toolCall, index) => ({
+  if (!isAIMessage(message)) {
+    return [];
+  }
+  return (message.tool_calls ?? []).map((toolCall, index) => ({
     id: toolCall.id ?? `tool_call_${index}`,
     name: toolCall.name,
     args: isRecord(toolCall.args) ? toolCall.args : {}
   }));
 }
 
-// Extracts the provider call id stored on a LangChain ToolMessage.
+// Extracts the provider call id stored on a LangChain ToolMessage (direction B: reads the typed
+// ToolMessage.tool_call_id after an isToolMessage guard, no legacy `?? toolCallId` double-guess —
+// the unified internal id name is toolCallId, but the LangChain field is tool_call_id).
 function extractToolMessageCallId(message: BaseMessage): string {
-  const record = message as unknown as Record<string, unknown>;
-  const callId = record.tool_call_id ?? record.toolCallId;
-  return typeof callId === "string" && callId.length > 0 ? callId : "tool_call_unknown";
+  if (isToolMessage(message)) {
+    const callId = message.tool_call_id;
+    if (typeof callId === "string" && callId.length > 0) {
+      return callId;
+    }
+  }
+
+  return "tool_call_unknown";
 }
 
 // Converts bound LangChain tools or already-normalized schemas into provider function tools.

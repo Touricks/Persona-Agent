@@ -1,6 +1,7 @@
 // Repository for explicit Agent Chat transcript import into Profile Build workflow state.
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import type { PersonaChatMessageDbRow } from "./persona-chat-message-row";
 import { findCopiedNGram } from "./chat-session-summary-guard";
 import {
   agentChatTranscriptImportResultSchema,
@@ -34,7 +35,8 @@ export type AgentChatTranscriptImportRepositoryErrorCode =
   | "CHAT_TRANSCRIPT_EMPTY"
   | "CHAT_SUMMARY_GENERATION_FAILED"
   | "CHAT_SUMMARY_COPY_REJECTED"
-  | "ROLEPLAY_SESSION_IMPORT_FORBIDDEN";
+  | "ROLEPLAY_SESSION_IMPORT_FORBIDDEN"
+  | "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT";
 
 export interface ImportAgentChatTranscriptInput extends AgentChatTranscriptImportRequest {
   workspaceId: string;
@@ -71,12 +73,7 @@ interface WorkspaceRolePolicyRow {
   profileClass: "target" | "context" | "other";
 }
 
-interface ChatMessageRow {
-  id: string;
-  sender: "user" | "persona_agent" | "assistant_system";
-  text: string;
-  createdAt: Date;
-}
+type ChatMessageRow = Pick<PersonaChatMessageDbRow, "id" | "sender" | "channel" | "text" | "createdAt">;
 
 interface SourceDocumentRow {
   id: string;
@@ -98,7 +95,7 @@ interface SourceSpeakerRow {
   id: string;
   workspaceId: string;
   sourceDocumentId: string;
-  sourceSpeakerLabel: "user" | "persona_agent";
+  sourceSpeakerLabel: "user" | "assistant";
   sampleText: string | null;
   messageCount: number;
   createdAt: Date;
@@ -158,7 +155,7 @@ interface ImportTranscriptMessage {
   sourceMessageId: string;
   orderIndex: number;
   timestamp: Date;
-  sourceSpeakerLabel: "user" | "persona_agent";
+  sourceSpeakerLabel: "user" | "assistant";
   text: string;
   sourceSpan: Record<string, unknown>;
 }
@@ -166,8 +163,8 @@ interface ImportTranscriptMessage {
 interface BuiltTranscript {
   messages: ImportTranscriptMessage[];
   userMessageCount: number;
-  personaAgentMessageCount: number;
-  skippedAssistantSystemMessageCount: number;
+  assistantMessageCount: number;
+  skippedTraceMessageCount: number;
 }
 
 export class AgentChatTranscriptImportRepositoryError extends Error {
@@ -272,8 +269,8 @@ export class AgentChatTranscriptImportRepository {
   // typed retryable errors BEFORE any import row is written.
   private async generateSessionSummary(session: ChatSessionRow, chatMessages: ChatMessageRow[]): Promise<string> {
     const summarizerMessages = chatMessages
-      .filter((row) => row.sender === "user" || row.sender === "persona_agent")
-      .map((row) => ({ speaker: row.sender === "user" ? ("user" as const) : ("persona" as const), text: row.text }));
+      .filter((row) => row.channel === "chat" && (row.sender === "user" || row.sender === "assistant"))
+      .map((row) => ({ speaker: row.sender === "user" ? ("user" as const) : ("persona" as const), text: row.text ?? "" }));
     let summaryText: string;
     try {
       const result = await this.summarizer.summarizeChatSession({
@@ -292,7 +289,7 @@ export class AgentChatTranscriptImportRepository {
     if (summaryText.length === 0) {
       throw new AgentChatTranscriptImportRepositoryError("CHAT_SUMMARY_GENERATION_FAILED", "Session summary generation returned empty text.");
     }
-    const copied = findCopiedNGram(summaryText, chatMessages.map((row) => row.text));
+    const copied = findCopiedNGram(summaryText, chatMessages.map((row) => row.text ?? ""));
     if (copied !== undefined) {
       throw new AgentChatTranscriptImportRepositoryError(
         "CHAT_SUMMARY_COPY_REJECTED",
@@ -547,31 +544,34 @@ async function listChatMessages(client: PoolClient, workspaceId: string, session
     `SELECT
        id,
        sender,
+       channel,
        text,
        created_at AS "createdAt"
      FROM persona_chat_messages
      WHERE workspace_id = $1 AND session_id = $2
-     ORDER BY created_at ASC, id ASC`,
+     ORDER BY created_at ASC, turn_index ASC, id ASC`,
     [workspaceId, sessionId]
   );
 
   return result.rows;
 }
 
-// Converts chat rows into an import source transcript with assistant_system rows excluded.
+// Converts chat rows into an import source transcript. Only chat-channel user/assistant rows carry
+// deposition evidence; trace-channel intermediate turns (retrieval loop) are skipped.
 function buildTranscriptMessages(workspaceId: string, sessionId: string, rows: ChatMessageRow[]): BuiltTranscript {
   const messages: ImportTranscriptMessage[] = [];
-  let skippedAssistantSystemMessageCount = 0;
+  let skippedTraceMessageCount = 0;
   for (const row of rows) {
-    if (row.sender === "assistant_system") {
-      skippedAssistantSystemMessageCount += 1;
+    const speakerLabel = chatTranscriptSpeakerLabel(row);
+    if (speakerLabel === undefined || row.text === null) {
+      skippedTraceMessageCount += 1;
       continue;
     }
     messages.push({
       sourceMessageId: row.id,
       orderIndex: messages.length,
       timestamp: row.createdAt,
-      sourceSpeakerLabel: row.sender,
+      sourceSpeakerLabel: speakerLabel,
       text: row.text,
       sourceSpan: {
         workspaceId,
@@ -589,9 +589,19 @@ function buildTranscriptMessages(workspaceId: string, sessionId: string, rows: C
   return {
     messages,
     userMessageCount,
-    personaAgentMessageCount: messages.filter((message) => message.sourceSpeakerLabel === "persona_agent").length,
-    skippedAssistantSystemMessageCount
+    assistantMessageCount: messages.filter((message) => message.sourceSpeakerLabel === "assistant").length,
+    skippedTraceMessageCount
   };
+}
+
+// Resolves the import speaker label for a chat row: only chat-channel user/assistant rows carry a
+// label; every other row (trace-channel loop turns) returns undefined so the caller skips it.
+function chatTranscriptSpeakerLabel(row: ChatMessageRow): "user" | "assistant" | undefined {
+  if (row.channel !== "chat") {
+    return undefined;
+  }
+
+  return row.sender === "user" ? "user" : row.sender === "assistant" ? "assistant" : undefined;
 }
 
 // Inserts the transcript source document row with explicit ownership policy metadata.
@@ -610,8 +620,8 @@ async function insertChatTranscriptSourceDocument(
     allowedUpdateOwnerRoleId: input.allowedUpdateOwnerRoleId,
     sessionTargetRoleId: session.targetRoleId,
     userMessageCount: transcript.userMessageCount,
-    personaAgentMessageCount: transcript.personaAgentMessageCount,
-    skippedAssistantSystemMessageCount: transcript.skippedAssistantSystemMessageCount
+    assistantMessageCount: transcript.assistantMessageCount,
+    skippedTraceMessageCount: transcript.skippedTraceMessageCount
   };
   const rawTextHash = `sha256:${createHash("sha256").update(JSON.stringify({ sourceManifest, messages: transcript.messages })).digest("hex")}`;
   const result = await client.query<SourceDocumentRow>(
@@ -635,7 +645,7 @@ async function insertChatTranscriptSourceDocument(
       rawTextHash,
       `persona-chat://sessions/${input.sessionId}/sources/${sourceDocumentId}`,
       retentionPolicy,
-      transcript.skippedAssistantSystemMessageCount > 0 ? "warning" : "parsed",
+      transcript.skippedTraceMessageCount > 0 ? "warning" : "parsed",
       JSON.stringify(sourceManifest)
     ]
   );
@@ -648,7 +658,10 @@ async function insertChatTranscriptSpeakers(
   client: PoolClient,
   sourceDocument: SourceDocument,
   transcript: BuiltTranscript
-): Promise<Map<"user" | "persona_agent", SourceSpeakerRow>> {
+): Promise<Map<"user" | "assistant", SourceSpeakerRow>> {
+  // Provenance note (§5): new imports write the 'assistant' speaker label. Historic
+  // source_speakers/canonical rows keep their legacy 'persona_agent' label unchanged — the label
+  // is a free provenance tag (F8), and semantic weight lives in origin='synthetic', not the string.
   const speakerInputs = [
     {
       sourceSpeakerLabel: "user" as const,
@@ -656,12 +669,12 @@ async function insertChatTranscriptSpeakers(
       sampleText: transcript.messages.find((message) => message.sourceSpeakerLabel === "user")?.text
     },
     {
-      sourceSpeakerLabel: "persona_agent" as const,
-      messageCount: transcript.personaAgentMessageCount,
-      sampleText: transcript.messages.find((message) => message.sourceSpeakerLabel === "persona_agent")?.text
+      sourceSpeakerLabel: "assistant" as const,
+      messageCount: transcript.assistantMessageCount,
+      sampleText: transcript.messages.find((message) => message.sourceSpeakerLabel === "assistant")?.text
     }
   ].filter((speaker) => speaker.messageCount > 0);
-  const byLabel = new Map<"user" | "persona_agent", SourceSpeakerRow>();
+  const byLabel = new Map<"user" | "assistant", SourceSpeakerRow>();
   for (const speaker of speakerInputs) {
     const result = await client.query<SourceSpeakerRow>(
       `INSERT INTO source_speakers
@@ -705,9 +718,9 @@ async function insertChatTranscriptCanonicalMessages(
         message.sourceSpeakerLabel,
         message.text,
         JSON.stringify(message.sourceSpan),
-        // ADR-003 A2: persona-agent speech is model-synthesized — marked at the source so the
+        // ADR-003 A2: assistant (persona) speech is model-synthesized — marked at the source so the
         // extraction chain can exclude it from evidence for every profile domain.
-        message.sourceSpeakerLabel === "persona_agent" ? "synthetic" : "human"
+        message.sourceSpeakerLabel === "assistant" ? "synthetic" : "human"
       ]
     );
   }
@@ -720,14 +733,14 @@ async function insertChatTranscriptImportQuality(
   transcript: BuiltTranscript
 ): Promise<void> {
   const warnings =
-    transcript.skippedAssistantSystemMessageCount === 0
+    transcript.skippedTraceMessageCount === 0
       ? []
-      : [`Skipped ${transcript.skippedAssistantSystemMessageCount} assistant_system chat messages as trace-only rows.`];
+      : [`Skipped ${transcript.skippedTraceMessageCount} trace-channel chat messages as trace-only rows.`];
   const report: ImportQualityPayload = {
     format: "canonical_jsonl",
     status: warnings.length === 0 ? "parsed" : "warning",
     messageCount: transcript.messages.length,
-    speakerCount: transcript.personaAgentMessageCount > 0 ? 2 : 1,
+    speakerCount: transcript.assistantMessageCount > 0 ? 2 : 1,
     warnings
   };
   const result = await client.query(
@@ -751,7 +764,7 @@ async function insertChatTranscriptImportQuality(
 async function insertChatTranscriptBindings(
   client: PoolClient,
   sourceDocument: SourceDocument,
-  speakers: Map<"user" | "persona_agent", SourceSpeakerRow>,
+  speakers: Map<"user" | "assistant", SourceSpeakerRow>,
   allowedOwnerRoleId: string,
   sessionTargetRoleId: string
 ): Promise<SpeakerRoleBinding[]> {
@@ -760,9 +773,9 @@ async function insertChatTranscriptBindings(
     throw new AgentChatTranscriptImportRepositoryError("CHAT_TRANSCRIPT_EMPTY", "Agent chat transcript import requires a user speaker.");
   }
   const bindings = [await insertConfirmedBinding(client, sourceDocument, userSpeaker.id, allowedOwnerRoleId, "bind_existing_target")];
-  const personaAgentSpeaker = speakers.get("persona_agent");
-  if (personaAgentSpeaker !== undefined) {
-    bindings.push(await insertConfirmedBinding(client, sourceDocument, personaAgentSpeaker.id, sessionTargetRoleId, "bind_existing_context"));
+  const assistantSpeaker = speakers.get("assistant");
+  if (assistantSpeaker !== undefined) {
+    bindings.push(await insertConfirmedBinding(client, sourceDocument, assistantSpeaker.id, sessionTargetRoleId, "bind_existing_context"));
   }
 
   return bindings;
@@ -818,38 +831,61 @@ async function insertProfileBuildRun(
   sessionTargetRoleId: string
 ): Promise<ProfileBuildRun> {
   const runId = prefixedId("profile_build_run");
-  const result = await client.query<ProfileBuildRunRow>(
-    `INSERT INTO profile_build_runs
-       (id, workspace_id, source_document_ids, target_role_ids, context_role_ids, other_role_ids, status, policy_version, prompt_version, model_ref)
-     VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, '[]'::jsonb, 'queued', $6, $7, $8)
-     RETURNING
-       id,
-       workspace_id AS "workspaceId",
-       source_document_ids AS "sourceDocumentIds",
-       target_role_ids AS "targetRoleIds",
-       context_role_ids AS "contextRoleIds",
-       other_role_ids AS "otherRoleIds",
-       status,
-       policy_version AS "policyVersion",
-       prompt_version AS "promptVersion",
-       model_ref AS "modelRef",
-       result_summary AS "resultSummary",
-       warnings,
-       created_at AS "createdAt",
-       updated_at AS "updatedAt"`,
-    [
-      runId,
-      input.workspaceId,
-      JSON.stringify([sourceDocumentId]),
-      JSON.stringify([input.allowedUpdateOwnerRoleId]),
-      JSON.stringify([sessionTargetRoleId]),
-      input.policyVersion,
-      input.promptVersion,
-      input.modelRef ?? null
-    ]
-  );
+  try {
+    const result = await client.query<ProfileBuildRunRow>(
+      `INSERT INTO profile_build_runs
+         (id, workspace_id, source_document_ids, target_role_ids, context_role_ids, other_role_ids, status, policy_version, prompt_version, model_ref)
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, '[]'::jsonb, 'queued', $6, $7, $8)
+       RETURNING
+         id,
+         workspace_id AS "workspaceId",
+         source_document_ids AS "sourceDocumentIds",
+         target_role_ids AS "targetRoleIds",
+         context_role_ids AS "contextRoleIds",
+         other_role_ids AS "otherRoleIds",
+         status,
+         policy_version AS "policyVersion",
+         prompt_version AS "promptVersion",
+         model_ref AS "modelRef",
+         result_summary AS "resultSummary",
+         warnings,
+         created_at AS "createdAt",
+         updated_at AS "updatedAt"`,
+      [
+        runId,
+        input.workspaceId,
+        JSON.stringify([sourceDocumentId]),
+        JSON.stringify([input.allowedUpdateOwnerRoleId]),
+        JSON.stringify([sessionTargetRoleId]),
+        input.policyVersion,
+        input.promptVersion,
+        input.modelRef ?? null
+      ]
+    );
 
-  return mapProfileBuildRunRow(requiredFirstRow(result.rows, "agent chat profile build run insert"));
+    return mapProfileBuildRunRow(requiredFirstRow(result.rows, "agent chat profile build run insert"));
+  } catch (error) {
+    // A concurrent transcript import racing an existing in-flight run trips the workspace single-flight
+    // partial unique index; convert that 23505 into the shared typed code instead of a raw pg error.
+    throw mapAgentChatProfileBuildSingleFlightViolation(error);
+  }
+}
+
+// Maps the workspace single-flight partial-unique-index violation (23505 on
+// profile_build_runs_workspace_single_flight_idx) to the typed PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT error,
+// matching the code ProfileBuildRepository emits so both the pre-check and the lost insert race converge on
+// the same typed envelope. The constraint is matched by substring; non-matching errors pass through.
+function mapAgentChatProfileBuildSingleFlightViolation(error: unknown): unknown {
+  if (typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "23505") {
+    const constraint = (error as { constraint?: unknown }).constraint;
+    if (typeof constraint === "string" && constraint.startsWith("profile_build_runs") && constraint.includes("single_flight")) {
+      return new AgentChatTranscriptImportRepositoryError(
+        "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT",
+        "A profile build run is already queued or running for this workspace."
+      );
+    }
+  }
+  return error;
 }
 
 // Inserts the standard skeleton steps for a queued profile build run.

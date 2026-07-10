@@ -1,0 +1,91 @@
+{
+  "task": "S7 end-to-end Playwright verification of Profile Build run lifecycle guard",
+  "date": "2026-07-10",
+  "workspace": "workspace_95af0659-0252-4d1d-9c60-89f813b2fa1a (Genshin)",
+  "testUser": "f36meng@gmail.com",
+  "runtime": {
+    "migration": "0014_profile_build_lifecycle_guard.sql applied to dev public schema (journal advanced 0013 -> 0014); worker_heartbeats table + profile_build_runs.lease_expires_at/lease_owner verified",
+    "managedRestart": "pnpm local:test:restart loaded new code; single dev-worker parent/child pair; api readiness includes postgres-worker-heartbeat-repository + profile-build-run-sweeper",
+    "provider": "TEXT_* probed HTTP 200 (doubao-seed-2-1-pro), volces ark endpoint"
+  },
+  "phaseA_healthGate503": {
+    "setup": "worker killed (kill -9), heartbeat row left stale; waited until heartbeat 80s old (fresh_within_45s=false)",
+    "action": "clicked Start Profile Build in UI",
+    "networkResult": "POST /api/workspaces/{ws}/profile-builds => 503 Service Unavailable",
+    "uiErrorCode": "WORKER_UNAVAILABLE",
+    "uiMessage_en": "The build service is not running, so the request was rejected. Start the worker process and retry.",
+    "uiMessage_zh": "构建服务未运行，请求已被拒绝。请启动 worker 进程后重试。",
+    "i18nKey": "build.errors.workerUnavailable",
+    "runsCreated": 0,
+    "screenshots": ["phase-a-01-503-worker-unavailable-en.png", "phase-a-02-503-worker-unavailable-zh.png"]
+  },
+  "phaseB_queuedWatchdog": {
+    "runId": "profile_build_run_c74ed001-7f78-4968-944e-70f1872b392e",
+    "createdAt": "2026-07-10T02:13:02.647Z",
+    "setup": "worker restarted, fresh heartbeat confirmed; single-command curl POST (HTTP 201, run queued) then immediate kill -9 of worker so outbox stayed pending (attempt_count=0)",
+    "t60s": {
+      "uiState": "queued-overdue amber warning",
+      "title": "Build queued longer than expected",
+      "body": "The run has been waiting for worker execution beyond the expected window. The build service may not be running; it will be marked failed automatically if no worker picks it up.",
+      "titleColor": "rgb(252, 211, 77) = #fcd34d (amber)",
+      "i18nKeys": ["build.outcome.queuedOverdueTitle", "build.outcome.queuedOverdueBody"],
+      "screenshot": "phase-b-01-queued-overdue-amber-en.png"
+    },
+    "sweepResult": {
+      "failedAfterSeconds": 121,
+      "runStatus": "failed",
+      "failureCode": "WORKER_UNAVAILABLE",
+      "outboxStatus": "failed_final",
+      "outboxLastError": "terminated by profile build queued watchdog",
+      "steps": "prepare_build succeeded; 6 downstream steps failed",
+      "providerTraces": 0,
+      "uiFailedBody": "The build service did not pick up this run and it was marked failed automatically. Start the worker process and trigger a new build.",
+      "uiFailedBodyIsLeaseVariant": false,
+      "i18nKey": "build.outcome.failedWorkerUnavailableBody",
+      "screenshot": "phase-b-02-failed-worker-unavailable-en.png"
+    }
+  },
+  "phaseC_recoveryNoReplay": {
+    "workerRestored": "detached worker restarted; observed >1 sweeper+publisher cycle (~35s)",
+    "noReplayAssertion": {
+      "failedRun": "profile_build_run_c74ed001-...",
+      "statusUnchanged": "failed",
+      "failureCodeUnchanged": "WORKER_UNAVAILABLE",
+      "updatedAtUnchanged": true,
+      "providerTracesStill": 0,
+      "outboxStill": "failed_final (attempt_count=0)",
+      "workerLogReferencesToRun": 0
+    },
+    "newRun": {
+      "runId": "profile_build_run_1766a15e-bcec-43eb-8bd8-d73961ecec2f",
+      "startPost": "HTTP 201 (single-flight lock released; not 409)",
+      "reachedRunning": true,
+      "leaseAcquired": "lease_owner set to live worker; lease_ttl_remaining ~160s, renewed on 30s timer (observed ttl staying high while running)",
+      "progression": "steps advancing (up to 3 succeeded / 3 running / 7 queued), 1 provider_trace observed",
+      "screenshotRunning": "phase-c-01-new-run-running-en.png"
+    },
+    "bonusLeaseReclaim": {
+      "note": "To bound provider cost (17 targets) and reach a clean terminal state, the running run was reclaimed via the real lease mechanism (killed its worker -> zombie running).",
+      "leaseExpiresAt": "2026-07-10T02:23:06Z",
+      "reclaimedAtSecondsAfterKill": 192,
+      "runStatus": "failed",
+      "failureCode": "RUN_LEASE_EXPIRED",
+      "uiFailedBody": "The worker executing this run stopped responding and the run was reclaimed as failed. Trigger a new build after the worker is restored.",
+      "i18nKey": "build.outcome.failedLeaseExpiredBody",
+      "screenshot": "phase-c-02-lease-expired-failed-en.png"
+    }
+  },
+  "terminalSkip": "After the final managed restart, a stalled BullMQ job from the killed phase-c run was re-delivered (profile-build a1); markProfileBuildStarted terminal-skip absorbed it - both E2E runs remained terminal (no revival, no new steps/provider calls).",
+  "finalEnvironment": {
+    "managedThreePiece": "api pid 24860, web pid 24932, worker pid 25023 (managed via services.json)",
+    "singleWorkerPair": true,
+    "apiReadiness": "ready incl. profile-build-run-sweeper + postgres-worker-heartbeat-repository",
+    "freshHeartbeat": true,
+    "nonTerminalRuns": 0,
+    "pendingOutbox": 0,
+    "retainedEvidenceRuns": [
+      "profile_build_run_c74ed001-... (failed WORKER_UNAVAILABLE - phase B evidence)",
+      "profile_build_run_1766a15e-... (failed RUN_LEASE_EXPIRED - phase C lease-reclaim evidence)"
+    ]
+  }
+}

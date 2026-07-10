@@ -62,3 +62,5 @@
 | 078 | transfer | [docs] | Transfer 模块实现执行提示词 |
 | 079 | web | [web,product] | UI 微调设计方案：双语切换器 + 页面溢出可滚动 |
 | 082 | docs | [docs] | draft 工作区 + docs-finalize skill + core 结构契约 + 去版本号命名 |
+| 084 | chat | [contracts,db,deepagent-runtime,api,worker,web] | Chat 消息单一真值：sender 词表/channel/content union 统一与中间轮落库（ADR-021） |
+| 086 | personaBuild | [db,contracts,api,worker,web] | Profile Build run 生命周期监护：queued 看门狗 / running lease / 健康门 503 / 前端三级信号 |

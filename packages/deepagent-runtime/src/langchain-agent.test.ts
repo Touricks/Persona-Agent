@@ -25,6 +25,24 @@ describe("Persona Chat LangChain retrieval loop", () => {
     expect(result.profileBlockIds).toEqual(["block_topic"]);
     expect(result.topicHint).toBe("planning");
     expect(result.toolCalls.map((entry) => entry.toolName)).toEqual(["search_topic_memory", "emit_persona_reply_signals"]);
+    // S2: each loop round is buffered as a trace-channel message input — the assistant tool_use turn
+    // then the tool_result turn, in observed order, with tool_call ids shared across the pair.
+    expect(
+      result.loopMessages.map((message) => ({
+        sender: message.sender,
+        kind: message.content.kind,
+        ...(message.content.kind === "tool_use"
+          ? { toolName: message.content.toolCalls[0]?.toolName }
+          : message.content.kind === "tool_result"
+            ? { toolName: message.content.toolName, status: message.content.status }
+            : {})
+      }))
+    ).toEqual([
+      { sender: "assistant", kind: "tool_use", toolName: "search_topic_memory" },
+      { sender: "tool", kind: "tool_result", toolName: "search_topic_memory", status: "succeeded" },
+      { sender: "assistant", kind: "tool_use", toolName: "emit_persona_reply_signals" },
+      { sender: "tool", kind: "tool_result", toolName: "emit_persona_reply_signals", status: "succeeded" }
+    ]);
   });
 
   it("rejects workflow-control tool calls outside the registry allowlist", async () => {
@@ -73,8 +91,9 @@ function baseLoopInput(model: PersonaChatLangChainModel, maxToolRounds = 6): Par
       {
         id: "message_user_1",
         sessionId: "session_1",
-        sender: "user",
-        text: "How would Alice respond about planning?",
+        sender: "user" as const,
+        channel: "chat" as const,
+        content: { kind: "text" as const, text: "How would Alice respond about planning?" },
         createdAt: "2026-07-03T00:00:00.000Z"
       }
     ],

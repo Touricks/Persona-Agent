@@ -1,0 +1,270 @@
+{
+  "info": {
+    "_postman_id": "0c3f6d21-8a4e-4d2b-9d61-6f4d8b7c9a10",
+    "name": "PersonaMemory Chat Message Format Unification (084)",
+    "description": "Smoke coverage for the 084 chat message-format unification: the send response and message list are asserted against the user|assistant|system|tool sender vocabulary, the chat|trace channel, and the text/tool_use/tool_result content union. Requires a target role that already has an active PersonaDocument and a worker running the LangChain runtime (trace-channel tool_result rows). No provider key, bearer token, credential, or raw source text is stored here: authEmail, authPassword, workspaceId, and targetRoleId are supplied at run time via newman --env-var.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8787" },
+    { "key": "authEmail", "value": "" },
+    { "key": "authPassword", "value": "" },
+    { "key": "workspaceId", "value": "" },
+    { "key": "targetRoleId", "value": "" },
+    { "key": "chatSessionId", "value": "" },
+    { "key": "userMessageId", "value": "" },
+    { "key": "personaMessageId", "value": "" },
+    { "key": "traceId", "value": "" },
+    { "key": "pollAttempts", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "00 Auth",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{authEmail}}\",\n  \"password\": \"{{authPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('login issues a session cookie', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const setCookie = pm.response.headers.get('Set-Cookie');",
+                  "  pm.expect(setCookie).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Session",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/session"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('session resolves to the authenticated user', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().user.id).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 System",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/system/health?verbose=false"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('health is ok', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Chat Message Format",
+      "item": [
+        {
+          "name": "Start Chat Session",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetRoleId\": \"{{targetRoleId}}\",\n  \"title\": \"Postman 084 Message Format\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('session starts for the active profile', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.session.id).to.be.a('string');",
+                  "  pm.collectionVariables.set('chatSessionId', json.session.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Send Message",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"messageText\": \"你好，请简单介绍一下你自己。\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/{{chatSessionId}}/messages"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('user message is accepted as a chat-channel text row', function () {",
+                  "  pm.response.to.have.status(202);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.message.id).to.be.a('string');",
+                  "  pm.expect(json.message.sender).to.eql('user');",
+                  "  pm.expect(json.message.channel).to.eql('chat');",
+                  "  pm.expect(json.message.content.kind).to.eql('text');",
+                  "  pm.expect(json.message.content.text).to.be.a('string');",
+                  "  pm.expect(json.responseStatus.status).to.eql('pending');",
+                  "  pm.expect(json.outbox.queueName).to.eql('chat-response');",
+                  "  pm.collectionVariables.set('userMessageId', json.message.id);",
+                  "  pm.collectionVariables.unset('pollAttempts');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Poll Response Status",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/{{chatSessionId}}/messages/{{userMessageId}}/response-status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const attempts = Number(pm.collectionVariables.get('pollAttempts') || '0');",
+                  "pm.test('response status is typed', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(json.status).to.be.oneOf(['pending', 'completed', 'failed']);",
+                  "});",
+                  "if (json.status === 'pending' && attempts < 40) {",
+                  "  pm.collectionVariables.set('pollAttempts', String(attempts + 1));",
+                  "  postman.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.unset('pollAttempts');",
+                  "  pm.test('response reaches completed', function () {",
+                  "    pm.expect(json.status).to.eql('completed');",
+                  "  });",
+                  "  if (json.traceId) { pm.collectionVariables.set('traceId', json.traceId); }",
+                  "  if (json.personaMessageId) { pm.collectionVariables.set('personaMessageId', json.personaMessageId); }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Session Messages",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/{{chatSessionId}}/messages"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const messages = pm.response.json().messages;",
+                  "pm.test('message list returns an array', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(messages).to.be.an('array').that.is.not.empty;",
+                  "});",
+                  "pm.test('sender vocabulary is user|assistant|system|tool with no persona_agent', function () {",
+                  "  messages.forEach(function (message) {",
+                  "    pm.expect(['user', 'assistant', 'system', 'tool']).to.include(message.sender);",
+                  "  });",
+                  "  pm.expect(messages.some(function (message) { return message.sender === 'persona_agent'; })).to.eql(false);",
+                  "});",
+                  "pm.test('every message carries a typed content union', function () {",
+                  "  messages.forEach(function (message) {",
+                  "    pm.expect(['text', 'tool_use', 'tool_result']).to.include(message.content.kind);",
+                  "    pm.expect(['chat', 'trace']).to.include(message.channel);",
+                  "  });",
+                  "});",
+                  "pm.test('assistant chat reply row is a text-content message', function () {",
+                  "  const reply = messages.find(function (message) { return message.sender === 'assistant' && message.channel === 'chat'; });",
+                  "  pm.expect(reply, 'assistant chat reply present').to.not.eql(undefined);",
+                  "  pm.expect(reply.content.kind).to.eql('text');",
+                  "  pm.expect(reply.replyStatus).to.be.a('string');",
+                  "});",
+                  "pm.test('langchain runtime persists a trace-channel tool_result row', function () {",
+                  "  const toolResult = messages.find(function (message) { return message.channel === 'trace' && message.content.kind === 'tool_result'; });",
+                  "  pm.expect(toolResult, 'trace tool_result row present').to.not.eql(undefined);",
+                  "  pm.expect(toolResult.sender).to.eql('tool');",
+                  "  pm.expect(toolResult.content.toolName).to.be.a('string');",
+                  "  pm.expect(toolResult.content.status).to.be.oneOf(['succeeded', 'rejected', 'failed']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown Session Typed Error",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/persona-chat/sessions/chat_session_missing_00000000/messages/chat_message_missing_00000000/response-status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('unknown session yields a typed not-found envelope', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().error.code).to.eql('CHAT_SESSION_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

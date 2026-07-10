@@ -530,129 +530,78 @@ function buildWorkspaceHomeModule(
   };
 }
 
-// Selects the highest-priority next action from persisted workspace state.
+// Selects the highest-priority next action from persisted workspace state. Emits a machine code;
+// the frontend owns the localized label and reason.
 function buildWorkspaceHomeNextActions(row: WorkspaceHomeSummaryRow): WorkspaceHomeNextAction[] {
   if (row.sourceDocumentCount === 0) {
-    return [
-      {
-        key: "import",
-        label: "Import a source",
-        reason: "This workspace has no persisted source document yet."
-      }
-    ];
+    return [{ key: "import", code: "import_source" }];
   }
 
   if (row.pendingSourceDocumentCount > 0 || row.targetRoleCount === 0) {
-    return [
-      {
-        key: "roles",
-        label: "Bind source speakers",
-        reason: "There is an imported source that still needs durable role decisions."
-      }
-    ];
+    return [{ key: "roles", code: "bind_source_speakers" }];
   }
 
   if (row.profileBuildRunCount === 0 || row.activePersonaHeadCount === 0) {
-    return [
-      {
-        key: "profileBuild",
-        label: "Build a profile version",
-        reason: "No active PersonaDocument head exists for the selected target role yet."
-      }
-    ];
+    return [{ key: "profileBuild", code: "build_profile_version" }];
   }
 
   if (row.chatSessionCount === 0) {
-    return [
-      {
-        key: "chat",
-        label: "Start a Persona Chat session",
-        reason: "An active PersonaDocument is ready for profile-grounded chat."
-      }
-    ];
+    return [{ key: "chat", code: "start_chat_session" }];
   }
 
-  return [
-    {
-      key: "trace",
-      label: "Review trace evidence",
-      reason: "Trace Console can audit the persisted profile and chat workflow."
-    }
-  ];
+  return [{ key: "trace", code: "review_trace" }];
 }
 
-// Builds a compact activity feed from latest timestamps owned by product tables.
+// Builds a compact activity feed from latest timestamps owned by product tables. Each item carries
+// only machine codes and data (count / detailText / detailStatus); the frontend owns the label.
 function buildWorkspaceHomeActivity(row: WorkspaceHomeSummaryRow): WorkspaceHomeActivity[] {
   const activity: WorkspaceHomeActivity[] = [
-    buildWorkspaceHomeActivityItem("workspace", "Workspace created", row.createdAt, row.displayName)
+    { key: "workspace", occurredAt: row.createdAt.toISOString(), detailText: row.displayName }
   ];
-  pushWorkspaceHomeActivityItem(activity, "import", "Latest source import", row.latestSourceAt, `${row.sourceDocumentCount} source documents`);
-  pushWorkspaceHomeActivityItem(
-    activity,
-    "roles",
-    "Latest role update",
-    row.latestRoleUpdatedAt,
-    `${row.targetRoleCount + row.contextRoleCount} workspace roles`
-  );
-  pushWorkspaceHomeActivityItem(
-    activity,
-    "profileBuild",
-    "Latest profile build",
-    row.latestProfileBuildAt,
-    row.latestProfileBuildStatus ?? "No profile build status"
-  );
-  pushWorkspaceHomeActivityItem(
-    activity,
-    "profilePreview",
-    "Latest active profile head",
-    row.latestPersonaHeadUpdatedAt,
-    `${row.activePersonaHeadCount} active targets`
-  );
-  pushWorkspaceHomeActivityItem(activity, "chat", "Latest chat session", row.latestChatUpdatedAt, `${row.chatSessionCount} chat sessions`);
-  pushWorkspaceHomeActivityItem(
-    activity,
-    "transferImport",
-    "Latest transfer import",
-    row.latestTransferImportAt,
-    `${row.transferImportedRoleCount} imported roles`
-  );
-  pushWorkspaceHomeActivityItem(
+  pushWorkspaceHomeActivityCount(activity, "import", row.latestSourceAt, row.sourceDocumentCount);
+  pushWorkspaceHomeActivityCount(activity, "roles", row.latestRoleUpdatedAt, row.targetRoleCount + row.contextRoleCount);
+  pushWorkspaceHomeActivityStatus(activity, "profileBuild", row.latestProfileBuildAt, row.latestProfileBuildStatus);
+  pushWorkspaceHomeActivityCount(activity, "profilePreview", row.latestPersonaHeadUpdatedAt, row.activePersonaHeadCount);
+  pushWorkspaceHomeActivityCount(activity, "chat", row.latestChatUpdatedAt, row.chatSessionCount);
+  pushWorkspaceHomeActivityCount(activity, "transferImport", row.latestTransferImportAt, row.transferImportedRoleCount);
+  pushWorkspaceHomeActivityCount(
     activity,
     "trace",
-    "Latest trace record",
     row.latestTraceAt,
-    `${row.providerTraceCount + row.chatTraceCount + row.traceIssueCount} trace rows`
+    row.providerTraceCount + row.chatTraceCount + row.traceIssueCount
   );
 
   return activity.sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)).slice(0, 6);
 }
 
-// Adds an activity item only when the relevant product timestamp exists.
-function pushWorkspaceHomeActivityItem(
+// Adds a count-detailed activity item only when the relevant product timestamp exists.
+function pushWorkspaceHomeActivityCount(
   activity: WorkspaceHomeActivity[],
   key: WorkspaceHomeActivityKey,
-  label: string,
   occurredAt: Date | null,
-  detail: string
+  count: number
 ): void {
   if (occurredAt === null) {
     return;
   }
 
-  activity.push(buildWorkspaceHomeActivityItem(key, label, occurredAt, detail));
+  activity.push({ key, occurredAt: occurredAt.toISOString(), count });
 }
 
-// Builds one strict activity feed item.
-function buildWorkspaceHomeActivityItem(
+// Adds a status-detailed activity item only when the timestamp exists; omits detailStatus when null.
+function pushWorkspaceHomeActivityStatus(
+  activity: WorkspaceHomeActivity[],
   key: WorkspaceHomeActivityKey,
-  label: string,
-  occurredAt: Date,
-  detail: string
-): WorkspaceHomeActivity {
-  return {
+  occurredAt: Date | null,
+  detailStatus: string | null
+): void {
+  if (occurredAt === null) {
+    return;
+  }
+
+  activity.push({
     key,
-    label,
     occurredAt: occurredAt.toISOString(),
-    detail
-  };
+    ...(detailStatus === null ? {} : { detailStatus })
+  });
 }

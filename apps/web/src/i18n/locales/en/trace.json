@@ -72,6 +72,20 @@
       "inputSummary": "input summary",
       "outputSummary": "output summary"
     },
+    "loop": {
+      "heading": "Retrieval loop turns",
+      "empty": "No retrieval loop turns recorded.",
+      "toolUse": "Tool request",
+      "toolResult": "Tool result",
+      "argCountOne": "{{count}} argument",
+      "argCountOther": "{{count}} arguments",
+      "blocksOne": "{{count}} block",
+      "blocksOther": "{{count}} blocks",
+      "section": "section {{value}}",
+      "query": "query recorded",
+      "emptySection": "empty section",
+      "outputLength": "{{count}} chars"
+    },
     "issues": {
       "heading": "Issues"
     }

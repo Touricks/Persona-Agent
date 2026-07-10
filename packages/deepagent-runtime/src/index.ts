@@ -1,6 +1,7 @@
 // Public entrypoint for Persona Chat fixed/LangChain runtimes and the ProfileBuild extraction agent.
 export * from "./orchestrator";
 export * from "./langchain/agent";
+export * from "./langchain/message-bridge";
 export * from "./langchain/model";
 export * from "./langchain/shared";
 export * from "./langchain/tools";

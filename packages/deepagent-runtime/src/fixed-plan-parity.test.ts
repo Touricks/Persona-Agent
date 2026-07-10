@@ -192,8 +192,9 @@ function createRepository(userMessageText: string): PersonaChatOrchestratorRepos
           {
             id: "message_user_1",
             sessionId: "session_1",
-            sender: "user",
-            text: userMessageText,
+            sender: "user" as const,
+            channel: "chat" as const,
+            content: { kind: "text" as const, text: userMessageText },
             createdAt: "2026-07-01T00:00:00.000Z"
           }
         ]
@@ -206,8 +207,9 @@ function createRepository(userMessageText: string): PersonaChatOrchestratorRepos
         personaMessage: {
           id: "message_persona_1",
           sessionId: persistenceInput.sessionId,
-          sender: "persona_agent",
-          text: persistenceInput.personaMessageText,
+          sender: "assistant" as const,
+          channel: "chat" as const,
+          content: { kind: "text" as const, text: persistenceInput.personaMessageText },
           replyStatus: persistenceInput.replyStatus,
           createdAt: "2026-07-01T00:00:00.000Z"
         },

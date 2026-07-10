@@ -13,6 +13,10 @@ import {
   type WorkspaceHomeSummary,
   type WorkspaceSummary
 } from "@persona-memory/contracts";
+import {
+  invalidateWorkspaceShellIdentity,
+  updateWorkspaceShellDisplayName
+} from "./workspace-shell-cache";
 
 export interface WorkspaceCatalogReadyState {
   status: "ready";
@@ -159,9 +163,13 @@ export async function renameWorkspace(
   }
 
   try {
+    const workspace = workspaceResponseSchema.parse(result.body).workspace;
+    // Keep the shell identity cache in step so the sidebar reflects the new name without a flash.
+    updateWorkspaceShellDisplayName(workspaceId, workspace.displayName);
+
     return {
       status: "ready",
-      workspace: workspaceResponseSchema.parse(result.body).workspace
+      workspace
     };
   } catch (error) {
     return responseParseError(error);
@@ -179,7 +187,10 @@ export async function deleteWorkspace(
   }
 
   try {
-    return deleteWorkspaceResponseSchema.parse(result.body);
+    const response = deleteWorkspaceResponseSchema.parse(result.body);
+    invalidateWorkspaceShellIdentity(workspaceId);
+
+    return response;
   } catch (error) {
     return responseParseError(error);
   }
@@ -196,7 +207,12 @@ export async function bulkDeleteWorkspaces(
   }
 
   try {
-    return bulkDeleteWorkspacesResponseSchema.parse(result.body);
+    const response = bulkDeleteWorkspacesResponseSchema.parse(result.body);
+    for (const deletedWorkspaceId of response.deletedWorkspaceIds) {
+      invalidateWorkspaceShellIdentity(deletedWorkspaceId);
+    }
+
+    return response;
   } catch (error) {
     return responseParseError(error);
   }

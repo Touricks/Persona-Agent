@@ -12,9 +12,6 @@ export { WorkspaceControlPage } from "./workspaces/WorkspaceControlPage";
 export { WorkspaceChatPage } from "./workspaces/WorkspaceModulePages";
 export { WorkspaceRequiredPage } from "./workspaces/WorkspaceRequiredPage";
 export type {
-  ChatShellState,
-  ProfileDomainShellItem,
-  RoleShellItem,
   ShellRouteKey,
   ShellReadModel,
   ShellScope,

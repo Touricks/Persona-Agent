@@ -176,14 +176,88 @@ export const personaChatSessionSchema = strictContractObject({
   updatedAt: isoDateTimeStringSchema
 });
 
+// D1: the single sender vocabulary for the whole chain (LangChain human/ai/tool/system maps to it
+// via the message-bridge table; provider wire roles stay confined to the model.ts adapter).
+export const personaChatSenderSchema = z.enum(["user", "assistant", "system", "tool"]);
+
+// D2: visibility is channel-owned, never role-owned. chat = user-visible conversation;
+// trace = retrieval-loop intermediate turns. Chat-stream presentation splits by sender (D2
+// 修订版): assistant+trace stays fully hidden; tool+trace renders as localized activity chips
+// ("已搜索xxx记忆"); trace views render all trace rows in full.
+export const personaChatChannelSchema = z.enum(["chat", "trace"]);
+
+// D5 tool taxonomy (moved above the message union so the content schema can reference it; the trace
+// audit-table DTO personaChatToolCallSchema below reuses the same enum).
+export const personaChatToolKindSchema = z.enum(["profile_read", "reply_status", "workflow_control", "trace"]);
+
+// Unified internal tool-call id name (problem-survey direction B, load-bearing for ToolMessage
+// reconstruction). Wire names call_id/callId may only appear inside the F4/F5 adapters.
+export const personaChatToolCallRefSchema = strictContractObject({
+  toolCallId: z.string().min(1),
+  toolName: z.string().min(1),
+  args: z.record(z.string(), z.unknown())
+});
+
+// D5: structured, typed summary core for tool_result rows. NO rendered UI text and NO raw profile
+// block bodies live here (UI renders via t(); block bodies stay in persona_profile_blocks).
+// retrievalMeta (RAG telemetry) is deliberately absent: message rows project into model input,
+// and retrievalMeta is backend-owned, never model-visible (it stays on persona_chat_tool_calls).
+export const personaChatToolResultSummarySchema = strictContractObject({
+  section: z.string().min(1).optional(),
+  query: z.string().min(1).optional(),
+  profileBlockIds: z.array(z.string().min(1)).default([]),
+  outputLength: z.number().int().nonnegative().optional(),
+  emptySection: z.boolean().optional(),
+  error: z.string().min(1).optional()
+});
+
+// D5: text evolves into a content union. kind=text keeps today's shape; tool_use is the
+// assistant turn that requested tools; tool_result is one tool's structured outcome.
+export const personaChatMessageContentSchema = z.discriminatedUnion("kind", [
+  strictContractObject({ kind: z.literal("text"), text: z.string().min(1) }),
+  strictContractObject({
+    kind: z.literal("tool_use"),
+    text: z.string().optional(), // assistant may emit thinking text alongside tool calls
+    toolCalls: z.array(personaChatToolCallRefSchema).min(1)
+  }),
+  strictContractObject({
+    kind: z.literal("tool_result"),
+    toolCallId: z.string().min(1),
+    toolName: z.string().min(1),
+    toolKind: personaChatToolKindSchema,
+    status: z.enum(["succeeded", "rejected", "failed"]),
+    summary: personaChatToolResultSummarySchema
+  })
+]);
+
 export const personaChatMessageSchema = strictContractObject({
   id: idStringSchema,
   sessionId: idStringSchema,
-  sender: z.enum(["user", "persona_agent", "assistant_system"]),
-  text: z.string().min(1),
+  sender: personaChatSenderSchema,
+  channel: personaChatChannelSchema,
+  content: personaChatMessageContentSchema,
   replyStatus: personaReplyStatusSchema.optional(),
   createdAt: isoDateTimeStringSchema
+}).superRefine((message, ctx) => {
+  // Cross-field invariants (mirrored by DB CHECKs, §3):
+  if (message.content.kind === "tool_result" && message.sender !== "tool") {
+    ctx.addIssue({ code: "custom", message: "tool_result content requires sender 'tool'." });
+  }
+  if (message.content.kind === "tool_use" && message.sender !== "assistant") {
+    ctx.addIssue({ code: "custom", message: "tool_use content requires sender 'assistant'." });
+  }
+  if (message.sender === "tool" && message.channel !== "trace") {
+    ctx.addIssue({ code: "custom", message: "tool messages are trace-channel only." });
+  }
+  if (message.replyStatus !== undefined && !(message.sender === "assistant" && message.channel === "chat")) {
+    ctx.addIssue({ code: "custom", message: "replyStatus belongs to assistant chat replies only." });
+  }
 });
+
+// Convenience text projection for consumers that only want display/summary text.
+export function personaChatMessageText(message: PersonaChatMessage): string | undefined {
+  return message.content.kind === "tool_result" ? undefined : message.content.text;
+}
 
 export const personaChatSessionListResponseSchema = strictContractObject({
   sessions: z.array(personaChatSessionSchema)
@@ -232,8 +306,6 @@ export const sendPersonaChatMessageResponseSchema = strictContractObject({
   responseStatus: personaChatResponseStatusSchema,
   outbox: personaChatOutboxSummarySchema
 });
-
-export const personaChatToolKindSchema = z.enum(["profile_read", "reply_status", "workflow_control", "trace"]);
 
 export const personaChatToolCallStatusSchema = z.enum(["started", "succeeded", "rejected", "failed"]);
 
@@ -334,6 +406,11 @@ export type PersonaChatFinalOutput = z.infer<typeof personaChatFinalOutputSchema
 export type PersonaChatSessionStatus = z.infer<typeof personaChatSessionStatusSchema>;
 export type PersonaChatSession = z.infer<typeof personaChatSessionSchema>;
 export type PersonaChatMessage = z.infer<typeof personaChatMessageSchema>;
+export type PersonaChatSender = z.infer<typeof personaChatSenderSchema>;
+export type PersonaChatChannel = z.infer<typeof personaChatChannelSchema>;
+export type PersonaChatMessageContent = z.infer<typeof personaChatMessageContentSchema>;
+export type PersonaChatToolCallRef = z.infer<typeof personaChatToolCallRefSchema>;
+export type PersonaChatToolResultSummary = z.infer<typeof personaChatToolResultSummarySchema>;
 export type PersonaChatSessionListResponse = z.infer<typeof personaChatSessionListResponseSchema>;
 export type PersonaChatSessionDetailResponse = z.infer<typeof personaChatSessionDetailResponseSchema>;
 export type PersonaChatMessageListResponse = z.infer<typeof personaChatMessageListResponseSchema>;

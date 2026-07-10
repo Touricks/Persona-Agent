@@ -28,7 +28,24 @@
     "replyFailed": "Persona 回复失败",
     "replyFailedHint": "回复生成失败。在发送下一条消息前请先查看 Trace。",
     "replyPending": "Persona 回复生成中",
-    "targetNotReady": "开始聊天前请先构建此 persona。"
+    "targetNotReady": "开始聊天前请先构建此 persona。",
+    "toolActivity": {
+      "searched": "已搜索「{{name}}」记忆",
+      "history": "已查阅历史会话",
+      "empty": "「{{name}}」暂无记忆",
+      "failed": "检索「{{name}}」未完成",
+      "roles": "已查询角色列表",
+      "toolName": {
+        "search_relationship_memory": "关系",
+        "search_topic_memory": "话题",
+        "search_decision_memory": "决策",
+        "list_workspace_roles": "角色",
+        "list_history_sessions": "历史会话",
+        "get_history_messages": "历史会话",
+        "emit_persona_reply_signals": "回复",
+        "fallback": "记忆"
+      }
+    }
   },
   "composer": {
     "messageLabel": "消息",

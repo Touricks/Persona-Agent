@@ -28,7 +28,24 @@
     "replyFailed": "Persona reply failed",
     "replyFailedHint": "Reply generation failed. Check Trace before sending another message.",
     "replyPending": "Persona reply pending",
-    "targetNotReady": "Build this persona before chatting."
+    "targetNotReady": "Build this persona before chatting.",
+    "toolActivity": {
+      "searched": "Searched \"{{name}}\" memory",
+      "history": "Reviewed past sessions",
+      "empty": "No \"{{name}}\" memory yet",
+      "failed": "Lookup \"{{name}}\" incomplete",
+      "roles": "Looked up workspace roles",
+      "toolName": {
+        "search_relationship_memory": "relationship",
+        "search_topic_memory": "topic",
+        "search_decision_memory": "decision",
+        "list_workspace_roles": "roles",
+        "list_history_sessions": "past sessions",
+        "get_history_messages": "past sessions",
+        "emit_persona_reply_signals": "reply",
+        "fallback": "memory"
+      }
+    }
   },
   "composer": {
     "messageLabel": "Message",

@@ -72,6 +72,20 @@
       "inputSummary": "输入摘要",
       "outputSummary": "输出摘要"
     },
+    "loop": {
+      "heading": "检索中间轮",
+      "empty": "未记录检索中间轮。",
+      "toolUse": "工具请求",
+      "toolResult": "工具结果",
+      "argCountOne": "{{count}} 个参数",
+      "argCountOther": "{{count}} 个参数",
+      "blocksOne": "{{count}} 个画像块",
+      "blocksOther": "{{count}} 个画像块",
+      "section": "分区 {{value}}",
+      "query": "已记录查询",
+      "emptySection": "空分区",
+      "outputLength": "{{count}} 字符"
+    },
     "issues": {
       "heading": "问题"
     }

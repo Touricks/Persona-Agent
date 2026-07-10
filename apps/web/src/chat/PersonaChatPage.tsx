@@ -37,9 +37,11 @@ import {
 import type { TFunction } from "i18next";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { personaChatMessageText } from "@persona-memory/contracts";
 import type {
   AgentChatTranscriptImportResult,
   PersonaChatMessage,
+  PersonaChatMessageContent,
   PersonaChatResponseStatus,
   PersonaChatSession,
   PersonaChatSessionDetailResponse,
@@ -1055,8 +1057,11 @@ function MessageTimeline({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const previousMessageSignatureRef = useRef<string | undefined>(undefined);
   const wasNearBottomRef = useRef(true);
-  const latestMessage = messages[messages.length - 1];
-  const messageSignature = `${messages.length}:${latestMessage?.id ?? "empty"}:${latestMessage?.sender ?? "none"}:${latestMessage?.replyStatus ?? "none"}`;
+  // Polling/scroll signature tracks the chat-visible stream only, so trace-channel rows (S2) never
+  // trigger a refresh or auto-scroll (084 §7).
+  const chatMessages = messages.filter((message) => message.channel === "chat");
+  const latestMessage = chatMessages[chatMessages.length - 1];
+  const messageSignature = `${chatMessages.length}:${latestMessage?.id ?? "empty"}:${latestMessage?.sender ?? "none"}:${latestMessage?.replyStatus ?? "none"}`;
 
   // Keeps initial loads and near-bottom updates pinned to the latest durable message.
   useEffect(() => {
@@ -1116,16 +1121,93 @@ function MessageTimeline({
         ref={scrollContainerRef}
         sx={{ display: "flex", flex: 1, flexDirection: "column", gap: 1.35, minHeight: 0, overflowY: "auto", py: 2 }}
       >
-        {messages.length === 0 ? (
+        {chatMessages.length === 0 ? (
           <Box sx={{ alignItems: "center", color: "text.secondary", display: "flex", flex: 1, fontSize: "0.95rem", justifyContent: "center", textAlign: "center" }}>
             {t("conversation.empty")}
           </Box>
         ) : (
-          messages.map((message) => renderMessage(message, responseStatuses[message.id], workspaceId, sessionId, t))
+          // S3 three-way split over the full ordered stream (084 §7 表格): chat-channel rows keep the
+          // bubble; assistant trace rows (tool_use thinking) are fully hidden; tool_result trace rows
+          // render as localized activity chips (non-bubble). The empty prompt still keys off the
+          // chat-channel count so a reply-only trace burst never blanks the timeline.
+          messages.map((message) => renderStreamEntry(message, responseStatuses[message.id], workspaceId, sessionId, t))
         )}
       </Box>
     </Box>
   );
+}
+
+// Dispatches one ordered stream row to its D2-修订版 presentation (084 §7): chat-channel rows keep
+// the bubble; assistant trace rows (tool_use thinking) are never shown in the chat stream; tool_result
+// trace rows become a localized activity chip. System trace rows (no chat surface) are skipped.
+function renderStreamEntry(
+  message: PersonaChatMessage,
+  responseStatus: PersonaChatResponseStatus | undefined,
+  workspaceId: string,
+  sessionId: string | undefined,
+  t: TFunction<"chat">
+): ReactNode {
+  if (message.channel === "chat") {
+    return renderMessage(message, responseStatus, workspaceId, sessionId, t);
+  }
+  if (message.content.kind === "tool_result") {
+    return renderToolActivityChip(message, message.content, t);
+  }
+
+  return null;
+}
+
+// Renders a tool_result trace row as a low-emphasis activity chip on the persona side — an "activity
+// trace" between turns, not a spoken bubble. Copy is derived from the structured payload via t()
+// (084 §7); rejected/failed lookups switch to the warning tone.
+function renderToolActivityChip(
+  message: PersonaChatMessage,
+  content: Extract<PersonaChatMessageContent, { kind: "tool_result" }>,
+  t: TFunction<"chat">
+): ReactNode {
+  const descriptor = toolActivityChipDescriptor(content, t);
+  if (descriptor === null) {
+    return null;
+  }
+
+  return (
+    <Box key={message.id} data-testid="chat-tool-activity" sx={{ display: "flex", justifyContent: "flex-start", maxWidth: "76%" }}>
+      <Chip label={descriptor.label} size="small" sx={descriptor.warning ? toolActivityWarningChipSx : toolActivityChipSx} />
+    </Box>
+  );
+}
+
+// Maps a tool_result payload to its localized activity-chip copy and tone, or null when the row
+// carries no chat-stream signal. Search/lookup tools show "已搜索…" style copy with a localized
+// memory-section noun; the workspace-roles lookup queries the role registry (not memory) so it gets
+// its own copy; history tools collapse to one review line; empty and rejected/failed outcomes get
+// their own copy (failed carries the warning tone). D7: the reply-signal terminal tool fires on
+// every turn (zero information) so it stays silent in the chat stream — the trace panel still shows
+// the full loop.
+function toolActivityChipDescriptor(
+  content: Extract<PersonaChatMessageContent, { kind: "tool_result" }>,
+  t: TFunction<"chat">
+): { label: string; warning: boolean } | null {
+  if (content.toolKind === "reply_status") {
+    return null;
+  }
+  const name = t(`conversation.toolActivity.toolName.${content.toolName}`, {
+    defaultValue: t("conversation.toolActivity.toolName.fallback")
+  });
+  if (content.status === "rejected" || content.status === "failed") {
+    return { label: t("conversation.toolActivity.failed", { name }), warning: true };
+  }
+  if (content.toolName === "list_workspace_roles") {
+    return { label: t("conversation.toolActivity.roles"), warning: false };
+  }
+  if (content.summary.emptySection === true) {
+    return { label: t("conversation.toolActivity.empty", { name }), warning: false };
+  }
+  if (content.toolName === "get_history_messages" || content.toolName === "list_history_sessions") {
+    return { label: t("conversation.toolActivity.history"), warning: false };
+  }
+
+  return { label: t("conversation.toolActivity.searched", { name }), warning: false };
 }
 
 // Renders one chat message with sender and durable response status.
@@ -1137,6 +1219,7 @@ function renderMessage(
   t: TFunction<"chat">
 ): ReactNode {
   const isUserMessage = message.sender === "user";
+  const messageText = personaChatMessageText(message) ?? "";
 
   return (
     <Box key={message.id} sx={{ alignItems: isUserMessage ? "flex-end" : "flex-start", display: "flex", flexDirection: "column", gap: 0.65 }}>
@@ -1150,7 +1233,7 @@ function renderMessage(
           p: 1.35
         }}
       >
-        <Typography sx={{ whiteSpace: "pre-wrap" }}>{message.text}</Typography>
+        <Typography sx={{ whiteSpace: "pre-wrap" }}>{messageText}</Typography>
       </Box>
       <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap", justifyContent: isUserMessage ? "flex-end" : "flex-start", maxWidth: "76%" }}>
         <Typography sx={{ color: "#8a93a8", fontSize: "0.72rem", fontWeight: 800 }}>{isUserMessage ? t("conversation.senderUser") : t("common:terms.persona")}</Typography>
@@ -1158,7 +1241,7 @@ function renderMessage(
         {message.replyStatus === undefined ? null : <Chip label={replyStatusLabel(message.replyStatus)} size="small" sx={replyStatusChipSx(message.replyStatus)} />}
       </Stack>
       {isUserMessage && responseStatus !== undefined ? renderResponseStatus(responseStatus, workspaceId, sessionId, t) : null}
-      {!isUserMessage && shouldWarnLongPersonaReply(message.text) ? (
+      {!isUserMessage && shouldWarnLongPersonaReply(messageText) ? (
         <Alert role="status" severity="warning" sx={{ ...inlineAlertSx, maxWidth: "76%" }}>
           {t("conversation.longReplyWarning")}
         </Alert>
@@ -1830,7 +1913,7 @@ function deriveCurrentReplyContext(conversation: Extract<PersonaChatConversation
   if (conversation === undefined) {
     return { memorySections: [] };
   }
-  const personaMessages = conversation.messages.filter((message) => message.sender === "persona_agent");
+  const personaMessages = conversation.messages.filter((message) => message.sender === "assistant" && message.channel === "chat");
   const latestPersonaMessage = personaMessages[personaMessages.length - 1];
   const traceData = conversation.traceState.status === "ready" ? conversation.traceState.data : undefined;
   const latestTrace = traceData?.traces[traceData.traces.length - 1];
@@ -2179,4 +2262,24 @@ const neutralChipSx = {
 const errorChipSx = {
   bgcolor: "rgba(248, 113, 113, 0.16)",
   color: "#fca5a5"
+} as const;
+
+// Tool-activity chips read as a faint "activity trace" between turns: transparent fill, hairline
+// border, sub-body font size and reduced opacity so they never compete with spoken bubbles.
+const toolActivityChipSx = {
+  bgcolor: "transparent",
+  border: "1px solid rgba(148, 163, 184, 0.20)",
+  color: "#8a93a8",
+  fontSize: "0.68rem",
+  height: 22,
+  opacity: 0.85
+} as const;
+
+const toolActivityWarningChipSx = {
+  bgcolor: "transparent",
+  border: "1px solid rgba(251, 191, 36, 0.30)",
+  color: "#fcd34d",
+  fontSize: "0.68rem",
+  height: 22,
+  opacity: 0.9
 } as const;

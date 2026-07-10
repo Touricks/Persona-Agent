@@ -211,11 +211,15 @@
       "fieldRunningFor": "running for",
       "fieldRedactedError": "Redacted error",
       "openTraceConsole": "Open Trace Console",
-      "openBuildTrace": "Open profile-build trace"
+      "openBuildTrace": "Open profile-build trace",
+      "inFlightBlocked": "A profile build is already queued or running for this workspace. Wait for it to finish before starting another.",
+      "conflictResumed": "A build was already in progress, so this page reconnected to it instead of starting a duplicate."
     },
     "outcome": {
       "queuedTitle": "Build queued",
       "queuedBody": "The workflow has been accepted and is waiting for worker execution.",
+      "queuedOverdueTitle": "Build queued longer than expected",
+      "queuedOverdueBody": "The run has been waiting for worker execution beyond the expected window. The build service may not be running; it will be marked failed automatically if no worker picks it up.",
       "runningTitle": "Build running",
       "runningBody": "The worker is updating persisted trace state as the build progresses.",
       "completedTitle": "Build completed",
@@ -226,8 +230,13 @@
       "partialBody": "Core identity was built, but one or more profile domains failed and were left unchanged from the previous version. Open Trace for per-domain status.",
       "failedTitle": "Build failed",
       "failedBody": "The main page shows only redacted error and warning summaries. Open Trace for persisted details.",
+      "failedWorkerUnavailableBody": "The build service did not pick up this run and it was marked failed automatically. Start the worker process and trigger a new build.",
+      "failedLeaseExpiredBody": "The worker executing this run stopped responding and the run was reclaimed as failed. Trigger a new build after the worker is restored.",
       "cancelledTitle": "Build cancelled",
       "cancelledBody": "The workflow did not complete and no new profile version should be assumed."
+    },
+    "errors": {
+      "workerUnavailable": "The build service is not running, so the request was rejected. Start the worker process and retry."
     },
     "scope": {
       "title": "Build scope",

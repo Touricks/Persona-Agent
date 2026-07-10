@@ -37,6 +37,13 @@ test("message-level chat trace renders ordered tool calls and status proof", () 
   expect(html).toContain("completed");
   expect(html).toContain("Fallback reason");
   expect(html).toContain("none");
+  // Retrieval-loop intermediate turns (084 §7): tool_use request + tool_result summary, values redacted.
+  expect(html).toContain("Retrieval loop turns");
+  expect(html).toContain("Tool request");
+  expect(html).toContain("Tool result");
+  expect(html).toContain("relationship_memory");
+  expect(html).toContain("1 block");
+  expect(html).toContain("1 argument");
   expect(html).not.toContain("How should planning work?");
   expect(html).not.toContain("Planning should use the stored profile context.");
   expect(html).not.toContain("profile_block_role");
@@ -58,7 +65,7 @@ test("conversation-level chat trace renders audit summary", () => {
 
   expect(html).toContain("Persona Chat Conversation Trace");
   expect(html).toContain("Conversation metadata");
-  expect(html).toContain("2 messages");
+  expect(html).toContain("4 messages");
   expect(html).toContain("4 tool calls");
   expect(html).toContain("1 traces");
   expect(html).toContain("1 status tool calls");
@@ -106,15 +113,40 @@ function chatTraceDetail(): TraceConsoleChatDetailResponse {
         id: "chat_message_user",
         sessionId: "chat_session_1",
         sender: "user",
-        text: "How should planning work?",
+        channel: "chat",
+        content: { kind: "text", text: "How should planning work?" },
         createdAt: now
       },
       {
         id: "chat_message_agent",
         sessionId: "chat_session_1",
-        sender: "persona_agent",
-        text: "Planning should use the stored profile context.",
+        sender: "assistant",
+        channel: "chat",
+        content: { kind: "text", text: "Planning should use the stored profile context." },
         replyStatus: "answered",
+        createdAt: now
+      },
+      {
+        id: "chat_message_tooluse",
+        sessionId: "chat_session_1",
+        sender: "assistant",
+        channel: "trace",
+        content: { kind: "tool_use", toolCalls: [{ toolCallId: "call_rel", toolName: "search_relationship_memory", args: { query: "How should planning work?" } }] },
+        createdAt: now
+      },
+      {
+        id: "chat_message_toolresult",
+        sessionId: "chat_session_1",
+        sender: "tool",
+        channel: "trace",
+        content: {
+          kind: "tool_result",
+          toolCallId: "call_rel",
+          toolName: "search_relationship_memory",
+          toolKind: "profile_read",
+          status: "succeeded",
+          summary: { section: "relationship_memory", profileBlockIds: ["profile_block_role"], outputLength: 30 }
+        },
         createdAt: now
       }
     ],

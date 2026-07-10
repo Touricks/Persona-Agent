@@ -206,7 +206,7 @@ async function runTurn(
   const turnRow = await pool.query<{ replyText: string; replyStatus: string; promptVersion: string; strategy: string | null }>(
     `SELECT r.text AS "replyText", t.reply_status AS "replyStatus", t.prompt_version AS "promptVersion", t.strategy AS "strategy"
      FROM persona_chat_traces t
-     JOIN persona_chat_messages r ON r.trace_id = t.id AND r.sender = 'persona_agent'
+     JOIN persona_chat_messages r ON r.trace_id = t.id AND r.sender = 'assistant' AND r.channel = 'chat'
      WHERE t.id = $1`,
     [result.traceId]
   );

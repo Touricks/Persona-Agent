@@ -5,7 +5,6 @@
     "status": "状态 {{code}}"
   },
   "home": {
-    "tagline": "你的星群中心 - 选择一个模块继续",
     "meta": {
       "created": "创建于 {{date}}",
       "lastEdited": "- 最后编辑 {{date}}",
@@ -15,12 +14,82 @@
       "personaUnitOne": "个人物",
       "personaUnitOther": "个人物"
     },
+    "nextStep": {
+      "title": "下一步"
+    },
     "activity": {
       "title": "近期动态",
       "viewFullTrace": "查看完整追踪",
-      "empty": "暂无动态记录。",
-      "next": "下一步",
-      "open": "打开 {{label}}"
+      "open": "打开 {{label}}",
+      "emptyTitle": "暂无动态",
+      "emptyHint": "导入来源或运行构建后，工作区动态会显示在这里。"
+    },
+    "moduleDescription": {
+      "workspace": "来源、角色、版本、对话与追踪记录",
+      "import": "上传飞书文本或规范 JSONL 来源",
+      "roles": "目标角色与上下文角色注册表",
+      "profileBuild": "工作流状态与运行可解释性",
+      "profilePreview": "当前生效的五域 PersonaDocument 预览",
+      "chat": "基于画像的 Persona 对话入口",
+      "trace": "只读的工作流与对话审计状态",
+      "transferExport": "将人物记忆快照导出为迁移文件",
+      "transferImport": "从人物迁移文件导入一个人物"
+    },
+    "nextAction": {
+      "import_source": {
+        "label": "导入一个来源",
+        "reason": "该工作区还没有已持久化的来源文档。"
+      },
+      "bind_source_speakers": {
+        "label": "绑定来源说话人",
+        "reason": "有已导入的来源仍需完成持久的角色归属决定。"
+      },
+      "build_profile_version": {
+        "label": "构建一个画像版本",
+        "reason": "所选目标角色还没有生效的 PersonaDocument 头版本。"
+      },
+      "start_chat_session": {
+        "label": "开始一次 Persona 对话",
+        "reason": "已有生效的 PersonaDocument，可开始基于画像的对话。"
+      },
+      "review_trace": {
+        "label": "查看追踪证据",
+        "reason": "追踪控制台可审计已持久化的画像与对话工作流。"
+      }
+    },
+    "activityLog": {
+      "workspace": "工作区已创建",
+      "import": "最近一次来源导入",
+      "roles": "最近一次角色更新",
+      "profileBuild": "最近一次画像构建",
+      "profilePreview": "最近一次生效画像头",
+      "chat": "最近一次对话会话",
+      "transferExport": "最近一次迁移导出",
+      "transferImport": "最近一次迁移导入",
+      "trace": "最近一次追踪记录",
+      "detail": {
+        "importOne": "{{count}} 个来源文档",
+        "importOther": "{{count}} 个来源文档",
+        "rolesOne": "{{count}} 个工作区角色",
+        "rolesOther": "{{count}} 个工作区角色",
+        "profilePreviewOne": "{{count}} 个生效目标",
+        "profilePreviewOther": "{{count}} 个生效目标",
+        "chatOne": "{{count}} 个对话会话",
+        "chatOther": "{{count}} 个对话会话",
+        "transferImportOne": "{{count}} 个导入角色",
+        "transferImportOther": "{{count}} 个导入角色",
+        "traceOne": "{{count}} 条追踪记录",
+        "traceOther": "{{count}} 条追踪记录"
+      },
+      "buildStatus": {
+        "queued": "排队中",
+        "running": "运行中",
+        "completed": "已完成",
+        "completed_no_delta": "已完成（无变更）",
+        "completed_partial": "部分完成",
+        "failed": "失败",
+        "cancelled": "已取消"
+      }
     }
   },
   "required": {

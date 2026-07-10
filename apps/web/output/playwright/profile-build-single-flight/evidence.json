@@ -1,0 +1,21 @@
+{
+  "account": "pb-single-flight-1783615858447-9mmvvt@example.test",
+  "workspaceA": "workspace_cb9a1926-4f25-483b-a9ef-37a936f87eb9",
+  "step1_startEnabledOnReadyScope": true,
+  "step2_statuses": [
+    201,
+    409
+  ],
+  "step2_exactlyOne201OneConflict": true,
+  "step2_conflictErrorCode": "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT",
+  "step2_conflictCodeMatches": true,
+  "step2_createdRunId": "profile_build_run_b10a0225-be3a-4413-9320-76f3d72d4579",
+  "step3_startDisabledAfterReload": true,
+  "step3_inFlightNoticeVisible": true,
+  "workspaceB": "workspace_38ed9777-cf44-4511-b14f-29c98c850e71",
+  "step4_runCountAfterDoubleClick": 1,
+  "step4_exactlyOneRun": true,
+  "step4_runId": "profile_build_run_0325b614-95e6-4628-a648-f64b2d9e52b0",
+  "step4_runStatus": "queued",
+  "verdict": true
+}

@@ -148,7 +148,7 @@ describe("PersonaChatOrchestrator", () => {
     const repository = createRepository({
       priorMessages: [
         { id: "message_user_0", sender: "user", text: "你还记得那场战斗吗？" },
-        { id: "message_persona_0", sender: "persona_agent", text: "记得，那次他表现得勇敢而鲁莽。" }
+        { id: "message_persona_0", sender: "assistant", text: "记得，那次他表现得勇敢而鲁莽。" }
       ]
     });
     const provider = createProvider("他后来走得更远了。");
@@ -301,7 +301,7 @@ describe("PersonaChatOrchestrator", () => {
 function createRepository(input: {
   responseStatus?: Awaited<ReturnType<PersonaChatOrchestratorRepository["getPersonaChatResponseStatus"]>>;
   userMessageText?: string;
-  priorMessages?: Array<{ id: string; sender: "user" | "persona_agent"; text: string }>;
+  priorMessages?: Array<{ id: string; sender: "user" | "assistant"; text: string }>;
   interlocutorMode?: "self" | "roleplay";
   counterpartRole?: { id: string; displayName: string };
 } = {}): PersonaChatOrchestratorRepository & { persisted: PersonaChatReplyPersistenceInput[] } {
@@ -351,7 +351,8 @@ function createRepository(input: {
         id: message.id,
         sessionId: "session_1",
         sender: message.sender,
-        text: message.text,
+        channel: "chat" as const,
+        content: { kind: "text" as const, text: message.text },
         createdAt: now
       }));
       return {
@@ -360,8 +361,9 @@ function createRepository(input: {
           {
             id: "message_user_1",
             sessionId: "session_1",
-            sender: "user",
-            text: input.userMessageText ?? "How would Alice respond about planning?",
+            sender: "user" as const,
+            channel: "chat" as const,
+            content: { kind: "text" as const, text: input.userMessageText ?? "How would Alice respond about planning?" },
             createdAt: "2026-07-01T00:00:00.000Z"
           }
         ]
@@ -374,8 +376,9 @@ function createRepository(input: {
         personaMessage: {
           id: "message_persona_1",
           sessionId: persistenceInput.sessionId,
-          sender: "persona_agent",
-          text: persistenceInput.personaMessageText,
+          sender: "assistant" as const,
+          channel: "chat" as const,
+          content: { kind: "text" as const, text: persistenceInput.personaMessageText },
           replyStatus: persistenceInput.replyStatus,
           createdAt: "2026-07-01T00:00:00.000Z"
         },

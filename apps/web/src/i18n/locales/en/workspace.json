@@ -5,7 +5,6 @@
     "status": "Status {{code}}"
   },
   "home": {
-    "tagline": "Your constellation hub - pick a module to continue",
     "meta": {
       "created": "Created {{date}}",
       "lastEdited": "- Last edited {{date}}",
@@ -15,12 +14,82 @@
       "personaUnitOne": "persona",
       "personaUnitOther": "personas"
     },
+    "nextStep": {
+      "title": "Next step"
+    },
     "activity": {
       "title": "Recent activity",
       "viewFullTrace": "View full trace",
-      "empty": "No activity recorded yet.",
-      "next": "Next",
-      "open": "Open {{label}}"
+      "open": "Open {{label}}",
+      "emptyTitle": "No activity yet",
+      "emptyHint": "Workspace activity will appear here after you import a source or run a build."
+    },
+    "moduleDescription": {
+      "workspace": "Sources, roles, versions, chats, and trace records",
+      "import": "Upload Feishu text or canonical JSONL sources",
+      "roles": "Target and context role registry",
+      "profileBuild": "Workflow state and run explainability",
+      "profilePreview": "Active five-domain PersonaDocument preview",
+      "chat": "Profile-grounded Persona Chat entry",
+      "trace": "Read-only workflow and chat audit state",
+      "transferExport": "Export persona memory snapshots as a transfer file",
+      "transferImport": "Import a person from a persona transfer file"
+    },
+    "nextAction": {
+      "import_source": {
+        "label": "Import a source",
+        "reason": "This workspace has no persisted source document yet."
+      },
+      "bind_source_speakers": {
+        "label": "Bind source speakers",
+        "reason": "There is an imported source that still needs durable role decisions."
+      },
+      "build_profile_version": {
+        "label": "Build a profile version",
+        "reason": "No active PersonaDocument head exists for the selected target role yet."
+      },
+      "start_chat_session": {
+        "label": "Start a Persona Chat session",
+        "reason": "An active PersonaDocument is ready for profile-grounded chat."
+      },
+      "review_trace": {
+        "label": "Review trace evidence",
+        "reason": "Trace Console can audit the persisted profile and chat workflow."
+      }
+    },
+    "activityLog": {
+      "workspace": "Workspace created",
+      "import": "Latest source import",
+      "roles": "Latest role update",
+      "profileBuild": "Latest profile build",
+      "profilePreview": "Latest active profile head",
+      "chat": "Latest chat session",
+      "transferExport": "Latest transfer export",
+      "transferImport": "Latest transfer import",
+      "trace": "Latest trace record",
+      "detail": {
+        "importOne": "{{count}} source document",
+        "importOther": "{{count}} source documents",
+        "rolesOne": "{{count}} workspace role",
+        "rolesOther": "{{count}} workspace roles",
+        "profilePreviewOne": "{{count}} active target",
+        "profilePreviewOther": "{{count}} active targets",
+        "chatOne": "{{count}} chat session",
+        "chatOther": "{{count}} chat sessions",
+        "transferImportOne": "{{count}} imported role",
+        "transferImportOther": "{{count}} imported roles",
+        "traceOne": "{{count}} trace row",
+        "traceOther": "{{count}} trace rows"
+      },
+      "buildStatus": {
+        "queued": "Queued",
+        "running": "Running",
+        "completed": "Completed",
+        "completed_no_delta": "Completed (no changes)",
+        "completed_partial": "Partially completed",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      }
     }
   },
   "required": {

@@ -20,6 +20,7 @@ import {
   type ListHistorySessionsInput,
   type ListWorkspaceRolesToolInput,
   type PersonaChatFinalOutput,
+  personaChatMessageText,
   type PersonaChatMessage,
   type PersonaChatMessageListResponse,
   type PersonaChatResponseStatus,
@@ -36,6 +37,7 @@ import {
 } from "@persona-memory/contracts";
 import { getDeepAgentConfig, resolveActivePrompt, getToolSurface, type ProviderPromptTemplateEntry, type SurfaceId, type ToolSurfaceEntry } from "@persona-memory/ai";
 import { runLangChainRetrieval, type PersonaChatLangChainModel } from "./langchain/agent";
+import type { PersonaChatLoopMessageInput } from "./langchain/message-bridge";
 import type { PersonaChatAgentRunSummary } from "./langchain/trace-bridge";
 
 // ADR-017 tool surface v2: the retrieval-loop read tools are exactly these six (plus the
@@ -135,6 +137,9 @@ export interface PersonaChatReplyPersistenceInput {
   usedPersonaCommitIds: string[];
   usedProfileBlockIds: string[];
   toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+  // D3: retrieval-loop intermediate turns persisted as trace-channel message rows in the same
+  // transaction as the final reply. Empty for the fixed plan (no conversational tool rounds).
+  loopMessages?: PersonaChatLoopMessageInput[];
   replyStatus: PersonaReplyStatus;
   strategy?: "fixed" | "langchain";
   fallbackReason?: string;
@@ -230,6 +235,7 @@ export class PersonaChatOrchestrator {
     const detail = personaChatSessionDetailResponseSchema.parse(await this.repository.getPersonaChatSessionDetail(input));
     const messages = personaChatMessageListResponseSchema.parse(await this.repository.listPersonaChatMessages(input));
     const userMessage = requireUserMessage(messages.messages, input.userMessageId);
+    const userMessageText = requireUserMessageText(userMessage);
     const resolvedCommitId = resolveChatCommitId(detail);
     // ADR-017 Voice-Core: deterministic identity fetch BEFORE the retrieval loop. A core
     // (role_profile) failure locks insufficient_profile without entering the loop; the loop only
@@ -251,7 +257,7 @@ export class PersonaChatOrchestrator {
           userMessageId: input.userMessageId,
           targetRoleId: detail.session.targetRoleId,
           ...(resolvedCommitId === undefined ? {} : { personaCommitId: resolvedCommitId }),
-          userMessageText: userMessage.text,
+          userMessageText: userMessageText,
           recentMessages: messages.messages
         });
     // E6 (ADR-003 A1 roleplay read enhancement): once the counterpart identity is bound to a
@@ -269,7 +275,7 @@ export class PersonaChatOrchestrator {
         targetRoleId: detail.session.targetRoleId,
         personaCommitId: resolvedCommitId,
         counterpartRoleId: detail.session.counterpartRoleId,
-        query: userMessage.text
+        query: userMessageText
       });
       retrieval.toolCalls.unshift(directed.toolCall);
       if (directed.profileBlock !== undefined) {
@@ -286,7 +292,7 @@ export class PersonaChatOrchestrator {
       userMessageId: input.userMessageId,
       resolvedRoleIds: [detail.session.targetRoleId],
       retrievedProfileBlockIds: retrieval.profileBlockIds,
-      questionOrMessage: userMessage.text,
+      questionOrMessage: userMessageText,
       ambiguitySignals: retrieval.ambiguitySignals,
       missingProfileSignals: retrieval.missingProfileSignals,
       emptySections: retrieval.emptySections
@@ -299,7 +305,7 @@ export class PersonaChatOrchestrator {
       statusToolCall,
       profileBlocks: retrieval.profileBlocks,
       historyBlocks: [...(recentHistoryBlock === undefined ? [] : [recentHistoryBlock]), ...retrieval.historyBlocks].slice(0, 20),
-      userMessage: userMessage.text,
+      userMessage: userMessageText,
       ...(identity.personaIdentity === undefined ? {} : { personaIdentity: identity.personaIdentity })
     });
     const providerResult = await this.provider.generatePersonaReply(finalInput);
@@ -316,6 +322,9 @@ export class PersonaChatOrchestrator {
       // Trace truthfulness (ADR-017): identity card block ids are recorded as used, while the
       // status decision above only ever saw retrieval.profileBlockIds (signal isolation).
       usedProfileBlockIds: [...new Set([...identity.profileBlockIds, ...retrieval.profileBlockIds])],
+      // D3: the loop's intermediate turns land as trace-channel rows beside this reply (empty for
+      // the fixed plan; carried forward when a langchain run fell back to fixed).
+      loopMessages: retrieval.loopMessages,
       toolCalls: [
         ...identity.toolCalls,
         ...retrieval.toolCalls,
@@ -338,7 +347,7 @@ export class PersonaChatOrchestrator {
             lockedReplyStatus: statusToolCall.decision.status,
             profileBlockCount: finalInput.profileBlocks.length,
             historyBlockCount: finalInput.historyBlocks.length,
-            userMessageLength: userMessage.text.length
+            userMessageLength: userMessageText.length
           },
           outputSummary: {
             providerResponseId: providerResult.responseId,
@@ -431,6 +440,7 @@ export class PersonaChatOrchestrator {
     missingProfileSignals: string[];
     emptySections: ProfileSection[];
     toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+    loopMessages: PersonaChatLoopMessageInput[];
     signalSource: "model" | "regex_fallback";
     run: PersonaChatAgentRunSummary;
   }> {
@@ -473,6 +483,9 @@ export class PersonaChatOrchestrator {
       return {
         ...fixed,
         toolCalls: [...langchainRetrieval.toolCalls, ...fixed.toolCalls],
+        // Trace truthfulness (084 §4.3): loop turns already produced before the fallback are still
+        // persisted, mirroring the toolCalls merge above.
+        loopMessages: langchainRetrieval.loopMessages,
         run: {
           strategy: "fixed",
           rounds: langchainRetrieval.run.rounds,
@@ -589,6 +602,7 @@ export class PersonaChatOrchestrator {
     missingProfileSignals: string[];
     emptySections: ProfileSection[];
     toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+    loopMessages: PersonaChatLoopMessageInput[];
     signalSource: "regex_fallback";
     run: PersonaChatAgentRunSummary;
   }> {
@@ -665,6 +679,9 @@ export class PersonaChatOrchestrator {
       missingProfileSignals,
       emptySections,
       toolCalls,
+      // The fixed plan has no conversational tool rounds — its reads are deterministic and only
+      // recorded in the audit table, never as trace-channel message rows.
+      loopMessages: [],
       signalSource: "regex_fallback",
       run: {
         strategy: "fixed",
@@ -960,14 +977,25 @@ function isPersonaReplyStatus(value: unknown): value is PersonaReplyStatus {
   return value === "answered" || value === "needs_clarification" || value === "insufficient_profile";
 }
 
-// Finds the existing persisted user message that triggered reply generation.
+// Finds the existing persisted user message that triggered reply generation. User rows are always
+// chat-channel text content (084); the channel predicate keeps trace rows out of the lookup.
 function requireUserMessage(messages: readonly PersonaChatMessage[], userMessageId: string): PersonaChatMessage {
-  const message = messages.find((item) => item.id === userMessageId && item.sender === "user");
+  const message = messages.find((item) => item.id === userMessageId && item.sender === "user" && item.channel === "chat");
   if (message === undefined) {
     throw new Error(`Persona Chat user message '${userMessageId}' was not found.`);
   }
 
   return message;
+}
+
+// Narrows a user message to its text body (user rows are always kind=text content).
+function requireUserMessageText(message: PersonaChatMessage): string {
+  const text = personaChatMessageText(message);
+  if (text === undefined) {
+    throw new Error(`Persona Chat user message '${message.id}' has no text content.`);
+  }
+
+  return text;
 }
 
 // Resolves the commit selected by a session or active target head.
@@ -991,6 +1019,7 @@ function emptyRetrievalForCoreMiss(): {
   missingProfileSignals: string[];
   emptySections: ProfileSection[];
   toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+  loopMessages: PersonaChatLoopMessageInput[];
   signalSource: "regex_fallback";
   run: PersonaChatAgentRunSummary;
 } {
@@ -1002,6 +1031,7 @@ function emptyRetrievalForCoreMiss(): {
     missingProfileSignals: ["role_profile core section is unavailable"],
     emptySections: ["role_profile"],
     toolCalls: [],
+    loopMessages: [],
     signalSource: "regex_fallback",
     run: { strategy: "fixed", rounds: 0, stopReason: "completed" }
   };
@@ -1016,7 +1046,9 @@ function composeRecentHistoryBlock(
   messages: readonly PersonaChatMessage[],
   currentUserMessageId: string
 ): string | undefined {
-  const prior = messages.filter((message) => message.id !== currentUserMessageId);
+  // Only chat-channel turns feed the final-generate history block; trace-channel loop turns never
+  // pollute the prompt history (084 §4.2).
+  const prior = messages.filter((message) => message.id !== currentUserMessageId && message.channel === "chat");
   if (prior.length === 0) {
     return undefined;
   }
@@ -1028,7 +1060,7 @@ function composeRecentHistoryBlock(
     `session: ${sessionId}`,
     "order: oldest_first",
     "messages:",
-    ...recent.map((message) => `- sender: ${message.sender}; text: ${message.text.replace(/\s+/gu, " ").trim()}`),
+    ...recent.map((message) => `- sender: ${message.sender}; text: ${(personaChatMessageText(message) ?? "").replace(/\s+/gu, " ").trim()}`),
     "[/HistoryBlock]"
   ].join("\n");
 }

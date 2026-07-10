@@ -8,7 +8,8 @@
     "filenameLabel": "Filename",
     "transcriptLabel": "Paste transcript text",
     "submit": "Import source",
-    "importing": "Importing"
+    "importing": "Importing",
+    "uploadedConversationTag": "Uploaded conversation"
   },
   "format": {
     "feishuText": {
@@ -34,7 +35,32 @@
     "oneJsonPerLine": "One JSON object per line",
     "exampleLine": "Example line",
     "copyFixit": "Copy fix-it prompt",
-    "fixitHint": "Paste this into your AI agent to fix the JSONL, then re-import."
+    "fixitHint": "Paste this into your AI agent to fix the JSONL, then re-import.",
+    "fields": {
+      "sourceSpeakerLabel": "Non-empty string. Alias \"speaker\" is also accepted.",
+      "text": "Non-empty string. Escape inner newlines as \\n inside the JSON string.",
+      "sourceMessageId": "Unique string per file. Omit it to let the importer generate stable ids.",
+      "timestamp": "ISO 8601 datetime (e.g. 2026-06-10T13:59:00Z). Invalid values fail the import; omit when unknown.",
+      "messageType": "One of \"human_message\" | \"system_message\" | \"attachment_marker\" | \"unknown\". Defaults to \"human_message\".",
+      "parserQuality": "One of \"exact\" | \"normalized\" | \"warning\". Defaults to \"normalized\".",
+      "replyTo": "Array of sourceMessageId strings this message replies to.",
+      "sourceSpan": "Object locating the message in the original material (e.g. page, line, timecode)."
+    }
+  },
+  "status": {
+    "parse": {
+      "pending": "Pending",
+      "parsed": "Parsed",
+      "warning": "Warning",
+      "failed": "Failed"
+    },
+    "lifecycle": {
+      "staged": "Staged",
+      "building": "Building",
+      "merged": "Merged",
+      "discarded": "Discarded",
+      "failed": "Failed"
+    }
   },
   "result": {
     "eyebrow": "Import result",

@@ -1,8 +1,7 @@
 // Bounded Persona Chat LangChain retrieval loop.
-import { AIMessage, BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
 import { createReactAgent } from "@langchain/langgraph/prebuilt";
-import type { PersonaReplySignals } from "@persona-memory/contracts";
-import type { PersonaChatMessage } from "@persona-memory/contracts";
+import type { PersonaChatMessage, PersonaChatToolResultSummary, PersonaReplySignals } from "@persona-memory/contracts";
 import { resolveActivePrompt, type ProviderPromptTemplateEntry } from "@persona-memory/ai";
 import type { PersonaChatProfileReadToolReader, PersonaChatReplyPersistenceToolCallInput } from "../orchestrator";
 import {
@@ -13,6 +12,13 @@ import {
   type PersonaChatProviderToolSchema
 } from "./tools";
 import { normalizeToolCalls, summarizeError, summarizeRejectedArgs } from "./shared";
+import {
+  aiMessageHasPersistableContent,
+  buildToolResultMessage,
+  fromAIMessage,
+  toBaseMessages,
+  type PersonaChatLoopMessageInput
+} from "./message-bridge";
 import { createAgentRunSummary, PersonaChatTraceBuffer, type PersonaChatAgentRunSummary } from "./trace-bridge";
 
 export interface PersonaChatLangChainModel {
@@ -48,6 +54,9 @@ export interface PersonaChatLangChainRetrievalResult {
   missingProfileSignals: string[];
   topicHint: string | null;
   toolCalls: PersonaChatReplyPersistenceToolCallInput[];
+  // D3: the retrieval-loop intermediate turns (assistant tool_use rounds + tool_result rounds),
+  // ready for trace-channel persistence alongside the final reply.
+  loopMessages: PersonaChatLoopMessageInput[];
   run: PersonaChatAgentRunSummary;
 }
 
@@ -76,7 +85,16 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
     context: { sessionId: input.sessionId, targetRoleId: input.targetRoleId }
   });
   const providerTools = createPersonaChatProviderToolSchemas(tools);
-  const messages: BaseMessage[] = [new HumanMessage(buildLoopPrompt(input))];
+  // D6: real multi-turn history — SystemMessage(loop prompt) + prior chat-channel turns projected
+  // to BaseMessage[] (trace-channel loop turns are never re-injected, 084 §4.2) + the current user
+  // message. Replaces the S1 flattened-string recentMessages line.
+  const messages: BaseMessage[] = [
+    new SystemMessage(buildLoopPrompt(input)),
+    ...toBaseMessages(input.recentMessages, { channel: "chat", excludeMessageId: input.userMessageId }),
+    new HumanMessage(input.userMessageText)
+  ];
+  // D3: the loop's own intermediate turns, buffered for trace-channel persistence.
+  const loopMessages: PersonaChatLoopMessageInput[] = [];
   const profileBlocks: string[] = [];
   const historyBlocks: string[] = [];
   const profileBlockIds = new Set<string>();
@@ -90,6 +108,9 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
       maxOutputTokens: 1024
     });
     messages.push(response);
+    if (aiMessageHasPersistableContent(response)) {
+      loopMessages.push(fromAIMessage(response));
+    }
     const toolCalls = normalizeToolCalls(response);
     if (toolCalls.length === 0) {
       continue;
@@ -103,6 +124,7 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
           profileBlocks,
           historyBlocks,
           profileBlockIds,
+          loopMessages,
           signals,
           traceBuffer,
           rounds: round,
@@ -114,6 +136,15 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
       try {
         const output = await tool.call(toolCall.args);
         messages.push(new ToolMessage({ content: output.content, name: tool.name, tool_call_id: toolCall.id }));
+        loopMessages.push(
+          buildToolResultMessage({
+            toolCallId: toolCall.id,
+            toolName: tool.name,
+            toolKind: toolKindForToolName(tool.name),
+            status: "succeeded",
+            summary: buildSucceededToolResultSummary(toolCall.args, output)
+          })
+        );
         if (output.profileBlock !== undefined && tool.name === "get_history_messages") {
           historyBlocks.push(output.profileBlock);
         } else if (output.profileBlock !== undefined && output.profileBlock.includes("[ProfileBlock]")) {
@@ -128,6 +159,7 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
             profileBlocks,
             historyBlocks,
             profileBlockIds,
+            loopMessages,
             signals,
             traceBuffer,
             rounds: round,
@@ -144,11 +176,21 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
           status: "rejected"
         });
         messages.push(new ToolMessage({ content: `Tool input rejected: ${summarizeError(error)}`, name: tool.name, tool_call_id: toolCall.id }));
+        loopMessages.push(
+          buildToolResultMessage({
+            toolCallId: toolCall.id,
+            toolName: tool.name,
+            toolKind: toolKindForToolName(tool.name),
+            status: "rejected",
+            summary: { profileBlockIds: [], error: summarizeError(error) }
+          })
+        );
         if (toolInputFailureCount > 1) {
           return finishLangChainRetrieval({
             profileBlocks,
             historyBlocks,
             profileBlockIds,
+            loopMessages,
             signals,
             traceBuffer,
             rounds: round,
@@ -164,6 +206,7 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
     profileBlocks,
     historyBlocks,
     profileBlockIds,
+    loopMessages,
     signals,
     traceBuffer,
     rounds: input.maxToolRounds,
@@ -172,7 +215,8 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
   });
 }
 
-// Builds the compact system/user prompt for the retrieval loop.
+// Builds the compact system prompt for the retrieval loop. History is now injected as real
+// BaseMessage turns (D6), so the prompt no longer carries a flattened recentMessages line.
 function buildLoopPrompt(input: RunLangChainRetrievalInput): string {
   const prompt = requireChatAgentPromptTemplate();
   return [
@@ -184,7 +228,6 @@ function buildLoopPrompt(input: RunLangChainRetrievalInput): string {
     `userMessageId: ${input.userMessageId}`,
     `targetRoleId: ${input.targetRoleId}`,
     ...(input.personaCommitId === undefined ? [] : [`personaCommitId: ${input.personaCommitId}`]),
-    `recentMessages: ${formatRecentMessages(input.recentMessages, input.userMessageId)}`,
     `currentUserMessage: ${input.userMessageText}`
   ].join("\n");
 }
@@ -194,13 +237,29 @@ function requireChatAgentPromptTemplate(): ProviderPromptTemplateEntry {
   return resolveActivePrompt("persona.reply_signals.emit.v1");
 }
 
-// Formats recent session messages for direct injection into the tool-loop prompt.
-function formatRecentMessages(messages: readonly PersonaChatMessage[], userMessageId: string): string {
-  return messages
-    .filter((message) => message.id !== userMessageId)
-    .slice(-20)
-    .map((message) => `${message.sender}: ${message.text}`)
-    .join("\n");
+// Maps a loop tool name to its structured tool kind for the tool_result row (mirrors the trace
+// buffer's reply_status/profile_read split).
+function toolKindForToolName(toolName: string): "profile_read" | "reply_status" {
+  return toolName === "emit_persona_reply_signals" ? "reply_status" : "profile_read";
+}
+
+// Builds the structured tool_result summary for a succeeded loop tool call from the same fields the
+// trace buffer summarizes (section/blockIds/outputLength) plus the query when the args carried one.
+function buildSucceededToolResultSummary(
+  args: Record<string, unknown>,
+  output: { content: string; profileBlock?: string }
+): PersonaChatToolResultSummary {
+  const block = output.profileBlock;
+  const section = block === undefined ? undefined : firstRegexCapture(block, /^section:\s*(.+)$/imu);
+  const profileBlockIds = block === undefined ? [] : extractProfileBlockIds(block);
+  const query = typeof args.query === "string" && args.query.length > 0 ? args.query : undefined;
+
+  return {
+    ...(section === undefined ? {} : { section }),
+    ...(query === undefined ? {} : { query }),
+    profileBlockIds,
+    outputLength: output.content.length
+  };
 }
 
 // Finishes a LangChain retrieval result with normalized trace metadata.
@@ -208,6 +267,7 @@ function finishLangChainRetrieval(input: {
   profileBlocks: string[];
   historyBlocks: string[];
   profileBlockIds: Set<string>;
+  loopMessages: PersonaChatLoopMessageInput[];
   signals: PersonaReplySignals | undefined;
   traceBuffer: PersonaChatTraceBuffer;
   rounds: number;
@@ -222,6 +282,7 @@ function finishLangChainRetrieval(input: {
     missingProfileSignals: input.signals?.missingProfileSignals ?? [],
     topicHint: input.signals?.topicHint ?? null,
     toolCalls: input.traceBuffer.drain(),
+    loopMessages: input.loopMessages,
     run: createAgentRunSummary({
       strategy: "langchain",
       rounds: input.rounds,
@@ -234,6 +295,12 @@ function finishLangChainRetrieval(input: {
 // Extracts profile block ids from string block wrappers.
 function extractProfileBlockIds(profileBlock: string): string[] {
   return [...profileBlock.matchAll(/^blockId:\s*(\S+)$/gimu)].map((match) => match[1]).filter((value): value is string => value !== undefined);
+}
+
+// Returns the first regex capture from a string block, or undefined when absent/empty.
+function firstRegexCapture(value: string, pattern: RegExp): string | undefined {
+  const capture = pattern.exec(value)?.[1]?.trim();
+  return capture === undefined || capture.length === 0 ? undefined : capture;
 }
 
 // normalizeToolCalls/summarize helpers moved to ./shared (B5: shared with the ProfileBuild loop).

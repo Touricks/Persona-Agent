@@ -16,7 +16,8 @@ import {
   PersonaChatTraceRepositoryError,
   ProfileBuildRepository,
   RoleRepository,
-  SourceImportRepository
+  SourceImportRepository,
+  WorkerHeartbeatRepository
 } from "@persona-memory/db";
 import {
   PersonaChatOrchestrator,
@@ -26,7 +27,8 @@ import {
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { BullMqTaskClient } from "./bullmq-task-client";
 import { handleChatResponseTask } from "./chat-response-handler";
-import { assertLangChainTracingDisabled, loadPersonaChatRuntime, loadProfileBuildRuntime } from "./dev-worker";
+import { assertLangChainTracingDisabled, loadPersonaChatRuntime, loadPositiveIntEnv, loadProfileBuildRuntime } from "./dev-worker";
+import { startWorkerHeartbeat } from "./worker-heartbeat";
 import { loadRedisRuntimeConfig } from "./redis-config";
 import { buildDeterministicJobId, buildQueueTaskIdempotencyKey } from "./queue-registry";
 import { QueueOutboxRepository } from "./outbox-repository";
@@ -116,6 +118,24 @@ test("profile build runtime defaults to fixed until the B5 kill criterion passes
   expect(() => loadProfileBuildRuntime({ PROFILE_BUILD_RUNTIME: "agentic" })).toThrow(/Invalid PROFILE_BUILD_RUNTIME/);
 });
 
+test("positive integer env loader defaults, parses, and rejects invalid heartbeat/lease timings", () => {
+  expect(loadPositiveIntEnv({}, "WORKER_HEARTBEAT_INTERVAL_MS", 15_000)).toBe(15_000);
+  expect(loadPositiveIntEnv({ WORKER_HEARTBEAT_INTERVAL_MS: "" }, "WORKER_HEARTBEAT_INTERVAL_MS", 15_000)).toBe(15_000);
+  expect(loadPositiveIntEnv({ WORKER_RUN_LEASE_TTL_MS: "240000" }, "WORKER_RUN_LEASE_TTL_MS", 180_000)).toBe(240_000);
+  expect(() => loadPositiveIntEnv({ WORKER_RUN_LEASE_RENEW_MS: "0" }, "WORKER_RUN_LEASE_RENEW_MS", 30_000)).toThrow(
+    /Invalid WORKER_RUN_LEASE_RENEW_MS/
+  );
+  expect(() => loadPositiveIntEnv({ WORKER_RUN_LEASE_RENEW_MS: "-5" }, "WORKER_RUN_LEASE_RENEW_MS", 30_000)).toThrow(
+    /Invalid WORKER_RUN_LEASE_RENEW_MS/
+  );
+  expect(() => loadPositiveIntEnv({ WORKER_HEARTBEAT_INTERVAL_MS: "12.5" }, "WORKER_HEARTBEAT_INTERVAL_MS", 15_000)).toThrow(
+    /Invalid WORKER_HEARTBEAT_INTERVAL_MS/
+  );
+  expect(() => loadPositiveIntEnv({ WORKER_HEARTBEAT_INTERVAL_MS: "abc" }, "WORKER_HEARTBEAT_INTERVAL_MS", 15_000)).toThrow(
+    /Invalid WORKER_HEARTBEAT_INTERVAL_MS/
+  );
+});
+
 // Resolves the Task 3 migration SQL from repo root or package-local test cwd.
 function getMigrationPath(): string {
   const rootPath = join(process.cwd(), "packages/db/migrations/0000_persona_memory_v10.sql");
@@ -194,7 +214,7 @@ test("queue contracts parse task payloads and reject invalid payloads", () => {
 test("chat-response handler parses payload and delegates to orchestrator", async () => {
   const orchestrator = {
     generateReply: async (input: { workspaceId: string; sessionId: string; userMessageId: string }) => ({
-      status: "completed",
+      status: "completed" as const,
       ...input
     })
   };
@@ -407,7 +427,9 @@ test("profile build handler orchestrates extraction verification merge version r
   });
   expect(first.merge?.mergeResults[0]).toMatchObject({ changedSections: ["dialogue_style"], completedNoDelta: false });
   expect(second.started.run.status).toBe("completed");
-  expect(second.skippedReason).toBe("trace_already_finalized");
+  // task 086 terminal-skip: the second delivery of an already-completed run is short-circuited by the
+  // markProfileBuildStarted terminal guard (supersedes the old trace_already_finalized replay label).
+  expect(second.skippedReason).toBe("run_already_terminal");
   // One structured call per section; the second delivery replays with zero provider calls.
   expect(provider.callCount()).toBe(5);
   // 9 skeleton toolcalls + 5 appended per-section emit toolcalls.
@@ -1126,7 +1148,9 @@ test("langchain build handler completes end-to-end and replays with zero model i
 
   expect(first.extraction?.sectionStatuses).toMatchObject({ role_profile: "empty_no_evidence" });
   expect(invokesAfterFirst).toBe(5);
-  expect(second.skippedReason).toBe("trace_already_finalized");
+  // task 086 terminal-skip: redelivery of the already-completed run is short-circuited by the
+  // markProfileBuildStarted terminal guard (supersedes the old trace_already_finalized replay label).
+  expect(second.skippedReason).toBe("run_already_terminal");
   // Replay performed zero additional model invokes.
   expect(model.invokeCount()).toBe(invokesAfterFirst);
 });
@@ -1230,6 +1254,123 @@ test("readiness helper reports Redis ping and queue depth", async () => {
   } finally {
     await client.close();
   }
+});
+
+test("worker heartbeat writes a fresh row after the first tick and removes it on stop", async () => {
+  const heartbeatRepository = new WorkerHeartbeatRepository(pool);
+  const client = new BullMqTaskClient(redisConfig);
+  const workerId = `worker_heartbeat_${randomUUID()}`;
+  try {
+    // A long interval keeps the loop from writing again mid-test; the first heartbeat is synchronous.
+    const heartbeat = await startWorkerHeartbeat({
+      repository: heartbeatRepository,
+      taskClient: client,
+      workerId,
+      workerName: "persona-memory-worker",
+      queues: ["profile-build", "chat-transcript-import", "chat-response", "persona-embedding"],
+      intervalMs: 60_000
+    });
+    const rowAfterStart = await pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM worker_heartbeats WHERE id = $1",
+      [workerId]
+    );
+    const healthyAfterStart = await heartbeatRepository.isWorkerQueueHealthy({ queueName: "profile-build", freshnessMs: 45_000 });
+
+    await heartbeat.stop();
+    const rowAfterStop = await pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM worker_heartbeats WHERE id = $1",
+      [workerId]
+    );
+    const healthyAfterStop = await heartbeatRepository.isWorkerQueueHealthy({ queueName: "profile-build", freshnessMs: 45_000 });
+
+    // The synchronous first tick pinged Redis and upserted, so the queue reads healthy; stop() deletes it.
+    expect(rowAfterStart.rows[0]?.count).toBe(1);
+    expect(healthyAfterStart).toBe(true);
+    expect(rowAfterStop.rows[0]?.count).toBe(0);
+    // With the only heartbeat row deleted (isolated test schema), the queue reads unhealthy again.
+    expect(healthyAfterStop).toBe(false);
+  } finally {
+    await client.close();
+  }
+});
+
+test("profile build handler skips an already-terminal run without writing state or calling the provider", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  // Simulate a stale Redis job / stalled-job reinjection: the run is already terminal before delivery.
+  await pool.query("UPDATE profile_build_runs SET status = 'failed', updated_at = now() WHERE id = $1", [started.run.id]);
+  let providerCalls = 0;
+  const provider: ProfileExtractionProvider = {
+    // External provider boundary that must never run for a terminal run.
+    generateProfileExtraction: async () => {
+      providerCalls += 1;
+      throw new Error("provider must not run for a terminal profile build run");
+    }
+  };
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: { workspaceId: "workspace_test", profileBuildRunId: started.run.id }
+  });
+  const stepsBefore = await countRunSteps(started.run.id);
+  const toolCallsBefore = await countRunToolCalls(started.run.id);
+
+  const result = await handleProfileBuildTask({
+    repository: profileBuildRepository,
+    provider,
+    task,
+    lease: { ttlMs: 180_000, renewMs: 30_000, owner: `worker_terminal_${randomUUID()}` }
+  });
+
+  const stepsAfter = await countRunSteps(started.run.id);
+  const toolCallsAfter = await countRunToolCalls(started.run.id);
+  const runStatus = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+
+  expect(result.skippedReason).toBe("run_already_terminal");
+  expect(result.started.alreadyTerminal).toBe(true);
+  expect(providerCalls).toBe(0);
+  expect(stepsAfter).toBe(stepsBefore);
+  expect(toolCallsAfter).toBe(toolCallsBefore);
+  expect(runStatus.rows[0]?.status).toBe("failed");
+});
+
+test("profile build handler stamps a running lease and repository renewal reports lost after the run leaves running", async () => {
+  const profileBuildRepository = new ProfileBuildRepository(pool);
+  const started = await createReadyProfileBuildRun();
+  const provider = providerReturningAcceptedSignal(started.run.id);
+  const owner = `worker_lease_${randomUUID()}`;
+  const task = queueTaskSchema.parse({
+    queueName: "profile-build",
+    jobName: "start_profile_build",
+    payload: { workspaceId: "workspace_test", profileBuildRunId: started.run.id }
+  });
+
+  // The handler starts the lease renewal timer and its finally must clear it on completion; a leaked
+  // interval would keep this vitest run alive, so a clean exit is itself part of the assertion.
+  const result = await handleProfileBuildTask({
+    repository: profileBuildRepository,
+    provider,
+    task,
+    lease: { ttlMs: 180_000, renewMs: 30_000, owner }
+  });
+
+  const leaseRow = await pool.query<{ lease_expires_at: string | null; lease_owner: string | null }>(
+    "SELECT lease_expires_at, lease_owner FROM profile_build_runs WHERE id = $1",
+    [started.run.id]
+  );
+  // Once the run has finished it is no longer running, so a late renewal reports lost (the sweeper
+  // predicate only renews running runs) and the worker would stop its timer.
+  const renewAfterTerminal = await profileBuildRepository.renewProfileBuildRunLease({
+    workspaceId: "workspace_test",
+    profileBuildRunId: started.run.id,
+    leaseTtlMs: 180_000,
+    leaseOwner: owner
+  });
+
+  expect(result.started.run.status).toBe("running");
+  expect(leaseRow.rows[0]?.lease_expires_at).not.toBeNull();
+  expect(leaseRow.rows[0]?.lease_owner).toBe(owner);
+  expect(renewAfterTerminal).toBe("lost");
 });
 
 test("worker job failure handler ignores attempts that still have retries left", async () => {
@@ -1430,8 +1571,8 @@ test("failed_final outbox flip never overrides a durable completed reply", async
     [traceId, "workspace_test", scope.sessionId, sent.message.id, JSON.stringify([scope.personaTargetRoleId]), JSON.stringify([]), JSON.stringify([]), JSON.stringify([])]
   );
   await pool.query(
-    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, text, reply_status, trace_id)
-     VALUES ($1, $2, $3, 'persona_agent', 'Persona reply.', 'answered', $4)`,
+    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, channel, content_kind, text, reply_status, trace_id)
+     VALUES ($1, $2, $3, 'assistant', 'chat', 'text', 'Persona reply.', 'answered', $4)`,
     [personaMessageId, "workspace_test", scope.sessionId, traceId]
   );
 
@@ -1472,11 +1613,16 @@ test("langchain runtime persists model-selected read, signals, status, and gener
   const trace = await getChatTraceById(requireTraceId(first.traceId));
   const toolCalls = await listChatTraceToolCalls(requireTraceId(first.traceId));
   const toolNames = toolCalls.map((toolCall) => toolCall.toolName);
+  // S2: the retrieval loop's intermediate turns land as ordered trace-channel message rows tagged
+  // with this trace id (assistant tool_use rounds + tool_result rounds), turn_index strictly
+  // increasing, and the final chat reply sorts last.
+  const loopRows = await listTraceChannelMessages(scope.sessionId);
   const second = await orchestrator.generateReply({
     workspaceId: "workspace_test",
     sessionId: scope.sessionId,
     userMessageId: scope.userMessageId
   });
+  const loopRowsAfterReplay = await listTraceChannelMessages(scope.sessionId);
 
   expect(first).toMatchObject({ status: "completed", replyStatus: "answered" });
   expect(trace).toMatchObject({
@@ -1499,6 +1645,15 @@ test("langchain runtime persists model-selected read, signals, status, and gener
   expect(second).toMatchObject({ status: "already_completed", traceId: first.traceId });
   await expect(countPersonaReplies(scope.sessionId)).resolves.toBe(1);
   expect(provider.generatePersonaReply).toHaveBeenCalledTimes(1);
+  // Trace-channel loop rows exist, are tagged with the trace, strictly ordered, and start with a
+  // tool_use round; the idempotent replay never duplicates them.
+  expect(loopRows.length).toBeGreaterThan(0);
+  expect(loopRows.every((row) => row.channel === "trace" && row.traceId === first.traceId)).toBe(true);
+  expect(loopRows[0]).toMatchObject({ sender: "assistant", contentKind: "tool_use" });
+  expect(loopRows.some((row) => row.sender === "tool" && row.contentKind === "tool_result")).toBe(true);
+  const turnIndexes = loopRows.map((row) => row.turnIndex);
+  expect(turnIndexes).toEqual([...turnIndexes].sort((left, right) => left - right));
+  expect(loopRowsAfterReplay.map((row) => row.id)).toEqual(loopRows.map((row) => row.id));
 });
 
 test("langchain runtime rejects workflow-control tool calls without profile-block writes", async () => {
@@ -1970,11 +2125,26 @@ async function countTargetProfileBlocks(targetRoleId: string): Promise<number> {
 // Counts Persona Agent replies for idempotency and fallback assertions.
 async function countPersonaReplies(sessionId: string): Promise<number> {
   const result = await pool.query<{ count: number }>(
-    "SELECT count(*)::int AS count FROM persona_chat_messages WHERE session_id = $1 AND sender = 'persona_agent'",
+    "SELECT count(*)::int AS count FROM persona_chat_messages WHERE session_id = $1 AND sender = 'assistant' AND channel = 'chat'",
     [sessionId]
   );
 
   return result.rows[0]?.count ?? 0;
+}
+
+// Lists the trace-channel retrieval-loop message rows for a session in stored turn order.
+async function listTraceChannelMessages(
+  sessionId: string
+): Promise<Array<{ id: string; sender: string; channel: string; contentKind: string; turnIndex: number; traceId: string | null }>> {
+  const result = await pool.query<{ id: string; sender: string; channel: string; contentKind: string; turnIndex: number; traceId: string | null }>(
+    `SELECT id, sender, channel, content_kind AS "contentKind", turn_index AS "turnIndex", trace_id AS "traceId"
+     FROM persona_chat_messages
+     WHERE session_id = $1 AND channel = 'trace'
+     ORDER BY created_at ASC, turn_index ASC, id ASC`,
+    [sessionId]
+  );
+
+  return result.rows;
 }
 
 // Requires a trace id from an orchestrator result before DB lookup assertions.
@@ -2171,8 +2341,19 @@ function providerReturningRejectedSignal(expectedRunId: string): SectionProvider
   });
 }
 
+// Workspace single-flight backstop (profile_build_runs_workspace_single_flight_idx) allows at most one
+// queued/running run per workspace. Suite cases share workspace_test and some leave a run in-flight, so
+// every build-run seed cancels any survivor first to guarantee a clean slot before starting a fresh run.
+async function terminateWorkspaceInFlightProfileBuildRuns(): Promise<void> {
+  await pool.query(
+    "UPDATE profile_build_runs SET status = 'cancelled', updated_at = now() WHERE workspace_id = $1 AND status IN ('queued','running')",
+    ["workspace_test"]
+  );
+}
+
 // Creates a ready profile build run using source import and role binding repositories.
 async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["startProfileBuild"]> {
+  await terminateWorkspaceInFlightProfileBuildRuns();
   const suffix = randomUUID().slice(0, 8);
   const sourceRepository = new SourceImportRepository(pool);
   const roleRepository = new RoleRepository(pool);
@@ -2273,6 +2454,7 @@ async function createReadyProfileBuildRun(): ReturnType<ProfileBuildRepository["
 
 // Creates two sources with colliding source-local message ids and a queued two-source build run.
 async function createReadyTwoSourceProfileBuildRun(): ReturnType<ProfileBuildRepository["startProfileBuild"]> {
+  await terminateWorkspaceInFlightProfileBuildRuns();
   const suffix = randomUUID().slice(0, 8);
   const sourceRepository = new SourceImportRepository(pool);
   const roleRepository = new RoleRepository(pool);
@@ -2377,6 +2559,7 @@ async function createReadyTwoSourceProfileBuildRun(): ReturnType<ProfileBuildRep
 // Creates a second source in the same workspace bound to existing target/context roles and starts a
 // second build over them, so a carry-forward build can layer onto the first build's persona document.
 async function createProfileBuildForExistingRoles(targetRoleId: string, contextRoleId: string): ReturnType<ProfileBuildRepository["startProfileBuild"]> {
+  await terminateWorkspaceInFlightProfileBuildRuns();
   const suffix = randomUUID().slice(0, 8);
   const sourceRepository = new SourceImportRepository(pool);
   const roleRepository = new RoleRepository(pool);
@@ -2462,6 +2645,9 @@ interface ReadyAgentChatImportScope {
 
 // Creates a persisted Persona Chat session ready for worker transcript import.
 async function createReadyAgentChatImportScope(): Promise<ReadyAgentChatImportScope> {
+  // The transcript import creates a queued profile build run, so clear any in-flight survivor first
+  // to satisfy the workspace single-flight constraint before the handler inserts a new run.
+  await terminateWorkspaceInFlightProfileBuildRuns();
   const suffix = randomUUID().slice(0, 8);
   const roleRepository = new RoleRepository(pool);
   const chatRepository = new PersonaChatTraceRepository(pool);
@@ -2515,6 +2701,26 @@ function findWorkerSpeakerId(speakers: Array<{ id: string; sourceSpeakerLabel: s
   }
 
   return speaker.id;
+}
+
+// Counts profile build step rows for terminal-skip no-write assertions.
+async function countRunSteps(profileBuildRunId: string): Promise<number> {
+  const result = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM profile_build_steps WHERE profile_build_run_id = $1",
+    [profileBuildRunId]
+  );
+
+  return result.rows[0]?.count ?? 0;
+}
+
+// Counts workflow tool-call rows for terminal-skip no-write assertions.
+async function countRunToolCalls(profileBuildRunId: string): Promise<number> {
+  const result = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM workflow_tool_calls WHERE profile_build_run_id = $1",
+    [profileBuildRunId]
+  );
+
+  return result.rows[0]?.count ?? 0;
 }
 
 // Counts product-memory rows that the extraction service must not create.

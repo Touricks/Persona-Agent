@@ -2,17 +2,6 @@
 
 This repository is a TypeScript monorepo for the PersonaMemory v10 web, API, worker, contracts, persistence, AI registry/transport (`packages/ai`), and local runtime tooling.
 
-## Current UI State
-
-PersonaMemory v10 UI Migration Phase 1 through Phase 7 is complete for the P0 target-state replacement scope. Phase 7 was the QA, regression, and evidence phase rather than an additional product-route phase (task prompt archived at `docs/archive/prompts/07012100-UImigration(fail)/tasks/s8.md`).
-
-Current evidence and handoff docs (note: `docs/` is a local-only documentation area — only `docs/customers/` ships with the repo; see `docs/README.md` for the role-based layout):
-
-- `docs/core/`: the single-source-of-truth architecture package for developers and agents (architecture, ADR-001~020, contracts, runbook under `deploy/`).
-- `docs/customers/`: customer-facing docs (non-technical system intro + deployment/usage guide) — the only git-tracked docs subdirectory.
-- `docs/archive/audit/ui-migration-evidence-pack.md` and `docs/archive/audit/ui-migration-phase-plan.md`: historical Phase 7 evidence and phase plan.
-- `docs/feat/045` through `docs/feat/050` and `docs/test/051-web-ui-migration-phase7-qa-evidence.md`: per-phase implementation and validation summaries.
-
 ## Manual Route Book
 
 | Surface | Route |

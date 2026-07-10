@@ -126,6 +126,39 @@ test("maps ProfileBuildService dependency errors", async () => {
   });
 });
 
+test("maps duplicate in-flight profile build 409 conflicts", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse(
+      {
+        error: {
+          code: "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT",
+          message: "A profile build is already queued or running for this workspace.",
+          requestId: "req-test"
+        }
+      },
+      409
+    )
+  );
+  const result = await startProfileBuild(
+    "workspace_profile_test",
+    {
+      sourceDocumentIds: ["source_processed"],
+      targetRoleIds: ["role_target"],
+      contextRoleIds: [],
+      otherRoleIds: [],
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1"
+    },
+    { apiBaseUrl: "http://api.test", fetcher }
+  );
+
+  expect(result).toMatchObject({
+    status: "error",
+    statusCode: 409,
+    errorCode: "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT"
+  });
+});
+
 // Builds source binding summary fixtures for profile build tests.
 function sourceSummaryResponse(): SourceBindingSummaryListResponse {
   return {

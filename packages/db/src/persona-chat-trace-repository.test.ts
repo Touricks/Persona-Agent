@@ -104,7 +104,7 @@ async function expectRecordTurnPersistsTraceAndStatus(): Promise<void> {
 
   expect(session).toMatchObject({ workspaceId: fixture.workspaceId, targetRoleId: fixture.targetRoleId, defaultCommitId: fixture.commitId });
   expect(result.userMessage.sender).toBe("user");
-  expect(result.personaMessage).toMatchObject({ sender: "persona_agent", replyStatus: "answered" });
+  expect(result.personaMessage).toMatchObject({ sender: "assistant", channel: "chat", replyStatus: "answered" });
   expect(result.toolCalls.map((toolCall) => toolCall.toolKind)).toEqual(["profile_read", "reply_status"]);
   expect(result.trace).toMatchObject({
     sessionId: session.id,
@@ -235,7 +235,7 @@ async function expectAppendUserMessageCreatesOutboxWithoutMemoryMutation(): Prom
   const messages = await repository.listPersonaChatMessages({ workspaceId: fixture.workspaceId, sessionId: session.id });
   const afterMemoryCounts = await countLongTermMemoryRows(fixture.workspaceId);
 
-  expect(result.message).toMatchObject({ sessionId: session.id, sender: "user", text: "How would they answer this?" });
+  expect(result.message).toMatchObject({ sessionId: session.id, sender: "user", channel: "chat", content: { kind: "text", text: "How would they answer this?" } });
   expect(result.responseStatus).toMatchObject({ sessionId: session.id, userMessageId: result.message.id, status: "pending" });
   expect(result.outbox).toMatchObject({
     queueName: "chat-response",
@@ -318,7 +318,7 @@ async function expectRecordReplyForExistingUserMessageIsIdempotent(): Promise<vo
   expect(second.status).toBe("already_completed");
   expect(second.personaMessage.id).toBe(first.personaMessage.id);
   expect(second.trace.id).toBe(first.trace.id);
-  expect(messages.messages.map((message) => message.sender)).toEqual(["user", "persona_agent"]);
+  expect(messages.messages.map((message) => message.sender)).toEqual(["user", "assistant"]);
   expect(responseStatus).toMatchObject({
     status: "completed",
     userMessageId: sent.message.id,
@@ -327,6 +327,90 @@ async function expectRecordReplyForExistingUserMessageIsIdempotent(): Promise<vo
   });
   expect(rowCounts).toEqual({ messages: 2, toolCalls: 3, traces: 1 });
   expect(afterMemoryCounts).toEqual(beforeMemoryCounts);
+}
+
+// Verifies the retrieval-loop intermediate turns persist as ordered trace-channel rows beside the
+// final reply, and that an idempotent replay never re-inserts them (084 S2 D3).
+async function expectRecordReplyPersistsLoopMessagesAsTraceRows(): Promise<void> {
+  const fixture = await createChatTraceFixture();
+  const session = await repository.startPersonaChatSession({
+    workspaceId: fixture.workspaceId,
+    targetRoleId: fixture.targetRoleId,
+    defaultCommitId: fixture.commitId
+  });
+  const sent = await repository.appendUserMessageAndEnqueueReply({
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    messageText: "How would this target respond about planning?"
+  });
+  const input = {
+    workspaceId: fixture.workspaceId,
+    sessionId: session.id,
+    userMessageId: sent.message.id,
+    personaMessageText: "They would answer with a concise plan.",
+    targetRoleIds: [fixture.targetRoleId],
+    usedPersonaCommitIds: [fixture.commitId],
+    usedProfileBlockIds: ["block_topic"],
+    replyStatus: "answered" as const,
+    promptVersion: "prompt.persona.reply.generate.v1",
+    policyVersion: "persona-memory-v10-p0",
+    modelRef: "model.chat.v1",
+    loopMessages: [
+      {
+        sender: "assistant" as const,
+        content: {
+          kind: "tool_use" as const,
+          toolCalls: [{ toolCallId: "call_topic_1", toolName: "search_topic_memory", args: { query: "planning" } }]
+        }
+      },
+      {
+        sender: "tool" as const,
+        content: {
+          kind: "tool_result" as const,
+          toolCallId: "call_topic_1",
+          toolName: "search_topic_memory",
+          toolKind: "profile_read" as const,
+          status: "succeeded" as const,
+          summary: { profileBlockIds: ["block_topic"], section: "topic_memory", outputLength: 42 }
+        }
+      }
+    ],
+    toolCalls: [
+      {
+        toolName: "assess_persona_reply_status",
+        toolKind: "reply_status" as const,
+        inputSummary: { profileBlockIds: ["block_topic"] },
+        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
+        status: "succeeded" as const
+      }
+    ]
+  };
+  const first = await repository.recordPersonaChatReplyForUserMessage(input);
+  const messages = await repository.listPersonaChatMessages({ workspaceId: fixture.workspaceId, sessionId: session.id });
+  const turnIndexRows = await pool.query<{ sender: string; channel: string; contentKind: string; turnIndex: number }>(
+    `SELECT sender, channel, content_kind AS "contentKind", turn_index AS "turnIndex"
+     FROM persona_chat_messages WHERE session_id = $1 ORDER BY created_at ASC, turn_index ASC, id ASC`,
+    [session.id]
+  );
+
+  // List order: user (chat/text) → assistant tool_use (trace) → tool tool_result (trace) → final
+  // reply (chat), with turn_index strictly increasing and the reply last.
+  expect(messages.messages.map((message) => ({ sender: message.sender, channel: message.channel, kind: message.content.kind }))).toEqual([
+    { sender: "user", channel: "chat", kind: "text" },
+    { sender: "assistant", channel: "trace", kind: "tool_use" },
+    { sender: "tool", channel: "trace", kind: "tool_result" },
+    { sender: "assistant", channel: "chat", kind: "text" }
+  ]);
+  expect(turnIndexRows.rows.map((row) => row.turnIndex)).toEqual([0, 1, 2, 3]);
+  const lastMessage = messages.messages.at(-1);
+  expect(lastMessage).toMatchObject({ sender: "assistant", channel: "chat", replyStatus: "answered" });
+  expect(lastMessage?.id).toBe(first.personaMessage.id);
+
+  // Idempotent replay short-circuits before any insert, so loop rows are never duplicated.
+  const second = await repository.recordPersonaChatReplyForUserMessage(input);
+  const afterReplay = await countChatRows(session.id);
+  expect(second.status).toBe("already_completed");
+  expect(afterReplay.messages).toBe(4);
 }
 
 // Verifies worker reply persistence rejects missing user messages.
@@ -400,8 +484,8 @@ async function expectResponseStatusUsesDurableTraceEvidence(): Promise<void> {
     ]
   );
   await pool.query(
-    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, text, reply_status, trace_id)
-     VALUES ($1, $2, $3, 'persona_agent', 'Persona reply.', 'answered', $4)`,
+    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, channel, content_kind, text, reply_status, trace_id)
+     VALUES ($1, $2, $3, 'assistant', 'chat', 'text', 'Persona reply.', 'answered', $4)`,
     [personaMessageId, fixture.workspaceId, session.id, traceId]
   );
   const completed = await repository.getPersonaChatResponseStatus({
@@ -509,6 +593,7 @@ test("rolls back Persona Chat turn when reply status tool output is invalid", ex
 test("reads Persona Chat session detail and empty message list", expectSessionDetailAndMessageListReadModels);
 test("appends user message and queue outbox without long-term memory mutation", expectAppendUserMessageCreatesOutboxWithoutMemoryMutation);
 test("records worker Persona Chat reply for an existing user message idempotently", expectRecordReplyForExistingUserMessageIsIdempotent);
+test("persists retrieval-loop intermediate turns as ordered trace-channel rows without replay duplication", expectRecordReplyPersistsLoopMessagesAsTraceRows);
 test("rejects worker Persona Chat reply when the user message is missing", expectRecordReplyRejectsMissingUserMessage);
 test("derives Persona Chat response status from durable trace evidence", expectResponseStatusUsesDurableTraceEvidence);
 test("rejects user messages for inactive Persona Chat sessions", expectInactiveSessionRejectsUserMessage);

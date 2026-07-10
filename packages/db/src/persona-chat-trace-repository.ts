@@ -2,9 +2,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
+  mapPersonaChatMessageDbRow,
+  personaChatMessageSelectColumns,
+  type PersonaChatMessageDbRow
+} from "./persona-chat-message-row";
+import {
   generatePersonaChatReplyTaskSchema,
   personaChatMessageListResponseSchema,
-  personaChatMessageSchema,
   personaChatOutboxSummarySchema,
   personaChatResponseStatusSchema,
   personaChatSessionDetailResponseSchema,
@@ -12,6 +16,7 @@ import {
   personaChatSessionSchema,
   personaChatToolCallSchema,
   personaChatTraceSchema,
+  type PersonaChatMessageContent,
   type PersonaChatMessageListResponse,
   type PersonaChatOutboxSummary,
   type PersonaChatResponseStatus,
@@ -19,6 +24,8 @@ import {
   type PersonaChatSessionListResponse,
   type PersonaChatMessage,
   type PersonaChatSession,
+  type PersonaChatChannel,
+  type PersonaChatSender,
   type PersonaChatToolCall,
   type PersonaChatToolCallStatus,
   type PersonaChatToolKind,
@@ -72,6 +79,14 @@ export interface RecordPersonaChatToolCallInput {
   status: PersonaChatToolCallStatus;
 }
 
+// D3: one retrieval-loop intermediate turn to persist as a trace-channel message row. Structurally
+// mirrors the deepagent-runtime PersonaChatLoopMessageInput (both build on the same contract
+// PersonaChatMessageContent) so the runtime stays db-free.
+export interface PersonaChatLoopMessageInput {
+  sender: "assistant" | "tool";
+  content: PersonaChatMessageContent;
+}
+
 export interface RecordPersonaChatTurnInput {
   workspaceId: string;
   sessionId: string;
@@ -83,6 +98,8 @@ export interface RecordPersonaChatTurnInput {
   usedPersonaCommitIds: string[];
   usedProfileBlockIds: string[];
   toolCalls: RecordPersonaChatToolCallInput[];
+  // D3: retrieval-loop intermediate turns inserted as trace-channel rows before the final reply.
+  loopMessages?: PersonaChatLoopMessageInput[];
   replyStatus: PersonaReplyStatus;
   strategy?: "fixed" | "langchain";
   fallbackReason?: string;
@@ -104,6 +121,8 @@ export interface RecordPersonaChatReplyForUserMessageInput {
   usedPersonaCommitIds: string[];
   usedProfileBlockIds: string[];
   toolCalls: RecordPersonaChatToolCallInput[];
+  // D3: retrieval-loop intermediate turns inserted as trace-channel rows before the final reply.
+  loopMessages?: PersonaChatLoopMessageInput[];
   replyStatus: PersonaReplyStatus;
   strategy?: "fixed" | "langchain";
   fallbackReason?: string;
@@ -176,15 +195,6 @@ interface PersonaChatSessionDetailRow extends PersonaChatSessionRow {
   activeCommitId: string | null;
   activeCommitNumber: number | null;
   activeCommitCreatedAt: Date | null;
-}
-
-interface PersonaChatMessageRow {
-  id: string;
-  sessionId: string;
-  sender: "user" | "persona_agent" | "assistant_system";
-  text: string;
-  replyStatus: PersonaReplyStatus | null;
-  createdAt: Date;
 }
 
 interface PersonaChatResponseStatusRow {
@@ -355,21 +365,15 @@ export class PersonaChatTraceRepository {
     const client = await this.pool.connect();
     try {
       await getChatSessionScope(client, input.workspaceId, input.sessionId);
-      const result = await client.query<PersonaChatMessageRow>(
-        `SELECT
-           id,
-           session_id AS "sessionId",
-           sender,
-           text,
-           reply_status AS "replyStatus",
-           created_at AS "createdAt"
+      const result = await client.query<PersonaChatMessageDbRow>(
+        `SELECT${personaChatMessageSelectColumns}
          FROM persona_chat_messages
          WHERE workspace_id = $1 AND session_id = $2
-         ORDER BY created_at ASC, id ASC`,
+         ORDER BY created_at ASC, turn_index ASC, id ASC`,
         [input.workspaceId, input.sessionId]
       );
 
-      return personaChatMessageListResponseSchema.parse({ messages: result.rows.map(mapPersonaChatMessageRow) });
+      return personaChatMessageListResponseSchema.parse({ messages: result.rows.map(mapPersonaChatMessageDbRow) });
     } finally {
       client.release();
     }
@@ -428,7 +432,8 @@ export class PersonaChatTraceRepository {
            ON pcm_reply.workspace_id = pcm_user.workspace_id
           AND pcm_reply.session_id = pcm_user.session_id
           AND pcm_reply.trace_id = pct.id
-          AND pcm_reply.sender = 'persona_agent'
+          AND pcm_reply.sender = 'assistant'
+          AND pcm_reply.channel = 'chat'
          LEFT JOIN queue_outbox qo
            ON qo.workspace_id = pcm_user.workspace_id
           AND qo.job_id = $3
@@ -458,18 +463,23 @@ export class PersonaChatTraceRepository {
         sessionId: input.sessionId,
         sender: "user",
         text: input.userMessageText,
+        turnIndex: 0,
         ...(input.userMessageId === undefined ? {} : { messageId: input.userMessageId })
       });
       const toolCalls = await insertChatToolCalls(client, input, userMessage.id);
       requireReplyStatusToolCall(toolCalls, input.replyStatus);
       const trace = await insertChatTrace(client, input, userMessage.id, toolCalls.map((toolCall) => toolCall.id));
+      // D3: intermediate loop turns land as trace-channel rows (turn_index 1..N) before the final
+      // reply; the reply takes the next turn_index so it always sorts last within this transaction.
+      const replyTurnIndex = await insertLoopMessages(client, input, trace.id, 1);
       const personaMessage = await insertChatMessage(client, {
         workspaceId: input.workspaceId,
         sessionId: input.sessionId,
-        sender: "persona_agent",
+        sender: "assistant",
         text: input.personaMessageText,
         replyStatus: input.replyStatus,
         traceId: trace.id,
+        turnIndex: replyTurnIndex,
         ...(input.personaMessageId === undefined ? {} : { messageId: input.personaMessageId })
       });
       await touchChatSession(client, input.workspaceId, input.sessionId);
@@ -502,13 +512,18 @@ export class PersonaChatTraceRepository {
       const toolCalls = await insertChatToolCalls(client, input, userMessage.id);
       requireReplyStatusToolCall(toolCalls, input.replyStatus);
       const trace = await insertChatTrace(client, input, userMessage.id, toolCalls.map((toolCall) => toolCall.id));
+      // D3: intermediate loop turns land as trace-channel rows (turn_index 1..N) before the final
+      // reply. The idempotent short-circuit above (getExistingReplyForUserMessage) runs BEFORE this,
+      // so a duplicate job never re-inserts loop rows.
+      const replyTurnIndex = await insertLoopMessages(client, input, trace.id, 1);
       const personaMessage = await insertChatMessage(client, {
         workspaceId: input.workspaceId,
         sessionId: input.sessionId,
-        sender: "persona_agent",
+        sender: "assistant",
         text: input.personaMessageText,
         replyStatus: input.replyStatus,
         traceId: trace.id,
+        turnIndex: replyTurnIndex,
         ...(input.personaMessageId === undefined ? {} : { messageId: input.personaMessageId })
       });
       await touchChatSession(client, input.workspaceId, input.sessionId);
@@ -691,14 +706,8 @@ async function getUserMessageForUpdate(
   client: PoolClient,
   input: { workspaceId: string; sessionId: string; userMessageId: string }
 ): Promise<PersonaChatMessage> {
-  const result = await client.query<PersonaChatMessageRow>(
-    `SELECT
-       id,
-       session_id AS "sessionId",
-       sender,
-       text,
-       reply_status AS "replyStatus",
-       created_at AS "createdAt"
+  const result = await client.query<PersonaChatMessageDbRow>(
+    `SELECT${personaChatMessageSelectColumns}
      FROM persona_chat_messages
      WHERE workspace_id = $1 AND session_id = $2 AND id = $3 AND sender = 'user'
      FOR UPDATE`,
@@ -709,45 +718,109 @@ async function getUserMessageForUpdate(
     throw new PersonaChatTraceRepositoryError("CHAT_MESSAGE_NOT_FOUND", `Persona Chat user message '${input.userMessageId}' was not found.`);
   }
 
-  return mapPersonaChatMessageRow(row);
+  return mapPersonaChatMessageDbRow(row);
 }
 
-// Inserts one immutable chat message row.
+// Inserts one immutable chat message row. Chat rows default to channel "chat" / contentKind "text"
+// / payload NULL; the S2 intermediate-turn writer (insertLoopMessages) fills the channel "trace" /
+// tool_use / tool_result / turnIndex seams for retrieval-loop rows.
 async function insertChatMessage(
   client: PoolClient,
   input: {
     workspaceId: string;
     sessionId: string;
     messageId?: string;
-    sender: "user" | "persona_agent" | "assistant_system";
-    text: string;
+    sender: PersonaChatSender;
+    channel?: PersonaChatChannel;
+    contentKind?: "text" | "tool_use" | "tool_result";
+    text?: string | null;
+    payload?: unknown;
+    turnIndex?: number;
     replyStatus?: PersonaReplyStatus;
     traceId?: string;
   }
 ): Promise<PersonaChatMessage> {
-  const result = await client.query<PersonaChatMessageRow>(
+  const result = await client.query<PersonaChatMessageDbRow>(
     `INSERT INTO persona_chat_messages
-       (id, workspace_id, session_id, sender, text, reply_status, trace_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING
-       id,
-       session_id AS "sessionId",
-       sender,
-       text,
-       reply_status AS "replyStatus",
-       created_at AS "createdAt"`,
+       (id, workspace_id, session_id, sender, channel, content_kind, text, payload, turn_index, reply_status, trace_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)
+     RETURNING${personaChatMessageSelectColumns}`,
     [
       input.messageId ?? prefixedId("chat_message"),
       input.workspaceId,
       input.sessionId,
       input.sender,
-      input.text,
+      input.channel ?? "chat",
+      input.contentKind ?? "text",
+      input.text ?? null,
+      input.payload === undefined ? null : JSON.stringify(input.payload),
+      input.turnIndex ?? 0,
       input.replyStatus ?? null,
       input.traceId ?? null
     ]
   );
 
-  return mapPersonaChatMessageRow(requiredFirstRow(result.rows, "persona chat message insert"));
+  return mapPersonaChatMessageDbRow(requiredFirstRow(result.rows, "persona chat message insert"));
+}
+
+// Inserts the retrieval-loop intermediate turns as trace-channel rows starting at startTurnIndex,
+// returning the next available turn_index (used for the final reply so it sorts last). D3: channel
+// is always 'trace', every row is tagged with the current trace id for trace-console alignment.
+async function insertLoopMessages(
+  client: PoolClient,
+  input: { workspaceId: string; sessionId: string; loopMessages?: PersonaChatLoopMessageInput[] },
+  traceId: string,
+  startTurnIndex: number
+): Promise<number> {
+  const loopMessages = input.loopMessages ?? [];
+  let turnIndex = startTurnIndex;
+  for (const loopMessage of loopMessages) {
+    const columns = splitLoopMessageContent(loopMessage.content);
+    await insertChatMessage(client, {
+      workspaceId: input.workspaceId,
+      sessionId: input.sessionId,
+      sender: loopMessage.sender,
+      channel: "trace",
+      contentKind: columns.contentKind,
+      text: columns.text,
+      payload: columns.payload,
+      turnIndex,
+      traceId
+    });
+    turnIndex += 1;
+  }
+
+  return turnIndex;
+}
+
+// Splits a content union into the persona_chat_messages content_kind/text/payload columns (§3.2).
+function splitLoopMessageContent(content: PersonaChatMessageContent): {
+  contentKind: "text" | "tool_use" | "tool_result";
+  text: string | null;
+  payload: unknown;
+} {
+  if (content.kind === "text") {
+    return { contentKind: "text", text: content.text, payload: null };
+  }
+  if (content.kind === "tool_use") {
+    return {
+      contentKind: "tool_use",
+      text: content.text ?? null,
+      payload: { toolCalls: content.toolCalls }
+    };
+  }
+
+  return {
+    contentKind: "tool_result",
+    text: null,
+    payload: {
+      toolCallId: content.toolCallId,
+      toolName: content.toolName,
+      toolKind: content.toolKind,
+      status: content.status,
+      summary: content.summary
+    }
+  };
 }
 
 // Inserts a durable queue outbox intent for the future chat-response worker.
@@ -917,20 +990,15 @@ async function getExistingReplyForUserMessage(
   }
 
   const trace = mapPersonaChatTraceRow(traceRow);
-  const personaMessageResult = await client.query<PersonaChatMessageRow>(
-    `SELECT
-       id,
-       session_id AS "sessionId",
-       sender,
-       text,
-       reply_status AS "replyStatus",
-       created_at AS "createdAt"
+  const personaMessageResult = await client.query<PersonaChatMessageDbRow>(
+    `SELECT${personaChatMessageSelectColumns}
      FROM persona_chat_messages
      WHERE workspace_id = $1
        AND session_id = $2
        AND trace_id = $3
-       AND sender = 'persona_agent'
-     ORDER BY created_at ASC, id ASC
+       AND sender = 'assistant'
+       AND channel = 'chat'
+     ORDER BY created_at ASC, turn_index ASC, id ASC
      LIMIT 1`,
     [input.workspaceId, input.sessionId, trace.id]
   );
@@ -942,7 +1010,7 @@ async function getExistingReplyForUserMessage(
   return {
     status: "already_completed",
     userMessage,
-    personaMessage: mapPersonaChatMessageRow(personaMessageRow),
+    personaMessage: mapPersonaChatMessageDbRow(personaMessageRow),
     toolCalls: await listChatToolCallsByIds(client, trace.toolCallTraceIds),
     trace
   };
@@ -994,18 +1062,6 @@ function mapPersonaChatSessionRow(row: PersonaChatSessionRow): PersonaChatSessio
     ...(row.counterpartRoleId === null ? {} : { counterpartRoleId: row.counterpartRoleId }),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
-  });
-}
-
-// Maps a PostgreSQL chat message row into the public DTO.
-function mapPersonaChatMessageRow(row: PersonaChatMessageRow): PersonaChatMessage {
-  return personaChatMessageSchema.parse({
-    id: row.id,
-    sessionId: row.sessionId,
-    sender: row.sender,
-    text: row.text,
-    ...(row.replyStatus === null ? {} : { replyStatus: row.replyStatus }),
-    createdAt: row.createdAt.toISOString()
   });
 }
 

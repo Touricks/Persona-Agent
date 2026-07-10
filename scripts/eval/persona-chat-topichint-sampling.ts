@@ -265,7 +265,7 @@ async function listToolCalls(pool: PgPool, traceId: string): Promise<ToolCallRow
 
 async function getReplyText(pool: PgPool, traceId: string): Promise<string> {
   const result = await pool.query<{ text: string }>(
-    "SELECT text FROM persona_chat_messages WHERE trace_id = $1 AND sender = 'persona_agent' ORDER BY created_at ASC LIMIT 1",
+    "SELECT text FROM persona_chat_messages WHERE trace_id = $1 AND sender = 'assistant' AND channel = 'chat' ORDER BY created_at ASC, turn_index ASC LIMIT 1",
     [traceId]
   );
   const text = result.rows[0]?.text;

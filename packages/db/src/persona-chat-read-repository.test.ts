@@ -581,10 +581,63 @@ async function insertChatSessionRow(
   );
 }
 
+// Verifies the history cursor pages across a same-created_at boundary without dropping the sibling
+// turn that shares the cursor's timestamp but has a lower turn_index (084 S1 reviewer follow-up: the
+// cursor predicate must be a three-tuple over the full ORDER BY (created_at, turn_index, id)).
+async function expectChatHistoryPagesSameTimestampBoundaryRows(): Promise<void> {
+  const suffix = randomUUID().slice(0, 8);
+  const workspaceId = `workspace_cursor_${suffix}`;
+  const targetRoleId = `role_cursor_${suffix}`;
+  const agentId = `agent_cursor_${suffix}`;
+  const sessionId = `session_cursor_${suffix}`;
+  await createChatSessionFixtureRows(workspaceId, targetRoleId, agentId, sessionId);
+
+  const sharedTs = new Date(Date.UTC(2026, 0, 5, 0, 10, 0)).toISOString();
+  const olderTs = new Date(Date.UTC(2026, 0, 5, 0, 9, 0)).toISOString();
+  // The sibling (turn_index 0) is given an id that sorts GREATER than the cursor (turn_index 1) so a
+  // two-tuple (created_at, id) predicate would wrongly drop it; the three-tuple fix keeps it.
+  const cursorMessageId = `cursor_msg_${suffix}_aaa`;
+  const siblingMessageId = `cursor_msg_${suffix}_zzz`;
+  const olderMessageId = `cursor_msg_${suffix}_older`;
+  await insertChatMessageWithTurn(workspaceId, sessionId, siblingMessageId, "user", "Same timestamp user turn", sharedTs, 0);
+  await insertChatMessageWithTurn(workspaceId, sessionId, cursorMessageId, "assistant", "Same timestamp assistant turn", sharedTs, 1);
+  await insertChatMessageWithTurn(workspaceId, sessionId, olderMessageId, "user", "Strictly older turn", olderTs, 0);
+
+  const page = await repository.getHistoryMessages({
+    workspaceId,
+    sessionId,
+    targetRoleId,
+    beforeMessageId: cursorMessageId,
+    limit: 10
+  });
+
+  expect(page.profileBlock).toContain("Same timestamp user turn");
+  expect(page.profileBlock).toContain("Strictly older turn");
+  // The cursor row itself is exclusive.
+  expect(page.profileBlock).not.toContain("Same timestamp assistant turn");
+}
+
+// Inserts one chat message row with explicit sender, text, created_at, and turn_index.
+async function insertChatMessageWithTurn(
+  workspaceId: string,
+  sessionId: string,
+  messageId: string,
+  sender: "user" | "assistant",
+  text: string,
+  createdAt: string,
+  turnIndex: number
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, channel, content_kind, text, turn_index, created_at)
+     VALUES ($1, $2, $3, $4, 'chat', 'text', $5, $6, $7)`,
+    [messageId, workspaceId, sessionId, sender, text, turnIndex, createdAt]
+  );
+}
+
 // Inserts one deterministic chat message row for history pagination tests.
 async function insertChatHistoryMessage(workspaceId: string, sessionId: string, messageId: string, index: number): Promise<void> {
   const createdAt = new Date(Date.UTC(2026, 0, 1, 0, index, 0)).toISOString();
-  const sender = index % 2 === 0 ? "persona_agent" : "user";
+  const sender = index % 2 === 0 ? "assistant" : "user";
   await pool.query(
     "INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, text, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
     [messageId, workspaceId, sessionId, sender, `History message ${formatHistoryIndex(index)}`, createdAt]
@@ -794,4 +847,5 @@ test("memory index card returns relationship, topic, and decision lists from per
 test("profile read tools raise typed empty-section reads for empty role sections", expectEmptySectionsRaiseTypedEmptyReads);
 test("list history sessions excludes current and deleted sessions and renders empty block", expectListHistorySessionsExcludesCurrentAndEmptyBlock);
 test("chat history read tool pages older messages without writing", expectChatHistoryReadToolPagesOlderMessagesReadOnly);
+test("chat history cursor pages same-timestamp boundary rows without dropping the lower turn_index sibling", expectChatHistoryPagesSameTimestampBoundaryRows);
 test("chat history read tool rejects cross-scope and cross-role reads", expectChatHistoryReadToolRejectsScopeViolations);

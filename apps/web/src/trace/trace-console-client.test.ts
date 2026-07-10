@@ -134,14 +134,16 @@ function chatTraceResponse() {
         id: "chat_message_user",
         sessionId: "chat_session_1",
         sender: "user",
-        text: "Question",
+        channel: "chat",
+        content: { kind: "text", text: "Question" },
         createdAt: now
       },
       {
         id: "chat_message_agent",
         sessionId: "chat_session_1",
-        sender: "persona_agent",
-        text: "Answer",
+        sender: "assistant",
+        channel: "chat",
+        content: { kind: "text", text: "Answer" },
         replyStatus: "answered",
         createdAt: now
       }

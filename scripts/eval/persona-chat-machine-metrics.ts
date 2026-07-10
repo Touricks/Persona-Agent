@@ -177,7 +177,7 @@ async function listTurns(pool: PgPool, workspaceId: string, sessionId: string): 
             t.created_at AS "traceCreatedAt"
      FROM persona_chat_traces t
      JOIN persona_chat_messages u ON u.id = t.user_message_id
-     JOIN persona_chat_messages r ON r.trace_id = t.id AND r.sender = 'persona_agent'
+     JOIN persona_chat_messages r ON r.trace_id = t.id AND r.sender = 'assistant' AND r.channel = 'chat'
      WHERE t.workspace_id = $1 AND t.session_id = $2
      ORDER BY t.created_at ASC, t.id ASC`,
     [workspaceId, sessionId]
@@ -317,20 +317,25 @@ async function recoverHistoryBlocks(pool: PgPool, workspaceId: string, sessionId
 // undefined for first turns (no prior messages) and for pre-E3 traces the block simply adds the
 // same messages the model saw, keeping the corpus a superset either way.
 async function recomputeRecentHistoryBlock(pool: PgPool, workspaceId: string, sessionId: string, turn: TurnRow): Promise<string | undefined> {
-  const userMessage = await pool.query<{ createdAt: Date }>(
-    `SELECT created_at AS "createdAt" FROM persona_chat_messages WHERE workspace_id = $1 AND session_id = $2 AND id = $3`,
+  const userMessage = await pool.query<{ createdAt: Date; turnIndex: number }>(
+    `SELECT created_at AS "createdAt", turn_index AS "turnIndex" FROM persona_chat_messages WHERE workspace_id = $1 AND session_id = $2 AND id = $3`,
     [workspaceId, sessionId, turn.userMessageId]
   );
   const cursor = userMessage.rows[0];
   if (cursor === undefined) {
     return undefined;
   }
+  // Strict lexicographic "<" over the full ORDER BY tuple (created_at, turn_index, id); matches
+  // recomputeHistoryBlock and the repository cursor so same-timestamp turns never drop.
   const prior = await pool.query<{ sender: string; text: string }>(
     `SELECT sender, text FROM persona_chat_messages
      WHERE workspace_id = $1 AND session_id = $2
-       AND (created_at < $3::timestamptz OR (created_at = $3::timestamptz AND id < $4))
-     ORDER BY created_at DESC, id DESC LIMIT 20`,
-    [workspaceId, sessionId, cursor.createdAt.toISOString(), turn.userMessageId]
+       AND channel = 'chat'
+       AND (created_at < $3::timestamptz
+             OR (created_at = $3::timestamptz AND turn_index < $4)
+             OR (created_at = $3::timestamptz AND turn_index = $4 AND id < $5))
+     ORDER BY created_at DESC, turn_index DESC, id DESC LIMIT 20`,
+    [workspaceId, sessionId, cursor.createdAt.toISOString(), cursor.turnIndex, turn.userMessageId]
   );
   if (prior.rows.length === 0) {
     return undefined;
@@ -374,22 +379,26 @@ async function recomputeHistoryBlock(
   let cursorFilter = `AND created_at <= $4::timestamptz AND (trace_id IS NULL OR trace_id <> $5)`;
   let values: unknown[] = [workspaceId, sessionId, limit, turn.traceCreatedAt.toISOString(), turn.traceId];
   if (beforeMessageId !== undefined) {
-    const cursorResult = await pool.query<{ id: string; createdAt: Date }>(
-      `SELECT id, created_at AS "createdAt" FROM persona_chat_messages WHERE workspace_id = $1 AND session_id = $2 AND id = $3`,
+    const cursorResult = await pool.query<{ id: string; createdAt: Date; turnIndex: number }>(
+      `SELECT id, created_at AS "createdAt", turn_index AS "turnIndex" FROM persona_chat_messages WHERE workspace_id = $1 AND session_id = $2 AND id = $3`,
       [workspaceId, sessionId, beforeMessageId]
     );
     const cursor = cursorResult.rows[0];
     if (cursor === undefined) {
       return "";
     }
-    cursorFilter = `AND (created_at < $4::timestamptz OR (created_at = $4::timestamptz AND id < $5))`;
-    values = [workspaceId, sessionId, limit, cursor.createdAt.toISOString(), cursor.id];
+    // Strict lexicographic "<" over the full ORDER BY tuple (created_at DESC, turn_index DESC,
+    // id DESC); matches the repository cursor fix so same-timestamp turns never drop across pages.
+    cursorFilter = `AND (created_at < $4::timestamptz
+             OR (created_at = $4::timestamptz AND turn_index < $5)
+             OR (created_at = $4::timestamptz AND turn_index = $5 AND id < $6))`;
+    values = [workspaceId, sessionId, limit, cursor.createdAt.toISOString(), cursor.turnIndex, cursor.id];
   }
   const result = await pool.query<HistoryMessageRow>(
     `SELECT id, sender, text, created_at AS "createdAt"
      FROM persona_chat_messages
-     WHERE workspace_id = $1 AND session_id = $2 ${cursorFilter}
-     ORDER BY created_at DESC, id DESC
+     WHERE workspace_id = $1 AND session_id = $2 AND channel = 'chat' ${cursorFilter}
+     ORDER BY created_at DESC, turn_index DESC, id DESC
      LIMIT $3`,
     values
   );

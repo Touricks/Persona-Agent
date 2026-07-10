@@ -6,7 +6,7 @@
   "scripts": {
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:check": "tsx scripts/check.ts && vitest run src/schema.test.ts src/source-import-repository.test.ts src/role-repository.test.ts src/profile-build-repository.test.ts src/profile-preview-repository.test.ts src/persona-chat-read-repository.test.ts src/persona-chat-trace-repository.test.ts src/agent-chat-transcript-import-repository.test.ts src/trace-console-repository.test.ts src/user-repository.test.ts src/session-repository.test.ts"
+    "db:check": "tsx scripts/check.ts && vitest run src/schema.test.ts src/source-import-repository.test.ts src/role-repository.test.ts src/profile-build-repository.test.ts src/profile-preview-repository.test.ts src/persona-chat-read-repository.test.ts src/persona-chat-trace-repository.test.ts src/agent-chat-transcript-import-repository.test.ts src/trace-console-repository.test.ts src/worker-heartbeat-repository.test.ts src/user-repository.test.ts src/session-repository.test.ts"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -23,6 +23,7 @@
     "./trace-console-repository": "./src/trace-console-repository.ts",
     "./transfer-repository": "./src/transfer-repository.ts",
     "./user-repository": "./src/user-repository.ts",
+    "./worker-heartbeat-repository": "./src/worker-heartbeat-repository.ts",
     "./workspace-repository": "./src/workspace-repository.ts"
   },
   "types": "./src/index.ts",

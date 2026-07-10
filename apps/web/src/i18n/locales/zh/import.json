@@ -8,7 +8,8 @@
     "filenameLabel": "文件名",
     "transcriptLabel": "粘贴对话文本",
     "submit": "导入来源",
-    "importing": "导入中"
+    "importing": "导入中",
+    "uploadedConversationTag": "上传的对话"
   },
   "format": {
     "feishuText": {
@@ -34,7 +35,32 @@
     "oneJsonPerLine": "每行一个 JSON 对象",
     "exampleLine": "示例行",
     "copyFixit": "复制修复提示词",
-    "fixitHint": "把这段粘贴给你的 AI 助手来修复 JSONL，然后重新导入。"
+    "fixitHint": "把这段粘贴给你的 AI 助手来修复 JSONL，然后重新导入。",
+    "fields": {
+      "sourceSpeakerLabel": "非空字符串。也接受别名 \"speaker\"。",
+      "text": "非空字符串。JSON 字符串内的换行需转义为 \\n。",
+      "sourceMessageId": "文件内唯一的字符串。省略时由导入器生成稳定 id。",
+      "timestamp": "ISO 8601 日期时间（如 2026-06-10T13:59:00Z）。无效值会导致导入失败；未知时请省略。",
+      "messageType": "取值为 \"human_message\" | \"system_message\" | \"attachment_marker\" | \"unknown\" 之一，默认为 \"human_message\"。",
+      "parserQuality": "取值为 \"exact\" | \"normalized\" | \"warning\" 之一，默认为 \"normalized\"。",
+      "replyTo": "该消息所回复消息的 sourceMessageId 字符串数组。",
+      "sourceSpan": "定位消息在原始材料中位置的对象（如页码、行号、时间码）。"
+    }
+  },
+  "status": {
+    "parse": {
+      "pending": "待解析",
+      "parsed": "已解析",
+      "warning": "有警告",
+      "failed": "失败"
+    },
+    "lifecycle": {
+      "staged": "已暂存",
+      "building": "构建中",
+      "merged": "已合并",
+      "discarded": "已丢弃",
+      "failed": "失败"
+    }
   },
   "result": {
     "eyebrow": "导入结果",

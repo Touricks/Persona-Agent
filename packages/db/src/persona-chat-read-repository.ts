@@ -1,5 +1,6 @@
 // Repository for Persona Chat profile read tools that return string block wrappers.
 import type { Pool, QueryResult, QueryResultRow } from "pg";
+import type { PersonaChatMessageDbRow } from "./persona-chat-message-row";
 import {
   getHistoryMessagesInputSchema,
   getRoleProfileBlockInputSchema,
@@ -102,14 +103,10 @@ interface MemoryIndexReadRow {
 interface ChatHistoryCursorRow {
   id: string;
   createdAt: Date;
+  turnIndex: number;
 }
 
-interface ChatHistoryMessageRow {
-  id: string;
-  sender: "user" | "persona_agent" | "assistant_system";
-  text: string;
-  createdAt: Date;
-}
+type ChatHistoryMessageRow = Pick<PersonaChatMessageDbRow, "id" | "sender" | "text" | "createdAt">;
 
 export class PersonaChatReadRepositoryError extends Error {
   readonly code: PersonaChatReadRepositoryErrorCode;
@@ -708,7 +705,7 @@ async function listHistorySessionRows(
        pcs.created_at AS "createdAt",
        count(pcm.id)::int AS "messageCount"
      FROM persona_chat_sessions pcs
-     LEFT JOIN persona_chat_messages pcm ON pcm.session_id = pcs.id
+     LEFT JOIN persona_chat_messages pcm ON pcm.session_id = pcs.id AND pcm.channel = 'chat'
      WHERE pcs.workspace_id = $1
        AND pcs.target_role_id = $2
        AND pcs.status <> 'deleted'
@@ -734,7 +731,7 @@ async function resolveChatHistoryCursor(
   }
 
   const result = await queryable.query<ChatHistoryCursorRow>(
-    `SELECT id, created_at AS "createdAt"
+    `SELECT id, created_at AS "createdAt", turn_index AS "turnIndex"
      FROM persona_chat_messages
      WHERE workspace_id = $1 AND session_id = $2 AND id = $3`,
     [workspaceId, sessionId, beforeMessageId]
@@ -758,19 +755,27 @@ async function listChatHistoryMessages(
   cursor: ChatHistoryCursorRow | undefined,
   limit: number
 ): Promise<ChatHistoryMessageRow[]> {
+  // The cursor predicate must be the strict lexicographic "<" over the exact ORDER BY tuple
+  // (created_at DESC, turn_index DESC, id DESC); a two-tuple (created_at, id) would drop rows when a
+  // same-transaction turn shares created_at with the cursor row (084 S1 reviewer follow-up).
   const cursorFilter =
     cursor === undefined
       ? ""
-      : `AND (created_at < $4::timestamptz OR (created_at = $4::timestamptz AND id < $5))`;
+      : `AND (created_at < $4::timestamptz
+             OR (created_at = $4::timestamptz AND turn_index < $5)
+             OR (created_at = $4::timestamptz AND turn_index = $5 AND id < $6))`;
   const values =
-    cursor === undefined ? [workspaceId, sessionId, limit] : [workspaceId, sessionId, limit, cursor.createdAt.toISOString(), cursor.id];
+    cursor === undefined
+      ? [workspaceId, sessionId, limit]
+      : [workspaceId, sessionId, limit, cursor.createdAt.toISOString(), cursor.turnIndex, cursor.id];
   const result = await queryable.query<ChatHistoryMessageRow>(
     `SELECT id, sender, text, created_at AS "createdAt"
      FROM persona_chat_messages
      WHERE workspace_id = $1
        AND session_id = $2
+       AND channel = 'chat'
        ${cursorFilter}
-     ORDER BY created_at DESC, id DESC
+     ORDER BY created_at DESC, turn_index DESC, id DESC
      LIMIT $3`,
     values
   );
@@ -832,7 +837,7 @@ function formatChatHistoryBlock(
 // Formats a single chat message line for the HistoryBlock wrapper.
 function formatChatHistoryMessageLine(message: ChatHistoryMessageRow): string {
   return `- messageId: ${message.id}; sender: ${message.sender}; createdAt: ${message.createdAt.toISOString()}; text: ${singleLineText(
-    message.text
+    message.text ?? ""
   )}`;
 }
 

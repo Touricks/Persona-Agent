@@ -46,6 +46,8 @@ import {
   profileBlockSchema,
   profileBuildDomainMetadataMap,
   profileBuildExplainabilityStepNames,
+  profileBuildRunConflictErrorCode,
+  profileBuildRunLeaseExpiredErrorCode,
   profileBuildRunSchema,
   profileBuildRunStatusSchema,
   profileBuildScopeSchema,
@@ -54,6 +56,7 @@ import {
   profileBuildSectionStepNames,
   profileBuildStepSchema,
   profileBuildStepMetadataMap,
+  profileBuildWorkerUnavailableErrorCode,
   profileExtractionSignalSetSchema,
   profileSectionVerifyDryrunInputSchema,
   profileSectionVerifyDryrunResultSchema,
@@ -182,16 +185,14 @@ function expectCanonicalDtoSchemasToParse(): void {
         nextActions: [
           {
             key: "roles",
-            label: "Bind source speakers",
-            reason: "There is an imported source that still needs durable role decisions."
+            code: "bind_source_speakers"
           }
         ],
         activity: [
           {
             key: "import",
-            label: "Latest source import",
             occurredAt: now,
-            detail: "1 source document"
+            count: 1
           }
         ]
       }
@@ -560,6 +561,9 @@ function expectCanonicalDtoSchemasToParse(): void {
   expect(profileBuildStepMetadataMap["extract_profile_patch:role_profile"].label).toBe("Extract Role & Identity candidates");
   expect(profileBuildStepMetadataMap["extract_profile_patch:relationship_memory"].description).toContain("per counterpart");
   expect(profileBuildStepMetadataMap.write_trace.label).toBe("Finalize build trace");
+  expect(profileBuildRunConflictErrorCode).toBe("PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT");
+  expect(profileBuildWorkerUnavailableErrorCode).toBe("WORKER_UNAVAILABLE");
+  expect(profileBuildRunLeaseExpiredErrorCode).toBe("RUN_LEASE_EXPIRED");
   expect(profileBuildRunStatusSchema.parse("completed_partial")).toBe("completed_partial");
   expect(profileBuildSectionStatusMapSchema.parse({ role_profile: "extracted", dialogue_style: "failed_provider" })).toMatchObject({
     role_profile: "extracted"
@@ -1148,12 +1152,35 @@ function expectCanonicalDtoSchemasToParse(): void {
     personaChatMessageSchema.parse({
       id: "message_1",
       sessionId: "session_1",
-      sender: "persona_agent",
-      text: "Hello",
+      sender: "assistant",
+      channel: "chat",
+      content: { kind: "text", text: "Hello" },
       replyStatus: "answered",
       createdAt: now
     })
-  ).toMatchObject({ sender: "persona_agent" });
+  ).toMatchObject({ sender: "assistant", channel: "chat", content: { kind: "text", text: "Hello" } });
+
+  // 084 cross-field invariants: tool_result requires sender 'tool'; tool messages are trace-only.
+  expect(() =>
+    personaChatMessageSchema.parse({
+      id: "message_tool_bad",
+      sessionId: "session_1",
+      sender: "assistant",
+      channel: "trace",
+      content: { kind: "tool_result", toolCallId: "call_1", toolName: "search_topic_memory", toolKind: "profile_read", status: "succeeded", summary: {} },
+      createdAt: now
+    })
+  ).toThrow();
+  expect(
+    personaChatMessageSchema.parse({
+      id: "message_tool_ok",
+      sessionId: "session_1",
+      sender: "tool",
+      channel: "trace",
+      content: { kind: "tool_result", toolCallId: "call_1", toolName: "search_topic_memory", toolKind: "profile_read", status: "succeeded", summary: { profileBlockIds: ["block_1"] } },
+      createdAt: now
+    })
+  ).toMatchObject({ sender: "tool", channel: "trace", content: { kind: "tool_result" } });
 
   expect(
     personaChatMessageListResponseSchema.parse({
@@ -1162,7 +1189,8 @@ function expectCanonicalDtoSchemasToParse(): void {
           id: "message_2",
           sessionId: "session_1",
           sender: "user",
-          text: "Hello from the user",
+          channel: "chat",
+          content: { kind: "text", text: "Hello from the user" },
           createdAt: now
         }
       ]
@@ -1170,7 +1198,7 @@ function expectCanonicalDtoSchemasToParse(): void {
   ).toMatchObject({ messages: [{ sender: "user" }] });
 
   expect(sendPersonaChatMessageRequestSchema.parse({ messageText: "  Hello  " })).toEqual({ messageText: "Hello" });
-  expect(() => sendPersonaChatMessageRequestSchema.parse({ messageText: "Hello", sender: "persona_agent" })).toThrow();
+  expect(() => sendPersonaChatMessageRequestSchema.parse({ messageText: "Hello", sender: "assistant" })).toThrow();
   expect(() => sendPersonaChatMessageRequestSchema.parse({ messageText: " " })).toThrow();
 
   expect(
@@ -1197,7 +1225,8 @@ function expectCanonicalDtoSchemasToParse(): void {
         id: "message_2",
         sessionId: "session_1",
         sender: "user",
-        text: "Hello from the user",
+        channel: "chat",
+        content: { kind: "text", text: "Hello from the user" },
         createdAt: now
       },
       responseStatus: {
@@ -1502,7 +1531,8 @@ function expectCanonicalDtoSchemasToParse(): void {
           id: "message_1",
           sessionId: "session_1",
           sender: "user",
-          text: "Question",
+          channel: "chat",
+          content: { kind: "text", text: "Question" },
           createdAt: now
         }
       ],

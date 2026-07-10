@@ -33,7 +33,10 @@
   },
   "shell": {
     "disclaimer": "Persona Agents are source-grounded representations, not the real person.",
-    "workspaceUnavailable": "Workspace unavailable"
+    "workspaceUnavailable": "Workspace unavailable",
+    "workspaceLoading": "Loading workspace",
+    "profileNone": "No profile version yet",
+    "profileCommit": "Profile commit #{{number}}"
   },
   "terms": {
     "workspace": "Workspace",

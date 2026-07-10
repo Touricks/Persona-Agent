@@ -99,6 +99,42 @@ async function expectMigrationToMaterializePostgresState(): Promise<void> {
   );
 }
 
+// Returns the set of column names for a table in the isolated test schema.
+async function columnNames(tableName: string): Promise<string[]> {
+  const result = await client.query<{ column_name: string }>(
+    `SELECT column_name
+       FROM information_schema.columns
+      WHERE table_schema = $1 AND table_name = $2`,
+    [testSchema, tableName]
+  );
+  return result.rows.map((row) => row.column_name);
+}
+
+// Verifies the task 086 lifecycle-guard mirror (lease columns + worker_heartbeats) materializes from 0000.
+async function expectLifecycleGuardMirror(): Promise<void> {
+  const runColumns = await columnNames("profile_build_runs");
+  expect(runColumns).toContain("lease_expires_at");
+  expect(runColumns).toContain("lease_owner");
+
+  const heartbeatColumns = sorted(await columnNames("worker_heartbeats"));
+  expect(heartbeatColumns).toEqual(sorted(["id", "worker_name", "queues", "last_seen_at", "created_at"]));
+
+  await client.query(
+    "INSERT INTO worker_heartbeats (id, worker_name, queues) VALUES ($1, $2, $3::jsonb)",
+    ["worker_test", "profile-build-worker", JSON.stringify(["profile-build"])]
+  );
+  const healthy = await client.query<{ present: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM worker_heartbeats
+        WHERE last_seen_at >= now() - ($1::double precision * interval '1 millisecond')
+          AND queues ? $2
+     ) AS present`,
+    [45_000, "profile-build"]
+  );
+  expect(healthy.rows[0]?.present).toBe(true);
+}
+
 test("keeps Drizzle schema and initial migration table names in parity", expectSchemaAndMigrationParity);
 test("covers every workspace-scoped table in purge metadata", expectWorkspacePurgeCoverage);
 test("applies initial migration to local Postgres with representative constraints", expectMigrationToMaterializePostgresState);
+test("mirrors the task 086 lifecycle-guard lease columns and worker_heartbeats table into 0000", expectLifecycleGuardMirror);

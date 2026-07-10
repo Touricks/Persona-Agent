@@ -19,6 +19,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type {
   PersonaChatMessage,
+  PersonaChatMessageContent,
   PersonaChatToolCall,
   PersonaChatTrace,
   TraceConsoleChatDetailResponse
@@ -132,6 +133,7 @@ function renderReadyDetail(
           </Grid>
         </Grid>
         {renderToolCalls(t, data.toolCalls)}
+        {renderRetrievalLoop(t, data.messages)}
       </ScrollFillPane>
       <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sticky sx={{ maxHeight: "100%", overflowY: "auto", pr: 0.5 }}>
         {renderSessionSummary(t, data, context.detailLevel)}
@@ -372,6 +374,82 @@ function renderToolCall(t: TFunction<"trace">, toolCall: PersonaChatToolCall, in
   );
 }
 
+// Renders the retrieval-loop intermediate turns (084 §7): every trace-channel message row for the
+// selected scope, in turn order. tool_use rows show the requested tool names + arg counts; tool_result
+// rows show the full structured summary as chips. All copy is t()-driven and raw arg/query values stay
+// redacted (presence only) to match this read-only audit surface.
+function renderRetrievalLoop(t: TFunction<"trace">, messages: PersonaChatMessage[]): ReactNode {
+  const loopMessages = messages.filter((message) => message.channel === "trace");
+
+  return (
+    <Box sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Typography component="h2" sx={panelEyebrowSx}>
+          {t("chatDetail.loop.heading")}
+        </Typography>
+        {loopMessages.length === 0 ? (
+          <Box sx={emptyPanelSx}>{t("chatDetail.loop.empty")}</Box>
+        ) : (
+          <BoundedScrollPane dataTestId="trace-chat-loop-list" maxHeight={480}>
+            <Stack spacing={1.25}>{loopMessages.map((message, index) => renderLoopMessage(t, message, index))}</Stack>
+          </BoundedScrollPane>
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders one retrieval-loop trace row, titled by its content kind.
+function renderLoopMessage(t: TFunction<"trace">, message: PersonaChatMessage, index: number): ReactNode {
+  const title = message.content.kind === "tool_result" ? t("chatDetail.loop.toolResult") : t("chatDetail.loop.toolUse");
+
+  return (
+    <Stack key={message.id} spacing={0.8} sx={{ borderTop: index === 0 ? 0 : "1px solid rgba(255, 255, 255, 0.08)", pt: index === 0 ? 0 : 1.25 }}>
+      <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+        <Chip label={`#${index + 1}`} size="small" sx={neutralChipSx} />
+        <Typography sx={{ fontWeight: 800 }}>{title}</Typography>
+      </Box>
+      <Box sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>{renderLoopChips(t, message.content)}</Box>
+    </Stack>
+  );
+}
+
+// Renders the structured summary chips for one trace row (arg/query values redacted to presence).
+function renderLoopChips(t: TFunction<"trace">, content: PersonaChatMessageContent): ReactNode {
+  if (content.kind === "tool_use") {
+    return content.toolCalls.map((toolCall) => {
+      const argCount = Object.keys(toolCall.args).length;
+
+      return (
+        <Box key={toolCall.toolCallId} sx={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+          <Chip label={toolCall.toolName} size="small" sx={infoChipSx} />
+          <Chip label={t(argCount === 1 ? "chatDetail.loop.argCountOne" : "chatDetail.loop.argCountOther", { count: argCount })} size="small" sx={neutralChipSx} />
+        </Box>
+      );
+    });
+  }
+  if (content.kind === "tool_result") {
+    const summary = content.summary;
+    const blockCount = summary.profileBlockIds.length;
+
+    return (
+      <>
+        <Chip label={content.toolName} size="small" sx={infoChipSx} />
+        <Chip label={content.status} size="small" sx={content.status === "succeeded" ? successChipSx : warningChipSx} />
+        <Chip label={t(blockCount === 1 ? "chatDetail.loop.blocksOne" : "chatDetail.loop.blocksOther", { count: blockCount })} size="small" sx={neutralChipSx} />
+        {summary.section === undefined ? null : <Chip label={t("chatDetail.loop.section", { value: summary.section })} size="small" sx={neutralChipSx} />}
+        {summary.query === undefined ? null : <Chip label={t("chatDetail.loop.query")} size="small" sx={neutralChipSx} />}
+        {summary.emptySection === true ? <Chip label={t("chatDetail.loop.emptySection")} size="small" sx={warningChipSx} /> : null}
+        {summary.outputLength === undefined ? null : (
+          <Chip label={t("chatDetail.loop.outputLength", { count: summary.outputLength })} size="small" sx={neutralChipSx} />
+        )}
+      </>
+    );
+  }
+
+  return null;
+}
+
 // Renders trace issues for the current chat scope.
 function renderIssues(t: TFunction<"trace">, issues: TraceConsoleChatDetailResponse["issues"]): ReactNode {
   if (issues.length === 0) {
@@ -430,9 +508,9 @@ function selectUserMessage(messages: PersonaChatMessage[], userMessageId: string
   return messages.find((message) => message.id === userMessageId && message.sender === "user");
 }
 
-// Selects the persona-agent reply from a detail response.
+// Selects the persona (assistant) chat reply from a detail response.
 function selectPersonaMessage(messages: PersonaChatMessage[]): PersonaChatMessage | undefined {
-  return messages.find((message) => message.sender === "persona_agent");
+  return messages.find((message) => message.sender === "assistant" && message.channel === "chat");
 }
 
 // Builds the visible status proof from tool calls, trace row, and saved reply.

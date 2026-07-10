@@ -117,6 +117,95 @@ async function expectStartBuildRejectsIncompleteBindings(): Promise<void> {
   ).rejects.toMatchObject({ code: "SPEAKER_BINDING_INCOMPLETE" } satisfies Partial<ProfileBuildRepositoryError>);
 }
 
+// Builds a ready-scope start payload so the single-flight tests can reissue the same start.
+function readyBuildStartInput(scope: ReadyBuildScope) {
+  return {
+    workspaceId: scope.workspaceId,
+    sourceDocumentIds: [scope.sourceDocumentId],
+    targetRoleIds: [scope.targetRoleId],
+    contextRoleIds: [scope.contextRoleId],
+    otherRoleIds: [],
+    policyVersion: "policy.v1",
+    promptVersion: "prompt.v1"
+  };
+}
+
+// Verifies a second start is rejected while the first run is still queued (single-flight pre-check),
+// and the diagnostic message names the in-flight run id.
+async function expectStartBuildRejectsSecondInFlightRun(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const first = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+
+  const error = await profileBuildRepository
+    .startProfileBuild(readyBuildStartInput(scope))
+    .then(() => undefined)
+    .catch((caught: unknown) => caught);
+
+  expect(error).toBeInstanceOf(ProfileBuildRepositoryError);
+  expect((error as ProfileBuildRepositoryError).code).toBe("PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT");
+  expect((error as ProfileBuildRepositoryError).message).toContain(first.run.id);
+}
+
+// Verifies the single-flight gate reopens once the in-flight run reaches a terminal state.
+async function expectStartBuildRecoversAfterTerminalState(terminalStatus: "completed" | "failed" | "cancelled"): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const first = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+  await pool.query("UPDATE profile_build_runs SET status = $2 WHERE id = $1", [first.run.id, terminalStatus]);
+
+  const second = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+
+  expect(second.run.status).toBe("queued");
+  expect(second.run.id).not.toBe(first.run.id);
+}
+
+// Verifies two concurrent starts on one ready scope converge on the single-flight code regardless of
+// which path (pre-check SELECT or 23505 index fallback) wins the race: exactly one run is created.
+async function expectConcurrentStartsResolveToSingleFlight(): Promise<void> {
+  const scope = await createReadyBuildScope();
+
+  const results = await Promise.allSettled([
+    profileBuildRepository.startProfileBuild(readyBuildStartInput(scope)),
+    profileBuildRepository.startProfileBuild(readyBuildStartInput(scope))
+  ]);
+
+  const fulfilled = results.filter((result) => result.status === "fulfilled");
+  const rejected = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+  expect(fulfilled).toHaveLength(1);
+  expect(rejected).toHaveLength(1);
+  expect(rejected[0]?.reason).toBeInstanceOf(ProfileBuildRepositoryError);
+  expect((rejected[0]?.reason as ProfileBuildRepositoryError).code).toBe("PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT");
+
+  const inFlightCount = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM profile_build_runs WHERE workspace_id = $1 AND status IN ('queued','running')",
+    [scope.workspaceId]
+  );
+  expect(inFlightCount.rows[0]?.count).toBe(1);
+}
+
+// Verifies the bootstrap partial unique index itself rejects a second in-flight row for one workspace,
+// proving the concurrency backstop is present in schemas created from the evergreen 0000 bootstrap.
+async function expectSingleFlightIndexRejectsSecondInFlightInsert(): Promise<void> {
+  const workspace = await workspaceRepository.createWorkspace({
+    displayName: "Single Flight Index Workspace",
+    ownerId: "user_service_eval"
+  });
+  const insertQueuedRun = (id: string): Promise<unknown> =>
+    pool.query(
+      `INSERT INTO profile_build_runs
+         (id, workspace_id, source_document_ids, target_role_ids, status, policy_version, prompt_version)
+       VALUES ($1, $2, '[]'::jsonb, '[]'::jsonb, 'queued', 'policy.v1', 'prompt.v1')`,
+      [id, workspace.id]
+    );
+
+  await insertQueuedRun(`profile_build_run_${randomUUID()}`);
+  const error = await insertQueuedRun(`profile_build_run_${randomUUID()}`)
+    .then(() => undefined)
+    .catch((caught: unknown) => caught);
+
+  expect((error as { code?: string }).code).toBe("23505");
+  expect((error as { constraint?: string }).constraint).toContain("single_flight");
+}
+
 // Verifies worker skeleton state is idempotent for duplicate start task delivery.
 async function expectMarkStartedIsIdempotent(): Promise<void> {
   const scope = await createReadyBuildScope();
@@ -2193,8 +2282,269 @@ async function expectRetentionGuardBlocksDiscardWhenSectionFailed(): Promise<voi
   expect(source.rows[0]?.storageUri).not.toBeNull();
 }
 
+// Task 086: replaces the heartbeat table with one fresh profile-build worker heartbeat. Manipulating the
+// shared liveness table is data preparation (the worker process is out of scope for repository tests),
+// not a mock.
+async function seedFreshProfileBuildHeartbeat(): Promise<void> {
+  await pool.query("DELETE FROM worker_heartbeats");
+  await pool.query(
+    `INSERT INTO worker_heartbeats (id, worker_name, queues) VALUES ($1, 'test-profile-build-worker', '["profile-build"]'::jsonb)`,
+    [`heartbeat_${randomUUID()}`]
+  );
+}
+
+// Task 086: clears every heartbeat so the queued watchdog sees no fresh worker for the profile-build queue.
+async function clearWorkerHeartbeats(): Promise<void> {
+  await pool.query("DELETE FROM worker_heartbeats");
+}
+
+// Task 086 Q1: an undelivered (pending outbox) queued run past the timeout is failed WORKER_UNAVAILABLE,
+// its outbox is terminated failed_final in the same transaction (no worker-restart replay), and its
+// queued/running steps take the markProfileBuildRunFailed shape. Time is driven by rewriting created_at.
+async function expectExpireFailsUndeliveredQueuedRun(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+  await pool.query("UPDATE profile_build_runs SET created_at = now() - interval '5 minutes' WHERE id = $1", [started.run.id]);
+
+  const expired = await profileBuildRepository.expireStalledProfileBuildRuns({ queuedTimeoutMs: 120_000, heartbeatFreshnessMs: 45_000 });
+
+  expect(expired.find((entry) => entry.id === started.run.id)).toMatchObject({
+    workspaceId: scope.workspaceId,
+    previousStatus: "queued",
+    failureCode: "WORKER_UNAVAILABLE"
+  });
+  const run = await pool.query<{ status: string; result_summary: { failureCode?: string } }>(
+    "SELECT status, result_summary FROM profile_build_runs WHERE id = $1",
+    [started.run.id]
+  );
+  expect(run.rows[0]?.status).toBe("failed");
+  expect(run.rows[0]?.result_summary.failureCode).toBe("WORKER_UNAVAILABLE");
+  const outbox = await pool.query<{ status: string }>("SELECT status FROM queue_outbox WHERE id = $1", [started.outbox.id]);
+  expect(outbox.rows[0]?.status).toBe("failed_final");
+  const steps = await pool.query<{ status: string }>("SELECT status FROM profile_build_steps WHERE profile_build_run_id = $1", [started.run.id]);
+  expect(steps.rows.length).toBeGreaterThan(0);
+  expect(steps.rows.every((row) => row.status !== "queued" && row.status !== "running")).toBe(true);
+  expect(steps.rows.some((row) => row.status === "failed")).toBe(true);
+}
+
+// Task 086 Q1 counter-example: a delivered (outbox sent) queued run covered by a fresh heartbeat is a
+// legitimate cross-workspace backlog and is left untouched (backlog false-positive guard).
+async function expectExpireLeavesBackloggedQueuedRunUntouched(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+  await pool.query("UPDATE profile_build_runs SET created_at = now() - interval '5 minutes' WHERE id = $1", [started.run.id]);
+  await pool.query("UPDATE queue_outbox SET status = 'sent' WHERE id = $1", [started.outbox.id]);
+  await seedFreshProfileBuildHeartbeat();
+
+  const expired = await profileBuildRepository.expireStalledProfileBuildRuns({ queuedTimeoutMs: 120_000, heartbeatFreshnessMs: 45_000 });
+
+  expect(expired.find((entry) => entry.id === started.run.id)).toBeUndefined();
+  const run = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [started.run.id]);
+  expect(run.rows[0]?.status).toBe("queued");
+  const outbox = await pool.query<{ status: string }>("SELECT status FROM queue_outbox WHERE id = $1", [started.outbox.id]);
+  expect(outbox.rows[0]?.status).toBe("sent");
+}
+
+// Task 086 Q2: a delivered queued run with no fresh worker heartbeat (worker vanished before consuming the
+// job) is failed WORKER_UNAVAILABLE; its already-sent outbox row is left untouched.
+async function expectExpireFailsDeliveredQueuedRunWithoutHeartbeat(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+  await pool.query("UPDATE profile_build_runs SET created_at = now() - interval '5 minutes' WHERE id = $1", [started.run.id]);
+  await pool.query("UPDATE queue_outbox SET status = 'sent' WHERE id = $1", [started.outbox.id]);
+  await clearWorkerHeartbeats();
+
+  const expired = await profileBuildRepository.expireStalledProfileBuildRuns({ queuedTimeoutMs: 120_000, heartbeatFreshnessMs: 45_000 });
+
+  expect(expired.find((entry) => entry.id === started.run.id)).toMatchObject({ previousStatus: "queued", failureCode: "WORKER_UNAVAILABLE" });
+  const run = await pool.query<{ status: string; result_summary: { failureCode?: string } }>(
+    "SELECT status, result_summary FROM profile_build_runs WHERE id = $1",
+    [started.run.id]
+  );
+  expect(run.rows[0]?.status).toBe("failed");
+  expect(run.rows[0]?.result_summary.failureCode).toBe("WORKER_UNAVAILABLE");
+  const outbox = await pool.query<{ status: string }>("SELECT status FROM queue_outbox WHERE id = $1", [started.outbox.id]);
+  expect(outbox.rows[0]?.status).toBe("sent");
+}
+
+// Task 086 lease sweep: a running run whose lease expired is reclaimed failed RUN_LEASE_EXPIRED with its
+// unfinished steps failed. Lease expiry is driven by rewriting lease_expires_at into the past.
+async function expectExpireReclaimsExpiredLeaseRunningRun(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await pool.query("UPDATE profile_build_runs SET lease_expires_at = now() - interval '1 minute' WHERE id = $1", [scope.profileBuildRunId]);
+
+  const expired = await profileBuildRepository.expireStalledProfileBuildRuns({ queuedTimeoutMs: 120_000, heartbeatFreshnessMs: 45_000 });
+
+  expect(expired.find((entry) => entry.id === scope.profileBuildRunId)).toMatchObject({
+    previousStatus: "running",
+    failureCode: "RUN_LEASE_EXPIRED"
+  });
+  const run = await pool.query<{ status: string; result_summary: { failureCode?: string } }>(
+    "SELECT status, result_summary FROM profile_build_runs WHERE id = $1",
+    [scope.profileBuildRunId]
+  );
+  expect(run.rows[0]?.status).toBe("failed");
+  expect(run.rows[0]?.result_summary.failureCode).toBe("RUN_LEASE_EXPIRED");
+  const steps = await pool.query<{ status: string }>("SELECT status FROM profile_build_steps WHERE profile_build_run_id = $1", [scope.profileBuildRunId]);
+  expect(steps.rows.every((row) => row.status !== "queued" && row.status !== "running")).toBe(true);
+}
+
+// Task 086 lease sweep fallback: a legacy NULL-lease running run past legacyRunningTimeoutMs is reclaimed.
+async function expectExpireReclaimsLegacyNullLeaseRunningRun(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await pool.query("UPDATE profile_build_runs SET lease_expires_at = NULL, updated_at = now() - interval '40 minutes' WHERE id = $1", [
+    scope.profileBuildRunId
+  ]);
+
+  const expired = await profileBuildRepository.expireStalledProfileBuildRuns({ queuedTimeoutMs: 120_000, heartbeatFreshnessMs: 45_000 });
+
+  expect(expired.find((entry) => entry.id === scope.profileBuildRunId)).toMatchObject({
+    previousStatus: "running",
+    failureCode: "RUN_LEASE_EXPIRED"
+  });
+  const run = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [scope.profileBuildRunId]);
+  expect(run.rows[0]?.status).toBe("failed");
+}
+
+// Task 086 lease sweep: a running run with a fresh lease (stamped now()+180s by markProfileBuildStarted)
+// is left running.
+async function expectExpireLeavesFreshLeaseRunningRunUntouched(): Promise<void> {
+  const scope = await createRunningBuildScope();
+
+  const expired = await profileBuildRepository.expireStalledProfileBuildRuns({ queuedTimeoutMs: 120_000, heartbeatFreshnessMs: 45_000 });
+
+  expect(expired.find((entry) => entry.id === scope.profileBuildRunId)).toBeUndefined();
+  const run = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [scope.profileBuildRunId]);
+  expect(run.rows[0]?.status).toBe("running");
+}
+
+// Task 086 renewProfileBuildRunLease: a still-running run is renewed and its lease advances into the
+// future; once the run leaves running the renew reports "lost".
+async function expectRenewLeaseRenewsRunningThenLosesAfterFail(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await pool.query("UPDATE profile_build_runs SET lease_expires_at = now() - interval '1 minute' WHERE id = $1", [scope.profileBuildRunId]);
+
+  const renewed = await profileBuildRepository.renewProfileBuildRunLease({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    leaseTtlMs: 180_000,
+    leaseOwner: "test-worker:1"
+  });
+  const afterRenew = await pool.query<{ ahead: boolean; owner: string | null }>(
+    "SELECT lease_expires_at > now() AS ahead, lease_owner AS owner FROM profile_build_runs WHERE id = $1",
+    [scope.profileBuildRunId]
+  );
+
+  expect(renewed).toBe("renewed");
+  expect(afterRenew.rows[0]?.ahead).toBe(true);
+  expect(afterRenew.rows[0]?.owner).toBe("test-worker:1");
+
+  await pool.query("UPDATE profile_build_runs SET status = 'failed' WHERE id = $1", [scope.profileBuildRunId]);
+  const lost = await profileBuildRepository.renewProfileBuildRunLease({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    leaseTtlMs: 180_000,
+    leaseOwner: "test-worker:1"
+  });
+  expect(lost).toBe("lost");
+}
+
+// Task 086 terminal-skip: markProfileBuildStarted against an already-failed run (stale Redis job replay)
+// writes no started step or skeleton toolcall and returns alreadyTerminal.
+async function expectMarkStartedSkipsTerminalRun(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+  await pool.query("UPDATE profile_build_runs SET status = 'failed' WHERE id = $1", [started.run.id]);
+
+  const result = await profileBuildRepository.markProfileBuildStarted({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: started.run.id,
+    leaseTtlMs: 180_000,
+    leaseOwner: "test-worker:1"
+  });
+
+  expect(result.alreadyTerminal).toBe(true);
+  expect(result.run.status).toBe("failed");
+  expect(result.steps).toHaveLength(0);
+  expect(result.workflowToolCalls).toHaveLength(0);
+  const toolCallCount = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM workflow_tool_calls WHERE profile_build_run_id = $1",
+    [started.run.id]
+  );
+  const startStepCount = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM profile_build_steps WHERE profile_build_run_id = $1 AND step_name = 'start_profile_build'",
+    [started.run.id]
+  );
+  expect(toolCallCount.rows[0]?.count).toBe(0);
+  expect(startStepCount.rows[0]?.count).toBe(0);
+}
+
+// Task 086 terminal-write guard: savePersonaVersion against a reclaimed-failed run throws
+// PROFILE_BUILD_RUN_ALREADY_TERMINAL and the whole transaction rolls back (no version commit is written).
+async function expectSaveVersionRejectsTerminalRun(): Promise<void> {
+  const scope = await createReadyBuildScope();
+  const started = await profileBuildRepository.startProfileBuild(readyBuildStartInput(scope));
+  await profileBuildRepository.markProfileBuildStarted({ workspaceId: scope.workspaceId, profileBuildRunId: started.run.id });
+  await pool.query("UPDATE profile_build_runs SET status = 'failed' WHERE id = $1", [started.run.id]);
+  const before = await countVersionRows(scope.workspaceId, scope.targetRoleId, started.run.id);
+
+  await expect(
+    profileBuildRepository.savePersonaVersion({
+      workspaceId: scope.workspaceId,
+      profileBuildRunId: started.run.id,
+      targetRoleId: scope.targetRoleId,
+      documentVersion: personaDocumentVersion,
+      personaDocument: validPersonaDocumentFor(scope.workspaceId, scope.targetRoleId, "commit_terminal_guard_1", scope.contextRoleId),
+      sourceManifest: { profileBuildRunId: started.run.id, sourceDocumentIds: [scope.sourceDocumentId] },
+      profileChangeSummary: { changedSections: ["role_profile"] }
+    })
+  ).rejects.toMatchObject({ code: "PROFILE_BUILD_RUN_ALREADY_TERMINAL" } satisfies Partial<ProfileBuildRepositoryError>);
+
+  const after = await countVersionRows(scope.workspaceId, scope.targetRoleId, started.run.id);
+  expect(after.commits).toBe(before.commits);
+  expect(after.commits).toBe(0);
+}
+
+// Task 086 terminal-write guard: finalizeProfileBuildTrace against a reclaimed-failed run throws.
+async function expectFinalizeRejectsTerminalRun(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await pool.query("UPDATE profile_build_runs SET status = 'failed' WHERE id = $1", [scope.profileBuildRunId]);
+
+  await expect(
+    profileBuildRepository.finalizeProfileBuildTrace({
+      workspaceId: scope.workspaceId,
+      profileBuildRunId: scope.profileBuildRunId,
+      summary: { verifiedObservationCount: 0 }
+    })
+  ).rejects.toMatchObject({ code: "PROFILE_BUILD_RUN_ALREADY_TERMINAL" } satisfies Partial<ProfileBuildRepositoryError>);
+}
+
+// Task 086 guard regression: the completed -> completed_partial finalize upgrade path stays open (the
+// guard excludes only failed/cancelled).
+async function expectFinalizeUpgradesCompletedToCompletedPartial(): Promise<void> {
+  const scope = await createRunningBuildScope();
+  await pool.query("UPDATE profile_build_runs SET status = 'completed' WHERE id = $1", [scope.profileBuildRunId]);
+
+  const finalized = await profileBuildRepository.finalizeProfileBuildTrace({
+    workspaceId: scope.workspaceId,
+    profileBuildRunId: scope.profileBuildRunId,
+    summary: { verifiedObservationCount: 1 },
+    sectionStatuses: { role_profile: "extracted", dialogue_style: "failed_provider" }
+  });
+
+  expect(finalized.run.status).toBe("completed_partial");
+  const run = await pool.query<{ status: string }>("SELECT status FROM profile_build_runs WHERE id = $1", [scope.profileBuildRunId]);
+  expect(run.rows[0]?.status).toBe("completed_partial");
+}
+
 test("starts queued build runs with initial steps and outbox intent", expectStartBuildCreatesRunStepsAndOutbox);
 test("rejects build start when speaker bindings are incomplete", expectStartBuildRejectsIncompleteBindings);
+test("rejects a second build start while one is queued/running for the workspace", expectStartBuildRejectsSecondInFlightRun);
+test("reopens build start after the in-flight run completes", () => expectStartBuildRecoversAfterTerminalState("completed"));
+test("reopens build start after the in-flight run fails", () => expectStartBuildRecoversAfterTerminalState("failed"));
+test("reopens build start after the in-flight run is cancelled", () => expectStartBuildRecoversAfterTerminalState("cancelled"));
+test("resolves concurrent build starts to a single in-flight run", expectConcurrentStartsResolveToSingleFlight);
+test("bootstrap partial unique index rejects a second in-flight run row", expectSingleFlightIndexRejectsSecondInFlightInsert);
 test("marks profile build started idempotently", expectMarkStartedIsIdempotent);
 test("marks a queued step running with an honest startedAt", expectMarkStepRunningSetsHonestStartedAt);
 test("running-mark is a no-op once a step is already running", expectMarkStepRunningIsNoOpOnceRunning);
@@ -2239,3 +2589,14 @@ test("returns a partial section status map when only role_profile is recorded", 
 test("reads the preview section status view from finalized statuses and per-section reasons", expectSectionStatusViewReadsFinalizedStatusesAndReasons);
 test("marks retention cleanup skipped replay-safely and never downgrades a successful cleanup", expectMarkRetentionCleanupSkippedIsReplaySafeAndNeverDowngrades);
 test("blocks retention discard when a section failed even for a completed run", expectRetentionGuardBlocksDiscardWhenSectionFailed);
+test("expires an undelivered queued run and terminates its outbox (Q1)", expectExpireFailsUndeliveredQueuedRun);
+test("leaves a delivered backlogged queued run with a fresh heartbeat untouched (Q1 counter-example)", expectExpireLeavesBackloggedQueuedRunUntouched);
+test("expires a delivered queued run with no fresh heartbeat (Q2)", expectExpireFailsDeliveredQueuedRunWithoutHeartbeat);
+test("reclaims a running run whose lease expired", expectExpireReclaimsExpiredLeaseRunningRun);
+test("reclaims a legacy null-lease running run past the fallback timeout", expectExpireReclaimsLegacyNullLeaseRunningRun);
+test("leaves a running run with a fresh lease untouched", expectExpireLeavesFreshLeaseRunningRunUntouched);
+test("renews a running run lease then loses it after the run leaves running", expectRenewLeaseRenewsRunningThenLosesAfterFail);
+test("skips marking a terminal run started without writing steps or toolcalls", expectMarkStartedSkipsTerminalRun);
+test("rejects savePersonaVersion for a run reclaimed terminal and rolls back", expectSaveVersionRejectsTerminalRun);
+test("rejects finalizeProfileBuildTrace for a run reclaimed terminal", expectFinalizeRejectsTerminalRun);
+test("keeps the completed to completed_partial finalize upgrade path open", expectFinalizeUpgradesCompletedToCompletedPartial);

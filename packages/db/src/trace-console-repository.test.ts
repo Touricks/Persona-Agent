@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { personaChatMessageText } from "@persona-memory/contracts";
 import { PersonaChatTraceRepository } from "./persona-chat-trace-repository";
 import { ProfileBuildRepository } from "./profile-build-repository";
 import { RoleRepository } from "./role-repository";
@@ -84,7 +85,19 @@ test("reads profile build detail with steps tool calls and provider traces", asy
 
 test("profile build detail scopes version commits and head movements to the selected run", async () => {
   const fixture = await createTraceConsoleFixture();
-  const previousRun = await profileBuildRepository.startProfileBuild({
+  // Profile Build is workspace single-flight, so the selected (fixture) run must reach a terminal
+  // state before a second run can start. The assertion scopes commits/head movements by run id, so
+  // the save order is immaterial: finalize the selected run, then create and save the other run.
+  const currentSave = await profileBuildRepository.savePersonaVersion({
+    workspaceId: fixture.workspaceId,
+    profileBuildRunId: fixture.profileBuildRunId,
+    targetRoleId: fixture.targetRoleId,
+    documentVersion: "persona-document.v10",
+    personaDocument: buildTracePersonaDocument(fixture.workspaceId, fixture.targetRoleId, "persona_commit_current", "Current run fact."),
+    sourceManifest: { profileBuildRunId: fixture.profileBuildRunId, sourceDocumentIds: [fixture.sourceDocumentId] },
+    profileChangeSummary: { profileBuildRunId: fixture.profileBuildRunId, changedSections: ["role_profile"] }
+  });
+  const otherRun = await profileBuildRepository.startProfileBuild({
     workspaceId: fixture.workspaceId,
     sourceDocumentIds: [fixture.sourceDocumentId],
     targetRoleIds: [fixture.targetRoleId],
@@ -95,21 +108,12 @@ test("profile build detail scopes version commits and head movements to the sele
   });
   await profileBuildRepository.savePersonaVersion({
     workspaceId: fixture.workspaceId,
-    profileBuildRunId: previousRun.run.id,
+    profileBuildRunId: otherRun.run.id,
     targetRoleId: fixture.targetRoleId,
     documentVersion: "persona-document.v10",
-    personaDocument: buildTracePersonaDocument(fixture.workspaceId, fixture.targetRoleId, "persona_commit_previous", "Previous run fact."),
-    sourceManifest: { profileBuildRunId: previousRun.run.id, sourceDocumentIds: [fixture.sourceDocumentId] },
-    profileChangeSummary: { profileBuildRunId: previousRun.run.id, changedSections: ["role_profile"] }
-  });
-  const currentSave = await profileBuildRepository.savePersonaVersion({
-    workspaceId: fixture.workspaceId,
-    profileBuildRunId: fixture.profileBuildRunId,
-    targetRoleId: fixture.targetRoleId,
-    documentVersion: "persona-document.v10",
-    personaDocument: buildTracePersonaDocument(fixture.workspaceId, fixture.targetRoleId, "persona_commit_current", "Current run fact."),
-    sourceManifest: { profileBuildRunId: fixture.profileBuildRunId, sourceDocumentIds: [fixture.sourceDocumentId] },
-    profileChangeSummary: { profileBuildRunId: fixture.profileBuildRunId, changedSections: ["role_profile"] }
+    personaDocument: buildTracePersonaDocument(fixture.workspaceId, fixture.targetRoleId, "persona_commit_other", "Other run fact."),
+    sourceManifest: { profileBuildRunId: otherRun.run.id, sourceDocumentIds: [fixture.sourceDocumentId] },
+    profileChangeSummary: { profileBuildRunId: otherRun.run.id, changedSections: ["role_profile"] }
   });
   const detail = await traceRepository.getProfileBuildTrace({
     workspaceId: fixture.workspaceId,
@@ -129,12 +133,18 @@ test("reads chat detail and reply-status audit", async () => {
   });
 
   expect(detail.session.id).toBe(fixture.chatSessionId);
-  expect(detail.messages.map((message) => message.sender).sort()).toEqual(["persona_agent", "user"]);
-  expect(detail.messages.map((message) => message.text)).toEqual(
+  // Message-level detail now surfaces the selected trace's retrieval-loop intermediate turns (084 §7):
+  // user + assistant chat reply + the assistant tool_use round + the tool tool_result round.
+  expect(detail.messages.map((message) => message.sender).sort()).toEqual(["assistant", "assistant", "tool", "user"]);
+  expect(detail.messages.filter((message) => message.channel === "trace").map((message) => message.content.kind).sort()).toEqual([
+    "tool_result",
+    "tool_use"
+  ]);
+  expect(detail.messages.map((message) => personaChatMessageText(message))).toEqual(
     expect.arrayContaining(["How would this profile answer?", "It would answer from stored profile blocks."])
   );
-  expect(detail.messages.map((message) => message.text)).not.toContain("Second trace question");
-  expect(detail.messages.map((message) => message.text)).not.toContain("Second trace answer");
+  expect(detail.messages.map((message) => personaChatMessageText(message))).not.toContain("Second trace question");
+  expect(detail.messages.map((message) => personaChatMessageText(message))).not.toContain("Second trace answer");
   expect(detail.toolCalls.map((toolCall) => toolCall.toolName)).toContain("assess_persona_reply_status");
   expect(detail.traces).toHaveLength(1);
   expect(detail.replyStatusAudit).toEqual({
@@ -293,6 +303,26 @@ async function createTraceConsoleFixture(): Promise<TraceConsoleFixture> {
         inputSummary: { profileBlockIds: [] },
         outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
         status: "succeeded"
+      }
+    ],
+    loopMessages: [
+      {
+        sender: "assistant",
+        content: {
+          kind: "tool_use",
+          toolCalls: [{ toolCallId: "call_trace_status", toolName: "search_relationship_memory", args: { query: "How would this profile answer?" } }]
+        }
+      },
+      {
+        sender: "tool",
+        content: {
+          kind: "tool_result",
+          toolCallId: "call_trace_status",
+          toolName: "search_relationship_memory",
+          toolKind: "profile_read",
+          status: "succeeded",
+          summary: { section: "relationship_memory", profileBlockIds: [], outputLength: 42 }
+        }
       }
     ]
   });

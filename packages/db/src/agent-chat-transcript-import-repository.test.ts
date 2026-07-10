@@ -57,6 +57,10 @@ test("rejects imports that would update the simulated target profile", async () 
   await expectSimulatedTargetImportToRollback();
 });
 
+test("maps an in-flight workspace build to a typed single-flight error, not a raw pg 23505", async () => {
+  await expectInFlightBuildImportToRejectWithTypedSingleFlight();
+});
+
 test("refuses roleplay session deposition at the data layer with zero rows written", async () => {
   const fixture = await createAgentChatImportFixture();
   await pool.query("UPDATE persona_chat_sessions SET interlocutor_mode = 'roleplay' WHERE id = $1", [fixture.sessionId]);
@@ -99,7 +103,7 @@ test("stores the generated session summary in-transaction and marks persona spee
      WHERE source_document_id = $1 ORDER BY order_index ASC`,
     [result.sourceDocument.id]
   );
-  expect(origins.rows.filter((row) => row.label === "persona_agent").every((row) => row.origin === "synthetic")).toBe(true);
+  expect(origins.rows.filter((row) => row.label === "assistant").every((row) => row.origin === "synthetic")).toBe(true);
   expect(origins.rows.filter((row) => row.label === "user").every((row) => row.origin === "human")).toBe(true);
 
   // Idempotent replay: summarizer NOT called again, same summary returned.
@@ -217,7 +221,7 @@ async function expectChatTranscriptImportQueuesUserOwnedProfileBuild(): Promise<
   });
   expect(result.speakerBindings).toHaveLength(2);
   expect(bindingRows.rows).toEqual([
-    { label: "persona_agent", workspaceRoleId: fixture.personaTargetRoleId },
+    { label: "assistant", workspaceRoleId: fixture.personaTargetRoleId },
     { label: "user", workspaceRoleId: fixture.userRoleId }
   ]);
   expect(sourceRows).toEqual({
@@ -228,7 +232,7 @@ async function expectChatTranscriptImportQueuesUserOwnedProfileBuild(): Promise<
     profileBuildRuns: 1,
     queueOutbox: 1
   });
-  expect(quality.rows[0]?.report.warnings).toEqual(["Skipped 1 assistant_system chat messages as trace-only rows."]);
+  expect(quality.rows[0]?.report.warnings).toEqual(["Skipped 1 trace-channel chat messages as trace-only rows."]);
   expect(memoryRows).toEqual({
     personaDocuments: 0,
     personaVersionCommits: 0,
@@ -295,6 +299,43 @@ async function expectSimulatedTargetImportToRollback(): Promise<void> {
   expect(sourceRows).toMatchObject({ sourceDocuments: 0, canonicalMessages: 0, profileBuildRuns: 0, queueOutbox: 0 });
 }
 
+// Verifies a transcript import racing an existing in-flight run surfaces the typed single-flight code
+// (not a raw pg 23505) via the 23505 index fallback, and rolls back every write with the summary NULL.
+async function expectInFlightBuildImportToRejectWithTypedSingleFlight(): Promise<void> {
+  const fixture = await createAgentChatImportFixture();
+  const sourceDocumentId = `source_single_flight_${randomUUID()}`;
+  // Seed one queued run so the workspace single-flight partial-unique index is already occupied.
+  await pool.query(
+    `INSERT INTO profile_build_runs (id, workspace_id, source_document_ids, target_role_ids, status, policy_version, prompt_version)
+     VALUES ($1, $2, '[]'::jsonb, '[]'::jsonb, 'queued', 'policy.v1', 'prompt.v1')`,
+    [`profile_build_run_${randomUUID()}`, fixture.workspaceId]
+  );
+
+  const error = await importRepository
+    .importAgentChatTranscript({
+      workspaceId: fixture.workspaceId,
+      sessionId: fixture.sessionId,
+      sourceDocumentId,
+      allowedUpdateOwnerRoleId: fixture.userRoleId,
+      policyVersion: "persona-memory-v10-p0",
+      promptVersion: "prompt.agent-chat-import.v1"
+    })
+    .then(() => undefined)
+    .catch((caught: unknown) => caught);
+
+  expect(error).toBeInstanceOf(AgentChatTranscriptImportRepositoryError);
+  expect((error as AgentChatTranscriptImportRepositoryError).code).toBe("PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT");
+  // Negative space: the raw pg 23505 constraint violation never leaks through the typed envelope.
+  expect((error as { code?: string }).code).not.toBe("23505");
+  expect((error as { constraint?: string }).constraint).toBeUndefined();
+
+  // The whole write transaction rolls back on the single-flight trip; only the seeded run remains.
+  const sourceRows = await countImportedSourceRows(sourceDocumentId);
+  expect(sourceRows).toMatchObject({ sourceDocuments: 0, canonicalMessages: 0, profileBuildRuns: 0, queueOutbox: 0 });
+  const summaryRow = await pool.query<{ summary: string | null }>("SELECT summary FROM persona_chat_sessions WHERE id = $1", [fixture.sessionId]);
+  expect(summaryRow.rows[0]?.summary).toBeNull();
+}
+
 // Creates a workspace, user role, persona target role, chat session, and persisted chat turn.
 async function createAgentChatImportFixture(): Promise<AgentChatImportFixture> {
   const suffix = randomUUID().slice(0, 8);
@@ -338,9 +379,11 @@ async function createAgentChatImportFixture(): Promise<AgentChatImportFixture> {
       }
     ]
   });
+  // 084: a trace-channel row stands in for the retired assistant_system trace-only message; the
+  // import skip rule now keys on channel !== 'chat'.
   await pool.query(
-    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, text)
-     VALUES ($1, $2, $3, 'assistant_system', $4)`,
+    `INSERT INTO persona_chat_messages (id, workspace_id, session_id, sender, channel, content_kind, text)
+     VALUES ($1, $2, $3, 'system', 'trace', 'text', $4)`,
     [`chat_msg_system_${suffix}`, workspaceId, session.id, "Internal routing note."]
   );
 

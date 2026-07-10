@@ -1,8 +1,16 @@
 // AppShell render tests for workspace identity and account footer behavior.
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { AppShell } from "./AppShell";
 import { getWorkspaceShellReadModel } from "./read-model";
+import {
+  clearWorkspaceShellIdentityCache,
+  writeWorkspaceShellIdentity
+} from "../workspaces/workspace-shell-cache";
+
+beforeEach(() => {
+  clearWorkspaceShellIdentityCache();
+});
 
 test("workspace shell renders the provided workspace name and account footer", () => {
   const html = renderToStaticMarkup(
@@ -42,21 +50,21 @@ test("catalog shell (no workspace selected) renders a brand mark and a working l
   expect(html).toContain("Workbench content");
 });
 
-test("workspace shell read model uses a neutral loading label before the workspace read model arrives", () => {
+test("workspace shell read model leaves the workspace name undefined before the workspace read model arrives", () => {
   const readModel = getWorkspaceShellReadModel({ workspaceId: "workspace_shell_test" });
 
-  expect(readModel.workspaceName).toBe("Loading workspace");
+  expect(readModel.workspaceName).toBeUndefined();
 });
 
-test("workspace shell read model labels the newest active profile commit", () => {
+test("workspace shell read model carries the newest active profile commit number", () => {
   const withHead = getWorkspaceShellReadModel({
     workspaceId: "workspace_shell_test",
     activeProfile: { commitNumber: 4, targetRoleDisplayName: "Alice", activeHeadCount: 1 }
   });
   const withoutHead = getWorkspaceShellReadModel({ workspaceId: "workspace_shell_test" });
 
-  expect(withHead.activeProfileLabel).toBe("Profile commit #4");
-  expect(withoutHead.activeProfileLabel).toBe("No profile version yet");
+  expect(withHead.activeProfileCommitNumber).toBe(4);
+  expect(withoutHead.activeProfileCommitNumber).toBeUndefined();
 });
 
 test("workspace shell renders the active profile line under the workspace name", () => {
@@ -67,4 +75,33 @@ test("workspace shell renders the active profile line under the workspace name",
   );
 
   expect(html).toContain("No profile version yet");
+});
+
+test("workspace shell seeds the cached identity on the first frame with no flash", () => {
+  // Static rendering never runs the revalidate effect, so this proves the pre-effect first frame
+  // shows the cached name and profile commit directly from the render-time cache read.
+  writeWorkspaceShellIdentity("workspace_shell_test", {
+    displayName: "Cached Workspace",
+    activeProfile: { commitNumber: 7, targetRoleDisplayName: "Alice", activeHeadCount: 1 }
+  });
+
+  const html = renderToStaticMarkup(
+    <AppShell activeRoute="chat" workspaceId="workspace_shell_test">
+      <main>Chat content</main>
+    </AppShell>
+  );
+
+  expect(html).toContain("Cached Workspace");
+  expect(html).toContain("Profile commit #7");
+  expect(html).not.toContain("Loading workspace");
+});
+
+test("workspace shell falls back to the loading label on a first visit with an empty cache", () => {
+  const html = renderToStaticMarkup(
+    <AppShell activeRoute="chat" workspaceId="workspace_shell_first_visit">
+      <main>Chat content</main>
+    </AppShell>
+  );
+
+  expect(html).toContain("Loading workspace");
 });

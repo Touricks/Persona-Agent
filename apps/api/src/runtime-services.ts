@@ -14,6 +14,7 @@ import {
   TraceConsoleRepository,
   TransferRepository,
   UserRepository,
+  WorkerHeartbeatRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
 import { resolvePersonaRagEnv } from "@persona-memory/embedding";
@@ -29,6 +30,7 @@ import type { SystemReadinessCheck } from "./routes/system";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { AuthService } from "./auth-service";
 import { ProfileBuildService } from "./profile-build-service";
+import { startProfileBuildRunSweeper } from "./profile-build-run-sweeper";
 import { PersonaChatService } from "./persona-chat-service";
 import { ProfilePreviewService } from "./profile-preview-service";
 import { RoleBindingService } from "./role-binding-service";
@@ -41,6 +43,12 @@ type Env = Record<string, string | undefined>;
 
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
 const defaultAuthSessionJwtSecret = "persona-memory-local-dev-only-auth-session-secret";
+
+// Task 086 D9: profile build run lifecycle guard timings (API process). Repository methods stay
+// env-free — these API-level knobs are resolved here and injected downstream.
+const defaultProfileBuildQueuedTimeoutMs = 120_000;
+const defaultProfileBuildSweepIntervalMs = 30_000;
+const defaultWorkerHealthFreshnessMs = 45_000;
 
 export interface CreateApiRuntimeServicesOptions {
   env?: Env;
@@ -120,8 +128,30 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     workspaceService
   });
   const profileBuildRepository = new ProfileBuildRepository(pool);
+  const workerHeartbeatRepository = new WorkerHeartbeatRepository(pool);
+  const profileBuildQueuedTimeoutMs = parsePositiveIntegerEnv(
+    env,
+    "PROFILE_BUILD_QUEUED_TIMEOUT_MS",
+    defaultProfileBuildQueuedTimeoutMs
+  );
+  const profileBuildSweepIntervalMs = parsePositiveIntegerEnv(
+    env,
+    "PROFILE_BUILD_SWEEP_INTERVAL_MS",
+    defaultProfileBuildSweepIntervalMs
+  );
+  const workerHealthFreshnessMs = parsePositiveIntegerEnv(env, "WORKER_HEALTH_FRESHNESS_MS", defaultWorkerHealthFreshnessMs);
   const profileBuildService = new ProfileBuildService({
-    profileBuildRepository
+    profileBuildRepository,
+    workerHeartbeatRepository,
+    queuedTimeoutMs: profileBuildQueuedTimeoutMs,
+    heartbeatFreshnessMs: workerHealthFreshnessMs
+  });
+  // Task 086 D1: resident sweeper converges zombie runs without a browser present; runs a first sweep on start.
+  const profileBuildRunSweeper = startProfileBuildRunSweeper({
+    profileBuildRepository,
+    intervalMs: profileBuildSweepIntervalMs,
+    queuedTimeoutMs: profileBuildQueuedTimeoutMs,
+    heartbeatFreshnessMs: workerHealthFreshnessMs
   });
   const profilePreviewService = new ProfilePreviewService({
     profileBuildRepository,
@@ -188,6 +218,16 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       },
       {
         name: "postgres-profile-build-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "postgres-worker-heartbeat-repository",
+        status: "ready",
+        source: "runtime-dependency"
+      },
+      {
+        name: "profile-build-run-sweeper",
         status: "ready",
         source: "runtime-dependency"
       },
@@ -268,6 +308,9 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
       }
     ],
     close: async () => {
+      // Stop the sweeper interval before ending the pool so no reconcile runs against a closed pool.
+      profileBuildRunSweeper.stop();
+
       if (options.pool === undefined) {
         await pool.end();
       }
@@ -321,6 +364,26 @@ function stripEnvValueQuotes(value: string): string {
 // Resolves the Postgres connection string used by runtime repositories.
 function databaseUrlFromEnv(env: Env): string {
   return env.DATABASE_URL ?? defaultDatabaseUrl;
+}
+
+// Reads a positive-integer millisecond env value, falling back to the default when unset/blank and
+// throwing on non-numeric or non-positive input (task 086 D9: invalid config fails fast, not silently).
+function parsePositiveIntegerEnv(env: Env, key: string, defaultValue: number): number {
+  const raw = env[key];
+  if (raw === undefined) {
+    return defaultValue;
+  }
+
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return defaultValue;
+  }
+
+  if (!/^\d+$/u.test(trimmed) || Number.parseInt(trimmed, 10) <= 0) {
+    throw new Error(`Invalid ${key} '${raw}'. Expected a positive integer number of milliseconds.`);
+  }
+
+  return Number.parseInt(trimmed, 10);
 }
 
 // Creates the configured ArtifactStore from the explicit ARTIFACT_STORE_DRIVER switch,

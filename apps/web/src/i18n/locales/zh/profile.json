@@ -211,11 +211,15 @@
       "fieldRunningFor": "已运行",
       "fieldRedactedError": "已脱敏的错误",
       "openTraceConsole": "打开追踪控制台",
-      "openBuildTrace": "打开画像构建追踪"
+      "openBuildTrace": "打开画像构建追踪",
+      "inFlightBlocked": "当前工作区已有一个画像构建正在排队或运行。请等待它结束后再开始新的构建。",
+      "conflictResumed": "已有画像构建正在进行，页面已自动接管并继续跟踪该构建，不会重复启动。"
     },
     "outcome": {
       "queuedTitle": "构建已排队",
       "queuedBody": "工作流已被接受，正在等待 worker 执行。",
+      "queuedOverdueTitle": "构建排队超出预期",
+      "queuedOverdueBody": "运行等待 worker 执行的时间已超出预期。构建服务可能未运行；若持续无 worker 接手，该运行将被自动标记为失败。",
       "runningTitle": "构建运行中",
       "runningBody": "worker 正随着构建推进更新已持久化的追踪状态。",
       "completedTitle": "构建完成",
@@ -226,8 +230,13 @@
       "partialBody": "核心身份已构建，但一个或多个画像域失败，并保持上一版本不变。打开追踪查看各域状态。",
       "failedTitle": "构建失败",
       "failedBody": "主页面仅显示已脱敏的错误与告警摘要。打开追踪查看已持久化的详情。",
+      "failedWorkerUnavailableBody": "构建服务未接手此运行，已被自动标记为失败。请启动 worker 进程后重新发起构建。",
+      "failedLeaseExpiredBody": "执行此运行的 worker 停止响应，该运行已被回收并标记为失败。worker 恢复后请重新发起构建。",
       "cancelledTitle": "构建已取消",
       "cancelledBody": "工作流未完成，不应假定存在新的画像版本。"
+    },
+    "errors": {
+      "workerUnavailable": "构建服务未运行，请求已被拒绝。请启动 worker 进程后重试。"
     },
     "scope": {
       "title": "构建范围",

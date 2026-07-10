@@ -1,11 +1,12 @@
 // Worker handler for queued Persona Chat response generation tasks.
 import { generatePersonaChatReplyTaskSchema, type QueueTask } from "@persona-memory/contracts/queue";
 import { PersonaChatTraceRepositoryError } from "@persona-memory/db";
+import type { PersonaChatOrchestratorResult } from "@persona-memory/deepagent-runtime";
 import { WorkerFinalInvariantError, WorkerFinalValidationError, WorkerProviderError } from "./errors";
 import { PersonaChatReplyProviderError } from "./persona-chat-reply-provider";
 
 export interface ChatResponseOrchestrator {
-  generateReply(input: { workspaceId: string; sessionId: string; userMessageId: string }): Promise<unknown>;
+  generateReply(input: { workspaceId: string; sessionId: string; userMessageId: string }): Promise<PersonaChatOrchestratorResult>;
 }
 
 export interface HandleChatResponseTaskInput {
@@ -14,7 +15,7 @@ export interface HandleChatResponseTaskInput {
 }
 
 // Handles chat-response queue tasks by delegating durable orchestration to PersonaChatOrchestrator.
-export async function handleChatResponseTask(input: HandleChatResponseTaskInput): Promise<unknown> {
+export async function handleChatResponseTask(input: HandleChatResponseTaskInput): Promise<PersonaChatOrchestratorResult> {
   try {
     const task = generatePersonaChatReplyTaskSchema.parse(input.task);
 

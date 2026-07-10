@@ -5,9 +5,11 @@ import {
   AgentChatTranscriptImportRepository,
   PersonaChatReadRepository,
   PersonaChatTraceRepository,
-  ProfileBuildRepository
+  ProfileBuildRepository,
+  WorkerHeartbeatRepository
 } from "@persona-memory/db";
 import { BullMqTaskClient } from "./bullmq-task-client";
+import { buildWorkerHeartbeatId, startWorkerHeartbeat, type WorkerHeartbeatHandle } from "./worker-heartbeat";
 import { loadEnvLocal } from "./env";
 import { handleAgentChatTranscriptImportTask } from "./agent-chat-transcript-import-handler";
 import { handleChatResponseTask } from "./chat-response-handler";
@@ -29,11 +31,16 @@ import { ArkChatSessionSummarizeProvider } from "@persona-memory/ai/client";
 
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
 
+// Queues this worker process actually registers below; the heartbeat advertises exactly these so the
+// API health gate's `queues ? 'profile-build'` membership check stays in sync with what runs here.
+const registeredQueueNames = ["profile-build", "chat-transcript-import", "chat-response", "persona-embedding"] as const;
+
 interface WorkerRuntimeHandles {
   pool: Pool;
   taskClient: BullMqTaskClient;
   workers: Array<{ close(): Promise<void> }>;
   interval: NodeJS.Timeout;
+  heartbeat: WorkerHeartbeatHandle;
 }
 
 // Starts the local worker process for implemented queues and outbox publication.
@@ -45,6 +52,11 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const taskClient = new BullMqTaskClient(redisConfig);
   const workerRunRepository = new WorkerRunRepository(pool);
   const profileBuildRepository = new ProfileBuildRepository(pool);
+  const workerHeartbeatRepository = new WorkerHeartbeatRepository(pool);
+  const workerId = buildWorkerHeartbeatId();
+  const heartbeatIntervalMs = loadPositiveIntEnv(process.env, "WORKER_HEARTBEAT_INTERVAL_MS", 15_000);
+  const runLeaseRenewMs = loadPositiveIntEnv(process.env, "WORKER_RUN_LEASE_RENEW_MS", 30_000);
+  const runLeaseTtlMs = loadPositiveIntEnv(process.env, "WORKER_RUN_LEASE_TTL_MS", 180_000);
   const textProviderConfig = loadTextProviderConfig();
   const profileExtractionProvider = new ResponsesProfileExtractionProvider(textProviderConfig);
   const profileBuildRuntime = loadProfileBuildRuntime();
@@ -98,7 +110,8 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
           sectionConcurrency: profileBuildSectionConcurrency,
           attemptContext: { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
           ...(profileMergeProvider === undefined ? {} : { mergeProvider: profileMergeProvider }),
-          mergeRuntime: profileMergeRuntime
+          mergeRuntime: profileMergeRuntime,
+          lease: { ttlMs: runLeaseTtlMs, renewMs: runLeaseRenewMs, owner: workerId }
         });
       },
       onJobExhausted: async ({ task, error }) => {
@@ -165,6 +178,17 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const interval = startOutboxPublisher(outboxRepository, taskClient);
   await publishOnce(outboxRepository, taskClient);
 
+  // Write the first worker heartbeat before advertising readiness so the API health gate can observe a
+  // fresh liveness row the moment this process is up.
+  const heartbeat = await startWorkerHeartbeat({
+    repository: workerHeartbeatRepository,
+    taskClient,
+    workerId,
+    workerName: "persona-memory-worker",
+    queues: registeredQueueNames,
+    intervalMs: heartbeatIntervalMs
+  });
+
   console.log(
     JSON.stringify({
       status: "ready",
@@ -172,8 +196,9 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       personaChatRuntime,
       profileBuildRuntime,
       profileBuildSectionConcurrency,
-      queues: ["profile-build", "chat-transcript-import", "chat-response", "persona-embedding"],
-      outboxPublisher: "enabled"
+      queues: [...registeredQueueNames],
+      outboxPublisher: "enabled",
+      heartbeat: "enabled"
     })
   );
 
@@ -181,7 +206,8 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
     pool,
     taskClient,
     workers,
-    interval
+    interval,
+    heartbeat
   };
 }
 
@@ -214,6 +240,23 @@ export function loadProfileMergeRuntime(env: Record<string, string | undefined> 
   }
 
   throw new Error(`Invalid PROFILE_MERGE_RUNTIME '${value}'. Expected llm or deterministic.`);
+}
+
+// Parses a positive-integer millisecond env setting (task 086 heartbeat/lease timings), failing startup
+// on non-integer or non-positive values instead of silently degrading — mirrors the runtime-switch loaders
+// above that reject invalid values rather than falling back.
+export function loadPositiveIntEnv(env: Record<string, string | undefined>, name: string, defaultValue: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.length === 0) {
+    return defaultValue;
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`Invalid ${name} '${raw}'. Expected a positive integer number of milliseconds.`);
+  }
+
+  return parsed;
 }
 
 // Enforces ADR-010: LangSmith/LangChain tracing is not product truth.
@@ -256,6 +299,9 @@ async function publishOnce(outboxRepository: QueueOutboxRepository, taskClient: 
 // Stops all local worker resources in dependency-safe order.
 async function stopDevWorker(handles: WorkerRuntimeHandles): Promise<void> {
   clearInterval(handles.interval);
+  // Stop the heartbeat first (best-effort row delete) so the liveness signal flips before shutdown, and
+  // while the pool is still open for the delete.
+  await handles.heartbeat.stop();
   await Promise.all(handles.workers.map((worker) => worker.close()));
   await handles.taskClient.close();
   await handles.pool.end();

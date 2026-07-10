@@ -1,6 +1,6 @@
 # Architecture 05: Profile Build Workflow
 
-Status: current (audited 2026-07-06); extraction runtime per ADR-012/013, fixed remains default per ADR-016
+Status: current (audited 2026-07-06; workspace single-flight run trigger added 2026-07-10); extraction runtime per ADR-012/013, fixed remains default per ADR-016
 
 ## 1. Purpose
 
@@ -214,6 +214,33 @@ After successful version save:
 6. local debug files do not become product truth.
 
 ## 11. Idempotency
+
+### Run trigger: workspace single-flight (2026-07-10)
+
+A workspace allows at most one profile build run in `queued`/`running` at a time. The former
+assumption that one workspace may have multiple concurrent runs is obsolete. Duplicate
+`POST /api/workspaces/:workspaceId/profile-builds` returns HTTP 409 with the typed error code
+`PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT` (contract constant `profileBuildRunConflictErrorCode`
+in `packages/contracts/src/profile-build.ts`).
+
+Two enforcement layers converge on the same error code:
+
+- partial unique index `profile_build_runs_workspace_single_flight_idx ON
+  profile_build_runs(workspace_id) WHERE status IN ('queued','running')` (migration
+  `0013_profile_build_single_flight.sql`, bootstrap synced) — the hard backstop for
+  insert-insert races; the losing transaction's 23505 is mapped by
+  `mapSingleFlightUniqueViolation`;
+- in-transaction pre-check `assertNoInFlightProfileBuildRun`
+  (`packages/db/src/profile-build-repository.ts`) — returns a friendly message carrying the
+  existing runId. The `insertProfileBuildRun` path in
+  `agent-chat-transcript-import-repository` maps 23505 to the same code.
+
+`FOR UPDATE` locking is deliberately not used: the constraint is "no in-flight row exists",
+so there is no existing row to lock; the partial unique index is the correct concurrency
+backstop. The client must not parse the 409 message; the web UI recovers the existing runId
+via the trace overview and resumes polling it.
+
+### Step-level idempotency keys
 
 Idempotency keys:
 

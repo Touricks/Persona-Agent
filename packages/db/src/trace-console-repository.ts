@@ -1,8 +1,12 @@
 // Read-only repository for Trace Console audit views over persisted product trace rows.
 import type { Pool } from "pg";
 import {
+  mapPersonaChatMessageDbRow,
+  personaChatMessageSelectColumns,
+  type PersonaChatMessageDbRow
+} from "./persona-chat-message-row";
+import {
   headMovementAuditSchema,
-  personaChatMessageSchema,
   personaChatSessionSchema,
   personaChatToolCallSchema,
   personaChatTraceSchema,
@@ -186,15 +190,6 @@ interface ChatSessionRow {
   counterpartRoleId: string | null;
   createdAt: Date;
   updatedAt: Date;
-}
-
-interface ChatMessageRow {
-  id: string;
-  sessionId: string;
-  sender: PersonaChatMessage["sender"];
-  text: string;
-  replyStatus: PersonaChatMessage["replyStatus"] | null;
-  createdAt: Date;
 }
 
 interface ChatToolCallRow {
@@ -807,50 +802,41 @@ export class TraceConsoleRepository {
     if (input.userMessageId !== undefined) {
       return this.listChatMessagesForUserMessage(input.workspaceId, input.sessionId, input.userMessageId);
     }
-    const result = await this.pool.query<ChatMessageRow>(
-      `SELECT
-         id,
-         session_id AS "sessionId",
-         sender,
-         text,
-         reply_status AS "replyStatus",
-         created_at AS "createdAt"
+    const result = await this.pool.query<PersonaChatMessageDbRow>(
+      `SELECT${personaChatMessageSelectColumns}
        FROM persona_chat_messages
        WHERE workspace_id = $1 AND session_id = $2
-       ORDER BY created_at ASC, id ASC`,
+       ORDER BY created_at ASC, turn_index ASC, id ASC`,
       [input.workspaceId, input.sessionId]
     );
 
-    return result.rows.map(mapChatMessageRow);
+    return result.rows.map(mapPersonaChatMessageDbRow);
   }
 
-  // Lists the selected user message and its associated persona-agent reply.
+  // Lists the selected user message, its associated assistant chat reply, and the retrieval-loop
+  // intermediate turns (084 §7): trace-channel rows for the selected trace are returned in full so the
+  // message-level Trace Console view can render the loop; the web view splits by channel/sender.
   private async listChatMessagesForUserMessage(workspaceId: string, sessionId: string, userMessageId: string): Promise<PersonaChatMessage[]> {
-    const result = await this.pool.query<ChatMessageRow>(
+    const result = await this.pool.query<PersonaChatMessageDbRow>(
       `WITH selected_trace AS (
          SELECT id
          FROM persona_chat_traces
          WHERE workspace_id = $1 AND session_id = $2 AND user_message_id = $3
        )
-       SELECT
-         pcm.id,
-         pcm.session_id AS "sessionId",
-         pcm.sender,
-         pcm.text,
-         pcm.reply_status AS "replyStatus",
-         pcm.created_at AS "createdAt"
-       FROM persona_chat_messages pcm
-       WHERE pcm.workspace_id = $1
-         AND pcm.session_id = $2
+       SELECT${personaChatMessageSelectColumns}
+       FROM persona_chat_messages
+       WHERE workspace_id = $1
+         AND session_id = $2
          AND (
-           (pcm.id = $3 AND pcm.sender = 'user')
-           OR (pcm.sender = 'persona_agent' AND pcm.trace_id IN (SELECT id FROM selected_trace))
+           (id = $3 AND sender = 'user')
+           OR (sender = 'assistant' AND channel = 'chat' AND trace_id IN (SELECT id FROM selected_trace))
+           OR (channel = 'trace' AND trace_id IN (SELECT id FROM selected_trace))
          )
-       ORDER BY pcm.created_at ASC, pcm.id ASC`,
+       ORDER BY created_at ASC, turn_index ASC, id ASC`,
       [workspaceId, sessionId, userMessageId]
     );
 
-    return result.rows.map(mapChatMessageRow);
+    return result.rows.map(mapPersonaChatMessageDbRow);
   }
 
   // Lists chat tool calls for a session and optional user message.
@@ -970,7 +956,7 @@ function normalizeLimit(limit: number | undefined): number {
 // Builds a reply-status audit summary for Persona Chat detail views.
 function buildReplyStatusAudit(messages: PersonaChatMessage[], toolCalls: PersonaChatToolCall[]): TraceConsoleChatDetailResponse["replyStatusAudit"] {
   const statusToolCalls = toolCalls.filter((toolCall) => toolCall.toolName === "assess_persona_reply_status" && toolCall.status === "succeeded");
-  const personaMessages = messages.filter((message) => message.sender === "persona_agent" && message.replyStatus !== undefined);
+  const personaMessages = messages.filter((message) => message.sender === "assistant" && message.replyStatus !== undefined);
   const firstStatusToolCallAt = statusToolCalls.map((toolCall) => Date.parse(toolCall.createdAt)).sort((a, b) => a - b)[0];
   const statusToolCallSeenBeforePersonaMessage =
     personaMessages.length === 0
@@ -1245,18 +1231,6 @@ function mapChatSessionRow(row: ChatSessionRow): PersonaChatSession {
     ...(row.summary === null ? {} : { summary: row.summary }),
     interlocutorMode: row.interlocutorMode,
     ...(row.counterpartRoleId === null ? {} : { counterpartRoleId: row.counterpartRoleId })
-  });
-}
-
-// Maps a chat message row into its contract DTO.
-function mapChatMessageRow(row: ChatMessageRow): PersonaChatMessage {
-  return personaChatMessageSchema.parse({
-    id: row.id,
-    sessionId: row.sessionId,
-    sender: row.sender,
-    text: row.text,
-    ...(row.replyStatus === null ? {} : { replyStatus: row.replyStatus }),
-    createdAt: row.createdAt.toISOString()
   });
 }
 

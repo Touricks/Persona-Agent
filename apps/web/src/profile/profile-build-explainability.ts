@@ -163,6 +163,36 @@ export function selectSectionStatus(outputSummary: Record<string, unknown>): str
   return typeof sectionStatus === "string" ? sectionStatus : undefined;
 }
 
+// Client-side warning threshold for a queued Profile Build run that has waited too long for worker
+// execution. Deliberately below the API's 120s queued-timeout fail window so the page shows a soft
+// warning before the run is auto-failed (the two thresholds are intentionally staggered).
+export const profileBuildQueuedOverdueThresholdMs = 60_000;
+
+// Returns whether a queued run has been waiting for worker execution beyond `thresholdMs`, measured
+// from the server-owned `createdAt` (D8: not the browser's polling start) so resuming polling on an
+// already-old still-queued run warns immediately instead of after another full threshold. Status
+// gating is the caller's responsibility; an unparseable timestamp returns false.
+export function isProfileBuildRunQueuedOverdue(
+  createdAt: string,
+  nowMs: number,
+  thresholdMs: number = profileBuildQueuedOverdueThresholdMs
+): boolean {
+  const createdAtMs = Date.parse(createdAt);
+  if (Number.isNaN(createdAtMs)) {
+    return false;
+  }
+
+  return nowMs - createdAtMs >= thresholdMs;
+}
+
+// Reads the worker-written failure code from a run's passthrough `resultSummary.failureCode`, or
+// undefined when absent/non-string. Lets the failed-run banner switch to a lifecycle-specific body
+// (WORKER_UNAVAILABLE / RUN_LEASE_EXPIRED) without widening the run DTO.
+export function selectRunFailureCode(resultSummary: Record<string, unknown>): string | undefined {
+  const failureCode = resultSummary.failureCode;
+  return typeof failureCode === "string" ? failureCode : undefined;
+}
+
 // Splits the flat workflow tool-call list into five per-section groups (observed order by loop seq)
 // plus the non-section skeleton rows. A row is grouped when its idempotency key matches the append
 // form `profile-build:{runId}:{section}:{seq}:{toolName}`, or (fallback) when its outputSummary.section

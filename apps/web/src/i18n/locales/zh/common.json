@@ -33,7 +33,10 @@
   },
   "shell": {
     "disclaimer": "Persona 智能体是基于来源材料的呈现，并非真实本人。",
-    "workspaceUnavailable": "工作区不可用"
+    "workspaceUnavailable": "工作区不可用",
+    "workspaceLoading": "正在加载工作区",
+    "profileNone": "暂无画像版本",
+    "profileCommit": "画像提交 #{{number}}"
   },
   "terms": {
     "workspace": "工作区",

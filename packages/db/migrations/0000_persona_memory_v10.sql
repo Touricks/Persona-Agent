@@ -166,10 +166,16 @@ CREATE TABLE profile_build_runs (
   model_ref text,
   result_summary jsonb NOT NULL DEFAULT '{}'::jsonb,
   warnings jsonb NOT NULL DEFAULT '[]'::jsonb,
+  -- Task 086 running lease (operator/runtime state, never mapped into a run DTO): the worker renewal timer
+  -- stamps lease_expires_at/lease_owner on the running run and the API sweeper reclaims an expired lease.
+  lease_expires_at timestamptz,
+  lease_owner text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX profile_build_runs_workspace_idx ON profile_build_runs(workspace_id, created_at DESC);
+-- Workspace single-flight backstop (migration 0013): at most one queued/running run per workspace.
+CREATE UNIQUE INDEX profile_build_runs_workspace_single_flight_idx ON profile_build_runs(workspace_id) WHERE status IN ('queued','running');
 COMMENT ON TABLE profile_build_runs IS 'Top-level controlled workflow run from conversation source to PersonaDocument version.';
 COMMENT ON COLUMN profile_build_runs.status IS 'completed_no_delta does not create a PersonaVersionCommit.';
 
@@ -366,18 +372,35 @@ CREATE TABLE persona_chat_sessions (
 CREATE INDEX chat_sessions_workspace_idx ON persona_chat_sessions(workspace_id, updated_at DESC);
 COMMENT ON TABLE persona_chat_sessions IS 'User-Persona Agent chat thread.';
 
+-- 084: sender vocabulary user/assistant/system/tool (D1); channel carries visibility (D2);
+-- content_kind + payload carry the typed content union (D5); turn_index gives deterministic
+-- in-transaction ordering (mirrors migration 0012 final shape for fresh test schemas).
 CREATE TABLE persona_chat_messages (
   id text PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   session_id text NOT NULL REFERENCES persona_chat_sessions(id) ON DELETE CASCADE,
-  sender text NOT NULL CHECK (sender IN ('user','persona_agent','assistant_system')),
-  text text NOT NULL,
+  sender text NOT NULL CHECK (sender IN ('user','assistant','system','tool')),
+  channel text NOT NULL DEFAULT 'chat' CHECK (channel IN ('chat','trace')),
+  content_kind text NOT NULL DEFAULT 'text' CHECK (content_kind IN ('text','tool_use','tool_result')),
+  text text,
+  payload jsonb,
+  turn_index integer NOT NULL DEFAULT 0,
   reply_status text CHECK (reply_status IN ('answered','needs_clarification','insufficient_profile')),
   trace_id text,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT persona_chat_messages_content_shape_check CHECK (
+    (content_kind = 'text' AND text IS NOT NULL AND payload IS NULL)
+    OR (content_kind = 'tool_use' AND payload IS NOT NULL)
+    OR (content_kind = 'tool_result' AND payload IS NOT NULL AND text IS NULL)
+  ),
+  CONSTRAINT persona_chat_messages_tool_trace_check CHECK (sender <> 'tool' OR channel = 'trace'),
+  CONSTRAINT persona_chat_messages_reply_status_scope_check CHECK (
+    reply_status IS NULL OR (sender = 'assistant' AND channel = 'chat')
+  )
 );
 CREATE INDEX chat_messages_session_idx ON persona_chat_messages(session_id, created_at);
-COMMENT ON TABLE persona_chat_messages IS 'Immutable chat messages. reply_status is tool-owned for persona_agent messages.';
+CREATE INDEX chat_messages_session_channel_idx ON persona_chat_messages(session_id, channel, created_at, turn_index);
+COMMENT ON TABLE persona_chat_messages IS 'Immutable chat messages. reply_status is tool-owned for assistant chat replies; channel=trace carries retrieval-loop intermediate turns.';
 
 CREATE TABLE persona_chat_tool_calls (
   id text PRIMARY KEY,
@@ -479,6 +502,17 @@ CREATE TABLE worker_runs (
 );
 CREATE INDEX worker_runs_workspace_idx ON worker_runs(workspace_id, started_at DESC);
 COMMENT ON TABLE worker_runs IS 'Worker execution attempt log for runtime observability. Product truth remains in domain tables.';
+
+-- Task 086 worker liveness (mirrored from migration 0014): DB-only heartbeat rows upserted per worker
+-- instance after a successful Redis ping; the API POST /profile-builds health gate reads freshness.
+CREATE TABLE worker_heartbeats (
+  id text PRIMARY KEY,
+  worker_name text NOT NULL,
+  queues jsonb NOT NULL DEFAULT '[]'::jsonb,
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE worker_heartbeats IS 'DB-only worker liveness signal (task 086): worker upserts one row per instance after a successful Redis ping; the API POST health gate reads freshness. Not product truth.';
 
 CREATE TABLE proactive_message_proposals (
   id text PRIMARY KEY,

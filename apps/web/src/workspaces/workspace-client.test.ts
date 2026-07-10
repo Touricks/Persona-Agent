@@ -1,5 +1,5 @@
 // Workspace client tests for catalog API payloads and state helpers.
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type {
   DeleteWorkspaceResponse,
   ListWorkspacesResponse,
@@ -15,6 +15,15 @@ import {
   removeWorkspaceFromCatalog,
   renameWorkspace
 } from "./workspace-client";
+import {
+  clearWorkspaceShellIdentityCache,
+  readWorkspaceShellIdentity,
+  writeWorkspaceShellIdentity
+} from "./workspace-shell-cache";
+
+beforeEach(() => {
+  clearWorkspaceShellIdentityCache();
+});
 
 test("loads workspace catalog through GET /api/workspaces", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(listWorkspacesResponse()));
@@ -132,6 +141,46 @@ test("bulk delete maps WORKSPACE_NOT_FOUND errors for UI refresh handling", asyn
   });
 });
 
+test("rename updates the cached shell display name while preserving the cached active profile", async () => {
+  writeWorkspaceShellIdentity("workspace_web_test", {
+    displayName: "Web Test Workspace",
+    activeProfile: { commitNumber: 5, targetRoleDisplayName: "Alice", activeHeadCount: 1 }
+  });
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(renamedWorkspaceResponse()));
+
+  await renameWorkspace("workspace_web_test", "Renamed Workspace", { apiBaseUrl: "http://api.test", fetcher });
+
+  expect(readWorkspaceShellIdentity("workspace_web_test")).toEqual({
+    displayName: "Renamed Workspace",
+    activeProfile: { commitNumber: 5, targetRoleDisplayName: "Alice", activeHeadCount: 1 }
+  });
+});
+
+test("delete removes the cached shell identity entry", async () => {
+  writeWorkspaceShellIdentity("workspace_web_test", { displayName: "Web Test Workspace" });
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(deleteWorkspaceResponse()));
+
+  await deleteWorkspace("workspace_web_test", { apiBaseUrl: "http://api.test", fetcher });
+
+  expect(readWorkspaceShellIdentity("workspace_web_test")).toBeUndefined();
+});
+
+test("bulk delete removes every deleted workspace's cached shell identity entry", async () => {
+  writeWorkspaceShellIdentity("workspace_web_test", { displayName: "Web Test Workspace" });
+  writeWorkspaceShellIdentity("workspace_web_second", { displayName: "Second Workspace" });
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse({
+      deletedWorkspaceIds: ["workspace_web_test", "workspace_web_second"],
+      deletedAt: "2026-06-30T08:45:00.000Z"
+    })
+  );
+
+  await bulkDeleteWorkspaces(["workspace_web_test", "workspace_web_second"], { apiBaseUrl: "http://api.test", fetcher });
+
+  expect(readWorkspaceShellIdentity("workspace_web_test")).toBeUndefined();
+  expect(readWorkspaceShellIdentity("workspace_web_second")).toBeUndefined();
+});
+
 // Builds a typed list response fixture.
 function listWorkspacesResponse(): ListWorkspacesResponse {
   return {
@@ -167,6 +216,13 @@ function workspaceResponse(): WorkspaceResponse {
   };
 }
 
+// Builds a typed workspace response fixture reflecting a rename to "Renamed Workspace".
+function renamedWorkspaceResponse(): WorkspaceResponse {
+  const response = workspaceResponse();
+
+  return { workspace: { ...response.workspace, displayName: "Renamed Workspace" } };
+}
+
 // Builds a typed workspace home response fixture.
 function workspaceHomeSummaryResponse(): WorkspaceHomeSummaryResponse {
   const workspace = workspaceResponse().workspace;
@@ -197,16 +253,14 @@ function workspaceHomeSummaryResponse(): WorkspaceHomeSummaryResponse {
       nextActions: [
         {
           key: "roles",
-          label: "Bind source speakers",
-          reason: "There is an imported source that still needs durable role decisions."
+          code: "bind_source_speakers"
         }
       ],
       activity: [
         {
           key: "import",
-          label: "Latest source import",
           occurredAt: workspace.lastActivityAt,
-          detail: "1 source document"
+          count: 1
         }
       ]
     }

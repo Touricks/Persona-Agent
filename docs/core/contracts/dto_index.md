@@ -7,12 +7,12 @@
 | `packages/contracts/src/core.ts` | 共享原子 schema、标识符别名与枚举(所有契约的基元层)。 |
 | `packages/contracts/src/auth.ts` | 用户账户、会话、注册/登录/登出 请求-响应 DTO。 |
 | `packages/contracts/src/source-role.ts` | 源、说话人、角色与绑定 DTO。 |
-| `packages/contracts/src/profile-build.ts` | 画像构建 DTO:构建范围、候选观察、合并补丁。 |
+| `packages/contracts/src/profile-build.ts` | 画像构建 DTO:构建范围、候选观察、合并补丁;含 workspace 单飞行冲突错误码常量 `profileBuildRunConflictErrorCode`(409 `PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT`)。 |
 | `packages/contracts/src/queue.ts` | Redis/BullMQ 运行时的队列 payload schema。 |
 | `packages/contracts/src/persona-document.ts` | PersonaDocument 与五域画像 DTO(含 file-style 关系/话题记忆、决策记录)。 |
 | `packages/contracts/src/version.ts` | 版本与 head 移动 DTO(commit / head movement)。 |
 | `packages/contracts/src/profile-preview.ts` | Profile Preview 仪表盘只读读模型 DTO。 |
-| `packages/contracts/src/chat.ts` | Persona Chat、回复状态与聊天转录 DTO。 |
+| `packages/contracts/src/chat.ts` | Persona Chat、回复状态与聊天转录 DTO；消息为 sender 四值 + channel + content union 形态（ADR-021）。 |
 | `packages/contracts/src/trace-console.ts` | Trace Console 只读审计视图读模型 schema。 |
 | `packages/contracts/src/transfer.ts` | Transfer(画像记忆导出/导入)DTO(ADR-020;仅 head 快照包)。 |
 | `packages/contracts/src/gate-metadata.ts` | DTO gate 元数据与字段归属矩阵(field ownership)。 |

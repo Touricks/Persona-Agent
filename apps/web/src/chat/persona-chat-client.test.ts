@@ -162,7 +162,8 @@ test("loads persona chat session detail and messages through same-origin API", a
             id: "chat_message_1",
             sessionId: "chat_session_1",
             sender: "user",
-            text: "Hello",
+            channel: "chat",
+            content: { kind: "text", text: "Hello" },
             createdAt: "2026-07-01T00:00:00.000Z"
           }
         ]
@@ -291,7 +292,8 @@ function sendMessageResponse() {
       id: "chat_message_1",
       sessionId: "chat_session_1",
       sender: "user",
-      text: "Hello",
+      channel: "chat",
+      content: { kind: "text", text: "Hello" },
       createdAt: now
     },
     responseStatus: {

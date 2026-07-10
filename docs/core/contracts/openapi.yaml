@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PersonaMemory Product API
-  version: "2026-07-06"
+  version: "2026-07-10"
   description: Human-readable route skeleton. The runtime source of truth is GET /openapi.json from apps/api.
 paths:
   /api/system/health:
@@ -49,7 +49,7 @@ paths:
       summary: Update workspace role
   /api/workspaces/{workspaceId}/profile-builds:
     post:
-      summary: Start profile build
+      summary: Start profile build (workspace single-flight; 409 PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT when a queued/running run already exists)
   /api/workspaces/{workspaceId}/profile-preview:
     get:
       summary: Read active or historical PersonaDocument preview

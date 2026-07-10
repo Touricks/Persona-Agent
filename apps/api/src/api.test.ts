@@ -19,9 +19,16 @@ import {
   SourceImportRepository,
   TraceConsoleRepository,
   UserRepository,
+  WorkerHeartbeatRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
-import { maxBulkDeleteWorkspaceCount, personaDocumentVersion, type SaveSpeakerBindingDraftRequest, type WorkspaceHomeSummaryResponse } from "@persona-memory/contracts";
+import {
+  maxBulkDeleteWorkspaceCount,
+  personaDocumentVersion,
+  profileBuildWorkerUnavailableErrorCode,
+  type SaveSpeakerBindingDraftRequest,
+  type WorkspaceHomeSummaryResponse
+} from "@persona-memory/contracts";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
 import { AuthService } from "./auth-service";
@@ -72,6 +79,19 @@ interface ApiInjectFixture {
 
 const testServiceAccountToken = "test-service-account-token";
 const testAuthSessionJwtSecret = new TextEncoder().encode("test-auth-session-jwt-secret");
+// Task 086 S4: production-default lifecycle-guard timings the direct-construction fixture injects into ProfileBuildService.
+const testProfileBuildQueuedTimeoutMs = 120_000;
+const testWorkerHealthFreshnessMs = 45_000;
+
+// Seeds one fresh profile-build worker heartbeat so POST /profile-builds passes the task 086 health gate.
+// This is data preparation (the worker process is outside the API test boundary), not an internal mock.
+async function seedFreshWorkerHeartbeat(pool: Pool): Promise<void> {
+  await pool.query(
+    `INSERT INTO worker_heartbeats (id, worker_name, queues, last_seen_at)
+     VALUES ('api-test-worker:1', 'profile-build-worker', '["profile-build"]'::jsonb, now())
+     ON CONFLICT (id) DO UPDATE SET last_seen_at = now(), queues = EXCLUDED.queues`
+  );
+}
 
 // Wraps app.inject so every call defaults to eval-harness service-account auth unless a test overrides the header itself.
 function withServiceAccountAuth(app: FastifyInstance): FastifyInstance {
@@ -131,7 +151,13 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const workspaceService = new WorkspaceService({ workspaceRepository });
   const sourceImportService = new SourceImportService({ repository, workspaceService, artifactStore });
   const roleBindingService = new RoleBindingService({ roleRepository, artifactStore, workspaceService });
-  const profileBuildService = new ProfileBuildService({ profileBuildRepository });
+  await seedFreshWorkerHeartbeat(pool);
+  const profileBuildService = new ProfileBuildService({
+    profileBuildRepository,
+    workerHeartbeatRepository: new WorkerHeartbeatRepository(pool),
+    queuedTimeoutMs: testProfileBuildQueuedTimeoutMs,
+    heartbeatFreshnessMs: testWorkerHealthFreshnessMs
+  });
   const profilePreviewService = new ProfilePreviewService({ profileBuildRepository, profilePreviewRepository });
   const personaChatService = new PersonaChatService({ personaChatTraceRepository: chatRepository, profilePreviewService });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
@@ -200,6 +226,7 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
   await bootstrapClient.query(migrationSql);
 
   const pool = new Pool({ connectionString: databaseUrl, options: `-c search_path=${testSchema}` });
+  await seedFreshWorkerHeartbeat(pool);
   const artifactWorkspaceDir = await mkdtemp(join(tmpdir(), "persona-runtime-api-artifacts-"));
   const runtimeApp = await createRuntimeApiApp({
     loadEnvLocal: false,
@@ -1407,7 +1434,7 @@ test("persona chat message route persists user message and queues response inten
       }
     });
     const sendBody = sendResponse.json() as {
-      message: { id: string; sender: string; text: string };
+      message: { id: string; sender: string; channel: string; content: { kind: string; text?: string } };
       responseStatus: { status: string; userMessageId: string };
       outbox: { id: string; idempotencyKey: string; jobId: string; jobName: string; queueName: string };
     };
@@ -1429,7 +1456,7 @@ test("persona chat message route persists user message and queues response inten
     const afterMemoryRows = await countApiLongTermMemoryRows(fixture.pool, ready.workspaceId);
 
     expect(sendResponse.statusCode).toBe(202);
-    expect(sendBody.message).toMatchObject({ sender: "user", text: "How would this target respond?" });
+    expect(sendBody.message).toMatchObject({ sender: "user", channel: "chat", content: { kind: "text", text: "How would this target respond?" } });
     expect(sendBody.responseStatus).toMatchObject({ status: "pending", userMessageId: sendBody.message.id });
     expect(sendBody.outbox).toMatchObject({
       queueName: "chat-response",
@@ -1461,7 +1488,7 @@ test("persona chat message route rejects invalid message payloads", async () => 
       url: `/api/workspaces/${ready.workspaceId}/persona-chat/sessions/${startBody.session.id}/messages`,
       payload: {
         messageText: " ",
-        sender: "persona_agent"
+        sender: "assistant"
       }
     });
 
@@ -1989,6 +2016,138 @@ test("profile build route starts queued run after source binding and role classi
   });
 });
 
+test("profile build route rejects a second in-flight start with 409 and reopens after the run is finalized", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    const startPayload = {
+      sourceDocumentIds: [ready.sourceDocumentId],
+      targetRoleIds: [ready.targetRoleId],
+      contextRoleIds: [ready.contextRoleId],
+      otherRoleIds: [],
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1"
+    };
+
+    const firstResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: startPayload
+    });
+    const firstBody = firstResponse.json() as { run: { id: string } };
+
+    const conflictResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: startPayload
+    });
+    const conflictBody = conflictResponse.json() as { error: { code: string; message: string; requestId: string } };
+
+    expect(firstResponse.statusCode).toBe(201);
+    expect(conflictResponse.statusCode).toBe(409);
+    expect(conflictBody.error.code).toBe("PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT");
+    expect(conflictBody.error.message).toContain(firstBody.run.id);
+    expect(typeof conflictBody.error.requestId).toBe("string");
+    expect(conflictBody.error.requestId.length).toBeGreaterThan(0);
+
+    // Finalize the in-flight run so the single-flight gate reopens for the workspace.
+    await fixture.pool.query("UPDATE profile_build_runs SET status = 'completed' WHERE id = $1", [firstBody.run.id]);
+
+    const recoveredResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: startPayload
+    });
+    const recoveredBody = recoveredResponse.json() as { run: { id: string; status: string } };
+
+    expect(recoveredResponse.statusCode).toBe(201);
+    expect(recoveredBody.run.status).toBe("queued");
+    expect(recoveredBody.run.id).not.toBe(firstBody.run.id);
+  });
+});
+
+test("profile build route rejects the start with 503 when no fresh worker heartbeat covers the queue", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    // Age the fixture-seeded heartbeat past the freshness window so the health gate sees a dead worker.
+    await fixture.pool.query("UPDATE worker_heartbeats SET last_seen_at = now() - interval '2 minutes'");
+
+    const response = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: {
+        sourceDocumentIds: [ready.sourceDocumentId],
+        targetRoleIds: [ready.targetRoleId],
+        contextRoleIds: [ready.contextRoleId],
+        otherRoleIds: [],
+        policyVersion: "policy.v1",
+        promptVersion: "prompt.v1"
+      }
+    });
+    const body = response.json() as { error: { code: string; message: string } };
+    const runCount = await fixture.pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM profile_build_runs WHERE workspace_id = $1",
+      [ready.workspaceId]
+    );
+
+    expect(response.statusCode).toBe(503);
+    expect(body.error.code).toBe(profileBuildWorkerUnavailableErrorCode);
+    expect(body.error.message.length).toBeGreaterThan(0);
+    // The gate short-circuits before any run row is written.
+    expect(runCount.rows[0]?.count).toBe(0);
+  });
+});
+
+test("profile build route inline reconcile expires a stale queued run and unblocks a fresh start", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const ready = await prepareProfileBuildScopeViaApi(fixture);
+    const startPayload = {
+      sourceDocumentIds: [ready.sourceDocumentId],
+      targetRoleIds: [ready.targetRoleId],
+      contextRoleIds: [ready.contextRoleId],
+      otherRoleIds: [],
+      policyVersion: "policy.v1",
+      promptVersion: "prompt.v1"
+    };
+
+    const firstResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: startPayload
+    });
+    const firstBody = firstResponse.json() as { run: { id: string }; outbox: { jobId: string } };
+    expect(firstResponse.statusCode).toBe(201);
+
+    // Backdate the queued run past the 120s queued timeout while its outbox row stays pending (no worker
+    // consumed it). Manipulating the stored created_at is data prep, not a mocked clock.
+    await fixture.pool.query("UPDATE profile_build_runs SET created_at = now() - interval '5 minutes' WHERE id = $1", [
+      firstBody.run.id
+    ]);
+
+    // The second POST runs the inline reconcile first: Q1 expires the stale queued run and terminates its
+    // undelivered outbox, releasing the single-flight lock so the fresh run is accepted.
+    const secondResponse = await fixture.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
+      payload: startPayload
+    });
+    const secondBody = secondResponse.json() as { run: { id: string; status: string } };
+    const staleRunRow = await fixture.pool.query<{ status: string; failure_code: string | null }>(
+      "SELECT status, result_summary->>'failureCode' AS failure_code FROM profile_build_runs WHERE id = $1",
+      [firstBody.run.id]
+    );
+    const staleOutboxRow = await fixture.pool.query<{ status: string }>("SELECT status FROM queue_outbox WHERE job_id = $1", [
+      firstBody.outbox.jobId
+    ]);
+
+    expect(secondResponse.statusCode).toBe(201);
+    expect(secondBody.run.status).toBe("queued");
+    expect(secondBody.run.id).not.toBe(firstBody.run.id);
+    expect(staleRunRow.rows[0]?.status).toBe("failed");
+    expect(staleRunRow.rows[0]?.failure_code).toBe(profileBuildWorkerUnavailableErrorCode);
+    expect(staleOutboxRow.rows[0]?.status).toBe("failed_final");
+  });
+});
+
 test("profile build route rejects source discarded by retention cleanup", async () => {
   await withSourceImportApi(async (fixture) => {
     const ready = await prepareProfileBuildScopeViaApi(fixture);
@@ -2249,7 +2408,7 @@ test("trace console chat route returns reply-status audit detail", async () => {
 
     expect(response.statusCode).toBe(200);
     expect(body.session.id).toBe(scope.chatSessionId);
-    expect(body.messages.map((message) => message.sender).sort()).toEqual(["persona_agent", "user"]);
+    expect(body.messages.map((message) => message.sender).sort()).toEqual(["assistant", "user"]);
     expect(body.toolCalls.map((toolCall) => toolCall.toolName)).toContain("assess_persona_reply_status");
     expect(body.traces).toHaveLength(1);
     expect(body.replyStatusAudit).toEqual({

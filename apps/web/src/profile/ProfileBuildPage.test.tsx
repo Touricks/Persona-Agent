@@ -1,13 +1,16 @@
 // Profile Build render tests for data-backed scope and queued run states.
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import type {
-  SourceBindingSummary,
-  TraceConsoleProfileBuildExplainabilityResponse,
-  WorkspaceRole
+import {
+  profileBuildRunLeaseExpiredErrorCode,
+  profileBuildWorkerUnavailableErrorCode,
+  type SourceBindingSummary,
+  type TraceConsoleProfileBuildExplainabilityResponse,
+  type WorkspaceRole
 } from "@persona-memory/contracts";
-import { formatElapsedSeconds, ProfileBuildContent } from "./ProfileBuildPage";
+import { formatElapsedSeconds, ProfileBuildActionErrorBanner, ProfileBuildContent } from "./ProfileBuildPage";
 import type { ProfileBuildReadyState } from "./profile-build-client";
+import { isProfileBuildRunQueuedOverdue, selectRunFailureCode } from "./profile-build-explainability";
 import { ProfileRouteIndexPage } from "./ProfileRouteIndexPage";
 
 test("formats elapsed time under a minute in seconds", () => {
@@ -22,6 +25,25 @@ test("formats elapsed time at or above a minute in minutes and seconds", () => {
   const nowMs = new Date("2026-07-04T03:20:10.000Z").getTime();
 
   expect(formatElapsedSeconds(startedAt, nowMs)).toBe("1m 5s");
+});
+
+test("queued overdue check flags a run waiting past the threshold from createdAt", () => {
+  const createdAt = "2026-07-04T03:19:05.000Z";
+  const withinWindowMs = new Date("2026-07-04T03:19:35.000Z").getTime();
+  const pastWindowMs = new Date("2026-07-04T03:20:10.000Z").getTime();
+
+  expect(isProfileBuildRunQueuedOverdue(createdAt, withinWindowMs)).toBe(false);
+  expect(isProfileBuildRunQueuedOverdue(createdAt, pastWindowMs)).toBe(true);
+});
+
+test("queued overdue check returns false for an unparseable createdAt", () => {
+  expect(isProfileBuildRunQueuedOverdue("not-a-timestamp", Date.now())).toBe(false);
+});
+
+test("run failure code selector reads a string failureCode and ignores non-strings", () => {
+  expect(selectRunFailureCode({ failureCode: profileBuildWorkerUnavailableErrorCode })).toBe(profileBuildWorkerUnavailableErrorCode);
+  expect(selectRunFailureCode({ failureCode: 42 })).toBeUndefined();
+  expect(selectRunFailureCode({})).toBeUndefined();
 });
 
 test("profile build content renders processed sources target roles and start action", () => {
@@ -118,6 +140,26 @@ test("profile build content renders persisted run explainability", () => {
   expect(html).toContain("7 canonical messages redacted");
   expect(html).toContain("/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web");
   expect(html).not.toContain("Alice prefers concise replies");
+});
+
+test("profile build content disables start and explains a queued or running in-flight run", () => {
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: runDetailResponse() }
+  });
+
+  expect(html).toContain("A profile build is already queued or running for this workspace.");
+  expect(startButtonTag(html)).toContain("disabled");
+});
+
+test("profile build content keeps start enabled with no in-flight run for a completed run", () => {
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: completedRunDetailResponse() }
+  });
+
+  expect(html).not.toContain("A profile build is already queued or running for this workspace.");
+  expect(startButtonTag(html)).not.toContain("disabled");
 });
 
 test("provider trace summary renders rejection reason for failed and rejected traces", () => {
@@ -255,6 +297,91 @@ test("profile build content explains a completed_partial run state", () => {
   expect(partialHtml).toContain("one or more profile domains failed and were left unchanged");
 });
 
+test("profile build content warns when a queued run waits past the client overdue threshold", () => {
+  const overdueDetail = runDetailResponse();
+  overdueDetail.run.status = "queued";
+  overdueDetail.run.createdAt = "2026-06-30T09:00:00.000Z";
+
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: overdueDetail }
+  });
+
+  expect(html).toContain("Build queued longer than expected");
+  expect(html).toContain("waiting for worker execution beyond the expected window");
+});
+
+test("profile build content keeps the plain queued copy for a freshly queued run", () => {
+  const freshDetail = runDetailResponse();
+  freshDetail.run.status = "queued";
+  freshDetail.run.createdAt = new Date(Date.now() - 5000).toISOString();
+
+  const html = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: freshDetail }
+  });
+
+  expect(html).toContain("The workflow has been accepted and is waiting for worker execution.");
+  expect(html).not.toContain("Build queued longer than expected");
+});
+
+test("profile build content shows lifecycle-specific bodies for worker-unavailable and lease-expired failures", () => {
+  const workerUnavailableDetail = completedRunDetailResponse();
+  workerUnavailableDetail.run.status = "failed";
+  workerUnavailableDetail.run.resultSummary = { failureCode: profileBuildWorkerUnavailableErrorCode };
+  const leaseExpiredDetail = completedRunDetailResponse();
+  leaseExpiredDetail.run.status = "failed";
+  leaseExpiredDetail.run.resultSummary = { failureCode: profileBuildRunLeaseExpiredErrorCode };
+
+  const workerUnavailableHtml = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: workerUnavailableDetail }
+  });
+  const leaseExpiredHtml = renderProfileBuildContent({
+    state: readyState(),
+    runDetailState: { status: "ready", detail: leaseExpiredDetail }
+  });
+
+  expect(workerUnavailableHtml).toContain("Build failed");
+  expect(workerUnavailableHtml).toContain("The build service did not pick up this run and it was marked failed automatically.");
+  expect(workerUnavailableHtml).not.toContain("The main page shows only redacted error and warning summaries.");
+  expect(leaseExpiredHtml).toContain("The worker executing this run stopped responding and the run was reclaimed as failed.");
+});
+
+test("profile build action error banner localizes the worker-unavailable 503 rejection", () => {
+  const html = renderToStaticMarkup(
+    <ProfileBuildActionErrorBanner
+      actionError={{
+        status: "error",
+        errorCode: profileBuildWorkerUnavailableErrorCode,
+        message: "Profile build worker is not running or unreachable.",
+        statusCode: 503
+      }}
+    />
+  );
+
+  expect(html).toContain("WORKER_UNAVAILABLE");
+  expect(html).toContain("The build service is not running, so the request was rejected.");
+  expect(html).not.toContain("Profile build worker is not running or unreachable.");
+});
+
+test("profile build action error banner passes through non-worker-unavailable messages", () => {
+  const html = renderToStaticMarkup(
+    <ProfileBuildActionErrorBanner
+      actionError={{
+        status: "error",
+        errorCode: "API_DEPENDENCY_MISSING",
+        message: "Profile build service is not configured.",
+        statusCode: 503
+      }}
+    />
+  );
+
+  expect(html).toContain("API_DEPENDENCY_MISSING");
+  expect(html).toContain("Profile build service is not configured.");
+  expect(html).not.toContain("The build service is not running, so the request was rejected.");
+});
+
 test("profile build content renders API error state", () => {
   const html = renderToStaticMarkup(
     <ProfileBuildContent
@@ -293,6 +420,17 @@ function renderProfileBuildContent({
       workspaceId="workspace_profile_test"
     />
   );
+}
+
+// Extracts the opening <button> tag that wraps the Start Profile Build label from server-rendered
+// markup, so a test can assert whether that specific button carries the disabled attribute.
+function startButtonTag(html: string): string {
+  const labelIndex = html.indexOf("Start Profile Build");
+  if (labelIndex === -1) {
+    throw new Error("Expected a Start Profile Build button in the rendered markup.");
+  }
+  const openIndex = html.lastIndexOf("<button", labelIndex);
+  return html.slice(openIndex, html.indexOf(">", openIndex) + 1);
 }
 
 // Renders Profile Build content with collapsed lists, matching production defaults.

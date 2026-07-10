@@ -2,6 +2,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import {
+  profileBuildWorkerUnavailableErrorCode,
+  profileBuildRunLeaseExpiredErrorCode,
   profileBuildRunSchema,
   profileBuildCandidateDetailResponseSchema,
   profileBuildSectionStatusMapSchema,
@@ -73,6 +75,8 @@ export type ProfileBuildRepositoryErrorCode =
   | "ROLE_CLASS_MISMATCH"
   | "PROFILE_BUILD_RUN_NOT_FOUND"
   | "PROFILE_BUILD_RUN_NOT_READY"
+  | "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT"
+  | "PROFILE_BUILD_RUN_ALREADY_TERMINAL"
   | "DOCUMENT_SCOPE_MISMATCH"
   | "PERSONA_COMMIT_NOT_FOUND";
 
@@ -90,12 +94,44 @@ export interface MarkProfileBuildRunFailedInput {
 export interface MarkProfileBuildStartedInput {
   workspaceId: string;
   profileBuildRunId: string;
+  // Worker-supplied running lease (task 086): the queued->running UPDATE stamps
+  // lease_expires_at = now() + leaseTtlMs (default 180000) and lease_owner. Optional so non-worker
+  // callers (tests, legacy paths) still transition without a caller-supplied owner.
+  leaseTtlMs?: number;
+  leaseOwner?: string;
 }
 
 export interface MarkProfileBuildStartedResult {
   run: ProfileBuildRun;
   steps: ProfileBuildStep[];
   workflowToolCalls: WorkflowToolCall[];
+  // Set when markProfileBuildStarted was called against an already-terminal run (task 086 terminal-skip):
+  // no started step / skeleton toolcall is written and the worker returns skippedReason downstream.
+  alreadyTerminal?: true;
+}
+
+// One run expired by the queued/lease watchdog, returned so the API sweeper/log surface can report it.
+export interface ExpiredProfileBuildRun {
+  id: string;
+  workspaceId: string;
+  previousStatus: "queued" | "running";
+  failureCode: string;
+}
+
+export interface ExpireStalledProfileBuildRunsInput {
+  // Q1/Q2 queued timeout threshold in milliseconds (caller-injected; this package never reads env).
+  queuedTimeoutMs: number;
+  // Q2 heartbeat freshness window in milliseconds.
+  heartbeatFreshnessMs: number;
+  // Fallback timeout for legacy running runs with a NULL lease (default 30 minutes).
+  legacyRunningTimeoutMs?: number;
+}
+
+export interface RenewProfileBuildRunLeaseInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+  leaseTtlMs: number;
+  leaseOwner: string;
 }
 
 export interface GetProfileBuildSectionStatusViewInput {
@@ -542,30 +578,103 @@ export class ProfileBuildRepository {
       return startProfileBuildResponseSchema.parse({ run, steps, outbox });
     } catch (error) {
       await client.query("ROLLBACK");
-      throw error;
+      // Convert a lost single-flight race (partial unique index 23505) into the friendly typed code,
+      // matching the transaction-local SELECT pre-check. Any other error passes through unchanged.
+      throw await mapSingleFlightUniqueViolation(error, this.pool, input.workspaceId);
     } finally {
       client.release();
     }
   }
 
-  // Marks a queued build run running and writes idempotent skeleton trace rows.
+  // Marks a queued build run running and writes idempotent skeleton trace rows. A queue redelivery of
+  // an already-terminal run (worker restart consuming a stale Redis job / stalled-job reinjection) is
+  // skipped: no started step or skeleton toolcall is written and alreadyTerminal is returned so the
+  // handler short-circuits instead of writing state onto a failed/cancelled run (task 086 D5).
   async markProfileBuildStarted(input: MarkProfileBuildStartedInput): Promise<MarkProfileBuildStartedResult> {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const run = await markRunRunning(client, input);
-      await upsertStartedStep(client, run);
-      const workflowToolCalls = await upsertWorkflowToolCallSkeleton(client, run);
-      const steps = await listProfileBuildSteps(client, run.id);
+      const outcome = await markRunRunning(client, input);
+      if (outcome.alreadyTerminal) {
+        await client.query("COMMIT");
+        return { run: outcome.run, steps: [], workflowToolCalls: [], alreadyTerminal: true };
+      }
+      await upsertStartedStep(client, outcome.run);
+      const workflowToolCalls = await upsertWorkflowToolCallSkeleton(client, outcome.run);
+      const steps = await listProfileBuildSteps(client, outcome.run.id);
       await client.query("COMMIT");
 
-      return { run, steps, workflowToolCalls };
+      return { run: outcome.run, steps, workflowToolCalls };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
     } finally {
       client.release();
     }
+  }
+
+  // Reconciles stalled runs in one transaction (task 086 D2/D3): Q1 atomically claims the undelivered
+  // outbox rows of timed-out queued runs (failed_final) and fails only those runs; Q2 fails timed-out
+  // queued runs uncovered by a fresh worker heartbeat and terminates any still-pending outbox; the lease
+  // sweep fails running runs whose lease expired (or a legacy NULL-lease run past legacyRunningTimeoutMs).
+  // Every failed run's queued/running steps are placed into the markProfileBuildRunFailed shape. Thresholds
+  // are always caller-injected (this package never reads env). Returns every reclaimed run for the caller
+  // sweeper's structured log.
+  async expireStalledProfileBuildRuns(input: ExpireStalledProfileBuildRunsInput): Promise<ExpiredProfileBuildRun[]> {
+    const legacyRunningTimeoutMs = input.legacyRunningTimeoutMs ?? 1_800_000;
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      // Q1: fail only queued runs whose undelivered outbox row we atomically claim this transaction, so a
+      // publisher already advancing the row (publishing/sent => worker present) hands the run back to the
+      // normal chain instead of being killed here.
+      const q1RunIds = await claimUndeliveredProfileBuildOutbox(client, input.queuedTimeoutMs);
+      const q1Failed = await failQueuedRunsByIds(client, q1RunIds);
+      // Q2: fail timed-out queued runs with no fresh heartbeat (outbox already delivered / job lost with the
+      // worker), then terminate any of their still-pending outbox rows (delivered `sent` rows are untouched).
+      const q2Failed = await failQueuedRunsWithoutFreshHeartbeat(client, input.queuedTimeoutMs, input.heartbeatFreshnessMs);
+      await terminatePendingProfileBuildOutbox(
+        client,
+        q2Failed.map((run) => run.id)
+      );
+      const leaseFailed = await failRunningRunsWithExpiredLease(client, legacyRunningTimeoutMs);
+
+      const workerUnavailableRunIds = [...q1Failed, ...q2Failed].map((run) => run.id);
+      await failProfileBuildStepsForRuns(client, workerUnavailableRunIds, profileBuildWorkerUnavailableErrorCode);
+      await failProfileBuildStepsForRuns(
+        client,
+        leaseFailed.map((run) => run.id),
+        profileBuildRunLeaseExpiredErrorCode
+      );
+      await client.query("COMMIT");
+
+      return [
+        ...q1Failed.map((run) => ({ ...run, previousStatus: "queued" as const, failureCode: profileBuildWorkerUnavailableErrorCode })),
+        ...q2Failed.map((run) => ({ ...run, previousStatus: "queued" as const, failureCode: profileBuildWorkerUnavailableErrorCode })),
+        ...leaseFailed.map((run) => ({ ...run, previousStatus: "running" as const, failureCode: profileBuildRunLeaseExpiredErrorCode }))
+      ];
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Renews a running run's worker lease (task 086 D3). Returns "renewed" when the run is still running and
+  // owned, or "lost" when the sweeper (or a terminal transition) already moved the run off running — the
+  // worker then stops its renewal timer while the terminal-write guard keeps final correctness.
+  async renewProfileBuildRunLease(input: RenewProfileBuildRunLeaseInput): Promise<"renewed" | "lost"> {
+    const result = await this.pool.query(
+      `UPDATE profile_build_runs
+          SET lease_expires_at = now() + ($3::double precision * interval '1 millisecond'),
+              lease_owner = $4,
+              updated_at = now()
+        WHERE workspace_id = $1 AND id = $2 AND status = 'running'`,
+      [input.workspaceId, input.profileBuildRunId, input.leaseTtlMs, input.leaseOwner]
+    );
+
+    return (result.rowCount ?? 0) > 0 ? "renewed" : "lost";
   }
 
   // Prepares canonical messages and role context for the provider-backed extraction tool.
@@ -1186,6 +1295,7 @@ export class ProfileBuildRepository {
     try {
       await client.query("BEGIN");
       const run = await getProfileBuildRun(client, input);
+      assertRunNotTerminal(run);
       const updatedRun = await updateProfileBuildRunFinalStatus(client, run, "completed_no_delta", input.resultSummary);
       await upsertVersionSaveTrace(client, updatedRun, "skipped", {
         ...input.resultSummary,
@@ -1214,6 +1324,7 @@ export class ProfileBuildRepository {
     try {
       await client.query("BEGIN");
       const run = await getProfileBuildRun(client, input);
+      assertRunNotTerminal(run);
       const summary =
         input.sectionStatuses === undefined ? input.summary : { ...input.summary, sectionStatuses: input.sectionStatuses };
       const statusUpgrade = resolveFinalizeRunStatusUpgrade(input.sectionStatuses);
@@ -1253,6 +1364,7 @@ export class ProfileBuildRepository {
     try {
       await client.query("BEGIN");
       const run = await getProfileBuildRun(client, { workspaceId: input.workspaceId, profileBuildRunId: input.profileBuildRunId });
+      assertRunNotTerminal(run);
       await assertRoleClass(client, input.workspaceId, [input.targetRoleId], "target");
       assertPersonaDocumentScope(input);
       const documentHash = buildPersonaDocumentHash(input.personaDocument);
@@ -1437,6 +1549,7 @@ export class ProfileBuildRepository {
 // Validates source, binding, and role-class readiness before queue intent is written.
 async function validateProfileBuildReadiness(client: PoolClient, input: StartProfileBuildInput): Promise<void> {
   await assertWorkspaceExists(client, input.workspaceId);
+  await assertNoInFlightProfileBuildRun(client, input.workspaceId);
   await assertSourceDocumentsReady(client, input.workspaceId, input.sourceDocumentIds);
   await assertSpeakerBindingsComplete(client, input.workspaceId, input.sourceDocumentIds);
   await assertRoleClass(client, input.workspaceId, input.targetRoleIds, "target");
@@ -1537,13 +1650,26 @@ async function insertProfileBuildOutbox(client: PoolClient, run: ProfileBuildRun
   return requiredFirstRow(result.rows, "profile build outbox insert");
 }
 
-// Marks the run running while preserving idempotency for duplicate delivery.
-async function markRunRunning(client: PoolClient, input: MarkProfileBuildStartedInput): Promise<ProfileBuildRun> {
+interface MarkRunRunningOutcome {
+  run: ProfileBuildRun;
+  // True when the run was already terminal (failed/cancelled/completed*): the guarded UPDATE matched
+  // 0 rows and the run was re-read for the terminal-skip return path.
+  alreadyTerminal: boolean;
+}
+
+// Marks the run running while preserving idempotency for duplicate delivery, stamping the worker running
+// lease (task 086 D3). The UPDATE is guarded to `status IN ('queued','running')`; a terminal run matches
+// 0 rows and is re-read so markProfileBuildStarted can skip it rather than writing state onto it.
+async function markRunRunning(client: PoolClient, input: MarkProfileBuildStartedInput): Promise<MarkRunRunningOutcome> {
+  const leaseTtlMs = input.leaseTtlMs ?? 180_000;
+  const leaseOwner = input.leaseOwner ?? null;
   const result = await client.query<ProfileBuildRunRow>(
     `UPDATE profile_build_runs
         SET status = CASE WHEN status = 'queued' THEN 'running' ELSE status END,
+            lease_expires_at = now() + ($3::double precision * interval '1 millisecond'),
+            lease_owner = $4,
             updated_at = now()
-      WHERE workspace_id = $1 AND id = $2
+      WHERE workspace_id = $1 AND id = $2 AND status IN ('queued', 'running')
       RETURNING
         id,
         workspace_id AS "workspaceId",
@@ -1559,14 +1685,146 @@ async function markRunRunning(client: PoolClient, input: MarkProfileBuildStarted
         warnings,
         created_at AS "createdAt",
         updated_at AS "updatedAt"`,
-    [input.workspaceId, input.profileBuildRunId]
+    [input.workspaceId, input.profileBuildRunId, leaseTtlMs, leaseOwner]
   );
   const row = result.rows[0];
-  if (row === undefined) {
-    throw new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_NOT_FOUND", `Profile build run '${input.profileBuildRunId}' was not found.`);
+  if (row !== undefined) {
+    return { run: mapProfileBuildRunRow(row), alreadyTerminal: false };
   }
 
-  return mapProfileBuildRunRow(row);
+  // 0 rows: either the run does not exist (getProfileBuildRun throws NOT_FOUND) or it is already terminal.
+  const existing = await getProfileBuildRun(client, input);
+  return { run: existing, alreadyTerminal: true };
+}
+
+interface ExpiredRunRow {
+  id: string;
+  workspaceId: string;
+}
+
+// Q1: atomically claims the undelivered (pending/failed_retryable) outbox rows of timed-out queued runs
+// and terminates them (failed_final), returning their run ids. Claiming first means a publisher already
+// advancing a row (publishing/sent) keeps that row — worker present, run handed back to the normal chain.
+async function claimUndeliveredProfileBuildOutbox(client: PoolClient, queuedTimeoutMs: number): Promise<string[]> {
+  const result = await client.query<{ runId: string | null }>(
+    `UPDATE queue_outbox
+        SET status = 'failed_final',
+            last_error_redacted = 'terminated by profile build queued watchdog',
+            next_attempt_at = NULL,
+            updated_at = now()
+      WHERE queue_name = 'profile-build'
+        AND status IN ('pending', 'failed_retryable')
+        AND payload->>'profileBuildRunId' IN (
+          SELECT id
+            FROM profile_build_runs
+           WHERE status = 'queued'
+             AND created_at < now() - ($1::double precision * interval '1 millisecond')
+        )
+      RETURNING payload->>'profileBuildRunId' AS "runId"`,
+    [queuedTimeoutMs]
+  );
+
+  return result.rows.map((row) => row.runId).filter((runId): runId is string => runId !== null);
+}
+
+// Q1 second step: fails only the queued runs whose outbox was claimed above (WORKER_UNAVAILABLE).
+async function failQueuedRunsByIds(client: PoolClient, runIds: string[]): Promise<ExpiredRunRow[]> {
+  if (runIds.length === 0) {
+    return [];
+  }
+  const result = await client.query<ExpiredRunRow>(
+    `UPDATE profile_build_runs
+        SET status = 'failed',
+            result_summary = coalesce(result_summary, '{}'::jsonb) || $1::jsonb,
+            updated_at = now()
+      WHERE id = ANY($2::text[]) AND status = 'queued'
+      RETURNING id, workspace_id AS "workspaceId"`,
+    [JSON.stringify({ failureCode: profileBuildWorkerUnavailableErrorCode }), runIds]
+  );
+
+  return result.rows;
+}
+
+// Q2: fails timed-out queued runs uncovered by any fresh heartbeat for the profile-build queue
+// (outbox already delivered / job lost with the worker). WORKER_UNAVAILABLE.
+async function failQueuedRunsWithoutFreshHeartbeat(
+  client: PoolClient,
+  queuedTimeoutMs: number,
+  heartbeatFreshnessMs: number
+): Promise<ExpiredRunRow[]> {
+  const result = await client.query<ExpiredRunRow>(
+    `UPDATE profile_build_runs
+        SET status = 'failed',
+            result_summary = coalesce(result_summary, '{}'::jsonb) || $1::jsonb,
+            updated_at = now()
+      WHERE status = 'queued'
+        AND created_at < now() - ($2::double precision * interval '1 millisecond')
+        AND NOT EXISTS (
+          SELECT 1
+            FROM worker_heartbeats
+           WHERE last_seen_at >= now() - ($3::double precision * interval '1 millisecond')
+             AND queues ? 'profile-build'
+        )
+      RETURNING id, workspace_id AS "workspaceId"`,
+    [JSON.stringify({ failureCode: profileBuildWorkerUnavailableErrorCode }), queuedTimeoutMs, heartbeatFreshnessMs]
+  );
+
+  return result.rows;
+}
+
+// Terminates any still-undelivered outbox rows of the given runs (failed_final); delivered `sent` rows
+// are left untouched (they are not replayed by the publisher).
+async function terminatePendingProfileBuildOutbox(client: PoolClient, runIds: string[]): Promise<void> {
+  if (runIds.length === 0) {
+    return;
+  }
+  await client.query(
+    `UPDATE queue_outbox
+        SET status = 'failed_final',
+            last_error_redacted = 'terminated by profile build queued watchdog',
+            next_attempt_at = NULL,
+            updated_at = now()
+      WHERE queue_name = 'profile-build'
+        AND status IN ('pending', 'failed_retryable')
+        AND payload->>'profileBuildRunId' = ANY($1::text[])`,
+    [runIds]
+  );
+}
+
+// Lease sweep: fails running runs whose lease expired, or a legacy NULL-lease run past the fallback
+// timeout (pre-migration / abnormal paths). RUN_LEASE_EXPIRED.
+async function failRunningRunsWithExpiredLease(client: PoolClient, legacyRunningTimeoutMs: number): Promise<ExpiredRunRow[]> {
+  const result = await client.query<ExpiredRunRow>(
+    `UPDATE profile_build_runs
+        SET status = 'failed',
+            result_summary = coalesce(result_summary, '{}'::jsonb) || $1::jsonb,
+            updated_at = now()
+      WHERE status = 'running'
+        AND (
+          (lease_expires_at IS NOT NULL AND lease_expires_at < now())
+          OR (lease_expires_at IS NULL AND updated_at < now() - ($2::double precision * interval '1 millisecond'))
+        )
+      RETURNING id, workspace_id AS "workspaceId"`,
+    [JSON.stringify({ failureCode: profileBuildRunLeaseExpiredErrorCode }), legacyRunningTimeoutMs]
+  );
+
+  return result.rows;
+}
+
+// Places every queued/running step of the given runs into the markProfileBuildRunFailed step shape
+// (failed + errorSummary.failureCode + finished_at), so the trace surface stays consistent.
+async function failProfileBuildStepsForRuns(client: PoolClient, runIds: string[], failureCode: string): Promise<void> {
+  if (runIds.length === 0) {
+    return;
+  }
+  await client.query(
+    `UPDATE profile_build_steps
+        SET status = 'failed',
+            error_summary = coalesce(error_summary, '{}'::jsonb) || $2::jsonb,
+            finished_at = now()
+      WHERE profile_build_run_id = ANY($1::text[]) AND status IN ('queued', 'running')`,
+    [runIds, JSON.stringify({ failureCode })]
+  );
 }
 
 // Reads a profile build run without changing its status.
@@ -2586,12 +2844,17 @@ async function updateProfileBuildRunFinalStatus(
   status: "completed" | "completed_no_delta" | "completed_partial" | "failed",
   resultSummary: Record<string, unknown>
 ): Promise<ProfileBuildRun> {
+  // Status guard (task 086 D6): a lease-reclaim race can move the run to failed before the worker writes
+  // the final status; the guard rejects a resurrecting write while still admitting the legitimate
+  // completed -> completed_partial finalize upgrade (failed/cancelled excluded). 0 rows => already terminal,
+  // and the caller's transaction rolls back so version/head/block writes are atomically undone.
   const result = await client.query<ProfileBuildRunRow>(
     `UPDATE profile_build_runs
         SET status = $1,
             result_summary = $2::jsonb,
             updated_at = now()
       WHERE workspace_id = $3 AND id = $4
+        AND status IN ('queued', 'running', 'completed', 'completed_no_delta', 'completed_partial')
       RETURNING
         id,
         workspace_id AS "workspaceId",
@@ -2609,8 +2872,27 @@ async function updateProfileBuildRunFinalStatus(
         updated_at AS "updatedAt"`,
     [status, JSON.stringify(resultSummary), run.workspaceId, run.id]
   );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new ProfileBuildRepositoryError(
+      "PROFILE_BUILD_RUN_ALREADY_TERMINAL",
+      `Profile build run '${run.id}' already reached a terminal status and cannot be finalized.`
+    );
+  }
 
-  return mapProfileBuildRunRow(requiredFirstRow(result.rows, "profile build run final status update"));
+  return mapProfileBuildRunRow(row);
+}
+
+// Read-time terminal guard (task 086 D6): rejects a final write against a run already reclaimed to
+// failed/cancelled before any product rows are written. The SQL guard on updateProfileBuildRunFinalStatus
+// is the TOCTOU backstop; completed* runs are allowed (finalize may upgrade completed -> completed_partial).
+function assertRunNotTerminal(run: ProfileBuildRun): void {
+  if (run.status === "failed" || run.status === "cancelled") {
+    throw new ProfileBuildRepositoryError(
+      "PROFILE_BUILD_RUN_ALREADY_TERMINAL",
+      `Profile build run '${run.id}' already reached terminal status '${run.status}'.`
+    );
+  }
 }
 
 // Resolves the terminal-status upgrade implied by per-section outcomes (Architecture 05 §3), or
@@ -3221,6 +3503,54 @@ async function assertWorkspaceExists(queryable: Queryable, workspaceId: string):
   if (result.rows[0] === undefined) {
     throw new ProfileBuildRepositoryError("WORKSPACE_NOT_FOUND", `Workspace '${workspaceId}' was not found.`);
   }
+}
+
+// Rejects a new start while another run is queued/running for the workspace (single-flight).
+// A plain SELECT suffices for the friendly-error path; the insert-insert race is closed by
+// the profile_build_runs_workspace_single_flight_idx partial unique index (23505 fallback). No
+// FOR UPDATE: in that race there is no committed in-flight row yet to lock, so a row lock cannot
+// serialize the two inserts — the partial unique index is the authoritative arbiter.
+async function assertNoInFlightProfileBuildRun(client: PoolClient, workspaceId: string): Promise<void> {
+  const result = await client.query<{ id: string }>(
+    "SELECT id FROM profile_build_runs WHERE workspace_id = $1 AND status IN ('queued','running') LIMIT 1",
+    [workspaceId]
+  );
+  const inFlight = result.rows[0];
+  if (inFlight !== undefined) {
+    throw new ProfileBuildRepositoryError(
+      "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT",
+      `Profile build run '${inFlight.id}' is already queued or running for this workspace.`
+    );
+  }
+}
+
+// Maps a single-flight partial-unique-index violation (23505 on profile_build_runs_workspace_single_flight_idx)
+// to the typed PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT error so a lost insert-insert race converges on the same
+// code as the transaction-local pre-check. The constraint is matched by substring (0006/transfer pattern).
+// The originating transaction is already rolled back, so the surviving in-flight runId is re-read on a fresh
+// pooled connection for the diagnostic message; a failed best-effort re-read degrades to a runId-less message.
+async function mapSingleFlightUniqueViolation(error: unknown, pool: Pool, workspaceId: string): Promise<unknown> {
+  if (typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "23505") {
+    const constraint = (error as { constraint?: unknown }).constraint;
+    if (typeof constraint === "string" && constraint.startsWith("profile_build_runs") && constraint.includes("single_flight")) {
+      let inFlightId: string | undefined;
+      try {
+        const survivor = await pool.query<{ id: string }>(
+          "SELECT id FROM profile_build_runs WHERE workspace_id = $1 AND status IN ('queued','running') LIMIT 1",
+          [workspaceId]
+        );
+        inFlightId = survivor.rows[0]?.id;
+      } catch {
+        inFlightId = undefined;
+      }
+      const message =
+        inFlightId !== undefined
+          ? `Profile build run '${inFlightId}' is already queued or running for this workspace.`
+          : "A profile build run is already queued or running for this workspace.";
+      return new ProfileBuildRepositoryError("PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT", message);
+    }
+  }
+  return error;
 }
 
 // Verifies selected source documents exist and are parsed enough for build input.

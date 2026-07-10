@@ -93,7 +93,7 @@ test("persona chat content renders active contact, empty thread, composer, and m
 
 test("persona chat content renders current thread and trace-backed memory sections", () => {
   const userMessage = chatMessage({ sender: "user", text: "How would Alice respond?" });
-  const personaMessage = chatMessage({ sender: "persona_agent", text: "Persona reply.", replyStatus: "answered" });
+  const personaMessage = chatMessage({ sender: "assistant", text: "Persona reply.", replyStatus: "answered" });
   const html = renderPersonaChatContent({
     conversationState: {
       status: "ready",
@@ -125,10 +125,55 @@ test("persona chat content renders current thread and trace-backed memory sectio
   expect(html).not.toContain("Product API");
 });
 
+test("persona chat stream hides assistant trace rounds and renders tool_result activity chips", () => {
+  const userMessage = chatMessage({ sender: "user", text: "Introduce yourself" });
+  const thinkingRound = traceToolUse("emit_persona_reply_signals");
+  const searchResult = traceToolResult({ id: "trace_search", toolName: "search_relationship_memory", toolKind: "profile_read", summary: { section: "relationship_memory", profileBlockIds: ["profile_block_relationship"], outputLength: 20 } });
+  const emptyResult = traceToolResult({ id: "trace_empty", toolName: "search_topic_memory", toolKind: "profile_read", summary: { profileBlockIds: [], emptySection: true } });
+  const failedResult = traceToolResult({ id: "trace_failed", toolName: "search_decision_memory", toolKind: "profile_read", status: "failed", summary: { profileBlockIds: [], error: "provider_unreachable" } });
+  const rolesResult = traceToolResult({ id: "trace_roles", toolName: "list_workspace_roles", toolKind: "workflow_control", summary: { profileBlockIds: [], outputLength: 3 } });
+  const signalsResult = traceToolResult({ id: "trace_signals", toolName: "emit_persona_reply_signals", toolKind: "reply_status", summary: { profileBlockIds: [], outputLength: 12 } });
+  const personaMessage = chatMessage({ sender: "assistant", text: "Persona reply.", replyStatus: "answered" });
+  const html = renderPersonaChatContent({
+    conversationState: {
+      status: "ready",
+      detail: sessionDetail(),
+      messages: [userMessage, thinkingRound, searchResult, emptyResult, failedResult, rolesResult, signalsResult, personaMessage],
+      responseStatuses: { [userMessage.id]: responseStatus(userMessage.id) },
+      session: chatSession(),
+      targetRole: targetRole({ hasActivePersonaDocument: true }),
+      traceState: readyTraceState()
+    },
+    sessionListState: { status: "ready", sessions: [chatSession()] },
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("Introduce yourself");
+  expect(html).toContain("Persona reply.");
+  expect(html).toContain("chat-tool-activity");
+  // Success search → "Searched \"relationship\" memory" (name from the toolName noun map).
+  expect(html).toContain("Searched");
+  expect(html).toContain("relationship");
+  // Empty section → neutral "No \"topic\" memory yet".
+  expect(html).toContain("memory yet");
+  expect(html).toContain("topic");
+  // Failed lookup → warning "Lookup \"decision\" incomplete".
+  expect(html).toContain("incomplete");
+  expect(html).toContain("decision");
+  // list_workspace_roles queries the role registry, not memory → its own copy, never "Searched … memory".
+  expect(html).toContain("Looked up workspace roles");
+  // D7: the reply_status terminal tool fires every turn ⇒ no chip in the chat stream.
+  expect(html).not.toContain("Prepared the reply");
+  // Assistant tool_use thinking round is fully hidden from the chat stream (no tool names/args leak).
+  expect(html).not.toContain("emit_persona_reply_signals");
+  expect(html).not.toContain("topicHint");
+  expect(html).not.toContain("provider_unreachable");
+});
+
 test("persona chat content warns when a persona reply is unusually long", () => {
   const userMessage = chatMessage({ sender: "user", text: "Tell me how you see this." });
   const personaMessage = chatMessage({
-    sender: "persona_agent",
+    sender: "assistant",
     text: "One. Two. Three. Four. Five. Six. Seven.",
     replyStatus: "answered"
   });
@@ -706,9 +751,40 @@ function chatMessage({
     id: sender === "user" ? "chat_message_user" : "chat_message_persona_agent",
     sessionId: "chat_session_1",
     sender,
-    text,
+    channel: "chat",
+    content: { kind: "text", text },
     ...(replyStatus === undefined ? {} : { replyStatus }),
     createdAt: "2026-07-01T00:00:00.000Z"
+  };
+}
+
+// Builds one assistant tool_use trace-channel row (a retrieval-loop thinking round).
+function traceToolUse(toolName: string): PersonaChatMessage {
+  return {
+    id: `chat_message_${toolName}_use`,
+    sessionId: "chat_session_1",
+    sender: "assistant",
+    channel: "trace",
+    content: { kind: "tool_use", toolCalls: [{ toolCallId: "call_use", toolName, args: { topicHint: "intro" } }] },
+    createdAt: "2026-07-01T00:00:00.500Z"
+  };
+}
+
+// Builds one tool tool_result trace-channel row for the activity-chip split.
+function traceToolResult(input: {
+  id: string;
+  toolName: string;
+  toolKind: "profile_read" | "reply_status" | "workflow_control" | "trace";
+  status?: "succeeded" | "rejected" | "failed";
+  summary: { section?: string; query?: string; profileBlockIds: string[]; outputLength?: number; emptySection?: boolean; error?: string };
+}): PersonaChatMessage {
+  return {
+    id: `chat_message_${input.id}`,
+    sessionId: "chat_session_1",
+    sender: "tool",
+    channel: "trace",
+    content: { kind: "tool_result", toolCallId: input.id, toolName: input.toolName, toolKind: input.toolKind, status: input.status ?? "succeeded", summary: input.summary },
+    createdAt: "2026-07-01T00:00:00.600Z"
   };
 }
 
@@ -731,7 +807,7 @@ function readyTraceState(): Extract<Parameters<typeof PersonaChatContent>[0]["co
     status: "ready",
     data: {
       session: chatSession(),
-      messages: [chatMessage({ sender: "user", text: "Hello" }), chatMessage({ sender: "persona_agent", text: "Persona reply.", replyStatus: "answered" })],
+      messages: [chatMessage({ sender: "user", text: "Hello" }), chatMessage({ sender: "assistant", text: "Persona reply.", replyStatus: "answered" })],
       toolCalls: [
         {
           id: "tool_identity",

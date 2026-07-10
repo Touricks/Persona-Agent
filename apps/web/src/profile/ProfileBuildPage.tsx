@@ -15,11 +15,14 @@ import {
 } from "@mui/material";
 import type { TFunction } from "i18next";
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   profileBuildDomainMetadataMap,
   profileBuildExplainabilityStepNames,
+  profileBuildRunConflictErrorCode,
+  profileBuildRunLeaseExpiredErrorCode,
   profileBuildStepMetadataMap,
+  profileBuildWorkerUnavailableErrorCode,
   type ProfileSection,
   type SourceBindingSummary,
   type TraceConsoleProfileBuildDomainProgress,
@@ -35,7 +38,14 @@ import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { PageScrollShell } from "../shell/PageScrollShell";
 import { ScrollFillPane } from "../shell/ScrollFillPane";
 import { getTraceConsoleOverview } from "../trace/trace-console-client";
-import { selectAgentRunSummary, selectResumableProfileBuildRunId, selectSectionStatus, shouldPollProfileBuildRun } from "./profile-build-explainability";
+import {
+  isProfileBuildRunQueuedOverdue,
+  selectAgentRunSummary,
+  selectResumableProfileBuildRunId,
+  selectRunFailureCode,
+  selectSectionStatus,
+  shouldPollProfileBuildRun
+} from "./profile-build-explainability";
 import {
   buildDefaultProfileBuildRequest,
   loadProfileBuildRunDetail,
@@ -84,6 +94,13 @@ type DomainProgressRow = Omit<TraceConsoleProfileBuildDomainProgress, "candidate
   verifiedCount?: number;
 };
 
+// Returns whether the persisted run detail proves an in-flight (queued/running) build. The loading
+// intermediate state deliberately does not count toward this: it is a millisecond-scale window, and
+// the backend 409 conflict plus the automatic run takeover cover any duplicate trigger during it.
+export function hasInFlightProfileBuildRun(runDetailState: ProfileBuildRunDetailState): boolean {
+  return runDetailState.status === "ready" && shouldPollProfileBuildRun(runDetailState.detail.run.status);
+}
+
 // Renders the stateful Profile Build page inside the workspace shell.
 export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactNode {
   const { t } = useTranslation("profile");
@@ -92,6 +109,21 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
   const [actionError, setActionError] = useState<ProfileBuildApiErrorState>();
   const [activeRunId, setActiveRunId] = useState<string>();
   const [runDetailState, setRunDetailState] = useState<ProfileBuildRunDetailState>({ status: "idle" });
+  const [startConflictRunId, setStartConflictRunId] = useState<string>();
+  // Synchronous single-flight latch: two clicks fired in the same frame both read the stale
+  // mutationKind/runDetailState from their closures, but the ref flips before the second one runs.
+  const startInFlightRef = useRef(false);
+
+  // Resolves the run already queued/running for this workspace (newest-first), or undefined. Shared by
+  // the mount resume path and the 409 conflict path so both trust the same server-owned run truth.
+  const resolveInFlightRunId = useCallback(async (): Promise<string | undefined> => {
+    const result = await getTraceConsoleOverview(workspaceId, { limit: 1 });
+    if (result.status !== "ready") {
+      return undefined;
+    }
+
+    return selectResumableProfileBuildRunId(result.data.profileBuilds);
+  }, [workspaceId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,20 +143,17 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
   // this browser session just started via handleStartBuild.
   useEffect(() => {
     let cancelled = false;
-    void getTraceConsoleOverview(workspaceId, { limit: 1 }).then((result) => {
-      if (cancelled || result.status !== "ready") {
+    void resolveInFlightRunId().then((resumableRunId) => {
+      if (cancelled || resumableRunId === undefined) {
         return;
       }
-      const resumableRunId = selectResumableProfileBuildRunId(result.data.profileBuilds);
-      if (resumableRunId !== undefined) {
-        setActiveRunId((current) => current ?? resumableRunId);
-      }
+      setActiveRunId((current) => current ?? resumableRunId);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [resolveInFlightRunId]);
 
   useEffect(() => {
     if (activeRunId === undefined) {
@@ -172,38 +201,65 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
       return;
     }
 
+    // Single-flight guard: reject same-frame double clicks (ref), an already-running mutation, and a
+    // build already queued/running for this workspace (server truth) before touching the API.
+    if (startInFlightRef.current || mutationKind !== "idle" || hasInFlightProfileBuildRun(runDetailState)) {
+      return;
+    }
+
     const request = buildDefaultProfileBuildRequest(viewState.sources, viewState.roles);
     if (request === undefined) {
       return;
     }
 
+    startInFlightRef.current = true;
     setMutationKind("starting");
     setActionError(undefined);
-    const result = await startProfileBuild(workspaceId, request);
-    if (isProfileBuildApiErrorState(result)) {
-      setActionError(result);
-      setMutationKind("idle");
-      return;
-    }
+    setStartConflictRunId(undefined);
 
-    setActiveRunId(result.run.id);
-    setRunDetailState({ status: "loading", profileBuildRunId: result.run.id });
-    setMutationKind("idle");
+    try {
+      const result = await startProfileBuild(workspaceId, request);
+      if (isProfileBuildApiErrorState(result)) {
+        if (result.statusCode === 409 && result.errorCode === profileBuildRunConflictErrorCode) {
+          // The backend rejected a duplicate trigger. Adopt the run it is already tracking as server
+          // truth (override, unlike the mount resume path's non-clobber semantics) and reconnect
+          // polling to it. If the run has already terminated (rare race), fall back to the error.
+          const runId = await resolveInFlightRunId();
+          if (runId !== undefined) {
+            setActiveRunId(runId);
+            setRunDetailState({ status: "loading", profileBuildRunId: runId });
+            setStartConflictRunId(runId);
+            return;
+          }
+        }
+
+        setActionError(result);
+        return;
+      }
+
+      setActiveRunId(result.run.id);
+      setRunDetailState({ status: "loading", profileBuildRunId: result.run.id });
+    } finally {
+      startInFlightRef.current = false;
+      setMutationKind("idle");
+    }
   }
 
   return (
     <AppShell activeRoute="profileBuild" workspaceId={workspaceId}>
       <PageScrollShell
         banner={
-          actionError === undefined ? undefined : (
-            <Box sx={{ ...glassPanelSx, borderColor: "rgba(248, 113, 113, 0.34)", mt: 2 }}>
-              <Alert severity="error" sx={{ bgcolor: "transparent" }}>
-                <Typography component="p" sx={{ fontWeight: 800 }}>
-                  {actionError.errorCode}
-                </Typography>
-                <Typography component="p">{actionError.message}</Typography>
-              </Alert>
-            </Box>
+          actionError === undefined && startConflictRunId === undefined ? undefined : (
+            <Stack spacing={2} sx={{ mt: 2 }}>
+              {startConflictRunId === undefined ? null : (
+                <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 211, 238, 0.28)" }}>
+                  <Alert severity="info" sx={{ bgcolor: "transparent" }}>
+                    {t("build.run.conflictResumed")}
+                  </Alert>
+                </Box>
+              )}
+              {actionError === undefined ? null : <ProfileBuildActionErrorBanner actionError={actionError} />}
+            </Stack>
           )
         }
         header={
@@ -232,6 +288,26 @@ function isProfileBuildApiErrorState(
   result: ProfileBuildRunDetailResult | StartProfileBuildResult
 ): result is ProfileBuildApiErrorState {
   return "status" in result && result.status === "error";
+}
+
+// Renders the Profile Build start-mutation error banner, localizing the worker-unavailable HTTP 503
+// rejection (the health gate raised when no fresh worker heartbeat covers the queue) to a build-
+// service-down explanation; every other typed error keeps its server-provided message.
+export function ProfileBuildActionErrorBanner({ actionError }: { actionError: ProfileBuildApiErrorState }): ReactNode {
+  const { t } = useTranslation("profile");
+  const message =
+    actionError.errorCode === profileBuildWorkerUnavailableErrorCode ? t("build.errors.workerUnavailable") : actionError.message;
+
+  return (
+    <Box sx={{ ...glassPanelSx, borderColor: "rgba(248, 113, 113, 0.34)" }}>
+      <Alert severity="error" sx={{ bgcolor: "transparent" }}>
+        <Typography component="p" sx={{ fontWeight: 800 }}>
+          {actionError.errorCode}
+        </Typography>
+        <Typography component="p">{message}</Typography>
+      </Alert>
+    </Box>
+  );
 }
 
 // Renders loading, error, empty, and data-ready Profile Build states.
@@ -671,6 +747,7 @@ function ProfileBuildActionCard({
   unavailableProcessedSourceCount: number;
 }): ReactNode {
   const { t } = useTranslation("profile");
+  const inFlight = hasInFlightProfileBuildRun(runDetailState);
   return (
     <Box sx={{ ...glassPanelSx, p: { xs: 2, md: 2.25 } }}>
       <Stack spacing={1.75}>
@@ -678,7 +755,7 @@ function ProfileBuildActionCard({
           {t("build.run.title")}
         </Typography>
         <Button
-          disabled={!canStart || isStarting}
+          disabled={!canStart || isStarting || inFlight}
           endIcon={<ArrowForwardIcon />}
           fullWidth
           onClick={onStartBuild}
@@ -687,6 +764,7 @@ function ProfileBuildActionCard({
           {isStarting ? t("build.run.starting") : t("build.run.start")}
         </Button>
         {canStart ? null : <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)" }}>{t("build.run.startBlocked")}</Box>}
+        {inFlight ? <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)" }}>{t("build.run.inFlightBlocked")}</Box> : null}
         {unavailableProcessedSourceCount === 0 ? null : (
           <Box sx={noticePanelSx}>{t("build.run.discardedNotice", { count: unavailableProcessedSourceCount })}</Box>
         )}
@@ -863,28 +941,52 @@ function PersistedBuildRun({
   );
 }
 
-// Renders user-facing status copy for the persisted build run status.
+// Renders user-facing status copy for the persisted build run status. A queued run that has waited
+// for worker execution past the client threshold (D8: age from server createdAt vs local now, re-
+// evaluated on every 2s poll re-render — no extra timer) switches to an amber warning state; a failed
+// run swaps in lifecycle-specific guidance when its resultSummary.failureCode names one of the
+// watchdog/lease outcomes.
 function BuildRunOutcomeBanner({ detail }: { detail: TraceConsoleProfileBuildExplainabilityResponse }): ReactNode {
   const { t } = useTranslation("profile");
+  const { run } = detail;
   const copyByStatus: Record<TraceConsoleProfileBuildExplainabilityResponse["run"]["status"], { title: string; body: string }> = {
     queued: { title: t("build.outcome.queuedTitle"), body: t("build.outcome.queuedBody") },
     running: { title: t("build.outcome.runningTitle"), body: t("build.outcome.runningBody") },
     completed: { title: t("build.outcome.completedTitle"), body: t("build.outcome.completedBody") },
     completed_no_delta: { title: t("build.outcome.noDeltaTitle"), body: t("build.outcome.noDeltaBody") },
     completed_partial: { title: t("build.outcome.partialTitle"), body: t("build.outcome.partialBody") },
-    failed: { title: t("build.outcome.failedTitle"), body: t("build.outcome.failedBody") },
+    failed: { title: t("build.outcome.failedTitle"), body: selectFailedOutcomeBody(t, selectRunFailureCode(run.resultSummary)) },
     cancelled: { title: t("build.outcome.cancelledTitle"), body: t("build.outcome.cancelledBody") }
   };
-  const copy = copyByStatus[detail.run.status];
+  const isQueuedOverdue = run.status === "queued" && isProfileBuildRunQueuedOverdue(run.createdAt, Date.now());
+  const copy = isQueuedOverdue
+    ? { title: t("build.outcome.queuedOverdueTitle"), body: t("build.outcome.queuedOverdueBody") }
+    : copyByStatus[run.status];
+  const borderColor = isQueuedOverdue ? "rgba(245, 158, 11, 0.28)" : runStatusBorder(run.status);
+  const color = isQueuedOverdue ? "#fcd34d" : runStatusText(run.status);
 
   return (
-    <Box sx={{ ...noticePanelSx, borderColor: runStatusBorder(detail.run.status), color: runStatusText(detail.run.status) }}>
+    <Box sx={{ ...noticePanelSx, borderColor, color }}>
       <Typography component="p" sx={{ fontWeight: 800 }}>
         {copy.title}
       </Typography>
       <Typography component="p">{copy.body}</Typography>
     </Box>
   );
+}
+
+// Selects the failed-run body copy, swapping in lifecycle-specific guidance for the worker-unavailable
+// (queued watchdog) and lease-expired (zombie running reclaim) failure codes; other codes keep the
+// generic redacted-summary body.
+function selectFailedOutcomeBody(t: TFunction<"profile">, failureCode: string | undefined): string {
+  if (failureCode === profileBuildWorkerUnavailableErrorCode) {
+    return t("build.outcome.failedWorkerUnavailableBody");
+  }
+  if (failureCode === profileBuildRunLeaseExpiredErrorCode) {
+    return t("build.outcome.failedLeaseExpiredBody");
+  }
+
+  return t("build.outcome.failedBody");
 }
 
 // Renders one redacted Profile Build issue row for collapsed and expanded views.

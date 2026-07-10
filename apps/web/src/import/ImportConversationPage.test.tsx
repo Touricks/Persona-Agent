@@ -146,7 +146,6 @@ test("workspace detail renders Workspace Home read model and scoped module links
   );
 
   expect(html).toContain("Workspace Home");
-  expect(html).toContain("Your constellation hub - pick a module to continue");
   expect(html).toContain("Bind source speakers");
   expect(html).toContain("Latest source import");
   expect(html).toContain("/workspaces/workspace_web_test/import");
@@ -367,16 +366,14 @@ function workspaceHomeSummary(): WorkspaceHomeSummary {
     nextActions: [
       {
         key: "roles",
-        label: "Bind source speakers",
-        reason: "There is an imported source that still needs durable role decisions."
+        code: "bind_source_speakers"
       }
     ],
     activity: [
       {
         key: "import",
-        label: "Latest source import",
         occurredAt: baseWorkspace.lastActivityAt,
-        detail: "1 source document"
+        count: 1
       }
     ]
   };

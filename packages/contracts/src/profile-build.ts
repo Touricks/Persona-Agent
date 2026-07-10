@@ -10,6 +10,18 @@ import {
 import { personaDocumentSchema } from "./persona-document";
 import { headMovementAuditSchema, personaHeadSchema, personaVersionCommitSchema } from "./version";
 
+// Emitted with HTTP 409 when a queued/running profile build already exists for the workspace
+// (single-flight). The message carries the in-flight runId for diagnostics; the web client
+// re-resolves the run via the Trace Console overview instead of parsing the message.
+export const profileBuildRunConflictErrorCode = "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT";
+
+// Emitted with HTTP 503 when no fresh worker heartbeat covers the profile-build queue, and written
+// into run.resultSummary.failureCode when the queued watchdog expires an undelivered run.
+export const profileBuildWorkerUnavailableErrorCode = "WORKER_UNAVAILABLE";
+// Written into run.resultSummary.failureCode when a running run's worker lease expires and the
+// sweeper reclaims it (zombie running run).
+export const profileBuildRunLeaseExpiredErrorCode = "RUN_LEASE_EXPIRED";
+
 // Per-section extraction step names produced by the per-domain extraction channel.
 // Order mirrors profileSectionSchema. The aggregate "extract_profile_patch" step below is kept
 // as a rollup entry for Trace UI compatibility; these five are the per-domain breakdown that the

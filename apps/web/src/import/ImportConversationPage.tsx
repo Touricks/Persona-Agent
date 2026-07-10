@@ -221,7 +221,7 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                   spacing={1.25}
                   sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}
                 >
-                  <Chip label="uploaded_conversation" size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.06)", color: "text.secondary", width: "fit-content" }} />
+                  <Chip label={t("form.uploadedConversationTag")} size="small" sx={{ bgcolor: "rgba(255, 255, 255, 0.06)", color: "text.secondary", width: "fit-content" }} />
                   <Button disabled={requestState === "submitting"} endIcon={<ArrowForwardIcon />} type="submit" variant="contained">
                     {requestState === "submitting" ? t("form.importing") : t("form.submit")}
                   </Button>
@@ -311,7 +311,7 @@ export function CanonicalConversionGuide(): ReactNode {
                 {row.field}
                 {row.required ? " *" : ""}
               </Typography>
-              <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>{row.rule}</Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>{t(`canonical.fields.${row.field}`)}</Typography>
             </Box>
           ))}
           <Typography sx={{ ...fieldLabelSx, mt: 0.5 }}>{t("canonical.exampleLine")}</Typography>
@@ -366,18 +366,34 @@ export function ImportResultPanel({ result, sourceFormat }: ImportResultPanelPro
           <Typography component="h2" sx={panelEyebrowSx}>
             {t("result.eyebrow")}
           </Typography>
-          <Chip label={sourceDocument.parseStatus} size="small" sx={sourceDocument.parseStatus === "warning" ? warningChipSx : successChipSx} />
+          <Chip
+            label={t(`status.parse.${sourceDocument.parseStatus}`, { defaultValue: sourceDocument.parseStatus })}
+            size="small"
+            sx={sourceDocument.parseStatus === "warning" ? warningChipSx : successChipSx}
+          />
         </Box>
         <Typography component="h3" variant="h3">
           {t("result.complete")}
         </Typography>
         <ResultRow label={t("common:terms.source")} value={sourceDocument.id} />
         <ResultRow label={t("result.row.filename")} value={sourceDocument.filename ?? t("result.filenameUnavailable")} />
-        <ResultRow label={t("result.row.sourceStatus")} value={sourceDocument.lifecycleStatus} />
-        <ResultRow label={t("result.row.parseStatus")} value={sourceDocument.parseStatus} />
+        <ResultRow
+          label={t("result.row.sourceStatus")}
+          value={t(`status.lifecycle.${sourceDocument.lifecycleStatus}`, { defaultValue: sourceDocument.lifecycleStatus })}
+        />
+        <ResultRow
+          label={t("result.row.parseStatus")}
+          value={t(`status.parse.${sourceDocument.parseStatus}`, { defaultValue: sourceDocument.parseStatus })}
+        />
         <ResultRow label={t("result.row.messages")} value={t("result.canonicalMessages", { messageCount: result.importResponse.canonicalMessageCount })} />
         <ResultRow label={t("result.row.speakers")} value={speakerLabel} />
-        <ResultRow label={t("result.row.quality")} value={t("result.qualitySummary", { status: importQuality.status, warningCount: qualityWarnings.length })} />
+        <ResultRow
+          label={t("result.row.quality")}
+          value={t("result.qualitySummary", {
+            status: t(`status.parse.${importQuality.status}`, { defaultValue: importQuality.status }),
+            warningCount: qualityWarnings.length
+          })}
+        />
         {qualityWarnings.length === 0 ? null : (
           <Alert severity="warning">
             <Typography component="p" sx={{ fontWeight: 800 }}>

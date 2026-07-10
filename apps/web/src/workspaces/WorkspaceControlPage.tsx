@@ -8,6 +8,7 @@ import ContactPageIcon from "@mui/icons-material/ContactPage";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
+import HistoryToggleOffOutlinedIcon from "@mui/icons-material/HistoryToggleOffOutlined";
 import ManageSearchIcon from "@mui/icons-material/ManageSearch";
 import PreviewOutlinedIcon from "@mui/icons-material/PreviewOutlined";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
@@ -216,29 +217,11 @@ function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps
       }
       screenLabel="Workspace Home"
     >
-      <Box
-        sx={{
-          alignItems: "center",
-          display: "flex",
-          flexDirection: { xs: "column", md: "row" },
-          flexShrink: 0,
-          gap: { xs: 0, md: 2 },
-          mb: { xs: 3, md: 2 },
-          pt: { xs: 3, md: 0 },
-          textAlign: { xs: "center", md: "left" }
-        }}
-      >
-        <Box sx={{ display: { md: "none" } }}>
-          <OrbitalWorkspaceMark name={state.summary.workspace.displayName} />
-        </Box>
-        <Box sx={{ display: { xs: "none", md: "block" }, flexShrink: 0 }}>
-          <OrbitalWorkspaceMark name={state.summary.workspace.displayName} size={72} />
-        </Box>
-        <Typography sx={{ color: "text.secondary", fontSize: "0.82rem", mt: { xs: 0.9, md: 0 } }}>{t("home.tagline")}</Typography>
-      </Box>
-
       <ScrollFillPane as="stack" fillMode="flex" spacing={2}>
-        <Box data-testid="workspace-home-module-grid" sx={{ display: "grid", flexShrink: 0, gap: 1.5, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
+        <Box
+          data-testid="workspace-home-module-grid"
+          sx={{ display: "grid", flexShrink: 0, gap: 1.5, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", pt: { xs: 1, md: 0 } }}
+        >
           {state.summary.modules.map((moduleState) => {
             const route = routes.find((item) => item.key === moduleState.key);
             if (route === undefined) {
@@ -250,14 +233,17 @@ function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps
         </Box>
 
         <Box data-testid="workspace-home-activity">
-          <WorkspaceHomeActivityPanel activity={state.summary.activity} nextAction={action} routes={routes} workspaceId={state.summary.workspace.id} />
+          <Stack spacing={1.5}>
+            {action === undefined ? null : <NextActionCard action={action} routes={routes} />}
+            <ActivityLogCard activity={state.summary.activity} workspaceId={state.summary.workspace.id} />
+          </Stack>
         </Box>
       </ScrollFillPane>
     </PageScrollShell>
   );
 }
 
-interface NextActionActivityRowProps {
+interface NextActionCardProps {
   action: WorkspaceHomeNextAction;
   routes: ReturnType<typeof getWorkspaceShellReadModel>["routes"];
 }
@@ -269,6 +255,7 @@ interface WorkspaceHomeModuleCardProps {
 
 // Renders one module card with API-owned status and counts.
 function WorkspaceHomeModuleCard({ moduleState, route }: WorkspaceHomeModuleCardProps): ReactNode {
+  const { t } = useTranslation("workspace");
   const visual = moduleVisuals[moduleState.key];
 
   return (
@@ -311,7 +298,7 @@ function WorkspaceHomeModuleCard({ moduleState, route }: WorkspaceHomeModuleCard
         </Box>
         <Box sx={{ minWidth: 0 }}>
           <Typography component="h3" sx={{ fontSize: "1rem" }} variant="h3">
-            {route.label}
+            {t(`common:nav.${route.key}`)}
           </Typography>
           <Typography
             sx={{
@@ -323,7 +310,7 @@ function WorkspaceHomeModuleCard({ moduleState, route }: WorkspaceHomeModuleCard
               WebkitLineClamp: 2
             }}
           >
-            {route.description}
+            {t(`home.moduleDescription.${route.key}`)}
           </Typography>
         </Box>
         <Box sx={{ flexGrow: 1 }} />
@@ -333,21 +320,39 @@ function WorkspaceHomeModuleCard({ moduleState, route }: WorkspaceHomeModuleCard
   );
 }
 
-interface WorkspaceHomeActivityPanelProps {
-  activity: readonly WorkspaceHomeActivity[];
-  nextAction: WorkspaceHomeNextAction | undefined;
-  routes: ReturnType<typeof getWorkspaceShellReadModel>["routes"];
-  workspaceId: string;
+// Renders the API-selected next action as its own glass card above the activity log.
+function NextActionCard({ action, routes }: NextActionCardProps): ReactNode {
+  const { t } = useTranslation("workspace");
+  const route = routes.find((item) => item.key === action.key);
+
+  return (
+    <Box data-testid="workspace-home-next-action" sx={{ ...glassPanelSx, flexShrink: 0, p: { xs: 2, md: 1.75 } }}>
+      <Stack spacing={1}>
+        <Typography component="h2" sx={activityEyebrowSx}>
+          {t("home.nextStep.title")}
+        </Typography>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
+          <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{t(`home.nextAction.${action.code}.label`)}</Typography>
+          <Typography sx={{ color: "text.secondary", flex: 1 }}>{t(`home.nextAction.${action.code}.reason`)}</Typography>
+          {route === undefined ? null : (
+            <Button LinkComponent={Link} href={route.href} size="small" sx={{ color: "#67e8f9", flexShrink: 0, px: 0.25 }} variant="text">
+              {t("home.activity.open", { label: t(`common:nav.${route.key}`) })}
+            </Button>
+          )}
+        </Stack>
+      </Stack>
+    </Box>
+  );
 }
 
-// Renders API-owned recent activity rows.
-function WorkspaceHomeActivityPanel({ activity, nextAction, routes, workspaceId }: WorkspaceHomeActivityPanelProps): ReactNode {
+// Renders the recent-activity log as its own glass card with an empty state fallback.
+function ActivityLogCard({ activity, workspaceId }: { activity: readonly WorkspaceHomeActivity[]; workspaceId: string }): ReactNode {
   const { t } = useTranslation("workspace");
   return (
     <Box sx={{ ...glassPanelSx, borderColor: "rgba(255, 255, 255, 0.10)", flexShrink: 0, p: { xs: 2, md: 1.75 } }}>
       <Stack spacing={1}>
         <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between" }}>
-          <Typography component="h2" sx={{ color: "#8a93a8", fontSize: "0.76rem", fontWeight: 900, letterSpacing: "0.06em", textTransform: "uppercase" }}>
+          <Typography component="h2" sx={activityEyebrowSx}>
             {t("home.activity.title")}
           </Typography>
           <Button
@@ -361,9 +366,8 @@ function WorkspaceHomeActivityPanel({ activity, nextAction, routes, workspaceId 
             {t("home.activity.viewFullTrace")}
           </Button>
         </Box>
-        {nextAction === undefined ? null : <NextActionActivityRow action={nextAction} routes={routes} />}
         {activity.length === 0 ? (
-          <Typography sx={{ color: "text.secondary", py: 0.5 }}>{t("home.activity.empty")}</Typography>
+          <ActivityEmptyState />
         ) : (
           <ExpandableListSection
             count={activity.length}
@@ -385,6 +389,30 @@ function WorkspaceHomeActivityPanel({ activity, nextAction, routes, workspaceId 
   );
 }
 
+// Renders the empty-activity placeholder when a workspace has no recorded activity yet.
+function ActivityEmptyState(): ReactNode {
+  const { t } = useTranslation("workspace");
+  return (
+    <Box
+      sx={{
+        alignItems: "center",
+        background: "rgba(255, 255, 255, 0.035)",
+        border: "1px solid rgba(255, 255, 255, 0.08)",
+        borderRadius: "10px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 0.75,
+        py: 3,
+        textAlign: "center"
+      }}
+    >
+      <HistoryToggleOffOutlinedIcon sx={{ color: "text.secondary" }} />
+      <Typography sx={{ fontWeight: 800 }}>{t("home.activity.emptyTitle")}</Typography>
+      <Typography sx={{ color: "text.secondary", fontSize: "0.84rem", maxWidth: 360 }}>{t("home.activity.emptyHint")}</Typography>
+    </Box>
+  );
+}
+
 // Returns the most recent activity entry for the collapsed view.
 function selectNewestActivity(activity: readonly WorkspaceHomeActivity[]): WorkspaceHomeActivity | undefined {
   return [...activity].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))[0];
@@ -392,40 +420,50 @@ function selectNewestActivity(activity: readonly WorkspaceHomeActivity[]): Works
 
 // Renders one recent-activity row shared by the collapsed view and the expanded dialog.
 function WorkspaceActivityRow({ item }: { item: WorkspaceHomeActivity }): ReactNode {
+  const { t } = useTranslation("workspace");
+  const detail = resolveActivityDetail(t, item);
+
   return (
     <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.65 }}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
         <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>{formatDisplayDate(item.occurredAt)}</Typography>
-        <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{item.label}</Typography>
-        {item.detail === undefined ? null : <Typography sx={{ color: "text.secondary" }}>{item.detail}</Typography>}
+        <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{t(`home.activityLog.${item.key}`)}</Typography>
+        {detail === undefined ? null : <Typography sx={{ color: "text.secondary" }}>{detail}</Typography>}
       </Stack>
     </Box>
   );
 }
 
-// Renders the API-selected next action inside the activity panel instead of the orbital hub.
-function NextActionActivityRow({ action, routes }: NextActionActivityRowProps): ReactNode {
-  const { t } = useTranslation("workspace");
-  const route = routes.find((item) => item.key === action.key);
+// Resolves the localized detail line for one activity item from its machine-coded fields:
+// detailText (user data, rendered verbatim) > count (manual singular/plural) > detailStatus.
+function resolveActivityDetail(t: TFunction<"workspace">, item: WorkspaceHomeActivity): string | undefined {
+  if (item.detailText !== undefined) {
+    return item.detailText;
+  }
 
-  return (
-    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.06)", py: 0.65 }}>
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { xs: "flex-start", sm: "baseline" } }}>
-        <Typography sx={{ color: "#5a6478", flexShrink: 0, fontSize: "0.84rem", minWidth: 74 }}>{t("home.activity.next")}</Typography>
-        <Typography sx={{ color: "#c7cede", fontWeight: 800 }}>{action.label}</Typography>
-        <Typography sx={{ color: "text.secondary", flex: 1 }}>{action.reason}</Typography>
-        {route === undefined ? null : (
-          <Button LinkComponent={Link} href={route.href} size="small" sx={{ color: "#67e8f9", flexShrink: 0, px: 0.25 }} variant="text">
-            {t("home.activity.open", { label: route.label })}
-          </Button>
-        )}
-      </Stack>
-    </Box>
-  );
+  if (item.count !== undefined) {
+    const detailKey = item.count === 1 ? `home.activityLog.detail.${item.key}One` : `home.activityLog.detail.${item.key}Other`;
+    return t(detailKey, { count: item.count });
+  }
+
+  if (item.detailStatus !== undefined) {
+    return t(`home.activityLog.buildStatus.${item.detailStatus}`, { defaultValue: item.detailStatus });
+  }
+
+  return undefined;
 }
+
+const activityEyebrowSx = {
+  color: "#8a93a8",
+  fontSize: "0.76rem",
+  fontWeight: 900,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase"
+} as const;
 
 // Renders a compact status pill from API-owned module status text.
 function ModuleStatusPill({ accent, status }: { accent: string; status: WorkspaceHomeModule["status"] }): ReactNode {
+  const { t } = useTranslation("common");
   return (
     <Box
       component="span"
@@ -444,77 +482,9 @@ function ModuleStatusPill({ accent, status }: { accent: string; status: Workspac
       }}
     >
       <Box component="span" sx={{ bgcolor: accent, borderRadius: "50%", height: 6, width: 6 }} />
-      {status}
+      {t(`common:status.${status}`)}
     </Box>
   );
-}
-
-// Renders the orbital workspace emblem from durable display name only; size scales the whole mark so the
-// desktop hero can stay compact (module grid first row above the fold) while xs keeps the full emblem.
-function OrbitalWorkspaceMark({ name, size = 132 }: { name: string; size?: number }): ReactNode {
-  const coreSize = Math.round(size * (88 / 132));
-  const innerInset = Math.round(size * (26 / 132));
-
-  return (
-    <Box aria-hidden="true" sx={{ height: size, mx: { xs: "auto", md: 0 }, position: "relative", width: size }}>
-      <Box sx={{ border: "1px solid rgba(45, 212, 191, 0.18)", borderRadius: "50%", inset: innerInset, position: "absolute" }} />
-      <Box sx={{ border: "1px solid rgba(45, 212, 191, 0.10)", borderRadius: "50%", inset: 0, position: "absolute" }} />
-      <OrbitDot color="#67e8f9" left="50%" top="17%" />
-      <OrbitDot color="#d8b4fe" left="85%" top="42%" />
-      <OrbitDot color="#86efac" left="20%" top="63%" />
-      <Box
-        sx={{
-          alignItems: "center",
-          background: "radial-gradient(circle at 35% 35%, #2dd4bf, #0a4a45)",
-          borderRadius: "50%",
-          boxShadow: "0 0 42px rgba(45, 212, 191, 0.44)",
-          color: "#05070f",
-          display: "flex",
-          fontSize: size >= 120 ? "1.25rem" : "0.95rem",
-          fontWeight: 900,
-          height: coreSize,
-          justifyContent: "center",
-          left: "50%",
-          position: "absolute",
-          top: "50%",
-          transform: "translate(-50%, -50%)",
-          width: coreSize
-        }}
-      >
-        {workspaceInitials(name)}
-      </Box>
-    </Box>
-  );
-}
-
-// Renders one static orbital dot.
-function OrbitDot({ color, left, top }: { color: string; left: string; top: string }): ReactNode {
-  return (
-    <Box
-      sx={{
-        bgcolor: color,
-        borderRadius: "50%",
-        boxShadow: `0 0 12px ${color}`,
-        height: 10,
-        left,
-        position: "absolute",
-        top,
-        transform: "translate(-50%, -50%)",
-        width: 10
-      }}
-    />
-  );
-}
-
-// Returns stable initials for visual workspace identity only.
-function workspaceInitials(name: string): string {
-  const words = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const initials = words.length >= 2 ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}` : name.slice(0, 2);
-
-  return initials.toUpperCase() || "PM";
 }
 
 // Formats ISO timestamps as stable UTC display dates.

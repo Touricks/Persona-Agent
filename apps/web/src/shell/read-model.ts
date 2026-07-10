@@ -15,44 +15,20 @@ export type ShellRouteKey =
   | "transferExport"
   | "transferImport";
 
+// Pure structural navigation route. All user-facing labels/descriptions live in i18n (common:nav.*)
+// and the Workspace Home module cards; keeping this file copy-free is a regression guard.
 export interface WorkspaceShellRoute {
   key: ShellRouteKey;
-  label: string;
   href: string;
-  description: string;
   status?: ShellSurfaceStatus;
-}
-
-export interface RoleShellItem {
-  label: string;
-  profileClass: "target" | "context";
-  status: string;
-  sourceCount: number;
-}
-
-export interface ProfileDomainShellItem {
-  domain: string;
-  state: string;
-  sectionCount: number;
-}
-
-export interface ChatShellState {
-  targetLabel: string;
-  activeVersion: string;
-  replyStatus: string;
-  toolState: string;
 }
 
 export interface ShellReadModel {
   scope: ShellScope;
   workspaceId?: string;
-  workspaceName: string;
-  activeProfileLabel?: string;
-  routeSummary: string;
+  workspaceName?: string;
+  activeProfileCommitNumber?: number;
   routes: readonly WorkspaceShellRoute[];
-  roleItems: readonly RoleShellItem[];
-  profileDomains: readonly ProfileDomainShellItem[];
-  chatState: ChatShellState;
 }
 
 interface WorkspaceShellReadModelOptions {
@@ -64,122 +40,28 @@ interface WorkspaceShellReadModelOptions {
 
 interface ShellRouteDescriptor {
   key: ShellRouteKey;
-  label: string;
   pathSegment?: "import" | "roles" | "profile/build" | "profile/preview" | "chat" | "trace" | "transfer/export" | "transfer/import";
-  description: string;
   usesModuleStatus: boolean;
 }
 
 const workspaceRouteDescriptors: readonly ShellRouteDescriptor[] = [
-  {
-    key: "workspace",
-    label: "Workspace",
-    description: "Sources, roles, versions, chats, and trace records",
-    usesModuleStatus: false
-  },
-  {
-    key: "import",
-    label: "Import",
-    pathSegment: "import",
-    description: "Upload Feishu text or canonical JSONL sources",
-    usesModuleStatus: true
-  },
-  {
-    key: "roles",
-    label: "Roles",
-    pathSegment: "roles",
-    description: "Target and context role registry",
-    usesModuleStatus: true
-  },
-  {
-    key: "profileBuild",
-    label: "Profile Build",
-    pathSegment: "profile/build",
-    description: "Workflow state and run explainability",
-    usesModuleStatus: true
-  },
-  {
-    key: "profilePreview",
-    label: "Profile Preview",
-    pathSegment: "profile/preview",
-    description: "Active five-domain PersonaDocument preview",
-    usesModuleStatus: true
-  },
-  {
-    key: "chat",
-    label: "Chat",
-    pathSegment: "chat",
-    description: "Profile-grounded Persona Chat entry",
-    usesModuleStatus: true
-  },
-  {
-    key: "trace",
-    label: "Trace",
-    pathSegment: "trace",
-    description: "Read-only workflow and chat audit state",
-    usesModuleStatus: true
-  },
-  {
-    key: "transferExport",
-    label: "Transfer Export",
-    pathSegment: "transfer/export",
-    description: "Export persona memory snapshots as a transfer file",
-    usesModuleStatus: true
-  },
-  {
-    key: "transferImport",
-    label: "Transfer Import",
-    pathSegment: "transfer/import",
-    description: "Import a person from a persona transfer file",
-    usesModuleStatus: true
-  }
+  { key: "workspace", usesModuleStatus: false },
+  { key: "import", pathSegment: "import", usesModuleStatus: true },
+  { key: "roles", pathSegment: "roles", usesModuleStatus: true },
+  { key: "profileBuild", pathSegment: "profile/build", usesModuleStatus: true },
+  { key: "profilePreview", pathSegment: "profile/preview", usesModuleStatus: true },
+  { key: "chat", pathSegment: "chat", usesModuleStatus: true },
+  { key: "trace", pathSegment: "trace", usesModuleStatus: true },
+  { key: "transferExport", pathSegment: "transfer/export", usesModuleStatus: true },
+  { key: "transferImport", pathSegment: "transfer/import", usesModuleStatus: true }
 ];
 
-const catalogRoutes: readonly WorkspaceShellRoute[] = [
-  {
-    key: "workbench",
-    label: "Workbench",
-    href: "/workbench",
-    description: "Workspace Catalog"
-  }
-];
-
-const roleItems: readonly RoleShellItem[] = [
-  {
-    label: "Target roles",
-    profileClass: "target",
-    status: "No target role selected",
-    sourceCount: 0
-  },
-  {
-    label: "Context roles",
-    profileClass: "context",
-    status: "No counterpart role loaded",
-    sourceCount: 0
-  }
-];
-
-const profileDomains: readonly ProfileDomainShellItem[] = [
-  { domain: "Role", state: "Awaiting active target", sectionCount: 0 },
-  { domain: "Dialogue Style", state: "Awaiting active target", sectionCount: 0 },
-  { domain: "Decision and Action", state: "Awaiting active target", sectionCount: 0 },
-  { domain: "Relationships", state: "Awaiting active target", sectionCount: 0 },
-  { domain: "Topics", state: "Awaiting active target", sectionCount: 0 }
-];
+const catalogRoutes: readonly WorkspaceShellRoute[] = [{ key: "workbench", href: "/workbench" }];
 
 const catalogReadModel: ShellReadModel = {
   scope: "catalog",
   workspaceName: "PersonaHub",
-  routeSummary: "Workspace Catalog",
-  routes: catalogRoutes,
-  roleItems,
-  profileDomains,
-  chatState: {
-    targetLabel: "No target selected",
-    activeVersion: "No active version",
-    replyStatus: "No reply status",
-    toolState: "Profile tools not connected"
-  }
+  routes: catalogRoutes
 };
 
 // Returns the shell read model for the catalog or a selected workspace.
@@ -189,13 +71,10 @@ export function getWorkspaceShellReadModel(options: WorkspaceShellReadModelOptio
   }
 
   return {
-    ...catalogReadModel,
     scope: "workspace",
     workspaceId: options.workspaceId,
-    workspaceName: options.workspaceDisplayName ?? "Loading workspace",
-    activeProfileLabel:
-      options.activeProfile === undefined ? "No profile version yet" : `Profile commit #${options.activeProfile.commitNumber}`,
-    routeSummary: "Profile Build and Persona Chat",
+    ...(options.workspaceDisplayName === undefined ? {} : { workspaceName: options.workspaceDisplayName }),
+    ...(options.activeProfile === undefined ? {} : { activeProfileCommitNumber: options.activeProfile.commitNumber }),
     routes: buildWorkspaceRoutes(options.workspaceId, options.moduleStates)
   };
 }
@@ -221,11 +100,9 @@ function buildWorkspaceRoutes(workspaceId: string, moduleStates: readonly Worksp
       : new Map<ShellRouteKey, ShellSurfaceStatus>(moduleStates.map((moduleState) => [moduleState.key, moduleState.status]));
 
   return workspaceRouteDescriptors.map((route) => {
-    const baseRoute = {
+    const baseRoute: WorkspaceShellRoute = {
       key: route.key,
-      label: route.label,
-      href: route.pathSegment === undefined ? workspaceBaseHref : `${workspaceBaseHref}/${route.pathSegment}`,
-      description: route.description
+      href: route.pathSegment === undefined ? workspaceBaseHref : `${workspaceBaseHref}/${route.pathSegment}`
     };
 
     if (!route.usesModuleStatus || statusByRouteKey === undefined) {

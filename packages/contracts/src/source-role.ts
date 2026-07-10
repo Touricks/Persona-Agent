@@ -134,17 +134,29 @@ export const workspaceHomeModuleSchema = strictContractObject({
   updatedAt: isoDateTimeStringSchema.optional()
 });
 
+// Machine code identifying the selected next action; the frontend owns the localized label/reason.
+export const workspaceHomeNextActionCodeSchema = z.enum([
+  "import_source",
+  "bind_source_speakers",
+  "build_profile_version",
+  "start_chat_session",
+  "review_trace"
+]);
+
 export const workspaceHomeNextActionSchema = strictContractObject({
   key: workspaceHomeModuleKeySchema,
-  label: nonEmptyStringSchema,
-  reason: nonEmptyStringSchema
+  code: workspaceHomeNextActionCodeSchema
 });
 
+// Activity feed item carries only machine codes and data; the frontend owns the localized label.
+// detailText (workspace displayName, user data) is rendered verbatim; count drives manual
+// singular/plural detail keys; detailStatus (latest profile build status) maps to a status key.
 export const workspaceHomeActivitySchema = strictContractObject({
   key: workspaceHomeActivityKeySchema,
-  label: nonEmptyStringSchema,
   occurredAt: isoDateTimeStringSchema,
-  detail: nonEmptyStringSchema.optional()
+  count: z.number().int().nonnegative().optional(),
+  detailText: nonEmptyStringSchema.optional(),
+  detailStatus: nonEmptyStringSchema.optional()
 });
 
 export const workspaceHomeSummarySchema = strictContractObject({
@@ -445,6 +457,7 @@ export type WorkspaceHomeActivityKey = z.infer<typeof workspaceHomeActivityKeySc
 export type WorkspaceHomeModuleStatus = z.infer<typeof workspaceHomeModuleStatusSchema>;
 export type WorkspaceHomeCounts = z.infer<typeof workspaceHomeCountsSchema>;
 export type WorkspaceHomeModule = z.infer<typeof workspaceHomeModuleSchema>;
+export type WorkspaceHomeNextActionCode = z.infer<typeof workspaceHomeNextActionCodeSchema>;
 export type WorkspaceHomeNextAction = z.infer<typeof workspaceHomeNextActionSchema>;
 export type WorkspaceHomeActivity = z.infer<typeof workspaceHomeActivitySchema>;
 export type WorkspaceHomeSummary = z.infer<typeof workspaceHomeSummarySchema>;

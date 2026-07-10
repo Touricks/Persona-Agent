@@ -16,3 +16,5 @@
 | 068 | personaBuild | [worker,infra] | Profile Build 失败：provider（Ark Responses API）网络不可达 |
 | 072 | chat | [web,worker] | Chat 测试问题清单 0706 |
 | 080 | web | [web] | 页面溢出 / 视口回流（Reflow）修复 |
+| 083 | web | [web,contracts,db] | 工作台 UI 渲染四问题修复（Loading 闪烁 / 落地页精简 / 动态区拆卡补空态 / 界面全量中文化） |
+| 085 | personaBuild | [db,contracts,api,web] | Profile Build 触发幂等：5min 无反馈诊断 + workspace 单飞行 409 |

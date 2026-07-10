@@ -30,11 +30,17 @@ import {
 } from "@mui/material";
 import Link from "next/link";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { User, WorkspaceActiveProfileSummary, WorkspaceHomeModule } from "@persona-memory/contracts";
+import type { User, WorkspaceHomeModule } from "@persona-memory/contracts";
 import { loadSession, logoutAccount } from "../auth/auth-client";
 import { useTranslation } from "../i18n/config";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { loadWorkspace } from "../workspaces/workspace-client";
+import {
+  invalidateWorkspaceShellIdentity,
+  readWorkspaceShellIdentity,
+  writeWorkspaceShellIdentity,
+  type WorkspaceShellIdentity
+} from "../workspaces/workspace-shell-cache";
 
 import {
   getActiveShellRoute,
@@ -102,8 +108,7 @@ interface AppShellProps {
 // Renders the application frame and active page content.
 export function AppShell({ activeRoute, children, moduleStates, workspaceDisplayName, workspaceId }: AppShellProps): ReactNode {
   const { t } = useTranslation("common");
-  const [loadedWorkspaceDisplayName, setLoadedWorkspaceDisplayName] = useState<string | undefined>(undefined);
-  const [loadedActiveProfile, setLoadedActiveProfile] = useState<WorkspaceActiveProfileSummary | undefined>(undefined);
+  const [loadedIdentity, setLoadedIdentity] = useState<WorkspaceShellIdentity | undefined>(undefined);
   const [workspaceNameLoadFailed, setWorkspaceNameLoadFailed] = useState(false);
   const [sessionUser, setSessionUser] = useState<User | undefined>(undefined);
 
@@ -121,28 +126,35 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
     };
   }, []);
 
-  // Always reads the workspace detail once so the sidebar can show the newest profile commit.
+  // Always revalidates the workspace detail once per mount so the sidebar shows the newest profile commit.
   useEffect(() => {
     if (workspaceId === undefined) {
-      setLoadedWorkspaceDisplayName(undefined);
-      setLoadedActiveProfile(undefined);
+      setLoadedIdentity(undefined);
       setWorkspaceNameLoadFailed(false);
       return;
     }
 
     let cancelled = false;
-    setLoadedWorkspaceDisplayName(undefined);
-    setLoadedActiveProfile(undefined);
+    setLoadedIdentity(undefined);
     setWorkspaceNameLoadFailed(false);
     void loadWorkspace(workspaceId).then((nextState) => {
       if (cancelled) {
         return;
       }
       if (nextState.status === "ready") {
-        setLoadedWorkspaceDisplayName(nextState.workspace.displayName);
-        setLoadedActiveProfile(nextState.activeProfile);
+        const identity: WorkspaceShellIdentity = {
+          displayName: nextState.workspace.displayName,
+          ...(nextState.activeProfile === undefined ? {} : { activeProfile: nextState.activeProfile })
+        };
+        setLoadedIdentity(identity);
+        writeWorkspaceShellIdentity(workspaceId, identity);
         return;
       }
+      // A confirmed not-found means the cached identity is stale; drop it so it cannot be revived.
+      if (nextState.status === "not-found") {
+        invalidateWorkspaceShellIdentity(workspaceId);
+      }
+      // Other errors keep the cached name (stale-while-error): the fallback below only applies when empty.
       setWorkspaceNameLoadFailed(true);
     });
 
@@ -151,12 +163,17 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
     };
   }, [workspaceId]);
 
+  // Seed from the cache during render (effect seeding still flashes one frame). displayName and
+  // activeProfile are read back as one identity object, never as independent fallbacks.
+  const cachedIdentity = workspaceId === undefined ? undefined : readWorkspaceShellIdentity(workspaceId);
+  const identity = loadedIdentity ?? cachedIdentity;
+
   const resolvedWorkspaceDisplayName =
-    workspaceDisplayName ?? loadedWorkspaceDisplayName ?? (workspaceNameLoadFailed ? t("common:shell.workspaceUnavailable") : undefined);
+    workspaceDisplayName ?? identity?.displayName ?? (workspaceNameLoadFailed ? t("common:shell.workspaceUnavailable") : undefined);
   const readModel = getWorkspaceShellReadModel({
     ...(moduleStates === undefined ? {} : { moduleStates }),
     ...(resolvedWorkspaceDisplayName === undefined ? {} : { workspaceDisplayName: resolvedWorkspaceDisplayName }),
-    ...(loadedActiveProfile === undefined ? {} : { activeProfile: loadedActiveProfile }),
+    ...(identity?.activeProfile === undefined ? {} : { activeProfile: identity.activeProfile }),
     ...(workspaceId === undefined ? {} : { workspaceId })
   });
   const activeRouteItem = getActiveShellRoute(activeRoute, readModel);
@@ -491,6 +508,10 @@ export function BrandMark({ compact }: { compact: boolean }): ReactNode {
 
 // Renders the selected workspace identity without exposing raw identifiers.
 function WorkspaceIdentityCard({ readModel }: { readModel: ShellReadModel }): ReactNode {
+  const { t } = useTranslation("common");
+  const workspaceName = readModel.workspaceName ?? t("common:shell.workspaceLoading");
+  const commitNumber = readModel.activeProfileCommitNumber;
+
   return (
     <Box
       sx={{
@@ -502,14 +523,12 @@ function WorkspaceIdentityCard({ readModel }: { readModel: ShellReadModel }): Re
         p: 1.35
       }}
     >
-      <Typography noWrap sx={{ fontWeight: 900 }} title={readModel.workspaceName}>
-        {readModel.workspaceName}
+      <Typography noWrap sx={{ fontWeight: 900 }} title={workspaceName}>
+        {workspaceName}
       </Typography>
-      {readModel.activeProfileLabel === undefined ? null : (
-        <Typography noWrap sx={{ color: "text.secondary", fontSize: "0.74rem", mt: 0.35 }}>
-          {readModel.activeProfileLabel}
-        </Typography>
-      )}
+      <Typography noWrap sx={{ color: "text.secondary", fontSize: "0.74rem", mt: 0.35 }}>
+        {commitNumber === undefined ? t("common:shell.profileNone") : t("common:shell.profileCommit", { number: commitNumber })}
+      </Typography>
     </Box>
   );
 }

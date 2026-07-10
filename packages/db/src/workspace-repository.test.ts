@@ -46,7 +46,7 @@ test("reads an empty workspace home summary from persisted workspace state", asy
   });
   expect(summary.modules).toContainEqual(expect.objectContaining({ key: "import", status: "waiting", primaryCount: 0 }));
   expect(summary.nextActions[0]).toMatchObject({ key: "import" });
-  expect(summary.activity).toContainEqual(expect.objectContaining({ key: "workspace", label: "Workspace created" }));
+  expect(summary.activity).toContainEqual(expect.objectContaining({ key: "workspace", detailText: "Empty Home Workspace" }));
 });
 
 test("reads workspace home module status from persisted product tables", async () => {
