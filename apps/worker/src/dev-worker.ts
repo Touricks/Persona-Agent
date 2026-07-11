@@ -9,12 +9,13 @@ import {
   ProfileBuildRepository,
   WorkerHeartbeatRepository
 } from "@persona-memory/db";
+import { resolveActivePrompt } from "@persona-memory/ai";
 import {
+  LocalArtifactStore,
+  S3ArtifactStore,
   loadLocalArtifactStoreConfig,
   loadS3ArtifactStoreConfig,
-  LocalArtifactStore,
   resolveArtifactStoreDriver,
-  S3ArtifactStore,
   type ArtifactStore
 } from "@persona-memory/object-store";
 import { BullMqTaskClient } from "./bullmq-task-client";
@@ -126,6 +127,10 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const personaChatReadRepository = new PersonaChatReadRepository(pool, {
     ...(personaMemoryRagSearcher === undefined ? {} : { ragSearcher: personaMemoryRagSearcher })
   });
+  // 087-A provider model-call observability: the chat retrieval loop + final reply share the single
+  // chatModelCallTraceHook assembled above (gated by PERSONA_PROVIDER_TRACE; undefined in "off" so the
+  // provider/model construction stays byte-identical to the untraced path). The final-reply provider takes
+  // it as its 4th arg with the env-wired reasoning effort as the 3rd; the chat model takes it via onCall.
   const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(
     textProviderConfig,
     undefined,
@@ -138,11 +143,20 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   // PERSONA_CHAT_RETRIEVAL_THINKING (default disabled, byte-identical to the historical no-arg default);
   // the profile-build model's thinking comes from PROFILE_EXTRACTION_THINKING (default enabled). The
   // capability probe path is unaffected (it always runs thinking-disabled inside the client).
+  // 087-A: the chat model also carries the model-call trace hook + a static retrieval-loop traceContext
+  // bound to the persona.reply_signals.emit.v1 surface; the profile-build model below stays untraced
+  // (double safety with the ALS call-context, which is absent outside a chat turn).
+  const providerModelCallChatTracePrompt = resolveActivePrompt("persona.reply_signals.emit.v1");
   const personaChatLangChainModel =
     personaChatRuntime === "langchain"
       ? createArkResponsesChatModel(textProviderConfig, {
           thinkingDisabled: personaChatRetrievalThinkingDisabled,
-          ...(chatModelCallTraceHook === undefined ? {} : { onCall: chatModelCallTraceHook })
+          ...(chatModelCallTraceHook === undefined ? {} : { onCall: chatModelCallTraceHook }),
+          traceContext: {
+            providerSurfaceId: "persona.reply_signals.emit.v1",
+            promptTemplateId: providerModelCallChatTracePrompt.promptTemplateId,
+            policyVersion: providerModelCallChatTracePrompt.policyVersion
+          }
         })
       : undefined;
   await personaChatLangChainModel?.ensureFunctionCallingAvailable();
@@ -290,8 +304,9 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   };
 }
 
-// Creates the worker's ArtifactStore from the explicit ARTIFACT_STORE_DRIVER switch (mirrors the API
-// runtime factory). Used only for PERSONA_PROVIDER_TRACE=full model-call payload blobs.
+// Builds the worker's ArtifactStore that backs "full"-mode provider model-call payload blobs, mirroring the
+// API runtime's explicit ARTIFACT_STORE_DRIVER switch (no in-memory fallback). Only constructed when tracing
+// is "full", so an unset PERSONA_LOCAL_WORKSPACE_DIR/S3_* never blocks worker startup for off/meta_only.
 function createWorkerArtifactStore(env: Record<string, string | undefined>): ArtifactStore {
   if (resolveArtifactStoreDriver(env) === "s3") {
     return new S3ArtifactStore(loadS3ArtifactStoreConfig(env));

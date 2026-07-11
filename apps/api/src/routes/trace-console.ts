@@ -149,11 +149,11 @@ export function registerTraceConsoleRoutes(
       method: "get",
       url: "/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls",
       operationId: "listPersonaChatModelCalls",
-      summary: "List 087-A Persona Chat provider model-call references for a user message",
+      summary: "List Persona Chat provider model-call reference rows for a user message",
       tags: ["trace", "chat"],
-      responseDescription: "Persona Chat model-call references in call order",
+      responseDescription: "Persona Chat provider model-call reference rows",
       paramsSchema: chatMessageParamsSchema,
-      // Lists provider model-call reference rows without creating product rows.
+      // Reads model-call reference rows (SELECT-only); the large payload stays in the ArtifactStore.
       handler: async ({ params, request }) => {
         await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
         return requireTraceConsoleService(traceConsoleService).listPersonaChatModelCalls(
@@ -170,13 +170,14 @@ export function registerTraceConsoleRoutes(
     app,
     {
       method: "get",
-      url: "/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls/:modelCallId/payload",
+      url: "/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls/:modelCallId",
       operationId: "getPersonaChatModelCallPayload",
-      summary: "Read one Persona Chat provider model-call reference plus its redacted payload blob",
+      summary: "Read one Persona Chat provider model-call reference row plus its lazily-loaded payload",
       tags: ["trace", "chat"],
-      responseDescription: "Persona Chat model-call reference and lazily-loaded payload",
+      responseDescription: "Persona Chat provider model-call reference row and payload",
       paramsSchema: chatModelCallParamsSchema,
-      // Reads one provider model-call reference and its payload blob without creating product rows.
+      // Reads one reference row plus its ArtifactStore payload (read-only get); dangling refs return
+      // payload:null + reason:"payload_missing" rather than a 404.
       handler: async ({ params, request }) => {
         await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
         return requireTraceConsoleService(traceConsoleService).getPersonaChatModelCallPayload(

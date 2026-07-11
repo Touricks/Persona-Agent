@@ -213,7 +213,7 @@ describe("provider surface registry", () => {
 
     expect(config).toMatchObject({
       agentName: "ProfileExtractionAgent",
-      systemPromptTemplateId: "prompt.profile.extract.section.v1",
+      systemPromptTemplateId: "prompt.profile.extract.section.v2",
       maxToolRounds: 8,
       runtime: "fixed",
       checkpointMode: "trace_only",

@@ -244,7 +244,7 @@ export class PersonaChatOrchestrator {
     // rollback arm's contract). The same resolved prompt records promptVersion/policyVersion below.
     const replyPrompt = requirePersonaReplyPrompt();
     const identityComposeVersion: IdentityComposeVersion =
-      replyPrompt.promptVersion === "persona-reply-generate-v4" ? "compose-persona-supply.v4" : "compose-persona-identity.v1";
+      replyPrompt.promptVersion === "persona-reply-generate-v4" ? "compose-persona-supply.v6" : "compose-persona-identity.v1";
     // ADR-017 Voice-Core: deterministic identity fetch BEFORE the retrieval loop. A core
     // (role_profile) failure locks insufficient_profile without entering the loop; the loop only
     // ever retrieves memory, never identity.
@@ -1082,10 +1082,15 @@ function composeRecentHistoryBlock(
 
 // 087 §3 P3: the identity-supply layout is a pure function of the bound reply template version.
 // "compose-persona-identity.v1" is the byte-identical legacy (pre-v4) layout — the sole rollback
-// arm's contract; "compose-persona-supply.v4" is the D1 gist-only new layout (§3 L1/L2, sample
-// section stripped). Both share deriveRecentToneMood and the memory-index body; only ordering,
-// labels, the L2 delimiter, and the sample strip differ.
-export type IdentityComposeVersion = "compose-persona-identity.v1" | "compose-persona-supply.v4";
+// arm's contract; "compose-persona-supply.v6" is the gist-only new layout (§3 L2, sample section
+// stripped). 093: v5 dropped the L1「近期表达倾向」line that v4 carried — L2 对话风格 already holds the
+// full tone signal, and取证 confirmed the duplicated L1 injection amplified scene re-enactment. v6
+// (093 冷启动场景框架收敛) additionally (b) renders the 记忆索引 name-only (type + name, gist bodies
+// dropped so decision/topic scene gists no longer frame the opening) and (c) adds an L1「当前情境」
+// anchor line pinning a no-agenda casual chat. The promptVersion→layout branch is unchanged (the v4
+// reply template still selects the new layout). The legacy memory-index body (with gist) stays for
+// the rollback arm; only the new layout renders the name-only index.
+export type IdentityComposeVersion = "compose-persona-identity.v1" | "compose-persona-supply.v6";
 
 type PersonaSupplyComposeInput = {
   targetRoleDisplayName: string;
@@ -1102,8 +1107,8 @@ export type PersonaSupplyResult = { text: string; sampleSectionStripped: boolean
 // Dispatches to the layout selected by the resolved reply template version. Pure function of its
 // inputs (injected clock) so tests can freeze both arms.
 function composePersonaSupply(input: PersonaSupplyComposeInput & { composeVersion: IdentityComposeVersion }): PersonaSupplyResult {
-  if (input.composeVersion === "compose-persona-supply.v4") {
-    return composePersonaSupplyV4(input);
+  if (input.composeVersion === "compose-persona-supply.v6") {
+    return composePersonaSupplyV6(input);
   }
   return { text: composePersonaIdentityLegacy(input), sampleSectionStripped: false };
 }
@@ -1142,11 +1147,16 @@ function composePersonaIdentityLegacy(input: PersonaSupplyComposeInput): string 
   return lines.join("\n");
 }
 
-// v4 (087 §3) gist-only supply layout. L1 会话世界观 moves to the top (identity declaration,
-// interlocutor, time, and the relabeled recent-tone line); L2 人格材料区 leads with a delimiter that
-// frames every card as material, then 身份卡片 → 对话风格(sample-stripped) → 记忆索引 in their
-// unchanged relative order.
-function composePersonaSupplyV4(input: PersonaSupplyComposeInput): PersonaSupplyResult {
+// v6 (093 冷启动场景框架收敛) gist-only supply layout. L1 会话世界观 stays at the top (identity
+// declaration, interlocutor, time), now anchored by an explicit 当前情境 line pinning a no-agenda
+// casual chat so residual decision/topic scene framing cannot steer the cold open (c). L2 人格材料区
+// leads with a delimiter that frames every card as material, then 身份卡片 → 对话风格(sample-stripped)
+// → 记忆索引 in their unchanged relative order. Changes from v5: (b) the 记忆索引 renders name-only
+// (type + name via buildMemoryIndexNameLines) — gist bodies (decision/topic scene gists) are no longer
+// rendered into the identity supply; (c) the 当前情境 anchor line above. v5's change from v4 stands:
+// no L1 近期表达倾向 recent-tone line — L2 对话风格 already carries the full tone signal, and the
+// duplicated L1 injection was取证-confirmed as a scene-re-enactment amplifier (093 evidence-note).
+function composePersonaSupplyV6(input: PersonaSupplyComposeInput): PersonaSupplyResult {
   const lines: string[] = ["【会话世界观】"];
   lines.push(`你正以「${input.targetRoleDisplayName}」本人的身份，通过文字与人聊天。`);
   // E6 (PRD §4 C2): the interlocutor line carries the session's true identity binding.
@@ -1160,11 +1170,11 @@ function composePersonaSupplyV4(input: PersonaSupplyComposeInput): PersonaSupply
     lines.push("对话者：你正在与一位用户文字交谈。");
   }
   lines.push(`当前时间：${input.sessionTime.toISOString()}`);
-  const recentMood = deriveRecentToneMood(input.dialogueStyleBlock);
-  if (recentMood !== undefined) {
-    // §3 L1: 情绪基调 → 近期表达倾向, clamped to "tone only, not the current situation".
-    lines.push(`近期表达倾向（仅指语气，不代表当前对话情境）：${recentMood}`);
-  }
+  // 093 (c) L1 当前情境 anchor: pins the cold open as an agenda-free casual chat so residual scene
+  // gists (decision/topic 情境) cannot frame the opening into a work/meeting/interview flow.
+  lines.push(
+    "当前情境：一次刚刚开始的日常文字闲聊，没有预设议程；除非对方在本次对话中明确提出，不要进入任何工作、会议或面试等场景流程。"
+  );
 
   // §3 L2 前置定界行: everything below is material, not lines to perform.
   lines.push("", "以下是你的记忆资料——你是谁、如何说话、记得什么。资料是素材，不是台词。");
@@ -1178,20 +1188,21 @@ function composePersonaSupplyV4(input: PersonaSupplyComposeInput): PersonaSupply
     lines.push("", "【对话风格】", stripped.block);
   }
 
-  const indexLines = buildMemoryIndexLines(input.memoryIndex);
+  const indexLines = buildMemoryIndexNameLines(input.memoryIndex);
   if (indexLines.length > 0) {
-    // §3 L2: memory-index parenthetical rewritten to a pure metamemory boundary (no stale
-    // "检索工具按需取用" — the final generate call carries no tools).
-    lines.push("", "【记忆索引】（你记得这些事；未被问及时不要主动铺陈细节）");
+    // 093 (b): the index renders type + name only (name-only), the gist body is NOT rendered — the
+    // scene gists it used to carry (决策情境/话题 gists) were取证-confirmed as a cold-open scene
+    // framer. Parenthetical rewritten to a pure metamemory boundary (细节按需回忆, no tools).
+    lines.push("", "【记忆索引】（你记得这些主题与情境；对方问及时再回忆细节）");
     lines.push(...indexLines);
   }
 
   return { text: lines.join("\n"), sampleSectionStripped };
 }
 
-// Builds the memory-index bullet lines (relationship one-liners + topic/decision key summaries),
-// capped at MEMORY_INDEX_CAP. Shared by both layouts so the index body stays identical; only the
-// surrounding 【记忆索引】 header parenthetical differs.
+// Builds the memory-index bullet lines WITH gist bodies (relationship one-liners + topic/decision key
+// summaries), capped at MEMORY_INDEX_CAP. Legacy (rollback) layout only — the gist-carrying index is
+// pinned byte-identical by the v3 rollback-arm test.
 function buildMemoryIndexLines(memoryIndex: PersonaChatMemoryIndexRead | undefined): string[] {
   if (memoryIndex === undefined) {
     return [];
@@ -1205,6 +1216,28 @@ function buildMemoryIndexLines(memoryIndex: PersonaChatMemoryIndexRead | undefin
   }
   for (const decision of [...memoryIndex.decisions].sort((left, right) => right.importOrdinal - left.importOrdinal)) {
     indexLines.push(`- 决策情境「${decision.subject}」：${firstIndexSentence(decision.summary)}`);
+  }
+
+  return indexLines.slice(0, MEMORY_INDEX_CAP);
+}
+
+// 093 (b): builds the memory-index bullet lines NAME-ONLY (type + name, no gist body), capped at
+// MEMORY_INDEX_CAP. The v6 layout uses this so the decision/topic scene gists never render into the
+// identity supply (取证-confirmed cold-open scene framer). Same source data, same order/cap as the
+// legacy builder — only the gist tail is dropped; the full gist stays in the DB, unread here.
+function buildMemoryIndexNameLines(memoryIndex: PersonaChatMemoryIndexRead | undefined): string[] {
+  if (memoryIndex === undefined) {
+    return [];
+  }
+  const indexLines: string[] = [];
+  for (const relationship of memoryIndex.relationships) {
+    indexLines.push(`- 人物「${relationship.counterpartDisplayName}」`);
+  }
+  for (const topic of memoryIndex.topics) {
+    indexLines.push(`- 话题「${topic.topicKey}」`);
+  }
+  for (const decision of [...memoryIndex.decisions].sort((left, right) => right.importOrdinal - left.importOrdinal)) {
+    indexLines.push(`- 决策情境「${decision.subject}」`);
   }
 
   return indexLines.slice(0, MEMORY_INDEX_CAP);

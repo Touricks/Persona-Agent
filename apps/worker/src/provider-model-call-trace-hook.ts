@@ -60,6 +60,9 @@ export function createProviderModelCallTraceHook(deps: ProviderModelCallTraceHoo
 
     try {
       const seq = context.nextSeq();
+      // Allocate the reference row id up front so it can be folded into the artifact key (retry-safe
+      // uniqueness) and reused as the row id, keeping the put'd object and its ref row in lockstep.
+      const id = newId();
       const callKind: PersonaChatModelCallKind =
         event.traceContext?.providerSurfaceId === finalReplySurfaceId ? "final_reply" : "retrieval_loop";
       const reasoningEffort = extractReasoningEffort(event.requestBody);
@@ -84,7 +87,8 @@ export function createProviderModelCallTraceHook(deps: ProviderModelCallTraceHoo
           sessionId: context.sessionId,
           userMessageId: context.userMessageId,
           callSeq: seq,
-          callKind
+          callKind,
+          callId: id
         });
         try {
           const reference = await deps.artifactStore.put({ key, body: built.body, contentType: "application/json" });
@@ -98,7 +102,7 @@ export function createProviderModelCallTraceHook(deps: ProviderModelCallTraceHoo
       }
 
       await deps.repository.insertModelCallRef({
-        id: newId(),
+        id,
         workspaceId: context.workspaceId,
         sessionId: context.sessionId,
         userMessageId: context.userMessageId,
@@ -135,6 +139,10 @@ function buildPayloadBody(event: ArkCallTraceEvent, callKind: PersonaChatModelCa
     callKind,
     completedAt: completedAt.toISOString(),
     ...(event.httpStatus === undefined ? {} : { httpStatus: event.httpStatus }),
+    // ark debug passthrough: providerStatus + providerResponseId ride straight from the trace event so the
+    // Console payload view can show the endpoint's own status/response id without an extra provider round-trip.
+    ...(event.providerStatus === undefined ? {} : { providerStatus: event.providerStatus }),
+    ...(event.providerResponseId === null ? {} : { providerResponseId: event.providerResponseId }),
     ...(event.traceContext === undefined ? {} : { traceContext: event.traceContext })
   };
   const payload: Record<string, unknown> = {

@@ -40,7 +40,7 @@ test("builds default request from processed sources and target context roles", (
     contextRoleIds: ["role_context"],
     otherRoleIds: [],
     policyVersion: "persona-memory-v10-p0",
-    promptVersion: "profile-extract-section-v1"
+    promptVersion: "profile-extract-section-v2"
   });
 });
 

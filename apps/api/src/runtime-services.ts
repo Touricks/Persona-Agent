@@ -169,9 +169,9 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
   });
   const traceConsoleService = new TraceConsoleService({
     traceConsoleRepository: new TraceConsoleRepository(pool),
-    // 094 slice 2: read-back path for the 087-A provider model-call refs + their redacted payload blobs.
+    // 087-A: read path for provider model-call reference rows + lazily-loaded ArtifactStore payloads.
     personaChatModelCallRepository: new PersonaChatModelCallRepository(pool),
-    modelCallArtifactStore: artifactStore
+    artifactStore
   });
   const transferService = new TransferService({
     transferRepository: new TransferRepository(pool),

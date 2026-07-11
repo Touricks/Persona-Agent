@@ -2,10 +2,14 @@
 import { expect, test, vi } from "vitest";
 import {
   buildTraceConsoleChatMessagePath,
+  buildTraceConsoleChatModelCallPayloadPath,
+  buildTraceConsoleChatModelCallsPath,
   buildTraceConsoleChatSessionPath,
   buildTraceConsoleOverviewPath,
   buildTraceConsoleProfileBuildPath,
   getTraceConsoleChatMessageDetail,
+  getTraceConsoleChatModelCallPayload,
+  getTraceConsoleChatModelCalls,
   getTraceConsoleChatSessionDetail,
   getTraceConsoleOverview,
   getTraceConsoleProfileBuildDetail
@@ -23,6 +27,12 @@ test("builds same-origin Trace Console paths", () => {
   );
   expect(buildTraceConsoleProfileBuildPath("workspace trace", "profile build 1")).toBe(
     "/api/workspaces/workspace%20trace/trace/profile-build/profile%20build%201"
+  );
+  expect(buildTraceConsoleChatModelCallsPath("workspace trace", "session 1", "message 1")).toBe(
+    "/api/workspaces/workspace%20trace/trace/chat/session%201/message%201/model-calls"
+  );
+  expect(buildTraceConsoleChatModelCallPayloadPath("workspace trace", "session 1", "message 1", "call 1")).toBe(
+    "/api/workspaces/workspace%20trace/trace/chat/session%201/message%201/model-calls/call%201"
   );
 });
 
@@ -92,6 +102,69 @@ test("maps Trace Console error envelopes", async () => {
     statusCode: 404
   });
 });
+
+test("loads provider model-call reference list through same-origin API", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ modelCalls: [modelCallRef()] }));
+  const result = await getTraceConsoleChatModelCalls("workspace_trace_test", "chat_session_1", "chat_message_user", { fetcher });
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    "/api/workspaces/workspace_trace_test/trace/chat/chat_session_1/chat_message_user/model-calls"
+  );
+  expect(result).toMatchObject({
+    status: "ready",
+    data: { modelCalls: [{ id: "model_call_1", callKind: "final_reply", callSeq: 2 }] }
+  });
+});
+
+test("maps an unparseable provider model-call list to an unavailable state", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ modelCalls: [{ id: "" }] }));
+  const result = await getTraceConsoleChatModelCalls("workspace_trace_test", "chat_session_1", "chat_message_user", { fetcher });
+
+  expect(result.status).toBe("unavailable");
+});
+
+test("loads a provider model-call payload blob through configured base URL", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(
+    jsonResponse({ ref: modelCallRef(), payload: { request: { instructions: "You are the persona." }, meta: { modelRef: "ark-1", durationMs: 12, status: "succeeded", callKind: "final_reply", endpointPath: "/responses", completedAt: now } } })
+  );
+  const result = await getTraceConsoleChatModelCallPayload("workspace_trace_test", "chat_session_1", "chat_message_user", "model_call_1", {
+    apiBaseUrl: "http://web.test",
+    fetcher
+  });
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    "http://web.test/api/workspaces/workspace_trace_test/trace/chat/chat_session_1/chat_message_user/model-calls/model_call_1"
+  );
+  expect(result).toMatchObject({
+    status: "ready",
+    data: { payload: { request: { instructions: "You are the persona." } } }
+  });
+});
+
+test("passes through a payload_missing degraded model-call payload", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ ref: modelCallRef(), payload: null, reason: "payload_missing" }));
+  const result = await getTraceConsoleChatModelCallPayload("workspace_trace_test", "chat_session_1", "chat_message_user", "model_call_1", { fetcher });
+
+  expect(result).toMatchObject({ status: "ready", data: { payload: null, reason: "payload_missing" } });
+});
+
+// Builds a minimal provider model-call reference fixture.
+function modelCallRef() {
+  return {
+    id: "model_call_1",
+    workspaceId: "workspace_trace_test",
+    sessionId: "chat_session_1",
+    userMessageId: "chat_message_user",
+    callSeq: 2,
+    callKind: "final_reply",
+    modelRef: "ark-1",
+    status: "succeeded",
+    latencyMs: 12,
+    tokenUsage: { input_tokens: 100, output_tokens: 40 },
+    truncated: false,
+    createdAt: now
+  };
+}
 
 // Builds a minimal Trace Console overview fixture.
 function traceOverviewResponse() {

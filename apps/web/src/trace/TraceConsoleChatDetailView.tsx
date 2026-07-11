@@ -4,28 +4,22 @@
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import {
   Alert,
   Box,
   Button,
   Chip,
-  CircularProgress,
-  Collapse,
   Grid,
   Stack,
   Typography
 } from "@mui/material";
 import type { TFunction } from "i18next";
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type {
   PersonaChatMessage,
   PersonaChatMessageContent,
-  PersonaChatModelCallPayloadResponse,
-  PersonaChatModelCallRef,
   PersonaChatToolCall,
   PersonaChatTrace,
   TraceConsoleChatDetailResponse
@@ -37,13 +31,8 @@ import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { PageScrollShell } from "../shell/PageScrollShell";
 import { ScrollFillPane } from "../shell/ScrollFillPane";
-import {
-  getTraceConsoleChatModelCallPayload,
-  getTraceConsoleChatModelCalls,
-  type TraceConsoleChatDetailState,
-  type TraceConsoleUnavailableState
-} from "./trace-console-client";
-import { formatModelCallTokenUsage, modelCallPayloadTexts } from "./model-call-format";
+import { ProviderModelCallsSection } from "./ProviderModelCallsSection";
+import type { TraceConsoleChatDetailState, TraceConsoleUnavailableState } from "./trace-console-client";
 
 interface TraceConsoleChatDetailViewProps {
   detailLevel: "message" | "session";
@@ -147,11 +136,9 @@ function renderReadyDetail(
         </Grid>
         {renderToolCalls(t, data.toolCalls)}
         {renderRetrievalLoop(t, data.messages)}
-        <ChatModelCallsPanel
-          sessionId={context.sessionId}
-          userMessageIds={selectModelCallUserMessageIds(data.messages, context.userMessageId)}
-          workspaceId={context.workspaceId}
-        />
+        {context.userMessageId === undefined ? null : (
+          <ProviderModelCallsSection sessionId={context.sessionId} userMessageId={context.userMessageId} workspaceId={context.workspaceId} />
+        )}
       </ScrollFillPane>
       <ScrollFillPane as="stack" fillMode="maxHeight" spacing={2} sticky sx={{ maxHeight: "100%", overflowY: "auto", pr: 0.5 }}>
         {renderSessionSummary(t, data, context.detailLevel)}
@@ -484,281 +471,6 @@ function renderIssues(t: TFunction<"trace">, issues: TraceConsoleChatDetailRespo
       </Stack>
     </Alert>
   );
-}
-
-interface ModelCallEntry {
-  userMessageId: string;
-  ref: PersonaChatModelCallRef;
-}
-
-// Client-fetched 087-A provider model-call panel: lists every provider call attributed to this chat turn
-// (retrieval-loop rounds then the final reply) with latency / token / timestamp metadata, and lazily loads
-// the redacted prompt + output payload blob when a row is expanded. Fetching is client-side so the payload
-// stays out of the server-rendered detail response; the gate (PERSONA_PROVIDER_TRACE) may leave this empty.
-function ChatModelCallsPanel({
-  sessionId,
-  userMessageIds,
-  workspaceId
-}: {
-  sessionId: string;
-  userMessageIds: string[];
-  workspaceId: string;
-}): ReactNode {
-  const { t } = useTranslation("trace");
-  const idsKey = useMemo(() => userMessageIds.join(","), [userMessageIds]);
-  const [state, setState] = useState<{ status: "loading" | "ready" | "error"; calls: ModelCallEntry[]; message?: string }>({
-    status: "loading",
-    calls: []
-  });
-
-  useEffect(() => {
-    const ids = idsKey.length === 0 ? [] : idsKey.split(",");
-    if (ids.length === 0) {
-      setState({ status: "ready", calls: [] });
-      return;
-    }
-    let cancelled = false;
-    setState({ status: "loading", calls: [] });
-    void (async () => {
-      const results = await Promise.all(ids.map((userMessageId) => getTraceConsoleChatModelCalls(workspaceId, sessionId, userMessageId)));
-      if (cancelled) {
-        return;
-      }
-      const calls: ModelCallEntry[] = [];
-      results.forEach((result, index) => {
-        if (result.status === "ready") {
-          const userMessageId = ids[index] ?? "";
-          result.data.modelCalls.forEach((ref) => calls.push({ userMessageId, ref }));
-        }
-      });
-      calls.sort(compareModelCallEntries);
-      const firstFailure = results.find((result) => result.status === "unavailable");
-      if (calls.length === 0 && firstFailure !== undefined && firstFailure.status === "unavailable") {
-        setState({ status: "error", calls: [], message: firstFailure.message });
-        return;
-      }
-      setState({ status: "ready", calls });
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [idsKey, sessionId, workspaceId]);
-
-  return (
-    <Box data-testid="trace-chat-model-calls" sx={glassPanelSx}>
-      <Stack spacing={1.5}>
-        <Stack spacing={0.5}>
-          <Typography component="h2" sx={panelEyebrowSx}>
-            {t("chatDetail.modelCalls.heading")}
-          </Typography>
-          <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>{t("chatDetail.modelCalls.description")}</Typography>
-        </Stack>
-        {state.status === "loading" ? (
-          <Box sx={{ alignItems: "center", display: "flex", gap: 1, ...emptyPanelSx }}>
-            <CircularProgress size={16} />
-            <span>{t("chatDetail.modelCalls.loading")}</span>
-          </Box>
-        ) : state.status === "error" ? (
-          <Box sx={emptyPanelSx}>{t("chatDetail.modelCalls.error", { message: state.message ?? "" })}</Box>
-        ) : state.calls.length === 0 ? (
-          <Box sx={emptyPanelSx}>{t("chatDetail.modelCalls.empty")}</Box>
-        ) : (
-          <BoundedScrollPane dataTestId="trace-chat-model-call-list" maxHeight={520}>
-            <Stack spacing={1.25}>
-              {state.calls.map((entry, index) => (
-                <ChatModelCallRow entry={entry} index={index} key={entry.ref.id} sessionId={sessionId} t={t} workspaceId={workspaceId} />
-              ))}
-            </Stack>
-          </BoundedScrollPane>
-        )}
-      </Stack>
-    </Box>
-  );
-}
-
-// Renders one provider model-call row with lazily-loaded payload (prompt + output). The metadata (kind,
-// status, latency, tokens incl. reasoning, timestamp) comes from the reference row; expanding fetches the
-// blob once and caches it for the row's lifetime.
-function ChatModelCallRow({
-  entry,
-  index,
-  sessionId,
-  t,
-  workspaceId
-}: {
-  entry: ModelCallEntry;
-  index: number;
-  sessionId: string;
-  t: TFunction<"trace">;
-  workspaceId: string;
-}): ReactNode {
-  const { ref } = entry;
-  const [expanded, setExpanded] = useState(false);
-  const [payloadState, setPayloadState] = useState<{ status: "idle" | "loading" | "ready" | "error"; data?: PersonaChatModelCallPayloadResponse; message?: string }>({
-    status: "idle"
-  });
-  const usage = useMemo(() => formatModelCallTokenUsage(ref.tokenUsage), [ref.tokenUsage]);
-
-  const toggle = (): void => {
-    const next = !expanded;
-    setExpanded(next);
-    if (next && payloadState.status === "idle") {
-      setPayloadState({ status: "loading" });
-      void (async () => {
-        const result = await getTraceConsoleChatModelCallPayload(workspaceId, sessionId, entry.userMessageId, ref.id);
-        if (result.status === "ready") {
-          setPayloadState({ status: "ready", data: result.data });
-        } else {
-          setPayloadState({ status: "error", message: result.message });
-        }
-      })();
-    }
-  };
-
-  const regionId = `trace-model-call-${ref.id}`;
-
-  return (
-    <Stack spacing={0.8} sx={{ borderTop: index === 0 ? 0 : "1px solid rgba(255, 255, 255, 0.08)", pt: index === 0 ? 0 : 1.25 }}>
-      <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1 }}>
-        <Chip label={`#${ref.callSeq}`} size="small" sx={neutralChipSx} />
-        <Typography sx={{ fontWeight: 800 }}>{t(`chatDetail.modelCalls.kind.${ref.callKind}`)}</Typography>
-        <Chip label={ref.status} size="small" sx={ref.status === "succeeded" ? successChipSx : errorChipSx} />
-        <Chip label={t("chatDetail.modelCalls.latency", { count: ref.latencyMs })} size="small" sx={infoChipSx} />
-        {ref.reasoningEffort === undefined ? null : (
-          <Chip label={t("chatDetail.modelCalls.reasoningEffort", { value: ref.reasoningEffort })} size="small" sx={neutralChipSx} />
-        )}
-        {ref.thinkingType === undefined ? null : (
-          <Chip label={t("chatDetail.modelCalls.thinking", { value: ref.thinkingType })} size="small" sx={neutralChipSx} />
-        )}
-      </Box>
-      <Typography sx={{ color: "text.secondary" }}>
-        {t("chatDetail.modelCalls.timestamp", { value: formatLocalDateTime(ref.createdAt, undefined, "short") })}
-      </Typography>
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-        {usage.promptTokens === undefined ? null : (
-          <Chip label={t("chatDetail.modelCalls.tokens.prompt", { count: usage.promptTokens })} size="small" sx={neutralChipSx} />
-        )}
-        {usage.completionTokens === undefined ? null : (
-          <Chip label={t("chatDetail.modelCalls.tokens.completion", { count: usage.completionTokens })} size="small" sx={neutralChipSx} />
-        )}
-        {usage.reasoningTokens === undefined ? null : (
-          <Chip label={t("chatDetail.modelCalls.tokens.reasoning", { count: usage.reasoningTokens })} size="small" sx={warningChipSx} />
-        )}
-        {usage.totalTokens === undefined ? null : (
-          <Chip label={t("chatDetail.modelCalls.tokens.total", { count: usage.totalTokens })} size="small" sx={infoChipSx} />
-        )}
-        {ref.tokenUsage === undefined ? <Chip label={t("chatDetail.modelCalls.tokens.none")} size="small" sx={neutralChipSx} /> : null}
-      </Box>
-      <Button
-        aria-controls={regionId}
-        aria-expanded={expanded}
-        data-testid="trace-model-call-expand"
-        onClick={toggle}
-        size="small"
-        startIcon={expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
-        sx={{ alignSelf: "flex-start", color: "#67e8f9", fontSize: "0.72rem", fontWeight: 800 }}
-        variant="text"
-      >
-        {expanded ? t("chatDetail.modelCalls.collapsePayload") : t("chatDetail.modelCalls.expandPayload")}
-      </Button>
-      <Collapse in={expanded}>
-        <Box id={regionId} sx={{ pt: 0.5 }}>
-          {payloadState.status === "loading" ? (
-            <Box sx={{ alignItems: "center", display: "flex", gap: 1, ...emptyPanelSx }}>
-              <CircularProgress size={16} />
-              <span>{t("chatDetail.modelCalls.payloadLoading")}</span>
-            </Box>
-          ) : payloadState.status === "error" ? (
-            <Box sx={emptyPanelSx}>{t("chatDetail.modelCalls.error", { message: payloadState.message ?? "" })}</Box>
-          ) : payloadState.status === "ready" ? (
-            renderModelCallPayload(t, payloadState.data)
-          ) : null}
-        </Box>
-      </Collapse>
-    </Stack>
-  );
-}
-
-// Renders the lazily-loaded model-call payload (prompt + output) or the graceful payload-missing note.
-function renderModelCallPayload(t: TFunction<"trace">, payload: PersonaChatModelCallPayloadResponse | undefined): ReactNode {
-  if (payload === undefined || payload.payload === null) {
-    return <Box sx={emptyPanelSx}>{t("chatDetail.modelCalls.payloadMissing")}</Box>;
-  }
-  const texts = modelCallPayloadTexts(payload.payload);
-
-  return (
-    <Stack spacing={1}>
-      <ModelCallTextBlock
-        dataTestId="trace-model-call-prompt"
-        label={t("chatDetail.modelCalls.promptLabel")}
-        truncated={texts.promptTruncated}
-        truncatedNote={t("chatDetail.modelCalls.truncated")}
-        value={texts.prompt}
-      />
-      {texts.output === undefined ? null : (
-        <ModelCallTextBlock
-          dataTestId="trace-model-call-output"
-          label={t("chatDetail.modelCalls.outputLabel")}
-          truncated={texts.outputTruncated}
-          truncatedNote={t("chatDetail.modelCalls.truncated")}
-          value={texts.output}
-        />
-      )}
-      {texts.error === undefined ? null : (
-        <ModelCallTextBlock label={t("chatDetail.modelCalls.errorLabel")} truncated={false} truncatedNote="" value={texts.error} />
-      )}
-    </Stack>
-  );
-}
-
-// Renders one labelled monospace text block for a prompt or output payload.
-function ModelCallTextBlock({
-  dataTestId,
-  label,
-  truncated,
-  truncatedNote,
-  value
-}: {
-  dataTestId?: string;
-  label: string;
-  truncated: boolean;
-  truncatedNote: string;
-  value: string;
-}): ReactNode {
-  return (
-    <Box sx={{ background: "rgba(255, 255, 255, 0.03)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: 1.25, p: 1 }}>
-      <Typography sx={{ color: "text.secondary", fontSize: "0.85rem", fontWeight: 800 }}>{label}</Typography>
-      <Typography
-        component="pre"
-        {...(dataTestId === undefined ? {} : { "data-testid": dataTestId })}
-        sx={{ fontFamily: "monospace", fontSize: "0.78rem", m: 0, maxHeight: 240, overflow: "auto", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
-      >
-        {value}
-      </Typography>
-      {truncated ? <Typography sx={{ color: "#fcd34d", fontSize: "0.72rem", mt: 0.5 }}>{truncatedNote}</Typography> : null}
-    </Box>
-  );
-}
-
-// Collects the user-message ids whose model calls should be shown: the single message in a message-level
-// view, or every user message in a session-level view (each turn owns its own model-call refs).
-function selectModelCallUserMessageIds(messages: PersonaChatMessage[], userMessageId: string | undefined): string[] {
-  if (userMessageId !== undefined) {
-    return [userMessageId];
-  }
-
-  return messages.filter((message) => message.sender === "user").map((message) => message.id);
-}
-
-// Orders model-call entries by turn (createdAt) then call sequence so retrieval rounds precede the reply.
-function compareModelCallEntries(left: ModelCallEntry, right: ModelCallEntry): number {
-  const timeDelta = new Date(left.ref.createdAt).getTime() - new Date(right.ref.createdAt).getTime();
-  if (timeDelta !== 0) {
-    return timeDelta;
-  }
-
-  return left.ref.callSeq - right.ref.callSeq;
 }
 
 // Renders a named summary object as bounded JSON text.

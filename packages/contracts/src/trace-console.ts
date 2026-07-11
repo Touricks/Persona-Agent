@@ -209,15 +209,19 @@ export const personaChatModelCallPayloadResponseSchema = strictContractObject({
 
 // Single source of truth for the ArtifactStore object key layout so the worker hook (put) and the API
 // read path (get) never diverge. The key is fully derivable from the reference row, so the read path
-// reconstructs it from DTO fields rather than parsing the opaque artifactUri.
+// reconstructs it from DTO fields rather than parsing the opaque artifactUri. The reference row id
+// (callId) is part of the key so a BullMQ retry — which reruns the turn with callSeq counting from 1
+// again — writes a distinct object per attempt instead of the later attempt overwriting the earlier
+// one under a colliding {seq}-{kind} key and orphaning the first attempt's ref row.
 export function buildPersonaChatModelCallArtifactKey(input: {
   workspaceId: string;
   sessionId: string;
   userMessageId: string;
   callSeq: number;
   callKind: z.infer<typeof personaChatModelCallKindSchema>;
+  callId: string;
 }): string {
-  return `model-calls/${input.workspaceId}/${input.sessionId}/${input.userMessageId}/${input.callSeq}-${input.callKind}.json`;
+  return `model-calls/${input.workspaceId}/${input.sessionId}/${input.userMessageId}/${input.callSeq}-${input.callKind}-${input.callId}.json`;
 }
 
 export type TraceIssue = z.infer<typeof traceIssueSchema>;

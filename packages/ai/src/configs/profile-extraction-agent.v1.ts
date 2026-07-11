@@ -13,7 +13,7 @@ export const profileExtractionAgentConfigV1: DeepAgentConfigEntry = {
   agentName: "ProfileExtractionAgent",
   agentVersion: SURFACE_VERSION,
   modelRef: "TEXT_ENDPOINT_ID",
-  systemPromptTemplateId: "prompt.profile.extract.section.v1",
+  systemPromptTemplateId: "prompt.profile.extract.section.v2",
   maxToolRounds: 8,
   toolAllowlist: ["profile.extract.verify.dryrun.v1", "profile.extract.section_signals.emit.v1"],
   runtime: "fixed",

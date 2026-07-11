@@ -1,6 +1,8 @@
-// Adapter-level tests for the ArkResponsesChatModel thinking-config passthrough (087 D4).
+// Adapter-level tests for the ArkResponsesChatModel thinking-config passthrough (087 D4) and the 087-A
+// observability seams (onCall trace hook + static traceContext binding).
 import { HumanMessage } from "@langchain/core/messages";
 import { afterEach, expect, test, vi } from "vitest";
+import type { ArkCallTraceEvent } from "@persona-memory/ai/client";
 import { ArkResponsesChatModel, createArkResponsesChatModel } from "./langchain/model";
 
 afterEach(() => {
@@ -35,6 +37,45 @@ test("bindTools preserves thinkingDisabled on the returned instance", async () =
 
   // The bound instance is a fresh ArkResponsesChatModel; the thinking posture must survive rebinding.
   expect(generateRequestBody(fetcher).thinking).toBeUndefined();
+});
+
+test("087-A: the adapter forwards onCall trace events and binds the static traceContext on the generate call", async () => {
+  const fetcher = stubProbeThenGenerate();
+  const events: ArkCallTraceEvent[] = [];
+  const traceContext = { providerSurfaceId: "persona.reply_signals.emit.v1", promptTemplateId: "prompt.x", policyVersion: "policy.x" };
+  const model = createArkResponsesChatModel(uniqueConfig(), {
+    onCall: async (event) => {
+      events.push(event);
+    },
+    traceContext
+  });
+
+  await model.invoke([new HumanMessage("hello")]);
+
+  // The probe call also emits, so select the generate event by the bound surface id.
+  const generateEvent = events.find((event) => event.traceContext?.providerSurfaceId === "persona.reply_signals.emit.v1");
+  expect(generateEvent).toBeDefined();
+  expect(generateEvent?.traceContext).toEqual(traceContext);
+  // traceContext is hook-only metadata; it must never leak into the provider request body.
+  expect(generateRequestBody(fetcher).traceContext).toBeUndefined();
+});
+
+test("087-A: bindTools preserves the onCall hook and traceContext on the returned instance", async () => {
+  stubProbeThenGenerate();
+  const events: ArkCallTraceEvent[] = [];
+  const traceContext = { providerSurfaceId: "persona.reply_signals.emit.v1" };
+  const model = createArkResponsesChatModel(uniqueConfig(), {
+    onCall: async (event) => {
+      events.push(event);
+    },
+    traceContext
+  });
+  const bound = model.bindTools([]) as ArkResponsesChatModel;
+
+  await bound.invoke([new HumanMessage("hello")]);
+
+  const generateEvent = events.find((event) => event.traceContext?.providerSurfaceId === "persona.reply_signals.emit.v1");
+  expect(generateEvent).toBeDefined();
 });
 
 // Builds a client config with a unique endpoint id so the memoized capability probe runs per test.

@@ -65,9 +65,10 @@ export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvid
 
   // Creates a Persona Chat final reply provider on the shared Responses client with local JSONL tracing.
   // reasoningEffort (094 slice 1, env PERSONA_CHAT_REPLY_REASONING_EFFORT) defaults to medium (091/D4).
-  // modelCallTraceHook (094 slice 2) is composed alongside the local JSONL hook so the final reply also
-  // lands one 087-A model-call reference row when PERSONA_PROVIDER_TRACE is enabled; omit it to keep the
-  // historical local-only tracing byte-identical.
+  // modelCallTraceHook (087-A / 094 slice 2) is the ArtifactStore/DB observability hook; when supplied it
+  // runs alongside the existing local JSONL hook (whose env-gated behavior is unchanged) via the client's
+  // onCall hook array, so the final reply also lands one 087-A model-call reference row when
+  // PERSONA_PROVIDER_TRACE is enabled. Omit it to keep the historical local-only tracing byte-identical.
   constructor(
     config: TextProviderConfig = loadTextProviderConfig(),
     localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig(),

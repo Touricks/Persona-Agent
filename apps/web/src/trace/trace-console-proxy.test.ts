@@ -3,6 +3,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { GET as getTraceOverview } from "../../app/api/workspaces/[workspaceId]/trace/route";
 import { GET as getChatSessionTrace } from "../../app/api/workspaces/[workspaceId]/trace/chat/[sessionId]/route";
 import { GET as getChatMessageTrace } from "../../app/api/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/route";
+import { GET as getChatModelCalls } from "../../app/api/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/model-calls/route";
+import { GET as getChatModelCallPayload } from "../../app/api/workspaces/[workspaceId]/trace/chat/[sessionId]/[userMessageId]/model-calls/[modelCallId]/route";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -51,6 +53,49 @@ test("Trace Console chat message proxy forwards to existing Fastify route", asyn
 
   expect(fetcher.mock.calls[0]?.[0]).toBe(
     "http://127.0.0.1:8787/api/workspaces/workspace_trace_test/trace/chat/chat_session_1/chat_message_1"
+  );
+  expect(response.status).toBe(200);
+});
+
+test("Trace Console chat model-call list proxy forwards to Fastify route", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ modelCalls: [] }));
+  vi.stubGlobal("fetch", fetcher);
+
+  const response = await getChatModelCalls(
+    new Request("http://web.test/api/workspaces/workspace_trace_test/trace/chat/chat_session_1/chat_message_1/model-calls"),
+    {
+      params: Promise.resolve({
+        workspaceId: "workspace_trace_test",
+        sessionId: "chat_session_1",
+        userMessageId: "chat_message_1"
+      })
+    }
+  );
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    "http://127.0.0.1:8787/api/workspaces/workspace_trace_test/trace/chat/chat_session_1/chat_message_1/model-calls"
+  );
+  expect(response.status).toBe(200);
+});
+
+test("Trace Console chat model-call payload proxy forwards to Fastify route", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ ref: { id: "model_call_1" }, payload: null }));
+  vi.stubGlobal("fetch", fetcher);
+
+  const response = await getChatModelCallPayload(
+    new Request("http://web.test/api/workspaces/workspace_trace_test/trace/chat/chat_session_1/chat_message_1/model-calls/model_call_1"),
+    {
+      params: Promise.resolve({
+        workspaceId: "workspace_trace_test",
+        sessionId: "chat_session_1",
+        userMessageId: "chat_message_1",
+        modelCallId: "model_call_1"
+      })
+    }
+  );
+
+  expect(fetcher.mock.calls[0]?.[0]).toBe(
+    "http://127.0.0.1:8787/api/workspaces/workspace_trace_test/trace/chat/chat_session_1/chat_message_1/model-calls/model_call_1"
   );
   expect(response.status).toBe(200);
 });

@@ -64,7 +64,13 @@ describe("active prompt versions", () => {
     const env = { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.persona.reply.generate.v3" };
     const prompt = resolveActivePrompt("profile.extract.section_signals.emit.v1", env);
 
-    expect(prompt.promptTemplateId).toBe("prompt.profile.extract.section.v1");
+    expect(prompt.promptTemplateId).toBe("prompt.profile.extract.section.v2");
+  });
+
+  it("rejects activating the retired profile-extract section v1 through overrides (093)", () => {
+    const env = { AI_PROMPT_OVERRIDES: "profile.extract.section_signals.emit.v1=prompt.profile.extract.section.v1" };
+    expect(() => resolveActivePrompt("profile.extract.section_signals.emit.v1", env)).toThrow(ActivePromptResolutionError);
+    expect(() => resolveActivePrompt("profile.extract.section_signals.emit.v1", env)).toThrow("Retired prompt template");
   });
 
   it("rejects unknown surface ids in overrides", () => {
@@ -80,7 +86,7 @@ describe("active prompt versions", () => {
   });
 
   it("rejects cross-surface template overrides", () => {
-    const env = { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.profile.extract.section.v1" };
+    const env = { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.profile.extract.section.v2" };
 
     expect(() => resolveActivePrompt("persona.reply.generate.v1", env)).toThrow("belongs to surface");
   });

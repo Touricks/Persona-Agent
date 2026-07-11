@@ -36,9 +36,11 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
   // keeps the chat retrieval loop byte-identical; false explicitly enables provider thinking for the
   // profile-build extraction loop. The flag is instance-level so it survives bindTools.
   private readonly thinkingDisabled: boolean | undefined;
-  // 094 slice 2: optional per-call trace hook forwarded to the shared client so every retrieval-loop
-  // round can be recorded (087-A model-call refs). Instance-level so it survives bindTools.
+  // 087-A observability: an optional trace hook wired into the shared client (every retrieval-loop provider
+  // call) and an optional static traceContext threaded onto each generateWithTools call. Both are
+  // instance-level so bindTools keeps the same observability posture on the derived model.
   private readonly onCall: ArkCallTraceHook | undefined;
+  private readonly traceContext: Record<string, unknown> | undefined;
 
   // Creates a LangChain chat model backed by the shared Ark Responses client.
   constructor(
@@ -48,6 +50,7 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
       options?: Partial<ArkResponsesChatModelCallOptions>;
       thinkingDisabled?: boolean;
       onCall?: ArkCallTraceHook;
+      traceContext?: Record<string, unknown>;
     } = {}
   ) {
     super({});
@@ -57,17 +60,19 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
     this.boundOptions = bound.options ?? {};
     this.thinkingDisabled = bound.thinkingDisabled;
     this.onCall = bound.onCall;
+    this.traceContext = bound.traceContext;
   }
 
   // Binds tool definitions into the model call options used by LangGraph/LangChain. The thinking
-  // configuration and trace hook are preserved onto the new instance so bound models keep the same
-  // thinking posture and continue recording every retrieval-loop round.
+  // configuration and 087-A observability seams are preserved onto the new instance so bound models keep
+  // the same thinking posture and continue emitting attributed trace events.
   override bindTools(tools: BindToolsInput[], kwargs?: Partial<ArkResponsesChatModelCallOptions>) {
     return new ArkResponsesChatModel(this.clientConfig, {
       tools,
       options: kwargs ?? {},
       ...(this.thinkingDisabled === undefined ? {} : { thinkingDisabled: this.thinkingDisabled }),
-      ...(this.onCall === undefined ? {} : { onCall: this.onCall })
+      ...(this.onCall === undefined ? {} : { onCall: this.onCall }),
+      ...(this.traceContext === undefined ? {} : { traceContext: this.traceContext })
     }) as never;
   }
 
@@ -96,7 +101,8 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
         tools: normalizeProviderTools(mergedOptions.tools ?? []),
         toolChoice: normalizeToolChoice(mergedOptions.tool_choice),
         maxOutputTokens: mergedOptions.maxOutputTokens ?? 1024,
-        ...(this.thinkingDisabled === undefined ? {} : { thinkingDisabled: this.thinkingDisabled })
+        ...(this.thinkingDisabled === undefined ? {} : { thinkingDisabled: this.thinkingDisabled }),
+        ...(this.traceContext === undefined ? {} : { traceContext: this.traceContext })
       });
     } catch (error) {
       throw toCapabilityError(error);
@@ -140,14 +146,16 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
 
 // Builds the model adapter from the worker text provider config shape. Pass thinkingDisabled:false to
 // enable provider thinking (087 D4 profile-build loop); omit it to keep the client default (disabled).
-// Pass onCall (094 slice 2) to forward every provider call to a trace hook (087-A model-call refs).
+// Pass onCall + traceContext (087-A) to attribute every retrieval-loop provider call to the active chat
+// turn; omit them (profile-build) so no chat model-call reference rows are written.
 export function createArkResponsesChatModel(
   config: ArkResponsesChatModelConfig,
-  options: { thinkingDisabled?: boolean; onCall?: ArkCallTraceHook } = {}
+  options: { thinkingDisabled?: boolean; onCall?: ArkCallTraceHook; traceContext?: Record<string, unknown> } = {}
 ): ArkResponsesChatModel {
   return new ArkResponsesChatModel(config, {
     ...(options.thinkingDisabled === undefined ? {} : { thinkingDisabled: options.thinkingDisabled }),
-    ...(options.onCall === undefined ? {} : { onCall: options.onCall })
+    ...(options.onCall === undefined ? {} : { onCall: options.onCall }),
+    ...(options.traceContext === undefined ? {} : { traceContext: options.traceContext })
   });
 }
 

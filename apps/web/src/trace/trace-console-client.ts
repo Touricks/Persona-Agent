@@ -41,19 +41,19 @@ export interface TraceConsoleProfileBuildDetailReadyState {
 
 export type TraceConsoleProfileBuildDetailState = TraceConsoleProfileBuildDetailReadyState | TraceConsoleUnavailableState;
 
-export interface TraceConsoleModelCallListReadyState {
+export interface TraceConsoleChatModelCallsReadyState {
   status: "ready";
   data: PersonaChatModelCallListResponse;
 }
 
-export type TraceConsoleModelCallListState = TraceConsoleModelCallListReadyState | TraceConsoleUnavailableState;
+export type TraceConsoleChatModelCallsState = TraceConsoleChatModelCallsReadyState | TraceConsoleUnavailableState;
 
-export interface TraceConsoleModelCallPayloadReadyState {
+export interface TraceConsoleChatModelCallPayloadReadyState {
   status: "ready";
   data: PersonaChatModelCallPayloadResponse;
 }
 
-export type TraceConsoleModelCallPayloadState = TraceConsoleModelCallPayloadReadyState | TraceConsoleUnavailableState;
+export type TraceConsoleChatModelCallPayloadState = TraceConsoleChatModelCallPayloadReadyState | TraceConsoleUnavailableState;
 
 export interface TraceConsoleClientOptions {
   apiBaseUrl?: string;
@@ -133,14 +133,13 @@ export async function getTraceConsoleProfileBuildDetail(
   }
 }
 
-// Fetches the 087-A provider model-call references for one Persona Chat user message (client-side lazy
-// list; the payload blobs load on demand via getTraceConsoleChatModelCallPayload).
+// Fetches the provider model-call reference list for a Persona Chat user message (087-A W4).
 export async function getTraceConsoleChatModelCalls(
   workspaceId: string,
   sessionId: string,
   userMessageId: string,
   options: TraceConsoleClientOptions = {}
-): Promise<TraceConsoleModelCallListState> {
+): Promise<TraceConsoleChatModelCallsState> {
   const result = await requestTraceJson(buildTraceConsoleChatModelCallsPath(workspaceId, sessionId, userMessageId), workspaceId, options);
   if (result.status === "unavailable") {
     return result;
@@ -155,19 +154,19 @@ export async function getTraceConsoleChatModelCalls(
     return {
       status: "unavailable",
       workspaceId,
-      message: error instanceof Error ? error.message : "Trace Console model-call list response could not be parsed."
+      message: error instanceof Error ? error.message : "Trace Console chat model-call list response could not be parsed."
     };
   }
 }
 
-// Fetches one model-call reference plus its redacted request/response payload blob (lazy, on expand).
+// Lazily fetches one provider model-call payload blob (request/response/meta) by reference id (087-A W4).
 export async function getTraceConsoleChatModelCallPayload(
   workspaceId: string,
   sessionId: string,
   userMessageId: string,
   modelCallId: string,
   options: TraceConsoleClientOptions = {}
-): Promise<TraceConsoleModelCallPayloadState> {
+): Promise<TraceConsoleChatModelCallPayloadState> {
   const result = await requestTraceJson(
     buildTraceConsoleChatModelCallPayloadPath(workspaceId, sessionId, userMessageId, modelCallId),
     workspaceId,
@@ -186,7 +185,7 @@ export async function getTraceConsoleChatModelCallPayload(
     return {
       status: "unavailable",
       workspaceId,
-      message: error instanceof Error ? error.message : "Trace Console model-call payload response could not be parsed."
+      message: error instanceof Error ? error.message : "Trace Console chat model-call payload response could not be parsed."
     };
   }
 }
@@ -194,21 +193,6 @@ export async function getTraceConsoleChatModelCallPayload(
 // Builds the same-origin Trace Console overview path.
 export function buildTraceConsoleOverviewPath(workspaceId: string): string {
   return `/api/workspaces/${encodeURIComponent(workspaceId)}/trace`;
-}
-
-// Builds the same-origin Persona Chat model-call list path for one user message.
-export function buildTraceConsoleChatModelCallsPath(workspaceId: string, sessionId: string, userMessageId: string): string {
-  return `${buildTraceConsoleChatMessagePath(workspaceId, sessionId, userMessageId)}/model-calls`;
-}
-
-// Builds the same-origin Persona Chat model-call payload path for one reference.
-export function buildTraceConsoleChatModelCallPayloadPath(
-  workspaceId: string,
-  sessionId: string,
-  userMessageId: string,
-  modelCallId: string
-): string {
-  return `${buildTraceConsoleChatModelCallsPath(workspaceId, sessionId, userMessageId)}/${encodeURIComponent(modelCallId)}/payload`;
 }
 
 // Builds the same-origin Persona Chat session trace path.
@@ -219,6 +203,21 @@ export function buildTraceConsoleChatSessionPath(workspaceId: string, sessionId:
 // Builds the same-origin Persona Chat message trace path.
 export function buildTraceConsoleChatMessagePath(workspaceId: string, sessionId: string, userMessageId: string): string {
   return `${buildTraceConsoleChatSessionPath(workspaceId, sessionId)}/${encodeURIComponent(userMessageId)}`;
+}
+
+// Builds the same-origin Persona Chat provider model-call list path.
+export function buildTraceConsoleChatModelCallsPath(workspaceId: string, sessionId: string, userMessageId: string): string {
+  return `${buildTraceConsoleChatMessagePath(workspaceId, sessionId, userMessageId)}/model-calls`;
+}
+
+// Builds the same-origin Persona Chat provider model-call payload path.
+export function buildTraceConsoleChatModelCallPayloadPath(
+  workspaceId: string,
+  sessionId: string,
+  userMessageId: string,
+  modelCallId: string
+): string {
+  return `${buildTraceConsoleChatModelCallsPath(workspaceId, sessionId, userMessageId)}/${encodeURIComponent(modelCallId)}`;
 }
 
 // Builds the same-origin Profile Build trace detail path.

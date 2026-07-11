@@ -43,7 +43,7 @@ import { RunStore } from "./run-store";
 
 const defaultApiBaseUrl = "http://127.0.0.1:8787";
 const defaultPolicyVersion = "persona-memory-v10-p0";
-const defaultPromptVersion = "profile-extract-section-v1";
+const defaultPromptVersion = "profile-extract-section-v2";
 
 // Parses argv into a command plus --key value flags; tolerates pnpm's leading "--" separators.
 function parseArgs(argv: string[]): { command: string; flags: Map<string, string> } {
