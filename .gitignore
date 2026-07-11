@@ -33,3 +33,7 @@ eval/*
 # May contains secret:
 AGENTS.md
 CLAUDE.md
+
+# Document draft: 本地草稿/批注区，2026-07-11 起不入 git（规则文档 README.md 除外）
+docs/draft/*
+!docs/draft/README.md
