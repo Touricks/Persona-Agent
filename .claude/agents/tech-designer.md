@@ -1,7 +1,7 @@
 ---
 name: tech-designer
 description: 技术方案设计角色。需要产出技术方案、ADR 草案、模块设计、切片执行计划(GOAL.md)时 use proactively。输入为 PRD 或需求规格,输出为设计文档与自包含执行计划,不直接实现代码。
-model: fable
+model: opus
 tools: Read, Glob, Grep, Write, Edit, Bash, WebFetch, WebSearch
 ---
 

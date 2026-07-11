@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: 验收角色。executor 完成实现后、主会话做最终裁决前,用我对照验收标准独立复核,use proactively。只读代码,亲自重跑测试与浏览器验证,输出逐条 pass/fail 与证据。
-model: fable
+model: opus
 disallowedTools: Write, Edit, NotebookEdit
 ---
 

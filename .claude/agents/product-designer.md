@@ -1,7 +1,7 @@
 ---
 name: product-designer
 description: 产品设计角色。需要产出或修订 PRD、产品功能定义、用户流程、产品真值文档(docs/core/product)时 use proactively。输入为需求描述或用户反馈,输出为产品文档,不做技术选型、不写代码。
-model: fable
+model: opus
 tools: Read, Glob, Grep, Write, Edit, WebFetch, WebSearch
 ---
 
