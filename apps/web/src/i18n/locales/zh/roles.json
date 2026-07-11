@@ -27,6 +27,7 @@
     "title": "人物",
     "targetPeople": "Target 人物",
     "contextPeople": "Context 人物",
+    "summary": "{{target}} 个目标 · {{contextCount}} 个上下文",
     "noPeople": "暂无 {{profileClass}} 人物"
   },
   "card": {

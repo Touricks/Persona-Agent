@@ -217,6 +217,7 @@ function WorkspaceHomeReadyState({ routes, state }: WorkspaceHomeReadyStateProps
         </Stack>
       }
       screenLabel="Workspace Home"
+      widthMode="workspace"
     >
       <ScrollFillPane as="stack" fillMode="flex" spacing={2}>
         <Box

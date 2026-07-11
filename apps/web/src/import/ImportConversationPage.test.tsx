@@ -133,6 +133,9 @@ test("import page renders Observatory source intake and result panels", () => {
   expect(html).toContain("Import source");
   expect(html).toContain("import-action-row");
   expect(html).toContain("Paste transcript text");
+  expect(html).toContain('data-page-width-mode="workspace"');
+  expect(html).toContain('data-testid="import-workspace-layout"');
+  expect(html).toContain('data-container-query-min-width="1040"');
   expect(html).not.toContain("durable source for workspace workspace_web_test");
 });
 

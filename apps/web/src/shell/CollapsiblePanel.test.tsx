@@ -86,6 +86,29 @@ test("clicking the heading calls onToggle once and never mutates its own state (
   expect(button.getAttribute("aria-expanded")).toBe("true");
 });
 
+test("summary stays in the disclosure while a required action remains a sibling control", () => {
+  const onToggle = vi.fn();
+  const onCreate = vi.fn();
+  render(
+    <CollapsiblePanel
+      actions={<button onClick={onCreate} type="button">Create person</button>}
+      contentId="panel-content"
+      expanded
+      onToggle={onToggle}
+      summary={<span>2 target people</span>}
+      title="Workspace people"
+      titleTestId="panel-title"
+    >
+      <div>Body content</div>
+    </CollapsiblePanel>
+  );
+
+  expect(screen.getByRole("button", { name: /workspace people/i }).textContent).toContain("2 target people");
+  fireEvent.click(screen.getByRole("button", { name: "Create person" }));
+  expect(onCreate).toHaveBeenCalledTimes(1);
+  expect(onToggle).not.toHaveBeenCalled();
+});
+
 test("storage helper round-trips the expanded boolean and reports undefined when unset", () => {
   const key = collapsiblePanelStorageKey("chat", "workspace_test", "contacts");
   expect(key).toBe("pm:collapsible-panel:chat:workspace_test:contacts");
@@ -97,4 +120,9 @@ test("storage helper round-trips the expanded boolean and reports undefined when
 
   writeCollapsiblePanelExpanded(key, true);
   expect(readCollapsiblePanelExpanded(key)).toBe(true);
+
+  expect(collapsiblePanelStorageKey("roles", "workspace_test", "people-overview")).toBe("pm:collapsible-panel:roles:workspace_test:people-overview");
+  expect(collapsiblePanelStorageKey("profile-build", "workspace_test", "readiness-scope")).toBe(
+    "pm:collapsible-panel:profile-build:workspace_test:readiness-scope"
+  );
 });

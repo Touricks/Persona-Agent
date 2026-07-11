@@ -125,6 +125,7 @@
       "title": "Build readiness",
       "statusReady": "ready to queue",
       "statusBlocked": "blocked",
+      "summary": "{{sources}} sources · {{targets}} targets · {{contexts}} context",
       "sourceLabel": "Source readiness",
       "sourceValue": "{{buildable}} buildable / {{total}} total",
       "bindingLabel": "Binding readiness",

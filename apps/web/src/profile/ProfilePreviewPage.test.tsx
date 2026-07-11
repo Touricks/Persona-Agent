@@ -41,10 +41,13 @@ test("profile preview content renders active five-domain dashboard without raw s
   expect(html).toContain("Alice Target");
   expect(html).toContain("Active version");
   expect(html).toContain("Version #2");
+  expect(html).toContain('data-testid="preview-commit-summary-title"');
   expect(html).toContain("Created 2026-06-30 09:30 UTC");
   expect(html).toContain("Version timeline");
   expect(html).toContain("Historical version");
   expect(html).toContain("Restore version");
+  expect(html).toContain('data-testid="profile-preview-workspace-layout"');
+  expect(html).toContain('data-container-query-min-width="1040"');
   expect(html).toContain("Role &amp; Identity");
   expect(html).toContain("Dialogue Style");
   expect(html).toContain("Decision / Action");

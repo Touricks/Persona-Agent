@@ -100,6 +100,7 @@ test("persona chat content renders no-target empty state", () => {
   });
 
   expect(html).toContain("No Persona contacts yet");
+  expect(html).toContain('data-chat-primary-panel="contacts"');
   expect(html).toContain("/workspaces/workspace_chat_test/roles");
   expect(html).toContain("/workspaces/workspace_chat_test/profile/build");
 });
@@ -120,6 +121,10 @@ test("persona chat content renders active contact, empty thread, composer, and m
   // disclosure buttons expose aria-expanded — the viewport skeleton anchors depend on these being first-frame visible.
   expect(html).toContain('data-testid="chat-contacts-title"');
   expect(html).toContain('data-testid="chat-memory-context-title"');
+  expect(html).toContain('data-page-width-mode="workspace"');
+  expect(html).toContain('data-testid="chat-layout-grid"');
+  expect(html).toContain('data-chat-primary-panel="conversation"');
+  expect(html).toContain('data-testid="chat-composer"');
   expect(html).toContain("aria-expanded");
   expect(html).toContain("Persona contacts");
   expect(html).toContain("Alice Target");

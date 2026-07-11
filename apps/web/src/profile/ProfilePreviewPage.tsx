@@ -19,7 +19,6 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
-  Grid,
   Stack,
   Typography
 } from "@mui/material";
@@ -154,6 +153,7 @@ export function ProfilePreviewPage({ workspaceId, initialTargetRoleId, initialCo
           </Typography>
         }
         screenLabel={t("common:nav.profilePreview")}
+        widthMode="workspace"
       >
         <ProfilePreviewContent
           onCommitSelect={handleCommitSelect}
@@ -303,8 +303,25 @@ function ProfilePreviewReadyContent({
               selectedCommitNumber={preview.activeCommit.commitNumber}
             />
           ) : null}
-          <Grid container spacing={2.25} sx={{ alignItems: { xs: "flex-start", lg: "stretch" }, flex: { lg: 1 }, minHeight: 0 }}>
-            <Grid size={{ xs: 12, lg: 8 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+          <Box
+            data-container-query-min-width="1040"
+            data-testid="profile-preview-workspace-layout"
+            sx={{
+              alignItems: "stretch",
+              display: "grid",
+              flex: { lg: 1 },
+              gap: 2.25,
+              gridTemplateColumns: "minmax(0, 1fr)",
+              minHeight: 0,
+              overflowY: { lg: "auto" },
+              "@container (min-width: 1040px)": {
+                gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)",
+                height: "100%",
+                overflowY: "hidden"
+              }
+            }}
+          >
+            <Box sx={{ minHeight: 0, "@container (min-width: 1040px)": { height: "100%" } }}>
               <Stack spacing={{ xs: 2.25, lg: 1.5 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
                 <Box sx={{ flexShrink: 0 }}>
                   <ProfilePreviewCommitCard
@@ -324,8 +341,8 @@ function ProfilePreviewReadyContent({
                   />
                 </ScrollFillPane>
               </Stack>
-            </Grid>
-            <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+            </Box>
+            <Box sx={{ minHeight: 0, "@container (min-width: 1040px)": { height: "100%" } }}>
               <ScrollFillPane as="stack" dataTestId="profile-preview-side-column" spacing={2.25}>
                 <ProfilePreviewVersionTimelineCard
                   expandListsForServerRender={expandListsForServerRender}
@@ -337,8 +354,8 @@ function ProfilePreviewReadyContent({
                 />
                 <PreviewReadModelPanel activeCommit={preview.activeCommit} workspaceId={workspaceId} />
               </ScrollFillPane>
-            </Grid>
-          </Grid>
+            </Box>
+          </Box>
         </>
       )}
     </Stack>
@@ -370,7 +387,7 @@ function ProfilePreviewCommitCard({
       <Stack direction={{ xs: "column", md: "row" }} spacing={1.6} sx={{ alignItems: { xs: "flex-start", md: "center" } }}>
         <Box sx={{ ...targetAvatarSx(true), height: 58, width: 58 }}>{initialsFromName(displayName)}</Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography component="h2" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.35rem", fontWeight: 900 }}>
+          <Typography component="h2" data-testid="preview-commit-summary-title" sx={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: "1.35rem", fontWeight: 900 }}>
             {displayName}
           </Typography>
           <Typography sx={{ color: "text.secondary", lineHeight: 1.55, mt: 0.35 }}>

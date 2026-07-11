@@ -27,6 +27,7 @@
     "title": "People",
     "targetPeople": "Target people",
     "contextPeople": "Context people",
+    "summary": "{{target}} target · {{contextCount}} context",
     "noPeople": "No {{profileClass}} people"
   },
   "card": {

@@ -26,6 +26,7 @@ import type { SourceFormat } from "@persona-memory/contracts";
 
 import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
+import { PageScrollShell } from "../shell/PageScrollShell";
 import {
   buildCanonicalFixItPrompt,
   CANONICAL_CONVERSION_PROMPT,
@@ -117,14 +118,41 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
 
   return (
     <AppShell activeRoute="import" workspaceId={workspaceId}>
-      <Box data-screen-label="Import" sx={{ maxWidth: 1180 }}>
-        <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-          {t("page.title")}
-        </Typography>
-
-        <Grid container spacing={2.75} sx={{ mt: 3.5 }}>
-          <Grid size={{ xs: 12, lg: 7 }}>
-            <Box component="form" data-testid="import-source-intake" onSubmit={handleSubmit} sx={{ ...glassPanelSx, borderColor: "rgba(16, 185, 129, 0.30)" }}>
+      <PageScrollShell
+        header={
+          <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
+            {t("page.title")}
+          </Typography>
+        }
+        screenLabel="Import"
+        widthMode="workspace"
+      >
+        <Box
+          data-container-query-min-width="1040"
+          data-testid="import-workspace-layout"
+          sx={{
+            display: "grid",
+            gap: 2.75,
+            gridTemplateColumns: "minmax(0, 1fr)",
+            minHeight: 0,
+            "@container (min-width: 1040px)": {
+              gridTemplateColumns: "minmax(0, 7fr) minmax(0, 5fr)",
+              height: "100%",
+              overflow: "hidden"
+            }
+          }}
+        >
+          <Box sx={{ minHeight: 0, "@container (min-width: 1040px)": { height: "100%" } }}>
+            <Box
+              component="form"
+              data-testid="import-source-intake"
+              onSubmit={handleSubmit}
+              sx={{
+                ...glassPanelSx,
+                borderColor: "rgba(16, 185, 129, 0.30)",
+                "@container (min-width: 1040px)": { height: "100%", overflowY: "auto" }
+              }}
+            >
               <Stack spacing={2.2}>
                 <Grid container spacing={1.5}>
                   <Grid size={{ xs: 12, sm: 6 }}>
@@ -228,13 +256,13 @@ export function ImportConversationPage({ workspaceId }: ImportConversationPagePr
                 </Stack>
               </Stack>
             </Box>
-          </Grid>
+          </Box>
 
-          <Grid size={{ xs: 12, lg: 5 }}>
+          <Box sx={{ minHeight: 0, "@container (min-width: 1040px)": { height: "100%", overflowY: "auto" } }}>
             <ImportResultPanel result={result} sourceFormat={submittedFormat} />
-          </Grid>
-        </Grid>
-      </Box>
+          </Box>
+        </Box>
+      </PageScrollShell>
     </AppShell>
   );
 }

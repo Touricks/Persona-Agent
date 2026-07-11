@@ -9,24 +9,39 @@ interface PageScrollShellProps {
   bodySx?: SxProps<Theme>;
   children: ReactNode;
   header: ReactNode;
+  /**
+   * Page canvas intent. Workspace pages use the available AppShell content area
+   * (up to the wide-workbench cap); evidence and reading pages keep the
+   * narrower readable canvas.
+   */
+  widthMode?: "workspace" | "bounded";
+  /** @deprecated Prefer widthMode. Kept while older callers migrate. */
   maxWidth?: number | "none";
   screenLabel: string;
 }
 
 // Wraps page content in the shared flex column: non-shrinking header/banner slots plus a lg-clipped body that inner panes scroll inside.
-// maxWidth="none" opts a page into a fluid (100%) layout that fills AppShell's main region; the derived data-fluid attribute is a deterministic assertion seam.
-export function PageScrollShell({ banner, bodySx, children, header, maxWidth = 1180, screenLabel }: PageScrollShellProps): ReactNode {
+// widthMode is a deterministic page-canvas contract. The legacy maxWidth="none" value maps to workspace until every caller is migrated.
+export function PageScrollShell({ banner, bodySx, children, header, maxWidth, screenLabel, widthMode }: PageScrollShellProps): ReactNode {
+  const resolvedWidthMode = widthMode ?? (maxWidth === "none" ? "workspace" : "bounded");
+  const boundedMaxWidth = typeof maxWidth === "number" ? maxWidth : 1180;
+
   return (
     <Box
+      data-page-width-mode={resolvedWidthMode}
       data-screen-label={screenLabel}
-      {...(maxWidth === "none" ? { "data-fluid": "true" } : {})}
       sx={{
         display: "flex",
         flexDirection: "column",
+        // Descendant workbenches can select their columns from this real canvas
+        // width rather than treating a browser breakpoint as available space.
+        containerType: "inline-size",
         height: { xs: "auto", lg: "100%" },
-        maxWidth: maxWidth === "none" ? "100%" : maxWidth,
+        maxWidth: resolvedWidthMode === "workspace" ? 1800 : boundedMaxWidth,
         minHeight: 0,
-        overflow: { xs: "visible", lg: "hidden" }
+        mx: "auto",
+        overflow: { xs: "visible", lg: "hidden" },
+        width: "100%"
       }}
     >
       <Box sx={{ flexShrink: 0 }}>{header}</Box>

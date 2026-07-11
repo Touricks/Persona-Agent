@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 // Profile Build render tests for data-backed scope and queued run states.
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   profileBuildRunLeaseExpiredErrorCode,
   profileBuildWorkerUnavailableErrorCode,
@@ -12,6 +14,10 @@ import { formatElapsedSeconds, ProfileBuildActionErrorBanner, ProfileBuildConten
 import type { ProfileBuildReadyState } from "./profile-build-client";
 import { isProfileBuildRunQueuedOverdue, selectRunFailureCode } from "./profile-build-explainability";
 import { ProfileRouteIndexPage } from "./ProfileRouteIndexPage";
+
+afterEach(() => {
+  cleanup();
+});
 
 test("formats elapsed time under a minute in seconds", () => {
   const startedAt = "2026-07-04T03:19:05.000Z";
@@ -64,7 +70,29 @@ test("profile build content renders processed sources target roles and start act
   expect(html).toContain("Context people");
   expect(html).toContain("Bob Context");
   expect(html).toContain("Start Profile Build");
+  expect(html).toContain('data-testid="profile-build-start-action"');
+  expect(html).toContain('aria-controls="profile-build-readiness-scope-content" aria-expanded="true"');
+  expect(html).toContain('data-testid="profile-build-summary-layout"');
+  expect(html).toContain('data-testid="profile-build-workspace-layout"');
+  expect(html).toContain('data-container-query-min-width="1040"');
   expect(html).not.toContain(">source_processed<");
+});
+
+test("starting a build forces an already-collapsed readiness and scope group open", () => {
+  const props = {
+    onStartBuild: vi.fn(),
+    runDetailState: { status: "idle" } as const,
+    state: readyState(),
+    workspaceId: "workspace_profile_disclosure"
+  };
+  const { rerender } = render(<ProfileBuildContent {...props} isStarting={false} />);
+  const disclosure = screen.getByRole("button", { name: /build readiness/i });
+
+  fireEvent.click(disclosure);
+  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+
+  rerender(<ProfileBuildContent {...props} isStarting />);
+  expect(screen.getByRole("button", { name: /build readiness/i }).getAttribute("aria-expanded")).toBe("true");
 });
 
 test("mission control timeline collapses to the current step with an expand action", () => {

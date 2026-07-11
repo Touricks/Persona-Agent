@@ -53,6 +53,7 @@ import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { CollapsiblePanel } from "../shell/CollapsiblePanel";
 import { collapsiblePanelStorageKey, readCollapsiblePanelExpanded, writeCollapsiblePanelExpanded } from "../shell/collapsible-panel-storage";
+import { PageScrollShell } from "../shell/PageScrollShell";
 import { CreatePersonDialog } from "../roles/CreatePersonDialog";
 import { loadProfilePreview, type ProfilePreviewApiErrorState, type ProfilePreviewViewState } from "../profile/profile-preview-client";
 import { getTraceConsoleChatSessionDetail, type TraceConsoleChatDetailState } from "../trace/trace-console-client";
@@ -681,10 +682,14 @@ async function loadResponseStatuses(
   return statuses;
 }
 
-// lg column tracks: expanded panels keep their design widths; a collapsed panel folds to a full-height rail.
+// Desktop column tracks: expanded panels keep their design widths; a collapsed panel folds to a full-height rail.
 const CHAT_CONTACTS_COL = "270px";
 const CHAT_MEMORY_COL = "320px";
 const CHAT_COLLAPSED_COL = "52px";
+// 270px contacts + 320px memory + two 16px gaps + 480px minimum conversation. The layout uses the
+// PageScrollShell container rather than a browser breakpoint, so AppShell navigation/padding is already excluded.
+const CHAT_THREE_COLUMN_MIN_WIDTH = 1102;
+const CHAT_THREE_COLUMN_QUERY = `@container (min-width: ${CHAT_THREE_COLUMN_MIN_WIDTH}px)`;
 
 // Contacts column only folds to the rail when the collapsible ready panel is shown; loading/error render a plain
 // glass box / Alert (no CollapsiblePanel), so they must keep full width or the box gets squeezed into the rail.
@@ -720,6 +725,7 @@ export function PersonaChatContent({
 }: PersonaChatContentProps): ReactNode {
   const { t } = useTranslation("chat");
   const selectedTarget = state.status === "ready" ? resolveSelectedTarget(state.preview.targetRoles, selectedTargetRoleId) : undefined;
+  const prioritizeConversation = selectedTarget !== undefined && isTargetChatReady(selectedTarget);
 
   // Top-level contacts/memory panels collapse independently; state lives here because the grid recomputes its
   // lg column tracks from collapse state. First frame defaults to expanded (SSR-safe); useEffect reads persisted
@@ -756,63 +762,78 @@ export function PersonaChatContent({
   };
 
   return (
-    <Box data-screen-label="Chat" sx={{ maxWidth: 1240 }}>
-      <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
-        {t("common:nav.chat")}
-      </Typography>
-
+    <PageScrollShell
+      header={
+        <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
+          {t("common:nav.chat")}
+        </Typography>
+      }
+      screenLabel="Chat"
+      widthMode="workspace"
+    >
       <Box
+        data-chat-primary-panel={prioritizeConversation ? "conversation" : "contacts"}
+        data-testid="chat-layout-grid"
         sx={{
           display: "grid",
           gap: 2,
-          gridTemplateColumns: {
-            xs: "1fr",
-            lg: `${chatContactsColumnExpanded(contactsExpanded, state.status) ? CHAT_CONTACTS_COL : CHAT_COLLAPSED_COL} minmax(0, 1fr) ${memoryExpanded ? CHAT_MEMORY_COL : CHAT_COLLAPSED_COL}`
+          gridTemplateAreas: prioritizeConversation ? '"conversation" "contacts" "memory"' : '"contacts" "conversation" "memory"',
+          gridTemplateColumns: "1fr",
+          [CHAT_THREE_COLUMN_QUERY]: {
+            gridTemplateAreas: '"contacts conversation memory"',
+            gridTemplateColumns: `${chatContactsColumnExpanded(contactsExpanded, state.status) ? CHAT_CONTACTS_COL : CHAT_COLLAPSED_COL} minmax(480px, 1fr) ${memoryExpanded ? CHAT_MEMORY_COL : CHAT_COLLAPSED_COL}`,
+            height: 640,
+            maxHeight: "70vh"
           },
-          height: { lg: 640 },
-          maxHeight: { lg: "70vh" },
           minHeight: 0,
           mt: 3
         }}
       >
-        {renderContactsPanel({
-          contactSearch,
-          expanded: contactsExpanded,
-          onContactSearchChange,
-          onSelectTarget,
-          onToggle: toggleContacts,
-          selectedTargetRoleId,
-          state,
-          t,
-          workspaceId
-        })}
-        {renderConversationPanel({
-          conversationState,
-          messageText,
-          onMessageTextChange,
-          onOpenNewSession: identity.onOpenNewSession,
-          onSubmit,
-          requestState,
-          selectedTarget,
-          t,
-          workspaceId
-        })}
-        {renderMemoryContextPanel({
-          conversationState,
-          expanded: memoryExpanded,
-          importOwnerRolesState,
-          importState,
-          onCreatePerson,
-          onImportOwnerRoleIdChange,
-          onOpenImport,
-          onToggle: toggleMemory,
-          selectedImportOwnerRoleId,
-          selectedTarget,
-          selfPersonExists,
-          sessionListState,
-          t,
-          workspaceId
-        })}
+        <Box sx={{ gridArea: "contacts", minHeight: 0, minWidth: 0, [CHAT_THREE_COLUMN_QUERY]: { height: "100%" } }}>
+          {renderContactsPanel({
+            contactSearch,
+            expanded: contactsExpanded,
+            onContactSearchChange,
+            onSelectTarget,
+            onToggle: toggleContacts,
+            selectedTargetRoleId,
+            state,
+            t,
+            workspaceId
+          })}
+        </Box>
+        <Box sx={{ gridArea: "conversation", minHeight: 0, minWidth: 0, [CHAT_THREE_COLUMN_QUERY]: { height: "100%" } }}>
+          {renderConversationPanel({
+            conversationState,
+            messageText,
+            onMessageTextChange,
+            onOpenNewSession: identity.onOpenNewSession,
+            onSubmit,
+            prioritizeInSingleColumn: prioritizeConversation,
+            requestState,
+            selectedTarget,
+            t,
+            workspaceId
+          })}
+        </Box>
+        <Box sx={{ gridArea: "memory", minHeight: 0, minWidth: 0, [CHAT_THREE_COLUMN_QUERY]: { height: "100%" } }}>
+          {renderMemoryContextPanel({
+            conversationState,
+            expanded: memoryExpanded,
+            importOwnerRolesState,
+            importState,
+            onCreatePerson,
+            onImportOwnerRoleIdChange,
+            onOpenImport,
+            onToggle: toggleMemory,
+            selectedImportOwnerRoleId,
+            selectedTarget,
+            selfPersonExists,
+            sessionListState,
+            t,
+            workspaceId
+          })}
+        </Box>
       </Box>
       {renderImportDialog({
         conversationState,
@@ -826,7 +847,7 @@ export function PersonaChatContent({
         t
       })}
       {renderIdentityDialog({ disablePortalForServerRender, identity, selectedTarget, t })}
-    </Box>
+    </PageScrollShell>
   );
 }
 
@@ -1039,6 +1060,7 @@ function renderConversationPanel({
   onMessageTextChange,
   onOpenNewSession,
   onSubmit,
+  prioritizeInSingleColumn,
   requestState,
   selectedTarget,
   t,
@@ -1049,6 +1071,7 @@ function renderConversationPanel({
   onMessageTextChange(messageText: string): void;
   onOpenNewSession(): void;
   onSubmit(event: FormEvent<HTMLFormElement>): void;
+  prioritizeInSingleColumn: boolean;
   requestState: PersonaChatConversationRequestState;
   selectedTarget: ProfilePreviewTargetRole | undefined;
   t: TFunction<"chat">;
@@ -1107,7 +1130,19 @@ function renderConversationPanel({
   const sessionIdentity = deriveSessionIdentity(readyConversation.status === "ready" ? readyConversation.detail : undefined);
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", display: "flex", flexDirection: "column", height: { lg: "100%" }, minHeight: 0, overflow: "hidden" }}>
+    <Box
+      data-testid="chat-conversation-panel"
+      sx={{
+        ...glassPanelSx,
+        borderColor: "rgba(34, 197, 94, 0.28)",
+        display: "flex",
+        flexDirection: "column",
+        height: prioritizeInSingleColumn ? "min(560px, calc(100dvh - 180px))" : { lg: "100%" },
+        minHeight: prioritizeInSingleColumn ? 360 : 0,
+        overflow: "hidden",
+        [CHAT_THREE_COLUMN_QUERY]: { height: "100%", minHeight: 0 }
+      }}
+    >
       <MessageTimeline
         identity={sessionIdentity}
         messages={readyConversation.messages}
@@ -1388,7 +1423,7 @@ function renderComposer({
   targetName: string;
 }): ReactNode {
   return (
-    <Box component="form" onSubmit={onSubmit} sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", flexShrink: 0, pt: 1.5 }}>
+    <Box component="form" data-testid="chat-composer" onSubmit={onSubmit} sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", flexShrink: 0, pt: 1.5 }}>
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ alignItems: "flex-start" }}>
         <TextField
           disabled={requestState.status === "submitting"}

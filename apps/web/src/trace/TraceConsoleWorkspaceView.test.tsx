@@ -9,7 +9,7 @@ test("Trace Console overview renders data-backed Observatory categories and deta
     <TraceConsoleWorkspaceView expandListsForServerRender workspaceId="workspace_trace_test" state={{ status: "ready", data: traceOverview() }} />
   );
 
-  expect(html).toContain("data-fluid");
+  expect(html).toContain('data-page-width-mode="workspace"');
   expect(html).toContain("Observatory event timeline");
   expect(html).toContain("Read-only detail drawer");
   expect(html).toContain("Import");
