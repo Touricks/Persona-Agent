@@ -67,7 +67,7 @@ describe("active prompt versions", () => {
     expect(prompt.promptTemplateId).toBe("prompt.profile.extract.section.v2");
   });
 
-  it("rejects activating the retired profile-extract section v1 through overrides (093)", () => {
+  it("rejects activating the retired profile-extract section v1 through overrides (095)", () => {
     const env = { AI_PROMPT_OVERRIDES: "profile.extract.section_signals.emit.v1=prompt.profile.extract.section.v1" };
     expect(() => resolveActivePrompt("profile.extract.section_signals.emit.v1", env)).toThrow(ActivePromptResolutionError);
     expect(() => resolveActivePrompt("profile.extract.section_signals.emit.v1", env)).toThrow("Retired prompt template");

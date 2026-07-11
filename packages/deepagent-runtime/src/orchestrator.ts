@@ -1083,9 +1083,9 @@ function composeRecentHistoryBlock(
 // 087 §3 P3: the identity-supply layout is a pure function of the bound reply template version.
 // "compose-persona-identity.v1" is the byte-identical legacy (pre-v4) layout — the sole rollback
 // arm's contract; "compose-persona-supply.v6" is the gist-only new layout (§3 L2, sample section
-// stripped). 093: v5 dropped the L1「近期表达倾向」line that v4 carried — L2 对话风格 already holds the
+// stripped). 095: v5 dropped the L1「近期表达倾向」line that v4 carried — L2 对话风格 already holds the
 // full tone signal, and取证 confirmed the duplicated L1 injection amplified scene re-enactment. v6
-// (093 冷启动场景框架收敛) additionally (b) renders the 记忆索引 name-only (type + name, gist bodies
+// (095 冷启动场景框架收敛) additionally (b) renders the 记忆索引 name-only (type + name, gist bodies
 // dropped so decision/topic scene gists no longer frame the opening) and (c) adds an L1「当前情境」
 // anchor line pinning a no-agenda casual chat. The promptVersion→layout branch is unchanged (the v4
 // reply template still selects the new layout). The legacy memory-index body (with gist) stays for
@@ -1147,7 +1147,7 @@ function composePersonaIdentityLegacy(input: PersonaSupplyComposeInput): string 
   return lines.join("\n");
 }
 
-// v6 (093 冷启动场景框架收敛) gist-only supply layout. L1 会话世界观 stays at the top (identity
+// v6 (095 冷启动场景框架收敛) gist-only supply layout. L1 会话世界观 stays at the top (identity
 // declaration, interlocutor, time), now anchored by an explicit 当前情境 line pinning a no-agenda
 // casual chat so residual decision/topic scene framing cannot steer the cold open (c). L2 人格材料区
 // leads with a delimiter that frames every card as material, then 身份卡片 → 对话风格(sample-stripped)
@@ -1155,7 +1155,7 @@ function composePersonaIdentityLegacy(input: PersonaSupplyComposeInput): string 
 // (type + name via buildMemoryIndexNameLines) — gist bodies (decision/topic scene gists) are no longer
 // rendered into the identity supply; (c) the 当前情境 anchor line above. v5's change from v4 stands:
 // no L1 近期表达倾向 recent-tone line — L2 对话风格 already carries the full tone signal, and the
-// duplicated L1 injection was取证-confirmed as a scene-re-enactment amplifier (093 evidence-note).
+// duplicated L1 injection was取证-confirmed as a scene-re-enactment amplifier (095 evidence-note).
 function composePersonaSupplyV6(input: PersonaSupplyComposeInput): PersonaSupplyResult {
   const lines: string[] = ["【会话世界观】"];
   lines.push(`你正以「${input.targetRoleDisplayName}」本人的身份，通过文字与人聊天。`);
@@ -1170,7 +1170,7 @@ function composePersonaSupplyV6(input: PersonaSupplyComposeInput): PersonaSupply
     lines.push("对话者：你正在与一位用户文字交谈。");
   }
   lines.push(`当前时间：${input.sessionTime.toISOString()}`);
-  // 093 (c) L1 当前情境 anchor: pins the cold open as an agenda-free casual chat so residual scene
+  // 095 (c) L1 当前情境 anchor: pins the cold open as an agenda-free casual chat so residual scene
   // gists (decision/topic 情境) cannot frame the opening into a work/meeting/interview flow.
   lines.push(
     "当前情境：一次刚刚开始的日常文字闲聊，没有预设议程；除非对方在本次对话中明确提出，不要进入任何工作、会议或面试等场景流程。"
@@ -1190,7 +1190,7 @@ function composePersonaSupplyV6(input: PersonaSupplyComposeInput): PersonaSupply
 
   const indexLines = buildMemoryIndexNameLines(input.memoryIndex);
   if (indexLines.length > 0) {
-    // 093 (b): the index renders type + name only (name-only), the gist body is NOT rendered — the
+    // 095 (b): the index renders type + name only (name-only), the gist body is NOT rendered — the
     // scene gists it used to carry (决策情境/话题 gists) were取证-confirmed as a cold-open scene
     // framer. Parenthetical rewritten to a pure metamemory boundary (细节按需回忆, no tools).
     lines.push("", "【记忆索引】（你记得这些主题与情境；对方问及时再回忆细节）");
@@ -1221,7 +1221,7 @@ function buildMemoryIndexLines(memoryIndex: PersonaChatMemoryIndexRead | undefin
   return indexLines.slice(0, MEMORY_INDEX_CAP);
 }
 
-// 093 (b): builds the memory-index bullet lines NAME-ONLY (type + name, no gist body), capped at
+// 095 (b): builds the memory-index bullet lines NAME-ONLY (type + name, no gist body), capped at
 // MEMORY_INDEX_CAP. The v6 layout uses this so the decision/topic scene gists never render into the
 // identity supply (取证-confirmed cold-open scene framer). Same source data, same order/cap as the
 // legacy builder — only the gist tail is dropped; the full gist stays in the DB, unread here.

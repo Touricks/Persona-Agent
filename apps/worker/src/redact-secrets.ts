@@ -23,7 +23,7 @@ export function redactSecrets(value: unknown): unknown {
 // (access_token, refresh_token, session_token, id_token, csrf_token, bare token) while PLURAL usage
 // counts stay readable (input_tokens, output_tokens, total_tokens, *_tokens_details and their nested
 // *_tokens sub-fields). Usage counts carry no secret material; redacting them made ark response.usage
-// unreadable in the payload view (093). The other alternatives (authorization/api_key/secret/password/
+// unreadable in the payload view (095). The other alternatives (authorization/api_key/secret/password/
 // bearer) never collide with the plural token-usage keys.
 export function isSecretKey(key: string): boolean {
   return /authorization|api[_-]?key|token(?!s)|secret|password|bearer/iu.test(key);

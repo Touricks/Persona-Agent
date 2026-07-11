@@ -1,11 +1,11 @@
-// Unit tests for the shared worker-side secret redaction. 093: the "token" match must stay precise —
+// Unit tests for the shared worker-side secret redaction. 095: the "token" match must stay precise —
 // plural token-usage counts (ark response.usage) must remain readable in the trace payload while
 // singular credential tokens and header/api-key/secret fields stay redacted.
 import { describe, expect, it } from "vitest";
 import { isSecretKey, redactSecrets } from "./redact-secrets";
 
 describe("redactSecrets", () => {
-  it("keeps ark response.usage token counts readable (093 payload view)", () => {
+  it("keeps ark response.usage token counts readable (095 payload view)", () => {
     const payload = {
       usage: {
         input_tokens: 1234,

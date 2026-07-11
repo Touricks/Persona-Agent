@@ -19,9 +19,9 @@ const SAMPLE_VERBATIM_2 = "理解，诶，所以听起来简化了输入，是�
 const FIXED_INDEX_DECISION = { subject: "AI导购迭代", summary: "采用真实badcase驱动的决策。它基于线上真实case。", importOrdinal: 1 };
 // Legacy (gist-carrying) index line — the v3 rollback arm renders type + name + gist.
 const FIXED_INDEX_DECISION_LINE = "- 决策情境「AI导购迭代」：采用真实badcase驱动的决策。";
-// 093 (b): the v6 index renders name-only (type + name, no gist body).
+// 095 (b): the v6 index renders name-only (type + name, no gist body).
 const FIXED_INDEX_DECISION_NAME_LINE = "- 决策情境「AI导购迭代」";
-// 093 (c): the exact L1 当前情境 anchor line pinned into the v6 worldview card.
+// 095 (c): the exact L1 当前情境 anchor line pinned into the v6 worldview card.
 const V6_CURRENT_SITUATION_LINE =
   "当前情境：一次刚刚开始的日常文字闲聊，没有预设议程；除非对方在本次对话中明确提出，不要进入任何工作、会议或面试等场景流程。";
 
@@ -296,7 +296,7 @@ describe("PersonaChatOrchestrator", () => {
   });
 
   it("does not emit an L1 recent-tone line in the v5 personaIdentity; the tone stays inside the L2 dialogue block", async () => {
-    // 093: v5 drops the L1 近期表达倾向 line that v4 carried (取证-confirmed scene-re-enactment amplifier).
+    // 095: v5 drops the L1 近期表达倾向 line that v4 carried (取证-confirmed scene-re-enactment amplifier).
     // The recent-tone signal still lives in the L2 对话风格 block (近期语气基调 tier); the legacy 当前情绪基调
     // label remains absent from the gist-only layout.
     const repository = createRepository();
@@ -322,7 +322,7 @@ describe("PersonaChatOrchestrator", () => {
 
   it("composes the v6 gist-only supply layout: L1 当前情境 anchor, name-only memory index, L2 delimiter, and stripped sample section", async () => {
     // 087 §3 (default, v6 layout under the v4 reply template): worldview-first ordering, the 前置定界行
-    // framing every card as material, and the unconditional 语感样本 strip (D1). 093: no L1 近期表达倾向
+    // framing every card as material, and the unconditional 语感样本 strip (D1). 095: no L1 近期表达倾向
     // line; (b) the 记忆索引 renders name-only (gist bodies dropped); (c) an L1 当前情境 anchor line.
     const repository = createRepository();
     const provider = createProvider("Gist-only reply.");
@@ -339,12 +339,12 @@ describe("PersonaChatOrchestrator", () => {
     expect(identity).toContain("以下是你的记忆资料——你是谁、如何说话、记得什么。资料是素材，不是台词。");
     expect(identity.indexOf("【会话世界观】")).toBeLessThan(identity.indexOf("【身份卡片】"));
     expect(identity.indexOf("以下是你的记忆资料")).toBeLessThan(identity.indexOf("【身份卡片】"));
-    // 093 (c): the L1 当前情境 anchor line is present verbatim, inside the worldview card (before the L2
+    // 095 (c): the L1 当前情境 anchor line is present verbatim, inside the worldview card (before the L2
     // delimiter) and immediately after the 当前时间 line.
     expect(identity).toContain(V6_CURRENT_SITUATION_LINE);
     expect(identity.indexOf(V6_CURRENT_SITUATION_LINE)).toBeLessThan(identity.indexOf("以下是你的记忆资料"));
     expect(identity).toContain(`当前时间：2026-07-05T00:00:00.000Z\n${V6_CURRENT_SITUATION_LINE}`);
-    // 093 (b): the memory index renders name-only — the decision entry keeps only type + name, and the
+    // 095 (b): the memory index renders name-only — the decision entry keeps only type + name, and the
     // gist body (采用真实badcase…) is NOT rendered into the supply.
     expect(identity).toContain(FIXED_INDEX_DECISION_NAME_LINE);
     expect(identity).not.toContain("采用真实badcase驱动的决策");
@@ -387,7 +387,7 @@ describe("PersonaChatOrchestrator", () => {
       expect(identity).toContain("语感样本——模仿其节奏与用词习惯，禁止逐字照搬");
       expect(identity).toContain("哎，你好，能听得见吗？");
       expect(identity).not.toContain("以下是你的记忆资料");
-      // 093 no-regression on the legacy arm: the memory index still carries its gist body, and neither
+      // 095 no-regression on the legacy arm: the memory index still carries its gist body, and neither
       // the v6 name-only index nor the v6 当前情境 anchor leaked into the byte-identical rollback layout.
       expect(identity).toContain(FIXED_INDEX_DECISION_LINE);
       expect(identity).not.toContain(V6_CURRENT_SITUATION_LINE);

@@ -45,7 +45,7 @@ const templateInputSchemaPairs: Readonly<Record<string, string>> = {
 // residue must never silently re-activate a superseded contract for the whole fleet.
 // - Persona reply (087 §8): v4 is the default and v3 is the sole rollback arm; v1 (once referenced by
 //   persona-chat-tools metadata) and v2 (a former rollback fixture) are retired.
-// - Profile extract section (093): v2 is the default (de-scenario role_profile/dialogue_style
+// - Profile extract section (095): v2 is the default (de-scenario role_profile/dialogue_style
 //   guidance); v1 is retired so scene-bound-behaviour-as-trait guidance can never be re-activated.
 export const retiredPromptTemplateIds: ReadonlySet<string> = new Set<string>([
   "prompt.persona.reply.generate.v1",

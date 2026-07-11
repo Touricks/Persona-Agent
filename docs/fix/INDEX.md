@@ -25,3 +25,4 @@
 | 091 | chat | [infra,worker,db,contracts] | Chat 启动 Roleplay 照搬源场景台词矫正（v4 中文契约 + gist-only 供给 + 推理档位分治；087-A Trace 观测半成品遗留） |
 | 093 | web | [web] | 画像构建告警降噪：quote_mismatch 属校验层正常修正行为，移除侧栏构建警告徽章与追踪详情页"追踪问题"面板 |
 | 094 | personaBuild | [infra,worker,db,api,web,contracts] | 抽取五域全并发+容量/推理参数 env 化；merge 截断止损与 run 终态聚合；Trace 调用详情三层接通（原 092，撞号让号） |
+| 095 | chat | [ai,deepagent-runtime,worker,api,web,contracts] | Chat 启动场景重演矫正（extract v2 去场景化 + supply v6 记忆索引 name-only/当前情境锚点）+ Provider 调用观测收尾（087-A 接线/读路径/调试区块，key 含 callId，与 094 收敛单实现；原 093 撞号让号） |

@@ -1,9 +1,9 @@
 // Registered v2 system/task prompt for the per-section ProfileBuild extraction agent, plus the
-// per-section guidance map. 093 de-scenario revision: v2 keeps the section-agnostic systemPrompt and
+// per-section guidance map. 095 de-scenario revision: v2 keeps the section-agnostic systemPrompt and
 // taskPrompt byte-identical to v1 (ADR-012 §3 cache-prefix constraint — they MUST stay identical across
 // all five per-section calls so the fan-out shares one token prefix), and ONLY hardens the role_profile
 // and dialogue_style guidance so scene-bound behaviour is never generalised into stable persona traits
-// (the 093 root cause R1: a scenario-locked "开场感谢候选人时间" leaking into general style/identity).
+// (the 095 root cause R1: a scenario-locked "开场感谢候选人时间" leaking into general style/identity).
 // The other three sections (decision_action, relationship_memory, topic_memory) are copied verbatim
 // from v1. v1 is retired (active-versions.ts) but kept registered as an immutable historical artifact.
 import { POLICY_VERSION, profileSectionValues, type ProviderPromptTemplateEntry } from "../types";
@@ -27,7 +27,7 @@ export const profileExtractSectionPromptV2 = {
 // restates the section's extraction standard, brief positive/negative examples, the target-vs-context
 // subject rule, verbatim messageId copying, and the empty-exit instruction. Keys are the five profile
 // sections; text here is intentionally the ONLY section-specific content in the whole request. v2
-// hardens role_profile and dialogue_style with the 093 de-scenario discipline; the other three keys are
+// hardens role_profile and dialogue_style with the 095 de-scenario discipline; the other three keys are
 // byte-identical to v1.
 export const profileSectionGuidance: Readonly<Record<ProfileSection, string>> = {
   role_profile:
