@@ -51,6 +51,8 @@ import type {
 } from "@persona-memory/contracts";
 import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
+import { CollapsiblePanel } from "../shell/CollapsiblePanel";
+import { collapsiblePanelStorageKey, readCollapsiblePanelExpanded, writeCollapsiblePanelExpanded } from "../shell/collapsible-panel-storage";
 import { CreatePersonDialog } from "../roles/CreatePersonDialog";
 import { loadProfilePreview, type ProfilePreviewApiErrorState, type ProfilePreviewViewState } from "../profile/profile-preview-client";
 import { getTraceConsoleChatSessionDetail, type TraceConsoleChatDetailState } from "../trace/trace-console-client";
@@ -679,6 +681,17 @@ async function loadResponseStatuses(
   return statuses;
 }
 
+// lg column tracks: expanded panels keep their design widths; a collapsed panel folds to a full-height rail.
+const CHAT_CONTACTS_COL = "270px";
+const CHAT_MEMORY_COL = "320px";
+const CHAT_COLLAPSED_COL = "52px";
+
+// Contacts column only folds to the rail when the collapsible ready panel is shown; loading/error render a plain
+// glass box / Alert (no CollapsiblePanel), so they must keep full width or the box gets squeezed into the rail.
+export function chatContactsColumnExpanded(contactsExpanded: boolean, contactsStatus: ProfilePreviewViewState["status"]): boolean {
+  return contactsExpanded || contactsStatus !== "ready";
+}
+
 // Renders Persona Chat contact selection, thread, and memory context panels.
 export function PersonaChatContent({
   contactSearch,
@@ -708,6 +721,40 @@ export function PersonaChatContent({
   const { t } = useTranslation("chat");
   const selectedTarget = state.status === "ready" ? resolveSelectedTarget(state.preview.targetRoles, selectedTargetRoleId) : undefined;
 
+  // Top-level contacts/memory panels collapse independently; state lives here because the grid recomputes its
+  // lg column tracks from collapse state. First frame defaults to expanded (SSR-safe); useEffect reads persisted
+  // state after hydration so a prior collapse survives refresh/session switches without a hydration mismatch.
+  const contactsCollapseKey = collapsiblePanelStorageKey("chat", workspaceId, "contacts");
+  const memoryCollapseKey = collapsiblePanelStorageKey("chat", workspaceId, "memory");
+  const [contactsExpanded, setContactsExpanded] = useState(true);
+  const [memoryExpanded, setMemoryExpanded] = useState(true);
+
+  useEffect(() => {
+    const storedContacts = readCollapsiblePanelExpanded(contactsCollapseKey);
+    if (storedContacts !== undefined) {
+      setContactsExpanded(storedContacts);
+    }
+    const storedMemory = readCollapsiblePanelExpanded(memoryCollapseKey);
+    if (storedMemory !== undefined) {
+      setMemoryExpanded(storedMemory);
+    }
+  }, [contactsCollapseKey, memoryCollapseKey]);
+
+  const toggleContacts = (): void => {
+    setContactsExpanded((previous) => {
+      const next = !previous;
+      writeCollapsiblePanelExpanded(contactsCollapseKey, next);
+      return next;
+    });
+  };
+  const toggleMemory = (): void => {
+    setMemoryExpanded((previous) => {
+      const next = !previous;
+      writeCollapsiblePanelExpanded(memoryCollapseKey, next);
+      return next;
+    });
+  };
+
   return (
     <Box data-screen-label="Chat" sx={{ maxWidth: 1240 }}>
       <Typography component="h1" sx={{ letterSpacing: 0 }} variant="h1">
@@ -718,14 +765,27 @@ export function PersonaChatContent({
         sx={{
           display: "grid",
           gap: 2,
-          gridTemplateColumns: { xs: "1fr", lg: "270px minmax(0, 1fr) 320px" },
+          gridTemplateColumns: {
+            xs: "1fr",
+            lg: `${chatContactsColumnExpanded(contactsExpanded, state.status) ? CHAT_CONTACTS_COL : CHAT_COLLAPSED_COL} minmax(0, 1fr) ${memoryExpanded ? CHAT_MEMORY_COL : CHAT_COLLAPSED_COL}`
+          },
           height: { lg: 640 },
           maxHeight: { lg: "70vh" },
           minHeight: 0,
           mt: 3
         }}
       >
-        {renderContactsPanel({ contactSearch, onContactSearchChange, onSelectTarget, selectedTargetRoleId, state, t, workspaceId })}
+        {renderContactsPanel({
+          contactSearch,
+          expanded: contactsExpanded,
+          onContactSearchChange,
+          onSelectTarget,
+          onToggle: toggleContacts,
+          selectedTargetRoleId,
+          state,
+          t,
+          workspaceId
+        })}
         {renderConversationPanel({
           conversationState,
           messageText,
@@ -739,11 +799,13 @@ export function PersonaChatContent({
         })}
         {renderMemoryContextPanel({
           conversationState,
+          expanded: memoryExpanded,
           importOwnerRolesState,
           importState,
           onCreatePerson,
           onImportOwnerRoleIdChange,
           onOpenImport,
+          onToggle: toggleMemory,
           selectedImportOwnerRoleId,
           selectedTarget,
           selfPersonExists,
@@ -771,16 +833,20 @@ export function PersonaChatContent({
 // Renders profile preview loading, error, empty, or searchable target list states.
 function renderContactsPanel({
   contactSearch,
+  expanded,
   onContactSearchChange,
   onSelectTarget,
+  onToggle,
   selectedTargetRoleId,
   state,
   t,
   workspaceId
 }: {
   contactSearch: string;
+  expanded: boolean;
   onContactSearchChange(value: string): void;
   onSelectTarget(targetRoleId: string): void;
+  onToggle(): void;
   selectedTargetRoleId: string;
   state: ProfilePreviewViewState;
   t: TFunction<"chat">;
@@ -802,8 +868,10 @@ function renderContactsPanel({
 
   return renderReadyContactsPanel({
     contactSearch,
+    expanded,
     onContactSearchChange,
     onSelectTarget,
+    onToggle,
     preview: state.preview,
     selectedTargetRoleId,
     t,
@@ -814,16 +882,20 @@ function renderContactsPanel({
 // Renders the ready contact list with search and clickable cards.
 function renderReadyContactsPanel({
   contactSearch,
+  expanded,
   onContactSearchChange,
   onSelectTarget,
+  onToggle,
   preview,
   selectedTargetRoleId,
   t,
   workspaceId
 }: {
   contactSearch: string;
+  expanded: boolean;
   onContactSearchChange(value: string): void;
   onSelectTarget(targetRoleId: string): void;
+  onToggle(): void;
   preview: ProfilePreviewResponse;
   selectedTargetRoleId: string;
   t: TFunction<"chat">;
@@ -857,11 +929,18 @@ function renderReadyContactsPanel({
       : preview.targetRoles.filter((targetRole) => targetRole.displayName.toLowerCase().includes(normalizedSearch));
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden" }}>
+    <CollapsiblePanel
+      bodySx={{ display: "flex", flexDirection: "column", height: { lg: "100%" }, minHeight: 0 }}
+      contentId="chat-contacts-content"
+      expanded={expanded}
+      fillHeight
+      onToggle={onToggle}
+      shellSx={{ borderColor: "rgba(34, 197, 94, 0.28)" }}
+      title={t("contacts.title")}
+      titleSx={panelEyebrowSx}
+      titleTestId="chat-contacts-title"
+    >
       <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0 }}>
-        <Typography component="h2" data-testid="chat-contacts-title" sx={panelEyebrowSx}>
-          {t("contacts.title")}
-        </Typography>
         <TextField
           fullWidth
           label={t("contacts.searchLabel")}
@@ -891,7 +970,7 @@ function renderReadyContactsPanel({
           </Box>
         )}
       </Stack>
-    </Box>
+    </CollapsiblePanel>
   );
 }
 
@@ -1377,11 +1456,13 @@ function renderSessionIdentityBadges(identity: SessionIdentityView, t: TFunction
 // Renders the four collapsible memory context blocks for the selected conversation.
 function renderMemoryContextPanel({
   conversationState,
+  expanded,
   importOwnerRolesState,
   importState,
   onCreatePerson,
   onImportOwnerRoleIdChange,
   onOpenImport,
+  onToggle,
   selectedImportOwnerRoleId,
   selectedTarget,
   selfPersonExists,
@@ -1390,11 +1471,13 @@ function renderMemoryContextPanel({
   workspaceId
 }: {
   conversationState: PersonaChatConversationViewState;
+  expanded: boolean;
   importOwnerRolesState: PersonaChatImportOwnerRolesViewState;
   importState: PersonaChatImportRequestState;
   onCreatePerson?: (() => void) | undefined;
   onImportOwnerRoleIdChange(roleId: string): void;
   onOpenImport(): void;
+  onToggle(): void;
   selectedImportOwnerRoleId: string;
   selectedTarget: ProfilePreviewTargetRole | undefined;
   selfPersonExists: boolean;
@@ -1409,11 +1492,18 @@ function renderMemoryContextPanel({
   const isRoleplaySession = readyConversation?.session?.interlocutorMode === "roleplay";
 
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: "rgba(34, 197, 94, 0.28)", height: "100%", minHeight: 0, overflowY: "auto" }}>
+    <CollapsiblePanel
+      bodySx={{ overflowY: { lg: "auto" }, pr: 0.5 }}
+      contentId="chat-memory-context-content"
+      expanded={expanded}
+      fillHeight
+      onToggle={onToggle}
+      shellSx={{ borderColor: "rgba(34, 197, 94, 0.28)" }}
+      title={t("memoryContext.title")}
+      titleSx={panelEyebrowSx}
+      titleTestId="chat-memory-context-title"
+    >
       <Stack spacing={1.2}>
-        <Typography component="h2" data-testid="chat-memory-context-title" sx={panelEyebrowSx}>
-          {t("memoryContext.title")}
-        </Typography>
         {sessionListState.status === "error" ? (
           <Alert severity="warning" sx={{ bgcolor: "transparent", border: "1px solid rgba(245, 158, 11, 0.30)", borderRadius: 2 }}>
             {t("memoryContext.historyUnavailable")}
@@ -1442,7 +1532,7 @@ function renderMemoryContextPanel({
           })
         )}
       </Stack>
-    </Box>
+    </CollapsiblePanel>
   );
 }
 

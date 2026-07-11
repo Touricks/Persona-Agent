@@ -89,7 +89,7 @@ export function TraceConsoleWorkspaceView({ workspaceId, state, expandListsForSe
             <Chip label={t("workspaceView.readOnly")} size="small" sx={neutralChipSx} />
           </Stack>
         }
-        maxWidth={1180}
+        maxWidth="none"
         screenLabel={t("workspaceView.title")}
       >
         {state.status === "ready" ? (

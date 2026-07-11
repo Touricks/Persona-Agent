@@ -1,6 +1,9 @@
+// @vitest-environment happy-dom
 // Persona Chat render tests for contact-driven conversation layout.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
   AgentChatTranscriptImportResult,
   PersonaChatMessage,
@@ -9,7 +12,48 @@ import type {
   ProfilePreviewResponse,
   WorkspaceRole
 } from "@persona-memory/contracts";
-import { PersonaChatContent, derivePendingPoll, getEligibleImportOwnerRoles, resolveImportOwnerRoleSelection } from "./PersonaChatPage";
+import { collapsiblePanelStorageKey, readCollapsiblePanelExpanded, writeCollapsiblePanelExpanded } from "../shell/collapsible-panel-storage";
+import {
+  chatContactsColumnExpanded,
+  PersonaChatContent,
+  derivePendingPoll,
+  getEligibleImportOwnerRoles,
+  resolveImportOwnerRoleSelection
+} from "./PersonaChatPage";
+
+// happy-dom v20's file-backed localStorage is inert without a configured path; install a deterministic
+// in-memory Storage shim so the collapse-persistence integration exercises real read/write round-trips.
+function createStorageMock(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length(): number {
+      return store.size;
+    },
+    clear(): void {
+      store.clear();
+    },
+    getItem(key: string): string | null {
+      return store.has(key) ? (store.get(key) ?? null) : null;
+    },
+    key(index: number): string | null {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string): void {
+      store.delete(key);
+    },
+    setItem(key: string, value: string): void {
+      store.set(key, String(value));
+    }
+  };
+}
+
+beforeEach(() => {
+  Object.defineProperty(window, "localStorage", { configurable: true, value: createStorageMock() });
+});
+
+afterEach(() => {
+  cleanup();
+});
 
 test("derives pending poll target from the newest pending user message", () => {
   const pendingState = {
@@ -72,6 +116,11 @@ test("persona chat content renders active contact, empty thread, composer, and m
     state: { status: "ready", preview: activePreview() }
   });
 
+  // Migration lock: both top-level panel titles keep their test ids on the CollapsiblePanel heading, and the
+  // disclosure buttons expose aria-expanded — the viewport skeleton anchors depend on these being first-frame visible.
+  expect(html).toContain('data-testid="chat-contacts-title"');
+  expect(html).toContain('data-testid="chat-memory-context-title"');
+  expect(html).toContain("aria-expanded");
   expect(html).toContain("Persona contacts");
   expect(html).toContain("Alice Target");
   expect(html).toContain("Ready");
@@ -493,23 +542,46 @@ test("persona chat content renders API error state", () => {
   expect(html).not.toContain("API_DEPENDENCY_MISSING");
 });
 
-// Renders Persona Chat content with default no-op callbacks.
-function renderPersonaChatContent({
-  contactSearch = "",
-  conversationState = { status: "idle" },
-  disablePortalForServerRender = false,
-  identity,
-  importOwnerRolesState = { status: "ready", roles: workspaceRoles() },
-  importState = { status: "idle" },
-  messageText = "",
-  onCreatePerson,
-  requestState = { status: "idle" },
-  selectedImportOwnerRoleId = "role_user_owner",
-  selectedTargetRoleId = "role_target",
-  selfPersonExists = importOwnerRolesState.status === "ready" && importOwnerRolesState.roles.some((role) => role.identityKind === "user_self"),
-  sessionListState = { status: "ready", sessions: [] },
-  state
-}: {
+test("contacts column only folds to the rail in the collapsible ready state", () => {
+  // Ready panel is the only collapsible one: it may fold when the user collapsed it, else stays expanded.
+  expect(chatContactsColumnExpanded(false, "ready")).toBe(false);
+  expect(chatContactsColumnExpanded(true, "ready")).toBe(true);
+  // Loading / error render a plain glass box / Alert, so they keep full width even when previously collapsed.
+  expect(chatContactsColumnExpanded(false, "loading")).toBe(true);
+  expect(chatContactsColumnExpanded(false, "error")).toBe(true);
+});
+
+test("collapsing the contacts panel flips aria-expanded and persists the collapsed state", async () => {
+  render(personaChatContentElement({ state: { status: "ready", preview: activePreview() } }));
+
+  const contactsButton = screen.getByTestId("chat-contacts-title").closest("button");
+  expect(contactsButton).not.toBeNull();
+  expect(contactsButton?.getAttribute("aria-expanded")).toBe("true");
+
+  fireEvent.click(contactsButton as HTMLButtonElement);
+
+  await waitFor(() => {
+    expect(contactsButton?.getAttribute("aria-expanded")).toBe("false");
+  });
+  expect(readCollapsiblePanelExpanded(collapsiblePanelStorageKey("chat", "workspace_chat_test", "contacts"))).toBe(false);
+});
+
+test("a persisted collapsed contacts state folds the panel after mount", async () => {
+  writeCollapsiblePanelExpanded(collapsiblePanelStorageKey("chat", "workspace_chat_test", "contacts"), false);
+
+  render(personaChatContentElement({ state: { status: "ready", preview: activePreview() } }));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("chat-contacts-title").closest("button")?.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+// Server-renders Persona Chat content to markup for string assertions.
+function renderPersonaChatContent(overrides: PersonaChatContentOverrides): string {
+  return renderToStaticMarkup(personaChatContentElement(overrides));
+}
+
+type PersonaChatContentOverrides = {
   contactSearch?: string;
   conversationState?: Parameters<typeof PersonaChatContent>[0]["conversationState"];
   disablePortalForServerRender?: boolean;
@@ -524,8 +596,26 @@ function renderPersonaChatContent({
   selfPersonExists?: boolean;
   sessionListState?: Parameters<typeof PersonaChatContent>[0]["sessionListState"];
   state: Parameters<typeof PersonaChatContent>[0]["state"];
-}): string {
-  return renderToStaticMarkup(
+};
+
+// Builds a Persona Chat content element with default no-op callbacks (shared by markup and mount tests).
+function personaChatContentElement({
+  contactSearch = "",
+  conversationState = { status: "idle" },
+  disablePortalForServerRender = false,
+  identity,
+  importOwnerRolesState = { status: "ready", roles: workspaceRoles() },
+  importState = { status: "idle" },
+  messageText = "",
+  onCreatePerson,
+  requestState = { status: "idle" },
+  selectedImportOwnerRoleId = "role_user_owner",
+  selectedTargetRoleId = "role_target",
+  selfPersonExists = importOwnerRolesState.status === "ready" && importOwnerRolesState.roles.some((role) => role.identityKind === "user_self"),
+  sessionListState = { status: "ready", sessions: [] },
+  state
+}: PersonaChatContentOverrides): ReactElement {
+  return (
     <PersonaChatContent
       contactSearch={contactSearch}
       conversationState={conversationState}
