@@ -445,6 +445,7 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
             void handlePersonCreated();
           }}
           open={isCreatePersonOpen}
+          selfPersonExists={viewState.status === "ready" && viewState.roles.some((role) => role.identityKind === "user_self")}
           workspaceId={workspaceId}
         />
       </PageScrollShell>

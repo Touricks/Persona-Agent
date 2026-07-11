@@ -95,6 +95,7 @@ interface PersonaChatContentProps {
   requestState: PersonaChatConversationRequestState;
   selectedImportOwnerRoleId: string;
   selectedTargetRoleId: string;
+  selfPersonExists?: boolean;
   sessionListState: PersonaChatSessionListViewState;
   state: ProfilePreviewViewState;
   workspaceId: string;
@@ -477,6 +478,10 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
     setImportState({ status: "succeeded", result });
   }
 
+  // A workspace holds at most one "me" person; when one exists the create-self flows are guarded off.
+  const selfPersonExists =
+    importOwnerRolesState.status === "ready" && importOwnerRolesState.roles.some((role) => role.identityKind === "user_self");
+
   return (
     <AppShell activeRoute="chat" workspaceId={workspaceId}>
       <PersonaChatContent
@@ -515,6 +520,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
         requestState={requestState}
         selectedImportOwnerRoleId={selectedImportOwnerRoleId}
         selectedTargetRoleId={selectedTargetRoleId}
+        selfPersonExists={selfPersonExists}
         sessionListState={sessionListState}
         state={viewState}
         workspaceId={workspaceId}
@@ -526,6 +532,7 @@ export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPa
           void handleOwnerPersonCreated(role);
         }}
         open={isCreatePersonOpen}
+        selfPersonExists={selfPersonExists}
         workspaceId={workspaceId}
       />
     </AppShell>
@@ -693,6 +700,7 @@ export function PersonaChatContent({
   requestState,
   selectedImportOwnerRoleId,
   selectedTargetRoleId,
+  selfPersonExists = false,
   sessionListState,
   state,
   workspaceId
@@ -738,6 +746,7 @@ export function PersonaChatContent({
           onOpenImport,
           selectedImportOwnerRoleId,
           selectedTarget,
+          selfPersonExists,
           sessionListState,
           t,
           workspaceId
@@ -1375,6 +1384,7 @@ function renderMemoryContextPanel({
   onOpenImport,
   selectedImportOwnerRoleId,
   selectedTarget,
+  selfPersonExists,
   sessionListState,
   t,
   workspaceId
@@ -1387,6 +1397,7 @@ function renderMemoryContextPanel({
   onOpenImport(): void;
   selectedImportOwnerRoleId: string;
   selectedTarget: ProfilePreviewTargetRole | undefined;
+  selfPersonExists: boolean;
   sessionListState: PersonaChatSessionListViewState;
   t: TFunction<"chat">;
   workspaceId: string;
@@ -1425,6 +1436,7 @@ function renderMemoryContextPanel({
             onOpenImport,
             selectedImportOwnerRoleId,
             selectedTarget,
+            selfPersonExists,
             t,
             workspaceId
           })
@@ -1494,6 +1506,7 @@ function renderImportMemoryAccordion({
   onOpenImport,
   selectedImportOwnerRoleId,
   selectedTarget,
+  selfPersonExists,
   t,
   workspaceId
 }: {
@@ -1505,6 +1518,7 @@ function renderImportMemoryAccordion({
   onOpenImport(): void;
   selectedImportOwnerRoleId: string;
   selectedTarget: ProfilePreviewTargetRole | undefined;
+  selfPersonExists: boolean;
   t: TFunction<"chat">;
   workspaceId: string;
 }): ReactNode {
@@ -1529,6 +1543,7 @@ function renderImportMemoryAccordion({
           onOpenImport,
           selectedImportOwnerRoleId,
           selectedOwnerRole,
+          selfPersonExists,
           t
         })}
         {!canImport ? <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>{t("import.needMessage")}</Typography> : null}
@@ -1550,6 +1565,7 @@ function renderImportOwnerControl({
   onOpenImport,
   selectedImportOwnerRoleId,
   selectedOwnerRole,
+  selfPersonExists,
   t
 }: {
   eligibleOwnerRoles: WorkspaceRole[];
@@ -1560,6 +1576,7 @@ function renderImportOwnerControl({
   onOpenImport(): void;
   selectedImportOwnerRoleId: string;
   selectedOwnerRole: WorkspaceRole | undefined;
+  selfPersonExists: boolean;
   t: TFunction<"chat">;
 }): ReactNode {
   if (importOwnerRolesState.status === "loading") {
@@ -1624,7 +1641,7 @@ function renderImportOwnerControl({
       >
         {t("import.action")}
       </Button>
-      {onCreatePerson === undefined ? null : (
+      {onCreatePerson === undefined || selfPersonExists ? null : (
         <Button data-testid="chat-create-owner-person" onClick={onCreatePerson} size="small" variant="text">
           {t("import.createPersonSecondary")}
         </Button>

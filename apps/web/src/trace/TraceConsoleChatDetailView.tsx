@@ -134,6 +134,7 @@ function renderReadyDetail(
             {renderMessagePanel(t, t("chatDetail.message.personaTitle"), personaMessage)}
           </Grid>
         </Grid>
+        {context.userMessageId === undefined ? renderMessageIndex(t, data.messages, context.sessionId, context.workspaceId) : null}
         {renderToolCalls(t, data.toolCalls)}
         {renderRetrievalLoop(t, data.messages)}
         {context.userMessageId === undefined ? null : (
@@ -333,6 +334,50 @@ function renderTraceFacts(t: TFunction<"trace">, trace: PersonaChatTrace | undef
         )}
       </Stack>
     </Box>
+  );
+}
+
+// Renders the session-level drill-down index: one entry per user message linking to its message-level
+// trace detail (the only page that mounts the Provider calls debug section). Trace-channel rows are
+// never authored by sender "user" (§chat.ts superRefine), but we exclude them defensively so the loop
+// intermediate turns never leak into this navigation list.
+function renderMessageIndex(t: TFunction<"trace">, messages: PersonaChatMessage[], sessionId: string, workspaceId: string): ReactNode {
+  const userMessages = messages.filter((message) => message.sender === "user" && message.channel !== "trace");
+
+  return (
+    <Box sx={glassPanelSx}>
+      <Stack spacing={1.5}>
+        <Stack spacing={0.5}>
+          <Typography component="h2" sx={panelEyebrowSx}>
+            {t("chatDetail.messageIndex.heading")}
+          </Typography>
+          <Typography sx={{ color: "text.secondary", lineHeight: 1.6 }}>{t("chatDetail.messageIndex.description")}</Typography>
+        </Stack>
+        {userMessages.length === 0 ? (
+          <Box sx={emptyPanelSx}>{t("chatDetail.messageIndex.empty")}</Box>
+        ) : (
+          <Stack spacing={1.25}>{userMessages.map((message, index) => renderMessageIndexRow(t, message, index, sessionId, workspaceId))}</Stack>
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
+// Renders one user-message drill-down row with a link into its message-level trace detail.
+function renderMessageIndexRow(t: TFunction<"trace">, message: PersonaChatMessage, index: number, sessionId: string, workspaceId: string): ReactNode {
+  const href = `/workspaces/${encodeURIComponent(workspaceId)}/trace/chat/${encodeURIComponent(sessionId)}/${encodeURIComponent(message.id)}`;
+
+  return (
+    <Stack key={message.id} spacing={0.8} sx={{ borderTop: index === 0 ? 0 : "1px solid rgba(255, 255, 255, 0.08)", pt: index === 0 ? 0 : 1.25 }}>
+      <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
+        <Chip label={`#${index + 1}`} size="small" sx={neutralChipSx} />
+        <Chip label={shortId(message.id)} size="small" sx={neutralChipSx} />
+        <Typography sx={{ color: "text.secondary" }}>{formatLocalDateTime(message.createdAt, undefined, "short")}</Typography>
+      </Box>
+      <Button LinkComponent={Link} href={href} size="small" sx={{ alignSelf: "flex-start" }} variant="outlined">
+        {t("chatDetail.messageIndex.viewDetail")}
+      </Button>
+    </Stack>
   );
 }
 

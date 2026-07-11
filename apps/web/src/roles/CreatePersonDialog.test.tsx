@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 // CreatePersonDialog render and submit-logic tests for the user-persona closed loop.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { WorkspaceRole } from "@persona-memory/contracts";
 import i18n from "../i18n/config";
 import {
@@ -14,6 +16,9 @@ import type { CreateWorkspaceRoleResult, RoleBindingApiErrorState } from "./role
 
 // Default-English translator for the roles namespace (mirrors the provider-less render defaults).
 const t = i18n.getFixedT("en", "roles");
+
+// Unmount testing-library renders between cases so mounted dialogs never leak across tests.
+afterEach(cleanup);
 
 test("build request forces self persons to target class with the user_self identity kind", () => {
   expect(buildCreatePersonRequest(formState({ displayName: "  Me  ", note: "  ", profileClass: "context", isSelf: true }))).toEqual({
@@ -94,6 +99,43 @@ test("dialog defaulted to self checks the toggle and locks profile class to targ
 
   expect(html).toContain("fixed to a Target person");
   expect(selfCheckboxChunk).toContain("checked");
+});
+
+test("dialog with an existing self person disables the self toggle and shows the guard hint even when defaulted to self", () => {
+  render(
+    <CreatePersonDialog defaultIsSelf disablePortalForServerRender onClose={vi.fn()} onCreated={vi.fn()} open selfPersonExists workspaceId="workspace_role_test" />
+  );
+  const checkbox = screen.getByTestId("create-person-is-self").querySelector("input") as HTMLInputElement;
+
+  expect(checkbox).not.toBeNull();
+  expect(checkbox.disabled).toBe(true);
+  expect(checkbox.checked).toBe(false);
+  expect(screen.getByText(/at most one/)).toBeTruthy();
+  expect(screen.queryByText(/carries chat memory by default/)).toBeNull();
+});
+
+test("dialog guarded by an existing self person submits without the user_self identity kind", async () => {
+  const createRole = vi.fn(async (): Promise<CreateWorkspaceRoleResult> => ({ role: createdRole() }));
+  render(
+    <CreatePersonDialog
+      createRole={createRole}
+      defaultIsSelf
+      disablePortalForServerRender
+      onClose={vi.fn()}
+      onCreated={vi.fn()}
+      open
+      selfPersonExists
+      workspaceId="workspace_role_test"
+    />
+  );
+
+  const nameInput = screen.getByTestId("create-person-display-name").querySelector("input");
+  expect(nameInput).not.toBeNull();
+  fireEvent.change(nameInput as HTMLInputElement, { target: { value: "Backup" } });
+  fireEvent.click(screen.getByTestId("create-person-submit"));
+
+  await waitFor(() => expect(createRole).toHaveBeenCalledTimes(1));
+  expect(createRole).toHaveBeenCalledWith("workspace_role_test", { displayName: "Backup", profileClass: "target" });
 });
 
 // Builds a create-person form state fixture.

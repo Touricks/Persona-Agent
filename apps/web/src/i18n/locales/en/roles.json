@@ -9,6 +9,7 @@
     "selfLockedHelper": "“Me” is fixed to a Target person.",
     "isSelfLabel": "This is me",
     "selfDescription": "Once checked, this person becomes the workspace's only “me” persona and carries chat memory by default.",
+    "selfExistsHint": "This workspace already has a “me” person registered. Each workspace can hold at most one, so another cannot be created.",
     "cancel": "Cancel",
     "submit": "Create",
     "error": {

@@ -9,6 +9,7 @@
     "selfLockedHelper": "“我本人”固定为 Target 人物。",
     "isSelfLabel": "这是我本人",
     "selfDescription": "勾选后，这个人物会成为本工作区唯一的“我本人”人格，聊天沉淀时默认由它承载记忆。",
+    "selfExistsHint": "本工作区已登记“我本人”人物，同一工作区最多持有一个，无法再次创建。",
     "cancel": "取消",
     "submit": "创建",
     "error": {

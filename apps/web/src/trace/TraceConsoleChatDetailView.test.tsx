@@ -74,6 +74,54 @@ test("conversation-level chat trace renders audit summary", () => {
   expect(html).not.toContain("Product API");
 });
 
+test("conversation-level chat trace renders per-user-message drill-down links", () => {
+  const html = renderToStaticMarkup(
+    <TraceConsoleChatDetailView
+      detailLevel="session"
+      sessionId="chat_session_1"
+      state={{ status: "ready", data: chatTraceDetail() }}
+      workspaceId="workspace_trace_test"
+    />
+  );
+
+  expect(html).toContain("Message trace entry points");
+  expect(html).toContain("View message detail (provider calls)");
+  expect(html).toContain('href="/workspaces/workspace_trace_test/trace/chat/chat_session_1/chat_message_user"');
+});
+
+test("message-level chat trace omits the message index panel", () => {
+  const html = renderToStaticMarkup(
+    <TraceConsoleChatDetailView
+      detailLevel="message"
+      sessionId="chat_session_1"
+      state={{ status: "ready", data: chatTraceDetail() }}
+      userMessageId="chat_message_user"
+      workspaceId="workspace_trace_test"
+    />
+  );
+
+  expect(html).not.toContain("Message trace entry points");
+  expect(html).not.toContain("View message detail (provider calls)");
+});
+
+test("conversation-level chat trace renders empty state without user messages", () => {
+  const detail = chatTraceDetail();
+  detail.messages = detail.messages.filter((message) => message.sender !== "user");
+
+  const html = renderToStaticMarkup(
+    <TraceConsoleChatDetailView
+      detailLevel="session"
+      sessionId="chat_session_1"
+      state={{ status: "ready", data: detail }}
+      workspaceId="workspace_trace_test"
+    />
+  );
+
+  expect(html).toContain("Message trace entry points");
+  expect(html).toContain("No user messages recorded.");
+  expect(html).not.toContain("View message detail (provider calls)");
+});
+
 test("chat trace detail renders typed unavailable state", () => {
   const html = renderToStaticMarkup(
     <TraceConsoleChatDetailView

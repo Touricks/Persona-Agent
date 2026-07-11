@@ -49,6 +49,12 @@
       "noRow": "No message row recorded.",
       "rowRecorded": "{{title}} row recorded; raw conversation text is redacted in Trace Console."
     },
+    "messageIndex": {
+      "heading": "Message trace entry points",
+      "description": "One drill-down per user message; the message detail includes provider calls.",
+      "empty": "No user messages recorded.",
+      "viewDetail": "View message detail (provider calls)"
+    },
     "traceFacts": {
       "heading": "ProfileBlocks and trace facts",
       "noRow": "No chat trace row recorded.",

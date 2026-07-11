@@ -46,6 +46,7 @@ interface CreatePersonDialogProps {
   onClose(): void;
   onCreated(role: WorkspaceRole): void;
   defaultIsSelf?: boolean;
+  selfPersonExists?: boolean;
   disablePortalForServerRender?: boolean;
   createRole?: (workspaceId: string, request: CreateWorkspaceRoleRequest) => Promise<CreateWorkspaceRoleResult>;
 }
@@ -62,22 +63,25 @@ export function CreatePersonDialog({
   onClose,
   onCreated,
   defaultIsSelf = false,
+  selfPersonExists = false,
   disablePortalForServerRender = false,
   createRole = createWorkspaceRole
 }: CreatePersonDialogProps): ReactNode {
   const { t } = useTranslation("roles");
-  const [form, setForm] = useState<CreatePersonFormState>(() => initialFormState(defaultIsSelf));
+  // A workspace holds at most one "me" person, so when one already exists the self toggle is forced off.
+  const effectiveDefaultIsSelf = selfPersonExists ? false : defaultIsSelf;
+  const [form, setForm] = useState<CreatePersonFormState>(() => initialFormState(effectiveDefaultIsSelf));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
 
   // Resets the form whenever the dialog is opened so stale field values never leak between uses.
   useEffect(() => {
     if (open) {
-      setForm(initialFormState(defaultIsSelf));
+      setForm(initialFormState(effectiveDefaultIsSelf));
       setIsSubmitting(false);
       setErrorMessage(undefined);
     }
-  }, [open, defaultIsSelf]);
+  }, [open, effectiveDefaultIsSelf]);
 
   // Submits the create-person request and forwards the created role or an inline error message.
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -164,13 +168,14 @@ export function CreatePersonDialog({
                 <Checkbox
                   checked={form.isSelf}
                   data-testid="create-person-is-self"
+                  disabled={selfPersonExists}
                   onChange={(event) => handleIsSelfChange(event.target.checked)}
                 />
               }
               label={t("createPerson.isSelfLabel")}
             />
             <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
-              {t("createPerson.selfDescription")}
+              {selfPersonExists ? t("createPerson.selfExistsHint") : t("createPerson.selfDescription")}
             </Typography>
           </Stack>
         </DialogContent>

@@ -276,7 +276,21 @@ test("import panel offers a create-my-person entry when no separate owner exists
   expect(html).toContain("Create my person");
 });
 
-test("import panel keeps a secondary create entry when memory owners already exist", () => {
+test("import panel keeps a secondary create entry when owners exist but no self person is registered", () => {
+  const html = renderPersonaChatContent({
+    conversationState: importReadyConversation(),
+    importOwnerRolesState: { status: "ready", roles: [ownerRole("role_owner", "Other Owner", "imported"), ownerRole("role_second_owner", "Second Owner", "imported")] },
+    onCreatePerson: vi.fn(),
+    selectedImportOwnerRoleId: "role_owner",
+    state: { status: "ready", preview: activePreview() }
+  });
+
+  expect(html).toContain("Import chat into memory");
+  expect(html).toContain("data-testid=\"chat-create-owner-person\"");
+  expect(html).toContain("New person of mine");
+});
+
+test("import panel hides the secondary create entry once a self person is registered", () => {
   const html = renderPersonaChatContent({
     conversationState: importReadyConversation(),
     importOwnerRolesState: { status: "ready", roles: [ownerRole("role_self", "My Self", "user_self"), ownerRole("role_owner", "Other Owner", "imported")] },
@@ -286,8 +300,8 @@ test("import panel keeps a secondary create entry when memory owners already exi
   });
 
   expect(html).toContain("Import chat into memory");
-  expect(html).toContain("data-testid=\"chat-create-owner-person\"");
-  expect(html).toContain("New person of mine");
+  expect(html).not.toContain("data-testid=\"chat-create-owner-person\"");
+  expect(html).not.toContain("New person of mine");
 });
 
 test("import success renders the session summary the import will remember", () => {
@@ -492,6 +506,7 @@ function renderPersonaChatContent({
   requestState = { status: "idle" },
   selectedImportOwnerRoleId = "role_user_owner",
   selectedTargetRoleId = "role_target",
+  selfPersonExists = importOwnerRolesState.status === "ready" && importOwnerRolesState.roles.some((role) => role.identityKind === "user_self"),
   sessionListState = { status: "ready", sessions: [] },
   state
 }: {
@@ -506,6 +521,7 @@ function renderPersonaChatContent({
   requestState?: Parameters<typeof PersonaChatContent>[0]["requestState"];
   selectedImportOwnerRoleId?: string;
   selectedTargetRoleId?: string;
+  selfPersonExists?: boolean;
   sessionListState?: Parameters<typeof PersonaChatContent>[0]["sessionListState"];
   state: Parameters<typeof PersonaChatContent>[0]["state"];
 }): string {
@@ -530,6 +546,7 @@ function renderPersonaChatContent({
       requestState={requestState}
       selectedImportOwnerRoleId={selectedImportOwnerRoleId}
       selectedTargetRoleId={selectedTargetRoleId}
+      selfPersonExists={selfPersonExists}
       sessionListState={sessionListState}
       state={state}
       workspaceId="workspace_chat_test"

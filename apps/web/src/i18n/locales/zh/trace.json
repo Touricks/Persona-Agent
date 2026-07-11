@@ -49,6 +49,12 @@
       "noRow": "未记录消息行。",
       "rowRecorded": "已记录 {{title}} 行；原始对话正文在追踪控制台中已脱敏。"
     },
+    "messageIndex": {
+      "heading": "消息追踪入口",
+      "description": "每条用户消息一个下钻入口；消息详情含 Provider 调用。",
+      "empty": "未记录用户消息。",
+      "viewDetail": "查看消息详情（含 Provider 调用）"
+    },
     "traceFacts": {
       "heading": "ProfileBlocks 与追踪事实",
       "noRow": "未记录对话追踪行。",
