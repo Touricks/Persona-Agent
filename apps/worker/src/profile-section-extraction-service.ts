@@ -1,6 +1,6 @@
 // Per-section ProfileBuild extraction service (B4): the shared runtime skeleton that fans one build
 // run out into five independent per-section extraction channels — all five domains run in one bounded
-// concurrency pool (092 slice 1 dropped the role_profile-first serial gate; the user prioritizes wall
+// concurrency pool (094 slice 1 dropped the role_profile-first serial gate; the user prioritizes wall
 // clock, so failures are aggregated after every domain completes instead of fail-fasting the run before
 // the non-core domains start). It records section-scoped provider traces/steps/toolcalls and
 // authoritatively verifies every successful section immediately. The fixed runtime is a single
@@ -86,7 +86,7 @@ export interface RunProfileSectionExtractionInput {
   runtime?: ProfileBuildRuntime;
   langchainModel?: ProfileBuildLangChainModel;
   sectionConcurrency?: number;
-  // 092 slice 1: uniformly overrides every section budget's reasoningEffort (the config keeps its
+  // 094 slice 1: uniformly overrides every section budget's reasoningEffort (the config keeps its
   // per-section structure as the default). Only the fixed structured-JSON call sends reasoning.effort;
   // the langchain loop ignores it. Undefined keeps the registered config value (medium, 091/D4).
   reasoningEffort?: ReasoningEffort;
@@ -168,7 +168,7 @@ export async function runProfileSectionExtraction(input: RunProfileSectionExtrac
     const attemptContext = input.attemptContext ?? { attemptsMade: 0, maxAttempts: 1 };
     const isFinalAttempt = attemptContext.attemptsMade + 1 >= attemptContext.maxAttempts;
 
-    // 092 slice 1: all five domains run in one bounded pool (runWithConcurrency preserves input order,
+    // 094 slice 1: all five domains run in one bounded pool (runWithConcurrency preserves input order,
     // so outcomes stay section-ordered). role_profile no longer gates the run — its failure is handled
     // in the aggregated pass below, preserving the audit-table semantics without the serial wall-clock.
     const concurrency = normalizeSectionConcurrency(input.sectionConcurrency);
@@ -229,7 +229,7 @@ export async function runProfileSectionExtraction(input: RunProfileSectionExtrac
 }
 
 // Parses the section-concurrency env override; unset falls back to the five-domain full-concurrency
-// default (092 slice 1). Non-integer / sub-1 values throw so a typo fails startup rather than silently
+// default (094 slice 1). Non-integer / sub-1 values throw so a typo fails startup rather than silently
 // serializing extraction.
 export function loadProfileBuildSectionConcurrency(env: Record<string, string | undefined> = process.env): number {
   const raw = env.PROFILE_BUILD_SECTION_CONCURRENCY;
@@ -767,7 +767,7 @@ function throwForSectionFailures(failedOutcomes: SectionExtractionOutcome[], isF
 }
 
 // Resolves the registered surface, prompt, emit schema, and per-section budgets, failing fast on gaps.
-// reasoningEffortOverride (092 slice 1) uniformly replaces every section budget's reasoningEffort while
+// reasoningEffortOverride (094 slice 1) uniformly replaces every section budget's reasoningEffort while
 // keeping the per-section maxOutputTokens; undefined leaves the registered config value untouched.
 function resolveSectionExtractionRegistry(reasoningEffortOverride?: ReasoningEffort): SectionExtractionRegistry {
   const surface = getToolSurface(sectionEmitSurfaceId);

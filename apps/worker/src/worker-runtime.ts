@@ -23,7 +23,7 @@ export interface CreateQueueWorkerInput {
   workerRunRepository: WorkerRunRepository;
   handler: QueueTaskHandler;
   onJobExhausted?: JobExhaustionCallback;
-  // 092 slice 1 (env WORKER_QUEUE_CONCURRENCY): the BullMQ per-worker concurrency. Undefined leaves the
+  // 094 slice 1 (env WORKER_QUEUE_CONCURRENCY): the BullMQ per-worker concurrency. Undefined leaves the
   // BullMQ default of 1, preserving the historical single-job-at-a-time behavior.
   concurrency?: number;
 }

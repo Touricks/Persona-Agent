@@ -7,13 +7,13 @@ import {
 } from "./local-model-call-trace";
 import { createLocalTraceArkCallHook } from "./provider-trace-hook";
 
-// 092 S1 / 087/091 D4: reasoning tokens are counted inside max_output_tokens, so the medium-effort merge
+// 094 S1 / 087/091 D4: reasoning tokens are counted inside max_output_tokens, so the medium-effort merge
 // (6.2k–10.6k reasoning tokens on doubao-seed-2-1-pro over the full document + observations) burned through
 // the old 8192 ceiling before emitting any JSON and truncated (provider status=incomplete). 16384 matches
 // the extraction-side budget (B4) so the deeper reasoning does not starve the merge-decision output.
 export const defaultMergeMaxOutputTokens = 16384;
 
-// 092 S1: named escalation ceiling for the truncation-class retry — a truncated first attempt is a
+// 094 S1: named escalation ceiling for the truncation-class retry — a truncated first attempt is a
 // deterministic byte-identical replay unless the budget grows, so the second attempt doubles it.
 export const truncationRetryMaxOutputTokens = defaultMergeMaxOutputTokens * 2;
 
@@ -45,7 +45,7 @@ export interface ProfileMergeProvider {
 
 export class ProfileMergeProviderError extends Error {
   // Machine-discernible provider status (e.g. "incomplete") carried up from the transport error so the
-  // merge service never string-matches error.message to classify a truncation (092 S1).
+  // merge service never string-matches error.message to classify a truncation (094 S1).
   readonly providerStatus?: string;
   // True when the provider truncated before emitting the JSON output (Responses status !== "completed",
   // observed as "incomplete"); the merge service escalates max_output_tokens on the next attempt.
@@ -67,7 +67,7 @@ export class ResponsesProfileMergeProvider implements ProfileMergeProvider {
   private readonly reasoningEffort: ReasoningEffort;
 
   // Creates a profile merge provider on the shared Responses client with local JSONL tracing.
-  // reasoningEffort (092 slice 1, env PROFILE_MERGE_REASONING_EFFORT) defaults to medium (091/D4).
+  // reasoningEffort (094 slice 1, env PROFILE_MERGE_REASONING_EFFORT) defaults to medium (091/D4).
   constructor(
     config: TextProviderConfig,
     localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig(),

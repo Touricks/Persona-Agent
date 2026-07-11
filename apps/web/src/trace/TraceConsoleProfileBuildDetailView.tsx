@@ -498,7 +498,7 @@ function renderProviderTraceRow(t: TFunction<"trace">, trace: ProfileBuildProvid
 // Renders one expandable provider trace row. Collapsed it shows the surface id, parse status, latency and
 // token tiers (incl. reasoning tokens from the Ark usage record); expanded it surfaces the prompt template
 // reference, model ref, call time, and the redacted request/response metadata this profile-build audit
-// channel persists (092 slice 2: the profile-build side reuses provider_traces rather than the chat-scoped
+// channel persists (094 slice 2: the profile-build side reuses provider_traces rather than the chat-scoped
 // model-call refs, so the raw prompt/output text stays redacted here by the existing audit design).
 function ProviderTraceRow({ t, trace }: { t: TFunction<"trace">; trace: ProfileBuildProviderTrace }): ReactNode {
   const [expanded, setExpanded] = useState(false);

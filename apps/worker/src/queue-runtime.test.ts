@@ -357,7 +357,7 @@ test("outbox publisher replays pending rows and does not duplicate sent jobs", a
   }
 });
 
-test("queue worker applies the configured BullMQ concurrency (092 WORKER_QUEUE_CONCURRENCY)", async () => {
+test("queue worker applies the configured BullMQ concurrency (094 WORKER_QUEUE_CONCURRENCY)", async () => {
   const workerRunRepository = new WorkerRunRepository(pool);
   const worker = createQueueWorker({
     config: redisConfig,
@@ -375,7 +375,7 @@ test("queue worker applies the configured BullMQ concurrency (092 WORKER_QUEUE_C
   }
 });
 
-test("outbox publisher applies WORKER_MAX_QUEUED_JOBS backpressure without losing jobs (092 slice 1)", async () => {
+test("outbox publisher applies WORKER_MAX_QUEUED_JOBS backpressure without losing jobs (094 slice 1)", async () => {
   const repository = new QueueOutboxRepository(pool);
   const client = new BullMqTaskClient(redisConfig);
   await client.obliterateAllQueues();
@@ -419,7 +419,7 @@ test("outbox publisher applies WORKER_MAX_QUEUED_JOBS backpressure without losin
   }
 });
 
-test("outbox backpressure delay lets younger rows of healthy queues past a saturated queue's older rows (092 fix)", async () => {
+test("outbox backpressure delay lets younger rows of healthy queues past a saturated queue's older rows (094 fix)", async () => {
   const repository = new QueueOutboxRepository(pool);
   const client = new BullMqTaskClient(redisConfig);
   await client.obliterateAllQueues();
@@ -809,7 +809,7 @@ test("core section schema failure retries once in-delivery then fails the run te
   );
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
-  // 092 slice 1: the fail-fast serial gate is retired — all five domains run in the concurrency pool
+  // 094 slice 1: the fail-fast serial gate is retired — all five domains run in the concurrency pool
   // (role_profile twice for its bounded in-delivery retry; the four non-core domains once each, landing
   // noEvidence on the default responder). The core validation failure still fails the run terminally
   // after the aggregation pass, and noEvidence domains write a parsed provider trace but zero product
@@ -847,7 +847,7 @@ test("profile build handler rejects core-section schema output without product m
   );
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
-  // 092 slice 1: core-section schema rejection still fails the run terminally, but the four non-core
+  // 094 slice 1: core-section schema rejection still fails the run terminally, but the four non-core
   // domains now run concurrently and land noEvidence (parsed trace, zero product memory) instead of
   // being skipped by the retired fail-fast gate.
   expect(countParseStatuses(traceRows.rows)).toEqual({ rejected: 1, parsed: 4 });
@@ -1358,7 +1358,7 @@ test("profile build worker run classifies provider failures as retryable", async
 
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({ status: "retryable_failed", queueName: "profile-build" });
-  // 092 slice 1: every domain runs in the concurrency pool, so a provider that fails for all sections
+  // 094 slice 1: every domain runs in the concurrency pool, so a provider that fails for all sections
   // records five failed provider traces (was one under the retired fail-fast gate). The core failure
   // still classifies the run as retryable_provider.
   expect(countParseStatuses(traceRows.rows)).toEqual({ failed: 5 });
@@ -2402,7 +2402,7 @@ function sectionFromRequestGuidance(providerInput: Record<string, unknown>): str
 
 // Builds a per-section emit response echoing the pinned section (the B4 provider output shape).
 // Tallies provider_traces parse_status values into a count map so assertions stay order-independent
-// under the 092 slice 1 concurrent five-domain fan-out (row order is no longer deterministic).
+// under the 094 slice 1 concurrent five-domain fan-out (row order is no longer deterministic).
 function countParseStatuses(rows: ReadonlyArray<{ parse_status: string }>): Record<string, number> {
   return rows.reduce<Record<string, number>>((acc, row) => {
     acc[row.parse_status] = (acc[row.parse_status] ?? 0) + 1;

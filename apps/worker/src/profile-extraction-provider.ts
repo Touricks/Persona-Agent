@@ -56,7 +56,7 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
   private readonly defaultReasoningEffort: ReasoningEffort;
 
   // Creates a profile extraction provider on the shared Responses client with local JSONL tracing.
-  // defaultReasoningEffort (092 slice 1, env PROFILE_EXTRACTION_REASONING_EFFORT) is the fallback used
+  // defaultReasoningEffort (094 slice 1, env PROFILE_EXTRACTION_REASONING_EFFORT) is the fallback used
   // only when a request omits reasoningEffort; the extraction service normally supplies the per-section
   // budget effort explicitly.
   constructor(

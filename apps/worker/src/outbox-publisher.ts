@@ -8,10 +8,10 @@ export interface PublishPendingOutboxInput {
   repository: QueueOutboxRepository;
   taskClient: BullMqTaskClient;
   batchSize: number;
-  // 092 slice 1 (env WORKER_MAX_QUEUED_JOBS): the max backlog (waiting+delayed) tolerated per queue
+  // 094 slice 1 (env WORKER_MAX_QUEUED_JOBS): the max backlog (waiting+delayed) tolerated per queue
   // before this publisher applies backpressure. 0 / undefined = unlimited (historical behavior).
   maxQueuedJobs?: number;
-  // 092 fix: delay (ms) applied to a backpressure-skipped row's next_attempt_at so it yields its
+  // 094 fix: delay (ms) applied to a backpressure-skipped row's next_attempt_at so it yields its
   // global-FIFO claim slot for this window instead of being immediately re-claimed. Without it, a
   // saturated queue's oldest rows head-of-line block younger rows of healthy queues every poll.
   // 0 / undefined = immediate re-claim (legacy behavior). dev-worker passes WORKER_OUTBOX_POLL_MS.

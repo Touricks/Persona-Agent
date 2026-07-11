@@ -174,7 +174,7 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
           workspaceId: input.workspaceId,
           profileBuildRunId: input.profileBuildRunId,
           targetRoleId,
-          // 092 R6: defer the run terminal-status write to the post-loop aggregate below so a double-target
+          // 094 R6: defer the run terminal-status write to the post-loop aggregate below so a double-target
           // run stays running after target①'s save (persisting version/head/blocks/trace is still per target).
           finalizeRunStatus: false,
           documentVersion: personaDocumentVersion,
@@ -248,7 +248,7 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
       }
     }
 
-    // 092 R6 aggregate terminal-status write: after every target is merged/saved (or reconstructed on
+    // 094 R6 aggregate terminal-status write: after every target is merged/saved (or reconstructed on
     // redelivery), write the run terminal status exactly once — any real commit → completed, otherwise
     // (every target no-delta) → completed_no_delta. This keeps the terminal → retention → write_trace
     // order intact (retention asserts a completed run) and, being idempotent (updateProfileBuildRunFinalStatus
@@ -289,7 +289,7 @@ export async function runProfileMergeAndVersion(input: RunProfileMergeAndVersion
   }
 }
 
-// Writes the run terminal status once from the aggregated per-target results (092 R6). A target that
+// Writes the run terminal status once from the aggregated per-target results (094 R6). A target that
 // produced a real new commit (not completedNoDelta) finalizes the run as completed; when every target is
 // no-delta the run finalizes as completed_no_delta (reusing completeProfileBuildNoDelta so the skipped
 // save trace stays present for redelivery). Both writes are idempotent, so a crash-redelivery that
@@ -376,7 +376,7 @@ async function computeTargetMerge(
 
   let modelOutput: ProfileMergeModelOutput | undefined;
   let lastFallbackReason = "provider_error:unknown";
-  // 092 S1 truncation stop-loss: attempt 1 uses the provider default budget; when it truncates (provider
+  // 094 S1 truncation stop-loss: attempt 1 uses the provider default budget; when it truncates (provider
   // status=incomplete) a byte-identical replay would fail identically, so the next attempt escalates
   // max_output_tokens. Non-truncation failures leave this undefined so the retry keeps the same params.
   let nextMaxOutputTokens: number | undefined;

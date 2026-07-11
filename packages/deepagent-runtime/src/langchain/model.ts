@@ -36,7 +36,7 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
   // keeps the chat retrieval loop byte-identical; false explicitly enables provider thinking for the
   // profile-build extraction loop. The flag is instance-level so it survives bindTools.
   private readonly thinkingDisabled: boolean | undefined;
-  // 092 slice 2: optional per-call trace hook forwarded to the shared client so every retrieval-loop
+  // 094 slice 2: optional per-call trace hook forwarded to the shared client so every retrieval-loop
   // round can be recorded (087-A model-call refs). Instance-level so it survives bindTools.
   private readonly onCall: ArkCallTraceHook | undefined;
 
@@ -140,7 +140,7 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
 
 // Builds the model adapter from the worker text provider config shape. Pass thinkingDisabled:false to
 // enable provider thinking (087 D4 profile-build loop); omit it to keep the client default (disabled).
-// Pass onCall (092 slice 2) to forward every provider call to a trace hook (087-A model-call refs).
+// Pass onCall (094 slice 2) to forward every provider call to a trace hook (087-A model-call refs).
 export function createArkResponsesChatModel(
   config: ArkResponsesChatModelConfig,
   options: { thinkingDisabled?: boolean; onCall?: ArkCallTraceHook } = {}

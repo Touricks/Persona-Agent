@@ -942,7 +942,7 @@ async function expectSavePersonaVersionDuplicateHashCompletesNoDelta(): Promise<
   expect(counts.documents).toBe(1);
 }
 
-// 092 R6: a save with finalizeRunStatus=false persists the version/head/blocks per target but defers the
+// 094 R6: a save with finalizeRunStatus=false persists the version/head/blocks per target but defers the
 // run terminal-status write, so the run stays running until finalizeProfileBuildRunCompleted advances it.
 // The aggregate write is idempotent (a second call keeps it completed).
 async function expectSaveVersionWithoutFinalizeDefersTerminalStatus(): Promise<void> {
@@ -987,7 +987,7 @@ async function expectSaveVersionWithoutFinalizeDefersTerminalStatus(): Promise<v
   expect(refinalized.run.status).toBe("completed");
 }
 
-// 092 R6: in a double-target run the first target's save leaves the run running, the second target's save
+// 094 R6: in a double-target run the first target's save leaves the run running, the second target's save
 // also leaves it running, and only the post-loop aggregate finalize advances it to completed.
 async function expectDoubleTargetStaysRunningUntilAggregateFinalize(): Promise<void> {
   const scope = await createReadyBuildScope();
@@ -1043,7 +1043,7 @@ async function expectDoubleTargetStaysRunningUntilAggregateFinalize(): Promise<v
   expect(finalized.run.status).toBe("completed");
 }
 
-// 092 R6 terminal-write guard: finalizeProfileBuildRunCompleted against a reclaimed-failed run throws and
+// 094 R6 terminal-write guard: finalizeProfileBuildRunCompleted against a reclaimed-failed run throws and
 // never resurrects the run to completed.
 async function expectFinalizeRunCompletedRejectsTerminalRun(): Promise<void> {
   const scope = await createRunningBuildScope();

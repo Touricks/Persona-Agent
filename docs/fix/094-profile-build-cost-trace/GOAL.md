@@ -1,4 +1,4 @@
-# GOAL — 092 Profile Build 成本与 Trace 可观测修复
+# GOAL — 094（原 092）Profile Build 成本与 Trace 可观测修复
 
 自包含执行计划。工作目录：本仓库检出根（以 `git rev-parse --show-toplevel` 为准）。背景与证据见同目录 PRD.md。编排纪律：代码实现逐切片派 executor；reviewer 独立复核；主会话裁决。
 
@@ -56,4 +56,4 @@
 
 - reviewer 独立复核两切片（重跑门禁 + 浏览器验证 + E2E 抽取时序佐证）。
 - 端到端成本回归：对测试工作区跑一次 Profile Build，Trace 时间戳证明五域同刻开始。
-- reporter 落报告；/docs-finalize 归类 092（预计 docs/fix/）。
+- reporter 落报告；/docs-finalize 归类 094（预计 docs/fix/）。

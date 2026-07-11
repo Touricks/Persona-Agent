@@ -552,7 +552,7 @@ test("llm merge deduplicates a normalized-equal fact statement into a single ite
   expect(harness.savedDocument?.roleProfile.identityFacts).toHaveLength(1);
 });
 
-// 092 S1: a truncation (provider status=incomplete) on the first attempt escalates the second attempt's
+// 094 S1: a truncation (provider status=incomplete) on the first attempt escalates the second attempt's
 // max_output_tokens so it is not a byte-identical replay; the escalated attempt then succeeds as llm.
 test("llm merge escalates max_output_tokens on the second attempt after a truncation", async () => {
   const harness = createLlmHarness({
@@ -569,7 +569,7 @@ test("llm merge escalates max_output_tokens on the second attempt after a trunca
   expect(result.mergeResults[0]?.mergeStrategy).toBe("llm");
 });
 
-// 092 S1: a non-truncation provider error retries with unchanged params (no budget escalation).
+// 094 S1: a non-truncation provider error retries with unchanged params (no budget escalation).
 test("llm merge retries a non-truncation provider error with unchanged max_output_tokens", async () => {
   const harness = createLlmHarness({
     acceptedObservations: [dialogueObservation("observation_add")],
@@ -585,7 +585,7 @@ test("llm merge retries a non-truncation provider error with unchanged max_outpu
   expect(result.mergeResults[0]?.mergeStrategy).toBe("llm");
 });
 
-// 092 R6 aggregate rule: a target that produced a real commit finalizes the run as completed via the
+// 094 R6 aggregate rule: a target that produced a real commit finalizes the run as completed via the
 // aggregate completed write, never through the no-delta path.
 test("merge finalizes a committed run via finalizeProfileBuildRunCompleted, not completeProfileBuildNoDelta", async () => {
   const harness = createLlmHarness({
@@ -600,7 +600,7 @@ test("merge finalizes a committed run via finalizeProfileBuildRunCompleted, not 
   expect(harness.noDeltaCalls).toBe(0);
 });
 
-// 092 R6 aggregate rule: an all-no-delta run finalizes through completeProfileBuildNoDelta only.
+// 094 R6 aggregate rule: an all-no-delta run finalizes through completeProfileBuildNoDelta only.
 test("merge finalizes an all-no-delta run via completeProfileBuildNoDelta only", async () => {
   const harness = createLlmHarness({
     acceptedObservations: [dialogueObservation("observation_dup")],
@@ -623,7 +623,7 @@ interface LlmHarnessOptions {
   modelOutput?: ProfileMergeModelOutput;
   rawModelJson?: unknown;
   providerError?: Error;
-  // Per-attempt provider errors (092 S1): index i throws on attempt i+1, then a later attempt succeeds.
+  // Per-attempt provider errors (094 S1): index i throws on attempt i+1, then a later attempt succeeds.
   providerErrors?: Error[];
   mergeStepOutputSummary?: Record<string, unknown>;
 }

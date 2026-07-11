@@ -162,7 +162,7 @@ test("happy path: all five sections extract concurrently, verify follows each em
 
   const result = await runProfileSectionExtraction({ repository, provider, workspaceId: "ws_1", profileBuildRunId: "run_1" });
 
-  // 092 slice 1: all five domains run in one concurrency pool, so assert the set — not the order.
+  // 094 slice 1: all five domains run in one concurrency pool, so assert the set — not the order.
   expect(new Set(calls.map((call) => call.section))).toEqual(new Set(allSections));
   expect(calls).toHaveLength(5);
   expect(result.totalProviderCallCount).toBe(5);
@@ -202,7 +202,7 @@ test("non-core schema failure retries once in-delivery then lands failed_validat
   expect(state.verifyAggregates).toHaveLength(1);
 });
 
-test("role_profile failure fails the run but no longer blocks the other domains (092 full concurrency)", async () => {
+test("role_profile failure fails the run but no longer blocks the other domains (094 full concurrency)", async () => {
   const { repository, state } = buildFakeRepository();
   const { provider, calls } = buildFakeProvider((section) =>
     section === "role_profile" ? new Error("provider unavailable") : emitResponse(section, signalsBody())
@@ -234,7 +234,7 @@ test("reasoningEffort override is applied uniformly to every fixed section call"
     reasoningEffort: "low"
   });
 
-  // 092 slice 1: the env-injected effort overrides every per-section budget (default would be medium).
+  // 094 slice 1: the env-injected effort overrides every per-section budget (default would be medium).
   expect(calls).toHaveLength(5);
   expect(calls.every((call) => call.reasoningEffort === "low")).toBe(true);
 });

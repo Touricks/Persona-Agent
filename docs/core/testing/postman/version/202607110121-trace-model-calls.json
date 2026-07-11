@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "7c7c98d9-7952-4ee8-b99b-cb3a8f2a45e7",
-    "name": "PersonaMemory Trace Model Calls (092 slice 2)",
-    "description": "Smoke collection for the 087-A / 092 provider model-call trace read routes: list model-call references for a Persona Chat user message and lazily read one reference's redacted payload blob, plus the typed not-found error envelope. Populate userMessageId/modelCallId from a real chat turn recorded with PERSONA_PROVIDER_TRACE=full. No provider secrets are stored in this collection.",
+    "name": "PersonaMemory Trace Model Calls (094 slice 2)",
+    "description": "Smoke collection for the 087-A / 094 provider model-call trace read routes: list model-call references for a Persona Chat user message and lazily read one reference's redacted payload blob, plus the typed not-found error envelope. Populate userMessageId/modelCallId from a real chat turn recorded with PERSONA_PROVIDER_TRACE=full. No provider secrets are stored in this collection.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

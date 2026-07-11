@@ -58,7 +58,7 @@ interface WorkerRuntimeHandles {
   workers: Array<{ close(): Promise<void> }>;
   interval: NodeJS.Timeout;
   heartbeat: WorkerHeartbeatHandle;
-  // 092 slice 2: present only when PERSONA_PROVIDER_TRACE=full; released on shutdown if it owns a client.
+  // 094 slice 2: present only when PERSONA_PROVIDER_TRACE=full; released on shutdown if it owns a client.
   modelCallArtifactStore?: ArtifactStore;
 }
 
@@ -77,7 +77,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const runLeaseRenewMs = loadPositiveIntEnv(process.env, "WORKER_RUN_LEASE_RENEW_MS", 30_000);
   const runLeaseTtlMs = loadPositiveIntEnv(process.env, "WORKER_RUN_LEASE_TTL_MS", 180_000);
   const textProviderConfig = loadTextProviderConfig();
-  // 092 slice 1: reasoning/thinking tiers and worker capacity come from env (defaults = 091/D4 behavior),
+  // 094 slice 1: reasoning/thinking tiers and worker capacity come from env (defaults = 091/D4 behavior),
   // loaded once here and injected into the provider/model/worker constructors — no scattered process.env
   // reads downstream.
   const workerQueueConcurrency = loadWorkerQueueConcurrency(process.env);
@@ -87,7 +87,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const profileMergeReasoningEffort = loadProfileMergeReasoningEffort(process.env);
   const personaChatReplyReasoningEffort = loadPersonaChatReplyReasoningEffort(process.env);
   const personaChatRetrievalThinkingDisabled = loadPersonaChatRetrievalThinking(process.env) === "disabled";
-  // 092 slice 2: the 087-A provider model-call trace hook, gated by PERSONA_PROVIDER_TRACE (off | meta_only
+  // 094 slice 2: the 087-A provider model-call trace hook, gated by PERSONA_PROVIDER_TRACE (off | meta_only
   // | full). It attributes each Persona Chat provider call (every retrieval-loop round + the final reply) to
   // the active chat turn via the AsyncLocalStorage call-context; non-chat jobs (profile-build) run outside
   // that context and are skipped, so their prompt/output stays on the existing provider_traces channel. In
@@ -133,7 +133,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
     chatModelCallTraceHook
   );
   const personaChatRuntime = loadPersonaChatRuntime();
-  // 087 D4 thinking split (092 slice 1 env-wired): the two langchain runtimes get independent model
+  // 087 D4 thinking split (094 slice 1 env-wired): the two langchain runtimes get independent model
   // instances with independently-configurable thinking. The chat retrieval model's thinking comes from
   // PERSONA_CHAT_RETRIEVAL_THINKING (default disabled, byte-identical to the historical no-arg default);
   // the profile-build model's thinking comes from PROFILE_EXTRACTION_THINKING (default enabled). The
@@ -348,7 +348,7 @@ export function loadPositiveIntEnv(env: Record<string, string | undefined>, name
   return parsed;
 }
 
-// Parses WORKER_QUEUE_CONCURRENCY (092 slice 1): the BullMQ per-queue worker concurrency applied to all
+// Parses WORKER_QUEUE_CONCURRENCY (094 slice 1): the BullMQ per-queue worker concurrency applied to all
 // four registered queues. Unset → 1 (historical single-job-at-a-time behavior). Non-integer / sub-1
 // values fail startup rather than silently degrading, mirroring loadPositiveIntEnv above.
 export function loadWorkerQueueConcurrency(env: Record<string, string | undefined> = process.env): number {
@@ -365,7 +365,7 @@ export function loadWorkerQueueConcurrency(env: Record<string, string | undefine
   return parsed;
 }
 
-// Parses WORKER_MAX_QUEUED_JOBS (092 slice 1): the max backlog (waiting+delayed) tolerated per queue
+// Parses WORKER_MAX_QUEUED_JOBS (094 slice 1): the max backlog (waiting+delayed) tolerated per queue
 // before the outbox publisher applies backpressure. Unset → 0 (unlimited, historical behavior). Negative
 // or non-integer values fail startup.
 export function loadWorkerMaxQueuedJobs(env: Record<string, string | undefined> = process.env): number {

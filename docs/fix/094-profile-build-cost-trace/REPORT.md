@@ -1,6 +1,14 @@
-# 092 任务报告 — Profile Build 抽取成本与 Trace 可观测修复
+---
+type: fix
+scope: personaBuild
+layers: [infra,worker,db,api,web,contracts]
+status: completed
+date: 2026-07-11
+---
 
-Status: 实现与验收完成，待 merge 回开发分支 + /docs-finalize 让号
+# 094（原 092）任务报告 — Profile Build 抽取成本与 Trace 可观测修复
+
+Status: completed —— 已合并 main（56852246），/docs-finalize 让号 092→094
 Date: 2026-07-11
 分支: claude/model-reasoning-cost-fix-3eb7c9（worktree）
 
@@ -31,7 +39,7 @@ Date: 2026-07-11
 
 ## 遗留项（合并/收尾时处理）
 
-1. **编号让号**：主检出 092 已被 `092-profile-build-merge-incomplete-budget` 占用，本 draft 目录合并回本地分支后由 /docs-finalize 以全局 max+1 重新领号并改名。
+1. **编号让号**（已完成：092→094）：主检出 092 已被 `092-profile-build-merge-incomplete-budget` 占用，本 draft 目录合并回本地分支后由 /docs-finalize 以全局 max+1 重新领号并改名。
 2. **model-call blob key 方案收敛**：并行 worktree 写入的 2 行旧 key（`…-{mcrefId}.json`）与本分支 `buildPersonaChatModelCallArtifactKey`（`…-{kind}.json`）不一致，旧行在本分支读路径返回 payload_missing；两分支合并时须统一。
 3. Profile Build 侧展示的是 prompt 模板引用 + 脱敏元数据（沿用 provider_traces 审计设计），原始 prompt/输出全文仅 Chat 页可见；若需要 build 侧原文，另立任务扩展作用域。
-4. 多 target 混合场景（commit+duplicate）重投递只能还原最后一条 save step 的 mergeResult——092 前既有特性，非本次引入，记录备查。
+4. 多 target 混合场景（commit+duplicate）重投递只能还原最后一条 save step 的 mergeResult——094 前既有特性，非本次引入，记录备查。

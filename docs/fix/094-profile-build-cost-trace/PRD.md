@@ -1,6 +1,6 @@
-# 092 — Profile Build 抽取成本与 Trace 可观测修复
+# 094（原 092）— Profile Build 抽取成本与 Trace 可观测修复
 
-Status: in progress (draft 工作区)
+Status: completed（归档于 docs/fix/094-profile-build-cost-trace）
 Created: 2026-07-10
 Origin: 091（Chat 启动 Roleplay 照搬矫正）把外部调用的 reasoning effort 统一提到 medium、抽取工具环 thinking 打开后，未评估时间成本。端到端测试（工作区 071023Test）五域画像抽取墙钟 ~11 分钟（23:19:31–23:30:48），不可接受。
 

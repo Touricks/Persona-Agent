@@ -20,7 +20,7 @@ import { ApiError } from "./errors";
 
 export interface TraceConsoleServiceDependencies {
   traceConsoleRepository: TraceConsoleRepository;
-  // 092 slice 2: 087-A model-call reference reads + payload blob store. Optional so tests that only
+  // 094 slice 2: 087-A model-call reference reads + payload blob store. Optional so tests that only
   // exercise the pre-existing overview/detail reads can omit them; the model-call methods fail with a
   // typed readiness error when unconfigured rather than throwing an untyped null-deref.
   personaChatModelCallRepository?: PersonaChatModelCallRepository;

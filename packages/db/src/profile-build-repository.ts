@@ -282,7 +282,7 @@ export interface CompleteProfileBuildNoDeltaResult {
   run: ProfileBuildRun;
 }
 
-// 092 R6: savePersonaVersion input widened with an internal finalize toggle. When finalizeRunStatus is
+// 094 R6: savePersonaVersion input widened with an internal finalize toggle. When finalizeRunStatus is
 // false the version/head/blocks/trace rows are still written per target, but the run terminal-status write
 // is deferred to the orchestrator's post-loop aggregate (finalizeProfileBuildRunCompleted /
 // completeProfileBuildNoDelta) so a multi-target run stays running until every target is saved. It is not
@@ -291,7 +291,7 @@ export interface SavePersonaVersionInput extends SavePersonaVersionRequest {
   finalizeRunStatus?: boolean;
 }
 
-// 092 R6 aggregate terminal write: finalizes a run as completed once at least one target produced a real
+// 094 R6 aggregate terminal write: finalizes a run as completed once at least one target produced a real
 // commit. Kept distinct from completeProfileBuildNoDelta (which also writes the skipped save trace); here
 // the save trace was already written succeeded per target, so this only advances the run status.
 export interface FinalizeProfileBuildRunCompletedInput {
@@ -1382,7 +1382,7 @@ export class ProfileBuildRepository {
 
   // Saves a merged PersonaDocument version and moves the active head transactionally. The run terminal
   // status is written inline by default; the orchestrator passes finalizeRunStatus=false so the terminal
-  // write is deferred to a single post-loop aggregate (092 R6), leaving a multi-target run running until
+  // write is deferred to a single post-loop aggregate (094 R6), leaving a multi-target run running until
   // every target is saved.
   async savePersonaVersion(input: SavePersonaVersionInput): Promise<SavePersonaVersionResult> {
     const finalizeRunStatus = input.finalizeRunStatus ?? true;
@@ -1460,7 +1460,7 @@ export class ProfileBuildRepository {
   }
 
   // Finalizes a run as completed once the orchestrator has confirmed at least one target committed a real
-  // version (092 R6 aggregate terminal write). The per-target save traces are already durable, so this only
+  // version (094 R6 aggregate terminal write). The per-target save traces are already durable, so this only
   // advances the run status. assertRunNotTerminal rejects a reclaimed-failed run; the SQL guard on
   // updateProfileBuildRunFinalStatus admits completed→completed so a crash-redelivery re-finalize is a no-op.
   async finalizeProfileBuildRunCompleted(input: FinalizeProfileBuildRunCompletedInput): Promise<FinalizeProfileBuildRunCompletedResult> {

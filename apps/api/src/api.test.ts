@@ -2429,7 +2429,7 @@ test("trace console chat route returns reply-status audit detail", async () => {
   });
 });
 
-test("trace console model-call routes list refs and lazily read payload blobs (092)", async () => {
+test("trace console model-call routes list refs and lazily read payload blobs (094)", async () => {
   await withSourceImportApi(async (fixture) => {
     const scope = await prepareTraceConsoleApiScope(fixture);
     const modelCallRepository = new PersonaChatModelCallRepository(fixture.pool);

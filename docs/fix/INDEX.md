@@ -24,3 +24,4 @@
 | 090 | web | [web] | 画像构建页构建后状态文案：运行块提示收敛 / completedBody 语病 / 可构建来源空态双分支+标题消歧 / 绑定就绪度中性归档 |
 | 091 | chat | [infra,worker,db,contracts] | Chat 启动 Roleplay 照搬源场景台词矫正（v4 中文契约 + gist-only 供给 + 推理档位分治；087-A Trace 观测半成品遗留） |
 | 093 | web | [web] | 画像构建告警降噪：quote_mismatch 属校验层正常修正行为，移除侧栏构建警告徽章与追踪详情页"追踪问题"面板 |
+| 094 | personaBuild | [infra,worker,db,api,web,contracts] | 抽取五域全并发+容量/推理参数 env 化；merge 截断止损与 run 终态聚合；Trace 调用详情三层接通（原 092，撞号让号） |

@@ -41,7 +41,7 @@ export interface HandleProfileBuildTaskInput {
   buildRuntime?: ProfileBuildRuntime;
   buildLangchainModel?: ProfileBuildLangChainModel;
   sectionConcurrency?: number;
-  // 092 slice 1: env PROFILE_EXTRACTION_REASONING_EFFORT, threaded into the extraction service to
+  // 094 slice 1: env PROFILE_EXTRACTION_REASONING_EFFORT, threaded into the extraction service to
   // override the per-section budget effort (default medium keeps 091/D4 behavior).
   reasoningEffort?: ReasoningEffort;
   attemptContext?: ProfileBuildAttemptContext;

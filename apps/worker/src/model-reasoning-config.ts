@@ -1,4 +1,4 @@
-// Central loader for the reasoning-effort / thinking env overrides (092 slice 1). Each hardcoded model
+// Central loader for the reasoning-effort / thinking env overrides (094 slice 1). Each hardcoded model
 // tier from 091/D4 is turned into an env knob whose DEFAULT equals the current D4 behavior, so an unset
 // environment reproduces the shipped behavior byte-for-byte and only an explicit override changes it.
 // The loaders validate against the ai package whitelist and throw on invalid input (mirrors the runtime

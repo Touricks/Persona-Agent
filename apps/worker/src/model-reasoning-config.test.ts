@@ -1,4 +1,4 @@
-// Unit tests for the 092 slice 1 reasoning/thinking env loaders: defaults reproduce 091/D4 behavior, a
+// Unit tests for the 094 slice 1 reasoning/thinking env loaders: defaults reproduce 091/D4 behavior, a
 // whitelisted override is honored, and any out-of-whitelist value throws so a typo fails worker startup.
 import { expect, test } from "vitest";
 import {

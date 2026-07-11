@@ -93,7 +93,7 @@ export class QueueOutboxRepository {
     );
   }
 
-  // Reverts a claimed row back to pending without recording an error (092 slice 1 WORKER_MAX_QUEUED_JOBS
+  // Reverts a claimed row back to pending without recording an error (094 slice 1 WORKER_MAX_QUEUED_JOBS
   // backpressure): the target queue is at capacity this round, so the row is left publishable for the
   // next poll instead of being lost or marked failed. The claim's attempt_count increment is undone so a
   // backpressure skip never counts as a real publish attempt.

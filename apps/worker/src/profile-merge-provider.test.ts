@@ -20,9 +20,9 @@ test("Responses merge provider sends strict json_schema body and returns parsed 
   const requestBody = JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body)) as Record<string, unknown>;
 
   expect(fetcher.mock.calls[0]?.[0]).toBe("https://provider.example/api/v3/responses");
-  // 092 slice 1: the default merge budget is 16384 (reasoning tokens count against max_output_tokens).
+  // 094 slice 1: the default merge budget is 16384 (reasoning tokens count against max_output_tokens).
   expect(requestBody).toMatchObject({ model: "endpoint_merge", store: false, stream: false, max_output_tokens: 16384 });
-  // 092 slice 1: reasoning effort defaults to medium (091/D4) when no override is injected.
+  // 094 slice 1: reasoning effort defaults to medium (091/D4) when no override is injected.
   expect(requestBody.reasoning).toEqual({ effort: "medium" });
   expect(JSON.stringify(requestBody)).toContain("schema_profile_merge_decision_output_v2");
   expect(result.parsedJson).toEqual(decisions);
@@ -33,7 +33,7 @@ test("Responses merge provider sends the injected reasoning effort override", as
   const decisions = { decisions: [] };
   const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody(JSON.stringify(decisions))));
   vi.stubGlobal("fetch", fetcher);
-  // 092 slice 1: dev-worker injects env PROFILE_MERGE_REASONING_EFFORT through the constructor.
+  // 094 slice 1: dev-worker injects env PROFILE_MERGE_REASONING_EFFORT through the constructor.
   const provider = new ResponsesProfileMergeProvider(providerConfig(), { enabled: false, traceFilePath: "" }, "low");
 
   await provider.generateProfileMergeDecisions(providerRequest());
@@ -56,7 +56,7 @@ test("Responses merge provider raises a redacted boundary error on HTTP failure"
   expect((failure as ProfileMergeProviderError).truncated).toBe(false);
 });
 
-// 092 slice 1: an incomplete provider status (reasoning burned the output budget before emitting JSON) is
+// 094 slice 1: an incomplete provider status (reasoning burned the output budget before emitting JSON) is
 // surfaced as a machine-discernible truncation marker so the merge service escalates the retry budget
 // instead of string-matching the error message.
 test("Responses merge provider surfaces a truncation marker on an incomplete provider status", async () => {

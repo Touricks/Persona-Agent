@@ -69,7 +69,7 @@ export class ArkResponsesClient {
   private readonly onCall: ArkCallTraceHook | undefined;
 
   // Creates a shared Responses transport client with optional per-call trace hooks. onCall accepts either
-  // a single hook (historical wiring) or an array of hooks composed into one best-effort fan-out (092: the
+  // a single hook (historical wiring) or an array of hooks composed into one best-effort fan-out (094: the
   // worker attaches the local JSONL trace and the 087-A model-call recorder to the same client).
   constructor(config: ArkResponsesClientConfig, hooks: { onCall?: ArkCallTraceHook | readonly ArkCallTraceHook[] } = {}) {
     this.config = {
