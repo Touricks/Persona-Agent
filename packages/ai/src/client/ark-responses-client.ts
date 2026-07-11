@@ -10,7 +10,7 @@ import {
   parseResponseBody,
   summarizeProviderErrorBody
 } from "./responses-shapes";
-import type { ArkCallTraceEvent, ArkCallTraceHook } from "./trace";
+import { composeArkCallHooks, type ArkCallTraceEvent, type ArkCallTraceHook } from "./trace";
 
 const defaultTimeoutMs = 300000;
 const defaultMaxOutputTokens = 1024;
@@ -68,15 +68,17 @@ export class ArkResponsesClient {
   private readonly config: Required<ArkResponsesClientConfig>;
   private readonly onCall: ArkCallTraceHook | undefined;
 
-  // Creates a shared Responses transport client with an optional per-call trace hook.
-  constructor(config: ArkResponsesClientConfig, hooks: { onCall?: ArkCallTraceHook } = {}) {
+  // Creates a shared Responses transport client with optional per-call trace hooks. onCall accepts either
+  // a single hook (historical wiring) or an array of hooks composed into one best-effort fan-out (092: the
+  // worker attaches the local JSONL trace and the 087-A model-call recorder to the same client).
+  constructor(config: ArkResponsesClientConfig, hooks: { onCall?: ArkCallTraceHook | readonly ArkCallTraceHook[] } = {}) {
     this.config = {
       baseUrl: normalizeResponsesBaseUrl(config.baseUrl),
       endpointId: config.endpointId,
       apiKey: config.apiKey,
       timeoutMs: config.timeoutMs ?? defaultTimeoutMs
     };
-    this.onCall = hooks.onCall;
+    this.onCall = normalizeTraceHooks(hooks.onCall);
   }
 
   // Calls the endpoint with a strict json_schema text format and returns parsed structured output.
@@ -286,6 +288,18 @@ export class ArkResponsesClient {
       return;
     }
   }
+}
+
+// Normalizes the onCall option (single hook, hook array, or absent) into one hook or undefined.
+function normalizeTraceHooks(onCall: ArkCallTraceHook | readonly ArkCallTraceHook[] | undefined): ArkCallTraceHook | undefined {
+  if (onCall === undefined) {
+    return undefined;
+  }
+  if (Array.isArray(onCall)) {
+    return onCall.length === 0 ? undefined : composeArkCallHooks(onCall);
+  }
+
+  return onCall as ArkCallTraceHook;
 }
 
 // Sanitizes registry schema ids into provider-safe json_schema format names.

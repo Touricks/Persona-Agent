@@ -86,6 +86,36 @@
       "emptySection": "空分区",
       "outputLength": "{{count}} 字符"
     },
+    "modelCalls": {
+      "heading": "Provider 模型调用",
+      "description": "本轮对话每次 provider 调用（检索工具环各轮 + 最终成稿）的耗时、token 与调用时间；展开可惰性加载输入提示词与输出原文。仅在 PERSONA_PROVIDER_TRACE 开启时记录。",
+      "loading": "正在加载模型调用……",
+      "error": "模型调用不可用：{{message}}",
+      "empty": "本轮未记录 provider 模型调用（PERSONA_PROVIDER_TRACE 可能为 off）。",
+      "kind": {
+        "retrieval_loop": "检索工具环",
+        "final_reply": "最终成稿"
+      },
+      "latency": "耗时 {{count}} ms",
+      "reasoningEffort": "推理档位 {{value}}",
+      "thinking": "thinking {{value}}",
+      "timestamp": "调用时间 {{value}}",
+      "tokens": {
+        "prompt": "输入 {{count}} token",
+        "completion": "输出 {{count}} token",
+        "reasoning": "推理 {{count}} token",
+        "total": "合计 {{count}} token",
+        "none": "未记录 token 用量"
+      },
+      "expandPayload": "展开输入/输出",
+      "collapsePayload": "收起输入/输出",
+      "payloadLoading": "正在加载调用详情……",
+      "payloadMissing": "未存储调用载荷（meta_only 档位或对象缺失）。",
+      "promptLabel": "输入提示词",
+      "outputLabel": "输出",
+      "errorLabel": "错误",
+      "truncated": "内容过长，已在展示时截断。"
+    },
     "issues": {
       "heading": "问题"
     }
@@ -139,7 +169,22 @@
       "rejected": "{{count}} 个已拒绝",
       "failed": "{{count}} 个失败",
       "empty": "尚未记录 provider 追踪。",
-      "dialogTitle": "Provider 追踪"
+      "dialogTitle": "Provider 追踪",
+      "latency": "耗时 {{count}} ms",
+      "reasoningTokens": "推理 {{count}} token",
+      "totalTokens": "合计 {{count}} token",
+      "expandDetails": "展开调用详情",
+      "collapseDetails": "收起调用详情",
+      "promptTemplate": "提示词模板",
+      "jsonSchema": "输出 Schema",
+      "policyVersion": "策略版本",
+      "modelRef": "模型",
+      "calledAt": "调用时间",
+      "tokenUsage": "Token 用量",
+      "tokenUsageValue": "输入 {{prompt}} / 输出 {{completion}} / 推理 {{reasoning}} / 合计 {{total}}",
+      "redactedRequest": "脱敏请求（输入提示词引用）",
+      "redactedResponse": "脱敏响应（输出摘要）",
+      "rejectionReason": "拒绝原因"
     },
     "workflow": {
       "empty": "尚未记录工作流工具调用。",
@@ -204,7 +249,8 @@
       "description": "只读详情抽屉从时间线行打开；链接始终停留在工作区范围的追踪路由内。",
       "total": "共 {{count}} 条",
       "expand": "展开",
-      "expandDetails": "展开详情 →"
+      "expandDetails": "展开详情",
+      "collapseDetails": "收起详情"
     },
     "detail": {
       "heading": "只读详情抽屉",

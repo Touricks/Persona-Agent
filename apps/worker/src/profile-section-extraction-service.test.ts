@@ -142,6 +142,8 @@ function emitResponse(section: string, body: Record<string, unknown>): ProfileEx
   };
 }
 
+const allSections = ["role_profile", "dialogue_style", "decision_action", "relationship_memory", "topic_memory"];
+
 // Builds a canonical one-signal emit body.
 function signalsBody(): Record<string, unknown> {
   return {
@@ -154,23 +156,25 @@ function signalsBody(): Record<string, unknown> {
   };
 }
 
-test("happy path: role_profile runs first, all five sections extract, verify follows each emit", async () => {
+test("happy path: all five sections extract concurrently, verify follows each emit", async () => {
   const { repository, state } = buildFakeRepository();
   const { provider, calls } = buildFakeProvider((section) => emitResponse(section, signalsBody()));
 
   const result = await runProfileSectionExtraction({ repository, provider, workspaceId: "ws_1", profileBuildRunId: "run_1" });
 
-  expect(calls[0]?.section).toBe("role_profile");
+  // 092 slice 1: all five domains run in one concurrency pool, so assert the set — not the order.
+  expect(new Set(calls.map((call) => call.section))).toEqual(new Set(allSections));
   expect(calls).toHaveLength(5);
   expect(result.totalProviderCallCount).toBe(5);
   expect(Object.values(result.sectionStatuses)).toEqual(["extracted", "extracted", "extracted", "extracted", "extracted"]);
+  const roleCall = calls.find((call) => call.section === "role_profile");
   // Cache-prefix layout: messages lead the payload and section guidance is the final key.
-  const keys = Object.keys(calls[0]?.providerInput ?? {});
+  const keys = Object.keys(roleCall?.providerInput ?? {});
   expect(keys[0]).toBe("messages");
   expect(keys[keys.length - 1]).toBe("sectionGuidance");
   // Per-section budgets come from the registered agent config (16384 / medium for role_profile after 087 D4).
-  expect(calls[0]?.maxOutputTokens).toBe(16384);
-  expect(calls[0]?.reasoningEffort).toBe("medium");
+  expect(roleCall?.maxOutputTokens).toBe(16384);
+  expect(roleCall?.reasoningEffort).toBe("medium");
   // Verification receives the loop-pinned section and the preserved targetRoleHint.
   expect(state.verified).toHaveLength(5);
   const verifiedRole = state.verified.find((entry) => entry.section === "role_profile") as { signalSet: { signals: Array<Record<string, unknown>> } };
@@ -198,7 +202,7 @@ test("non-core schema failure retries once in-delivery then lands failed_validat
   expect(state.verifyAggregates).toHaveLength(1);
 });
 
-test("role_profile failure fail-fasts the run before any non-core provider spend", async () => {
+test("role_profile failure fails the run but no longer blocks the other domains (092 full concurrency)", async () => {
   const { repository, state } = buildFakeRepository();
   const { provider, calls } = buildFakeProvider((section) =>
     section === "role_profile" ? new Error("provider unavailable") : emitResponse(section, signalsBody())
@@ -208,11 +212,31 @@ test("role_profile failure fail-fasts the run before any non-core provider spend
     runProfileSectionExtraction({ repository, provider, workspaceId: "ws_1", profileBuildRunId: "run_1" })
   ).rejects.toBeInstanceOf(WorkerProviderError);
 
-  expect(calls.every((call) => call.section === "role_profile")).toBe(true);
-  expect(calls).toHaveLength(2);
+  // Core failure still fails the run, but the fail-fast serial gate is gone: every domain is attempted
+  // in the one concurrency pool (role_profile twice for its bounded in-delivery retry).
+  expect(new Set(calls.map((call) => call.section))).toEqual(new Set(allSections));
+  expect(calls.filter((call) => call.section === "role_profile")).toHaveLength(2);
   const failedRecord = state.recorded.find((entry) => entry.section === "role_profile");
   expect(failedRecord?.sectionStatus).toBe("failed_provider");
+  // The run throws on the aggregated core failure before the rollup, so no rollup is written.
   expect(state.rollups).toHaveLength(0);
+});
+
+test("reasoningEffort override is applied uniformly to every fixed section call", async () => {
+  const { repository } = buildFakeRepository();
+  const { provider, calls } = buildFakeProvider((section) => emitResponse(section, signalsBody()));
+
+  await runProfileSectionExtraction({
+    repository,
+    provider,
+    workspaceId: "ws_1",
+    profileBuildRunId: "run_1",
+    reasoningEffort: "low"
+  });
+
+  // 092 slice 1: the env-injected effort overrides every per-section budget (default would be medium).
+  expect(calls).toHaveLength(5);
+  expect(calls.every((call) => call.reasoningEffort === "low")).toBe(true);
 });
 
 test("non-final delivery with a failed non-core section throws retryable so BullMQ redelivers", async () => {
@@ -353,7 +377,7 @@ test("langchain runtime is rejected until B5 lands", async () => {
 });
 
 test("section concurrency env loader validates its input", () => {
-  expect(loadProfileBuildSectionConcurrency({})).toBe(2);
+  expect(loadProfileBuildSectionConcurrency({})).toBe(5);
   expect(loadProfileBuildSectionConcurrency({ PROFILE_BUILD_SECTION_CONCURRENCY: "4" })).toBe(4);
   expect(() => loadProfileBuildSectionConcurrency({ PROFILE_BUILD_SECTION_CONCURRENCY: "zero" })).toThrow();
   expect(() => loadProfileBuildSectionConcurrency({ PROFILE_BUILD_SECTION_CONCURRENCY: "0" })).toThrow();
@@ -412,8 +436,6 @@ function emitScriptFor(section: string): FakeAiMessage[] {
     })
   ];
 }
-
-const allSections = ["role_profile", "dialogue_style", "decision_action", "relationship_memory", "topic_memory"];
 
 test("langchain runtime drives all five sections through the agent loop with immediate verification", async () => {
   const { repository, state } = buildFakeRepository();

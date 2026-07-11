@@ -19,6 +19,7 @@ export {
   parseToolArguments,
   summarizeProviderErrorBody
 } from "./responses-shapes";
+export { composeArkCallHooks } from "./trace";
 export type { ArkCallTraceEvent, ArkCallTraceHook } from "./trace";
 export {
   ArkChatSessionSummarizeProvider,

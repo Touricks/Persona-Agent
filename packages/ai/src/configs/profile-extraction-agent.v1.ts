@@ -3,7 +3,9 @@
 // tool allowlist is the dry-run verifier plus the section-signal emitter; read_source_messages is
 // registered but intentionally excluded (ADR-012 keeps pagination out of the P0 loop). Per-section
 // budgets size each of the five calls; all sections share the same 'medium' reasoning effort (087 D4
-// unified the tier so no section reasons harder-or-easier than another).
+// unified the tier so no section reasons harder-or-easier than another). 092 slice 1: the effort below is
+// the shipped DEFAULT — the worker uniformly overrides it at runtime from PROFILE_EXTRACTION_REASONING_EFFORT
+// (default medium, so an unset env reproduces this config); the per-section maxOutputTokens are unaffected.
 import { SURFACE_VERSION, type DeepAgentConfigEntry } from "../types";
 
 export const profileExtractionAgentConfigV1: DeepAgentConfigEntry = {

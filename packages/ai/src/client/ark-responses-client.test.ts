@@ -162,6 +162,41 @@ test("onCall hook fires with redacted events on success and failure", async () =
   expect(JSON.stringify(events)).not.toContain("secret-key");
 });
 
+test("onCall accepts an array of hooks and fans out to each, isolating a throwing hook (092)", async () => {
+  const first: ArkCallTraceEvent[] = [];
+  const third: ArkCallTraceEvent[] = [];
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(successBody(JSON.stringify({ ok: true }))));
+  vi.stubGlobal("fetch", fetcher);
+  const client = new ArkResponsesClient(clientConfig(), {
+    onCall: [
+      async (event) => {
+        first.push(event);
+      },
+      async () => {
+        throw new Error("observer failed");
+      },
+      async (event) => {
+        third.push(event);
+      }
+    ]
+  });
+
+  // A throwing middle hook must not block the third hook nor surface to the caller.
+  await expect(client.generateStructuredJson(structuredRequest())).resolves.toMatchObject({ responseId: "resp_1" });
+
+  expect(first).toHaveLength(1);
+  expect(third).toHaveLength(1);
+  expect(third[0]).toMatchObject({ status: "succeeded", providerResponseId: "resp_1" });
+});
+
+test("an empty onCall array leaves the client hook-free (092)", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(successBody(JSON.stringify({ ok: true }))));
+  vi.stubGlobal("fetch", fetcher);
+  const client = new ArkResponsesClient(clientConfig(), { onCall: [] });
+
+  await expect(client.generateStructuredJson(structuredRequest())).resolves.toMatchObject({ responseId: "resp_1" });
+});
+
 // Builds a representative client config for transport tests.
 function clientConfig() {
   return {

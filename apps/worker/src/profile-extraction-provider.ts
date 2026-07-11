@@ -53,10 +53,19 @@ export class ProfileExtractionProviderError extends Error {
 
 export class ResponsesProfileExtractionProvider implements ProfileExtractionProvider {
   private readonly client: ArkResponsesClient;
+  private readonly defaultReasoningEffort: ReasoningEffort;
 
   // Creates a profile extraction provider on the shared Responses client with local JSONL tracing.
-  constructor(config: TextProviderConfig, localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig()) {
+  // defaultReasoningEffort (092 slice 1, env PROFILE_EXTRACTION_REASONING_EFFORT) is the fallback used
+  // only when a request omits reasoningEffort; the extraction service normally supplies the per-section
+  // budget effort explicitly.
+  constructor(
+    config: TextProviderConfig,
+    localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig(),
+    defaultReasoningEffort: ReasoningEffort = "medium"
+  ) {
     this.client = new ArkResponsesClient(config, { onCall: createLocalTraceArkCallHook(localTraceConfig) });
+    this.defaultReasoningEffort = defaultReasoningEffort;
   }
 
   // Calls the configured Responses API endpoint and returns parsed provider output.
@@ -67,7 +76,7 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
         providerInput: request.providerInput,
         schemaName: request.jsonSchemaId,
         jsonSchema: request.jsonSchema,
-        reasoningEffort: request.reasoningEffort ?? "medium",
+        reasoningEffort: request.reasoningEffort ?? this.defaultReasoningEffort,
         maxOutputTokens: request.maxOutputTokens ?? defaultExtractionMaxOutputTokens,
         traceContext: {
           jsonSchemaId: request.jsonSchemaId,

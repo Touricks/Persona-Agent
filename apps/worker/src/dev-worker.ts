@@ -3,11 +3,20 @@ import { Pool } from "pg";
 import { createArkResponsesChatModel, PersonaChatOrchestrator, type PersonaChatRuntime } from "@persona-memory/deepagent-runtime";
 import {
   AgentChatTranscriptImportRepository,
+  PersonaChatModelCallRepository,
   PersonaChatReadRepository,
   PersonaChatTraceRepository,
   ProfileBuildRepository,
   WorkerHeartbeatRepository
 } from "@persona-memory/db";
+import {
+  loadLocalArtifactStoreConfig,
+  loadS3ArtifactStoreConfig,
+  LocalArtifactStore,
+  resolveArtifactStoreDriver,
+  S3ArtifactStore,
+  type ArtifactStore
+} from "@persona-memory/object-store";
 import { BullMqTaskClient } from "./bullmq-task-client";
 import { buildWorkerHeartbeatId, startWorkerHeartbeat, type WorkerHeartbeatHandle } from "./worker-heartbeat";
 import { loadEnvLocal } from "./env";
@@ -16,10 +25,18 @@ import { handleChatResponseTask } from "./chat-response-handler";
 import { handlePersonaEmbeddingTask } from "./persona-embedding-handler";
 import { handleProfileBuildTask } from "./profile-build-handler";
 import { loadProfileBuildSectionConcurrency, type ProfileBuildRuntime } from "./profile-section-extraction-service";
+import {
+  loadPersonaChatReplyReasoningEffort,
+  loadPersonaChatRetrievalThinking,
+  loadProfileExtractionReasoningEffort,
+  loadProfileExtractionThinking,
+  loadProfileMergeReasoningEffort
+} from "./model-reasoning-config";
 import { loadTextProviderConfig, ResponsesProfileExtractionProvider } from "./profile-extraction-provider";
 import { ResponsesProfileMergeProvider } from "./profile-merge-provider";
 import type { ProfileMergeRuntime } from "./profile-merge-service";
 import { ResponsesPersonaChatReplyProvider } from "./persona-chat-reply-provider";
+import { createProviderModelCallTraceHook, loadProviderModelCallTraceMode } from "./provider-model-call-trace-hook";
 import { publishPendingOutbox } from "./outbox-publisher";
 import { QueueOutboxRepository } from "./outbox-repository";
 import { loadRedisRuntimeConfig } from "./redis-config";
@@ -41,6 +58,8 @@ interface WorkerRuntimeHandles {
   workers: Array<{ close(): Promise<void> }>;
   interval: NodeJS.Timeout;
   heartbeat: WorkerHeartbeatHandle;
+  // 092 slice 2: present only when PERSONA_PROVIDER_TRACE=full; released on shutdown if it owns a client.
+  modelCallArtifactStore?: ArtifactStore;
 }
 
 // Starts the local worker process for implemented queues and outbox publication.
@@ -58,11 +77,45 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const runLeaseRenewMs = loadPositiveIntEnv(process.env, "WORKER_RUN_LEASE_RENEW_MS", 30_000);
   const runLeaseTtlMs = loadPositiveIntEnv(process.env, "WORKER_RUN_LEASE_TTL_MS", 180_000);
   const textProviderConfig = loadTextProviderConfig();
-  const profileExtractionProvider = new ResponsesProfileExtractionProvider(textProviderConfig);
+  // 092 slice 1: reasoning/thinking tiers and worker capacity come from env (defaults = 091/D4 behavior),
+  // loaded once here and injected into the provider/model/worker constructors — no scattered process.env
+  // reads downstream.
+  const workerQueueConcurrency = loadWorkerQueueConcurrency(process.env);
+  const workerMaxQueuedJobs = loadWorkerMaxQueuedJobs(process.env);
+  const profileExtractionReasoningEffort = loadProfileExtractionReasoningEffort(process.env);
+  const profileExtractionThinkingDisabled = loadProfileExtractionThinking(process.env) === "disabled";
+  const profileMergeReasoningEffort = loadProfileMergeReasoningEffort(process.env);
+  const personaChatReplyReasoningEffort = loadPersonaChatReplyReasoningEffort(process.env);
+  const personaChatRetrievalThinkingDisabled = loadPersonaChatRetrievalThinking(process.env) === "disabled";
+  // 092 slice 2: the 087-A provider model-call trace hook, gated by PERSONA_PROVIDER_TRACE (off | meta_only
+  // | full). It attributes each Persona Chat provider call (every retrieval-loop round + the final reply) to
+  // the active chat turn via the AsyncLocalStorage call-context; non-chat jobs (profile-build) run outside
+  // that context and are skipped, so their prompt/output stays on the existing provider_traces channel. In
+  // "full" mode the redacted request/response blob is stored in the ArtifactStore; a put failure degrades
+  // to a reference-row-only write and never blocks reply generation.
+  const providerTraceMode = loadProviderModelCallTraceMode(process.env);
+  const modelCallArtifactStore = providerTraceMode === "full" ? createWorkerArtifactStore(process.env) : undefined;
+  await modelCallArtifactStore?.ensureBucket?.();
+  const chatModelCallTraceHook =
+    providerTraceMode === "off"
+      ? undefined
+      : createProviderModelCallTraceHook({
+          repository: new PersonaChatModelCallRepository(pool),
+          mode: providerTraceMode,
+          ...(modelCallArtifactStore === undefined ? {} : { artifactStore: modelCallArtifactStore })
+        });
+  const profileExtractionProvider = new ResponsesProfileExtractionProvider(
+    textProviderConfig,
+    undefined,
+    profileExtractionReasoningEffort
+  );
   const profileBuildRuntime = loadProfileBuildRuntime();
   const profileBuildSectionConcurrency = loadProfileBuildSectionConcurrency();
   const profileMergeRuntime = loadProfileMergeRuntime();
-  const profileMergeProvider = profileMergeRuntime === "llm" ? new ResponsesProfileMergeProvider(textProviderConfig) : undefined;
+  const profileMergeProvider =
+    profileMergeRuntime === "llm"
+      ? new ResponsesProfileMergeProvider(textProviderConfig, undefined, profileMergeReasoningEffort)
+      : undefined;
   // ADR-018/E4: undefined when EMBEDDING_*/QDRANT_URL are absent — builds then record a pending
   // embedding-index summary and the backfill CLI reconciles later; never mocked.
   const personaEmbeddingIndexer = createPersonaEmbeddingIndexer(process.cwd());
@@ -73,16 +126,30 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const personaChatReadRepository = new PersonaChatReadRepository(pool, {
     ...(personaMemoryRagSearcher === undefined ? {} : { ragSearcher: personaMemoryRagSearcher })
   });
-  const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(textProviderConfig);
+  const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(
+    textProviderConfig,
+    undefined,
+    personaChatReplyReasoningEffort,
+    chatModelCallTraceHook
+  );
   const personaChatRuntime = loadPersonaChatRuntime();
-  // 087 D4 thinking split: the two langchain runtimes get independent model instances. The chat model
-  // keeps the client default (thinking disabled) so the retrieval loop stays unchanged; the profile-build
-  // model enables thinking (thinkingDisabled:false) for the extraction loop. The capability probe path is
-  // unaffected (it always runs thinking-disabled inside the client).
-  const personaChatLangChainModel = personaChatRuntime === "langchain" ? createArkResponsesChatModel(textProviderConfig) : undefined;
+  // 087 D4 thinking split (092 slice 1 env-wired): the two langchain runtimes get independent model
+  // instances with independently-configurable thinking. The chat retrieval model's thinking comes from
+  // PERSONA_CHAT_RETRIEVAL_THINKING (default disabled, byte-identical to the historical no-arg default);
+  // the profile-build model's thinking comes from PROFILE_EXTRACTION_THINKING (default enabled). The
+  // capability probe path is unaffected (it always runs thinking-disabled inside the client).
+  const personaChatLangChainModel =
+    personaChatRuntime === "langchain"
+      ? createArkResponsesChatModel(textProviderConfig, {
+          thinkingDisabled: personaChatRetrievalThinkingDisabled,
+          ...(chatModelCallTraceHook === undefined ? {} : { onCall: chatModelCallTraceHook })
+        })
+      : undefined;
   await personaChatLangChainModel?.ensureFunctionCallingAvailable();
   const profileBuildLangChainModel =
-    profileBuildRuntime === "langchain" ? createArkResponsesChatModel(textProviderConfig, { thinkingDisabled: false }) : undefined;
+    profileBuildRuntime === "langchain"
+      ? createArkResponsesChatModel(textProviderConfig, { thinkingDisabled: profileExtractionThinkingDisabled })
+      : undefined;
   await profileBuildLangChainModel?.ensureFunctionCallingAvailable();
   const personaChatOrchestrator = new PersonaChatOrchestrator({
     profileReader: personaChatReadRepository,
@@ -102,6 +169,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       config: redisConfig,
       queueName: "profile-build",
       workerRunRepository,
+      concurrency: workerQueueConcurrency,
       handler: async (task, job) => {
         await handleProfileBuildTask({
           repository: profileBuildRepository,
@@ -111,6 +179,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
           buildRuntime: profileBuildRuntime,
           ...(profileBuildLangChainModel === undefined ? {} : { buildLangchainModel: profileBuildLangChainModel }),
           sectionConcurrency: profileBuildSectionConcurrency,
+          reasoningEffort: profileExtractionReasoningEffort,
           attemptContext: { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
           ...(profileMergeProvider === undefined ? {} : { mergeProvider: profileMergeProvider }),
           mergeRuntime: profileMergeRuntime,
@@ -136,6 +205,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       config: redisConfig,
       queueName: "chat-transcript-import",
       workerRunRepository,
+      concurrency: workerQueueConcurrency,
       handler: async (task) => {
         await handleAgentChatTranscriptImportTask({ repository: chatImportRepository, task });
       }
@@ -144,6 +214,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       config: redisConfig,
       queueName: "chat-response",
       workerRunRepository,
+      concurrency: workerQueueConcurrency,
       handler: async (task) => {
         await handleChatResponseTask({ orchestrator: personaChatOrchestrator, task });
       },
@@ -162,6 +233,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       config: redisConfig,
       queueName: "persona-embedding",
       workerRunRepository,
+      concurrency: workerQueueConcurrency,
       handler: async (task) => {
         await handlePersonaEmbeddingTask({ pool, indexer: personaEmbeddingIndexer, task });
       },
@@ -178,8 +250,8 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
 
   await Promise.all(workers.map((worker) => worker.waitUntilReady()));
 
-  const interval = startOutboxPublisher(outboxRepository, taskClient);
-  await publishOnce(outboxRepository, taskClient);
+  const interval = startOutboxPublisher(outboxRepository, taskClient, workerMaxQueuedJobs);
+  await publishOnce(outboxRepository, taskClient, workerMaxQueuedJobs);
 
   // Write the first worker heartbeat before advertising readiness so the API health gate can observe a
   // fresh liveness row the moment this process is up.
@@ -199,6 +271,9 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       personaChatRuntime,
       profileBuildRuntime,
       profileBuildSectionConcurrency,
+      workerQueueConcurrency,
+      workerMaxQueuedJobs,
+      providerTraceMode,
       queues: [...registeredQueueNames],
       outboxPublisher: "enabled",
       heartbeat: "enabled"
@@ -210,8 +285,19 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
     taskClient,
     workers,
     interval,
-    heartbeat
+    heartbeat,
+    ...(modelCallArtifactStore === undefined ? {} : { modelCallArtifactStore })
   };
+}
+
+// Creates the worker's ArtifactStore from the explicit ARTIFACT_STORE_DRIVER switch (mirrors the API
+// runtime factory). Used only for PERSONA_PROVIDER_TRACE=full model-call payload blobs.
+function createWorkerArtifactStore(env: Record<string, string | undefined>): ArtifactStore {
+  if (resolveArtifactStoreDriver(env) === "s3") {
+    return new S3ArtifactStore(loadS3ArtifactStoreConfig(env));
+  }
+
+  return new LocalArtifactStore(loadLocalArtifactStoreConfig(env));
 }
 
 // Loads the Persona Chat runtime switch; langchain is the current default and PERSONA_CHAT_RUNTIME=fixed is the kill switch.
@@ -262,6 +348,40 @@ export function loadPositiveIntEnv(env: Record<string, string | undefined>, name
   return parsed;
 }
 
+// Parses WORKER_QUEUE_CONCURRENCY (092 slice 1): the BullMQ per-queue worker concurrency applied to all
+// four registered queues. Unset → 1 (historical single-job-at-a-time behavior). Non-integer / sub-1
+// values fail startup rather than silently degrading, mirroring loadPositiveIntEnv above.
+export function loadWorkerQueueConcurrency(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.WORKER_QUEUE_CONCURRENCY;
+  if (raw === undefined || raw.length === 0) {
+    return 1;
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new Error(`Invalid WORKER_QUEUE_CONCURRENCY '${raw}'. Expected a positive integer.`);
+  }
+
+  return parsed;
+}
+
+// Parses WORKER_MAX_QUEUED_JOBS (092 slice 1): the max backlog (waiting+delayed) tolerated per queue
+// before the outbox publisher applies backpressure. Unset → 0 (unlimited, historical behavior). Negative
+// or non-integer values fail startup.
+export function loadWorkerMaxQueuedJobs(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.WORKER_MAX_QUEUED_JOBS;
+  if (raw === undefined || raw.length === 0) {
+    return 0;
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new Error(`Invalid WORKER_MAX_QUEUED_JOBS '${raw}'. Expected a non-negative integer.`);
+  }
+
+  return parsed;
+}
+
 // Enforces ADR-010: LangSmith/LangChain tracing is not product truth.
 export function assertLangChainTracingDisabled(env: Record<string, string | undefined> = process.env): void {
   if (env.LANGCHAIN_TRACING_V2 !== undefined && env.LANGCHAIN_TRACING_V2.length > 0) {
@@ -270,7 +390,11 @@ export function assertLangChainTracingDisabled(env: Record<string, string | unde
 }
 
 // Starts the periodic durable outbox publisher loop.
-function startOutboxPublisher(outboxRepository: QueueOutboxRepository, taskClient: BullMqTaskClient): NodeJS.Timeout {
+function startOutboxPublisher(
+  outboxRepository: QueueOutboxRepository,
+  taskClient: BullMqTaskClient,
+  maxQueuedJobs: number
+): NodeJS.Timeout {
   const intervalMs = Number.parseInt(process.env.WORKER_OUTBOX_POLL_MS ?? "5000", 10);
   let publishing = false;
 
@@ -280,18 +404,26 @@ function startOutboxPublisher(outboxRepository: QueueOutboxRepository, taskClien
     }
 
     publishing = true;
-    void publishOnce(outboxRepository, taskClient).finally(() => {
+    void publishOnce(outboxRepository, taskClient, maxQueuedJobs).finally(() => {
       publishing = false;
     });
   }, intervalMs);
 }
 
 // Publishes one batch of pending queue outbox rows.
-async function publishOnce(outboxRepository: QueueOutboxRepository, taskClient: BullMqTaskClient): Promise<void> {
+async function publishOnce(
+  outboxRepository: QueueOutboxRepository,
+  taskClient: BullMqTaskClient,
+  maxQueuedJobs: number
+): Promise<void> {
   const result = await publishPendingOutbox({
     repository: outboxRepository,
     taskClient,
-    batchSize: Number.parseInt(process.env.WORKER_OUTBOX_BATCH_SIZE ?? "25", 10)
+    batchSize: Number.parseInt(process.env.WORKER_OUTBOX_BATCH_SIZE ?? "25", 10),
+    maxQueuedJobs,
+    // Delay a backpressure-skipped row by one poll interval so it yields its global-FIFO claim slot for
+    // this window; otherwise a saturated queue's oldest rows starve younger rows of healthy queues.
+    backpressureRequeueDelayMs: Number.parseInt(process.env.WORKER_OUTBOX_POLL_MS ?? "5000", 10)
   });
 
   if (result.claimed > 0) {
@@ -307,7 +439,16 @@ async function stopDevWorker(handles: WorkerRuntimeHandles): Promise<void> {
   await handles.heartbeat.stop();
   await Promise.all(handles.workers.map((worker) => worker.close()));
   await handles.taskClient.close();
+  destroyWorkerArtifactStore(handles.modelCallArtifactStore);
   await handles.pool.end();
+}
+
+// Releases the model-call ArtifactStore's SDK client on shutdown (S3 adapter owns a network client).
+function destroyWorkerArtifactStore(artifactStore: ArtifactStore | undefined): void {
+  const destroyable = artifactStore as { destroy?: () => void } | undefined;
+  if (destroyable !== undefined && typeof destroyable.destroy === "function") {
+    destroyable.destroy();
+  }
 }
 
 // Registers process signal handlers for graceful worker shutdown.

@@ -1,11 +1,16 @@
 // Per-section ProfileBuild extraction service (B4): the shared runtime skeleton that fans one build
-// run out into five independent per-section extraction channels (role_profile fail-fast first, the
-// remaining four domains bounded-concurrent), records section-scoped provider traces/steps/toolcalls,
-// and authoritatively verifies every successful section immediately. The fixed runtime is a single
+// run out into five independent per-section extraction channels — all five domains run in one bounded
+// concurrency pool (092 slice 1 dropped the role_profile-first serial gate; the user prioritizes wall
+// clock, so failures are aggregated after every domain completes instead of fail-fasting the run before
+// the non-core domains start). It records section-scoped provider traces/steps/toolcalls and
+// authoritatively verifies every successful section immediately. The fixed runtime is a single
 // structured-JSON call per section and is the permanent fallback + attribution baseline; the langchain
 // (agentic) runtime plugs into the same skeleton in B5. Cache-prefix discipline (ADR-012 §3): the
-// instructions and the leading canonical-message payload stay byte-identical across the five calls;
-// only the appended per-section guidance differs.
+// instructions and the leading canonical-message payload stay byte-identical across the five calls, so
+// concurrent calls still share the longest implicit-cache prefix; only the appended per-section guidance
+// differs. Failure semantics are unchanged from the serial design: role_profile (core) failure still
+// fails the whole run, non-core failures still land completed_partial on the final delivery and force a
+// redelivery on non-final ones (the profileBuildSectionFailureAudit table in errors.ts is authoritative).
 import { createHash } from "node:crypto";
 import {
   buildExtractionSourceIndexMap,
@@ -62,7 +67,7 @@ import {
 const sectionEmitSurfaceId = "profile.extract.section_signals.emit.v1";
 const sectionEmitInputSchemaId = "schema.profile.extract.section_signals.emit.input.v1";
 const extractionAgentConfigId = "deepagent.profile_extraction_agent.v1";
-const defaultSectionConcurrency = 2;
+const defaultSectionConcurrency = 5;
 const providerAttemptsPerDelivery = 2;
 const coreSection: ProfileSection = "role_profile";
 
@@ -81,6 +86,10 @@ export interface RunProfileSectionExtractionInput {
   runtime?: ProfileBuildRuntime;
   langchainModel?: ProfileBuildLangChainModel;
   sectionConcurrency?: number;
+  // 092 slice 1: uniformly overrides every section budget's reasoningEffort (the config keeps its
+  // per-section structure as the default). Only the fixed structured-JSON call sends reasoning.effort;
+  // the langchain loop ignores it. Undefined keeps the registered config value (medium, 091/D4).
+  reasoningEffort?: ReasoningEffort;
   attemptContext?: ProfileBuildAttemptContext;
 }
 
@@ -133,7 +142,7 @@ export async function runProfileSectionExtraction(input: RunProfileSectionExtrac
   }
 
   try {
-    const registry = resolveSectionExtractionRegistry();
+    const registry = resolveSectionExtractionRegistry(input.reasoningEffort);
     const prepared = await input.repository.prepareProfileExtractionInput({
       workspaceId: input.workspaceId,
       profileBuildRunId: input.profileBuildRunId
@@ -158,27 +167,26 @@ export async function runProfileSectionExtraction(input: RunProfileSectionExtrac
     };
     const attemptContext = input.attemptContext ?? { attemptsMade: 0, maxAttempts: 1 };
     const isFinalAttempt = attemptContext.attemptsMade + 1 >= attemptContext.maxAttempts;
-    const outcomes: SectionExtractionOutcome[] = [];
 
-    // role_profile runs alone first: it warms the shared cache prefix and fail-fasts the whole run
-    // before any money is spent on the four non-core domains (Architecture 05 §4).
-    const coreOutcome = await processSection(input, context, coreSection, attemptContext);
-    outcomes.push(coreOutcome);
-    if (isFailedSectionStatus(coreOutcome.sectionStatus)) {
-      throwForSectionFailures([coreOutcome], isFinalAttempt);
-    }
-
-    const remainingSections = profileSectionSchema.options.filter((section) => section !== coreSection);
+    // 092 slice 1: all five domains run in one bounded pool (runWithConcurrency preserves input order,
+    // so outcomes stay section-ordered). role_profile no longer gates the run — its failure is handled
+    // in the aggregated pass below, preserving the audit-table semantics without the serial wall-clock.
     const concurrency = normalizeSectionConcurrency(input.sectionConcurrency);
-    const remainingOutcomes = await runWithConcurrency(remainingSections, concurrency, async (section) =>
+    const outcomes = await runWithConcurrency(profileSectionSchema.options, concurrency, async (section) =>
       processSection(input, context, section, attemptContext)
     );
-    outcomes.push(...remainingOutcomes);
 
     const failedOutcomes = outcomes.filter((outcome) => isFailedSectionStatus(outcome.sectionStatus));
+    const coreFailure = failedOutcomes.find((outcome) => outcome.section === coreSection);
+    if (coreFailure !== undefined) {
+      // Core (role_profile) failure always fails the whole run (fail semantics preserved). The core
+      // outcome leads the array so throwForSectionFailures classifies it with isCore=true.
+      throwForSectionFailures([coreFailure, ...failedOutcomes.filter((outcome) => outcome !== coreFailure)], isFinalAttempt);
+    }
     if (failedOutcomes.length > 0 && !isFinalAttempt) {
-      // Non-final delivery: let BullMQ redeliver so only the failed domains are retried; the
-      // succeeded section steps are durable and replay as no-ops with zero provider calls.
+      // Non-final delivery with only non-core failures: let BullMQ redeliver so just the failed domains
+      // retry; the succeeded section steps are durable and replay as no-ops with zero provider calls.
+      // (Final delivery falls through to completed_partial.)
       throwForSectionFailures(failedOutcomes, false);
     }
 
@@ -220,7 +228,9 @@ export async function runProfileSectionExtraction(input: RunProfileSectionExtrac
   }
 }
 
-// Parses the section-concurrency env override, keeping the Spike C default of 2 for invalid input.
+// Parses the section-concurrency env override; unset falls back to the five-domain full-concurrency
+// default (092 slice 1). Non-integer / sub-1 values throw so a typo fails startup rather than silently
+// serializing extraction.
 export function loadProfileBuildSectionConcurrency(env: Record<string, string | undefined> = process.env): number {
   const raw = env.PROFILE_BUILD_SECTION_CONCURRENCY;
   if (raw === undefined) {
@@ -757,7 +767,9 @@ function throwForSectionFailures(failedOutcomes: SectionExtractionOutcome[], isF
 }
 
 // Resolves the registered surface, prompt, emit schema, and per-section budgets, failing fast on gaps.
-function resolveSectionExtractionRegistry(): SectionExtractionRegistry {
+// reasoningEffortOverride (092 slice 1) uniformly replaces every section budget's reasoningEffort while
+// keeping the per-section maxOutputTokens; undefined leaves the registered config value untouched.
+function resolveSectionExtractionRegistry(reasoningEffortOverride?: ReasoningEffort): SectionExtractionRegistry {
   const surface = getToolSurface(sectionEmitSurfaceId);
   if (surface === undefined) {
     throw new WorkerFinalInvariantError("Missing per-section extraction surface registry entry.");
@@ -789,8 +801,23 @@ function resolveSectionExtractionRegistry(): SectionExtractionRegistry {
     jsonSchemaId: emitSchema.schemaId,
     jsonSchema: emitSchema.jsonSchema,
     maxToolRounds: config.maxToolRounds ?? 8,
-    sectionBudgets: config.sectionBudgets
+    sectionBudgets: applyReasoningEffortOverride(config.sectionBudgets, reasoningEffortOverride)
   };
+}
+
+// Applies the env-injected reasoning-effort override across every section budget, preserving each
+// section's maxOutputTokens. Returns the config budgets unchanged when no override is supplied.
+function applyReasoningEffortOverride(
+  budgets: SectionExtractionRegistry["sectionBudgets"],
+  reasoningEffortOverride: ReasoningEffort | undefined
+): SectionExtractionRegistry["sectionBudgets"] {
+  if (reasoningEffortOverride === undefined) {
+    return budgets;
+  }
+
+  return Object.fromEntries(
+    Object.entries(budgets).map(([section, budget]) => [section, { ...budget, reasoningEffort: reasoningEffortOverride }])
+  );
 }
 
 // Builds the shared provider payload with canonical messages FIRST so all five section calls (and

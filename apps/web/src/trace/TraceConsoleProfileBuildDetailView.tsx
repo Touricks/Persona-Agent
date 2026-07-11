@@ -39,6 +39,7 @@ import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { PageScrollShell } from "../shell/PageScrollShell";
 import { ScrollFillPane } from "../shell/ScrollFillPane";
 import type { TraceConsoleProfileBuildDetailState, TraceConsoleUnavailableState } from "./trace-console-client";
+import { formatModelCallTokenUsage, hasModelCallTokenUsage } from "./model-call-format";
 
 interface TraceConsoleProfileBuildDetailViewProps {
   profileBuildRunId: string;
@@ -382,7 +383,11 @@ function renderProviderToolSummary(t: TFunction<"trace">, detail: TraceConsolePr
             dialogTitle={t("profileBuild.provider.dialogTitle")}
             latest={renderProviderTraceRow(t, detail.providerTraces[detail.providerTraces.length - 1])}
           >
-            <Stack spacing={1}>{detail.providerTraces.map((trace) => renderProviderTraceRow(t, trace))}</Stack>
+            <Stack spacing={1}>
+              {detail.providerTraces.map((trace) => (
+                <ProviderTraceRow key={trace.id} t={t} trace={trace} />
+              ))}
+            </Stack>
           </ExpandableListSection>
         )}
         {renderWorkflowToolCalls(t, detail)}
@@ -469,8 +474,10 @@ function renderWorkflowToolCallRow(t: TFunction<"trace">, toolCall: TraceConsole
   );
 }
 
-// Renders one provider trace row, surfacing the redacted rejection reason when not parsed.
-function renderProviderTraceRow(t: TFunction<"trace">, trace: TraceConsoleProfileBuildExplainabilityResponse["providerTraces"][number] | undefined): ReactNode {
+type ProfileBuildProviderTrace = TraceConsoleProfileBuildExplainabilityResponse["providerTraces"][number];
+
+// Renders one collapsed provider trace summary line (used for the ExpandableListSection "latest" slot).
+function renderProviderTraceRow(t: TFunction<"trace">, trace: ProfileBuildProviderTrace | undefined): ReactNode {
   if (trace === undefined) {
     return null;
   }
@@ -486,6 +493,107 @@ function renderProviderTraceRow(t: TFunction<"trace">, trace: TraceConsoleProfil
       }
     />
   );
+}
+
+// Renders one expandable provider trace row. Collapsed it shows the surface id, parse status, latency and
+// token tiers (incl. reasoning tokens from the Ark usage record); expanded it surfaces the prompt template
+// reference, model ref, call time, and the redacted request/response metadata this profile-build audit
+// channel persists (092 slice 2: the profile-build side reuses provider_traces rather than the chat-scoped
+// model-call refs, so the raw prompt/output text stays redacted here by the existing audit design).
+function ProviderTraceRow({ t, trace }: { t: TFunction<"trace">; trace: ProfileBuildProviderTrace }): ReactNode {
+  const [expanded, setExpanded] = useState(false);
+  const usage = formatModelCallTokenUsage(trace.tokenUsage);
+  const regionId = `provider-trace-${trace.id}`;
+
+  return (
+    <Box sx={{ borderTop: "1px solid rgba(255, 255, 255, 0.07)", pt: 1 }}>
+      <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+        <Typography sx={{ color: "#F5F7FB", fontWeight: 900, overflowWrap: "anywhere" }}>{trace.providerSurfaceId}</Typography>
+        <Chip
+          label={trace.parseStatus}
+          size="small"
+          sx={trace.parseStatus === "parsed" ? successChipSx : trace.parseStatus === "rejected" ? warningChipSx : errorChipSx}
+        />
+        {trace.latencyMs === undefined ? null : (
+          <Chip label={t("profileBuild.provider.latency", { count: trace.latencyMs })} size="small" sx={infoChipSx} />
+        )}
+        {usage.reasoningTokens === undefined ? null : (
+          <Chip label={t("profileBuild.provider.reasoningTokens", { count: usage.reasoningTokens })} size="small" sx={warningChipSx} />
+        )}
+        {usage.totalTokens === undefined ? null : (
+          <Chip label={t("profileBuild.provider.totalTokens", { count: usage.totalTokens })} size="small" sx={neutralChipSx} />
+        )}
+      </Box>
+      <Button
+        aria-controls={regionId}
+        aria-expanded={expanded}
+        data-testid="provider-trace-expand"
+        onClick={() => setExpanded((previous) => !previous)}
+        size="small"
+        startIcon={expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+        sx={{ color: "#67e8f9", fontSize: "0.72rem", fontWeight: 800, mt: 0.5 }}
+        variant="text"
+      >
+        {expanded ? t("profileBuild.provider.collapseDetails") : t("profileBuild.provider.expandDetails")}
+      </Button>
+      <Collapse in={expanded}>
+        <Stack id={regionId} spacing={0.75} sx={{ pt: 0.5 }}>
+          <ProviderTraceFact label={t("profileBuild.provider.promptTemplate")} value={trace.promptTemplateId} />
+          <ProviderTraceFact label={t("profileBuild.provider.jsonSchema")} value={trace.jsonSchemaId} />
+          <ProviderTraceFact label={t("profileBuild.provider.policyVersion")} value={trace.policyVersion} />
+          {trace.modelRef === undefined ? null : <ProviderTraceFact label={t("profileBuild.provider.modelRef")} value={trace.modelRef} />}
+          <ProviderTraceFact label={t("profileBuild.provider.calledAt")} value={formatLocalDateTime(trace.createdAt, undefined, "short")} />
+          {hasModelCallTokenUsage(usage) ? (
+            <ProviderTraceFact
+              label={t("profileBuild.provider.tokenUsage")}
+              value={t("profileBuild.provider.tokenUsageValue", {
+                prompt: usage.promptTokens ?? 0,
+                completion: usage.completionTokens ?? 0,
+                reasoning: usage.reasoningTokens ?? 0,
+                total: usage.totalTokens ?? 0
+              })}
+            />
+          ) : null}
+          <ProviderTraceJson label={t("profileBuild.provider.redactedRequest")} value={trace.redactedRequest} />
+          {trace.redactedResponse === undefined ? null : (
+            <ProviderTraceJson label={t("profileBuild.provider.redactedResponse")} value={trace.redactedResponse} />
+          )}
+          {trace.rejectionReason === undefined ? null : (
+            <ProviderTraceFact label={t("profileBuild.provider.rejectionReason")} value={trace.rejectionReason} />
+          )}
+        </Stack>
+      </Collapse>
+    </Box>
+  );
+}
+
+// Renders one labelled provider-trace fact line.
+function ProviderTraceFact({ label, value }: { label: string; value: string }): ReactNode {
+  return (
+    <Box>
+      <Typography sx={{ color: "#8a93a8", fontSize: "0.68rem", fontWeight: 900, letterSpacing: "0.04em", textTransform: "uppercase" }}>{label}</Typography>
+      <Typography sx={{ color: "#c7cede", fontSize: "0.8rem", overflowWrap: "anywhere" }}>{value}</Typography>
+    </Box>
+  );
+}
+
+// Renders one labelled provider-trace metadata object as bounded monospace JSON.
+function ProviderTraceJson({ label, value }: { label: string; value: Record<string, unknown> }): ReactNode {
+  return (
+    <Box sx={{ background: "rgba(255, 255, 255, 0.03)", border: "1px solid rgba(255, 255, 255, 0.08)", borderRadius: 1.25, p: 1 }}>
+      <Typography sx={{ color: "text.secondary", fontSize: "0.72rem", fontWeight: 800 }}>{label}</Typography>
+      <Typography component="pre" sx={{ fontFamily: "monospace", fontSize: "0.76rem", m: 0, maxHeight: 220, overflow: "auto", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+        {boundedProviderJson(value)}
+      </Typography>
+    </Box>
+  );
+}
+
+// Serializes a redacted provider-trace metadata object as bounded pretty JSON.
+function boundedProviderJson(value: Record<string, unknown>): string {
+  const serialized = JSON.stringify(value, null, 2);
+
+  return serialized.length > 2000 ? `${serialized.slice(0, 2000)}...` : serialized;
 }
 
 // Renders merge, version save, head movement, and retention outcomes.

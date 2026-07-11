@@ -2,6 +2,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type {
+  PersonaChatModelCallListResponse,
+  PersonaChatModelCallPayloadResponse,
   TraceConsoleChatDetailResponse,
   TraceConsoleOverviewResponse,
   TraceConsoleProfileBuildDetailResponse
@@ -37,6 +39,12 @@ const chatMessageParamsSchema = chatSessionParamsSchema
   })
   .strict();
 
+const chatModelCallParamsSchema = chatMessageParamsSchema
+  .extend({
+    modelCallId: z.string().min(1)
+  })
+  .strict();
+
 const traceOverviewQuerySchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).optional()
@@ -47,6 +55,7 @@ type WorkspaceParams = z.infer<typeof workspaceParamsSchema>;
 type ProfileBuildParams = z.infer<typeof profileBuildParamsSchema>;
 type ChatSessionParams = z.infer<typeof chatSessionParamsSchema>;
 type ChatMessageParams = z.infer<typeof chatMessageParamsSchema>;
+type ChatModelCallParams = z.infer<typeof chatModelCallParamsSchema>;
 type TraceOverviewQuery = z.infer<typeof traceOverviewQuerySchema>;
 
 // Registers read-only Trace Console routes.
@@ -129,6 +138,53 @@ export function registerTraceConsoleRoutes(
       handler: async ({ params, request }) => {
         await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
         return requireTraceConsoleService(traceConsoleService).getPersonaChatTrace(params.workspaceId, params.sessionId, params.userMessageId);
+      }
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, PersonaChatModelCallListResponse, ChatMessageParams>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls",
+      operationId: "listPersonaChatModelCalls",
+      summary: "List 087-A Persona Chat provider model-call references for a user message",
+      tags: ["trace", "chat"],
+      responseDescription: "Persona Chat model-call references in call order",
+      paramsSchema: chatMessageParamsSchema,
+      // Lists provider model-call reference rows without creating product rows.
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireTraceConsoleService(traceConsoleService).listPersonaChatModelCalls(
+          params.workspaceId,
+          params.sessionId,
+          params.userMessageId
+        );
+      }
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, PersonaChatModelCallPayloadResponse, ChatModelCallParams>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls/:modelCallId/payload",
+      operationId: "getPersonaChatModelCallPayload",
+      summary: "Read one Persona Chat provider model-call reference plus its redacted payload blob",
+      tags: ["trace", "chat"],
+      responseDescription: "Persona Chat model-call reference and lazily-loaded payload",
+      paramsSchema: chatModelCallParamsSchema,
+      // Reads one provider model-call reference and its payload blob without creating product rows.
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requireTraceConsoleService(traceConsoleService).getPersonaChatModelCallPayload(
+          params.workspaceId,
+          params.sessionId,
+          params.userMessageId,
+          params.modelCallId
+        );
       }
     },
     routes

@@ -6,6 +6,7 @@ import type { JsonSchemaObject } from "@persona-memory/ai";
 import {
   ArkResponsesClient,
   ArkResponsesClientError,
+  type ArkCallTraceHook,
   type ArkFunctionToolSchema,
   type ArkResponsesClientConfig
 } from "@persona-memory/ai/client";
@@ -35,6 +36,9 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
   // keeps the chat retrieval loop byte-identical; false explicitly enables provider thinking for the
   // profile-build extraction loop. The flag is instance-level so it survives bindTools.
   private readonly thinkingDisabled: boolean | undefined;
+  // 092 slice 2: optional per-call trace hook forwarded to the shared client so every retrieval-loop
+  // round can be recorded (087-A model-call refs). Instance-level so it survives bindTools.
+  private readonly onCall: ArkCallTraceHook | undefined;
 
   // Creates a LangChain chat model backed by the shared Ark Responses client.
   constructor(
@@ -43,23 +47,27 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
       tools?: readonly (PersonaChatProviderToolSchema | BindToolsInput)[];
       options?: Partial<ArkResponsesChatModelCallOptions>;
       thinkingDisabled?: boolean;
+      onCall?: ArkCallTraceHook;
     } = {}
   ) {
     super({});
     this.clientConfig = config;
-    this.client = new ArkResponsesClient(config);
+    this.client = new ArkResponsesClient(config, bound.onCall === undefined ? {} : { onCall: bound.onCall });
     this.boundTools = bound.tools ?? [];
     this.boundOptions = bound.options ?? {};
     this.thinkingDisabled = bound.thinkingDisabled;
+    this.onCall = bound.onCall;
   }
 
   // Binds tool definitions into the model call options used by LangGraph/LangChain. The thinking
-  // configuration is preserved onto the new instance so bound models keep the same thinking posture.
+  // configuration and trace hook are preserved onto the new instance so bound models keep the same
+  // thinking posture and continue recording every retrieval-loop round.
   override bindTools(tools: BindToolsInput[], kwargs?: Partial<ArkResponsesChatModelCallOptions>) {
     return new ArkResponsesChatModel(this.clientConfig, {
       tools,
       options: kwargs ?? {},
-      ...(this.thinkingDisabled === undefined ? {} : { thinkingDisabled: this.thinkingDisabled })
+      ...(this.thinkingDisabled === undefined ? {} : { thinkingDisabled: this.thinkingDisabled }),
+      ...(this.onCall === undefined ? {} : { onCall: this.onCall })
     }) as never;
   }
 
@@ -132,11 +140,15 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
 
 // Builds the model adapter from the worker text provider config shape. Pass thinkingDisabled:false to
 // enable provider thinking (087 D4 profile-build loop); omit it to keep the client default (disabled).
+// Pass onCall (092 slice 2) to forward every provider call to a trace hook (087-A model-call refs).
 export function createArkResponsesChatModel(
   config: ArkResponsesChatModelConfig,
-  options: { thinkingDisabled?: boolean } = {}
+  options: { thinkingDisabled?: boolean; onCall?: ArkCallTraceHook } = {}
 ): ArkResponsesChatModel {
-  return new ArkResponsesChatModel(config, options.thinkingDisabled === undefined ? {} : { thinkingDisabled: options.thinkingDisabled });
+  return new ArkResponsesChatModel(config, {
+    ...(options.thinkingDisabled === undefined ? {} : { thinkingDisabled: options.thinkingDisabled }),
+    ...(options.onCall === undefined ? {} : { onCall: options.onCall })
+  });
 }
 
 // Wraps transport failures into the capability error that triggers fixed-runtime fallback.
