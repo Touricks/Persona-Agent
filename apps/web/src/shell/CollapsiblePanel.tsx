@@ -30,6 +30,7 @@ const neutralEyebrowSx = {
 } as const;
 
 interface CollapsiblePanelProps {
+  actions?: ReactNode;
   bodySx?: SxProps<Theme>;
   children: ReactNode;
   contentId: string;
@@ -37,6 +38,7 @@ interface CollapsiblePanelProps {
   fillHeight?: boolean;
   onToggle: () => void;
   shellSx?: SxProps<Theme>;
+  summary?: ReactNode;
   title: string;
   titleSx?: SxProps<Theme>;
   titleTestId: string;
@@ -44,6 +46,7 @@ interface CollapsiblePanelProps {
 
 // Renders a controlled collapsible glass panel with a heading-wrapped disclosure button and a Collapse body.
 export function CollapsiblePanel({
+  actions,
   bodySx,
   children,
   contentId,
@@ -51,6 +54,7 @@ export function CollapsiblePanel({
   fillHeight = false,
   onToggle,
   shellSx,
+  summary,
   title,
   titleSx,
   titleTestId
@@ -62,21 +66,31 @@ export function CollapsiblePanel({
     color: "inherit",
     cursor: "pointer",
     display: "flex",
-    flexDirection: fillHeight ? { xs: "row", lg: expanded ? "row" : "column" } : "row",
+    flexDirection: "row",
     flexShrink: 0,
     gap: 0.75,
-    justifyContent: fillHeight ? { xs: "space-between", lg: expanded ? "space-between" : "flex-start" } : "space-between",
+    justifyContent: "space-between",
     p: 0,
     textAlign: "left",
-    width: "100%"
+    width: "100%",
+    ...(fillHeight
+      ? {
+          "@container (min-width: 1102px)": {
+            flexDirection: expanded ? "row" : "column",
+            justifyContent: expanded ? "space-between" : "flex-start"
+          }
+        }
+      : {})
   };
 
   const collapseSx: SxProps<Theme> | undefined = fillHeight
     ? {
         minHeight: 0,
-        ...(expanded ? { flex: { lg: 1 } } : {}),
-        "& .MuiCollapse-wrapper": { height: { lg: "100%" } },
-        "& .MuiCollapse-wrapperInner": { height: { lg: "100%" } }
+        ...(expanded ? { "@container (min-width: 1102px)": { flex: 1 } } : {}),
+        "@container (min-width: 1102px)": {
+          "& .MuiCollapse-wrapper": { height: "100%" },
+          "& .MuiCollapse-wrapperInner": { height: "100%" }
+        }
       }
     : undefined;
 
@@ -84,30 +98,46 @@ export function CollapsiblePanel({
     <Box
       sx={[
         fillHeight
-          ? { ...glassShellSx, display: "flex", flexDirection: "column", height: { lg: "100%" }, minHeight: 0, overflow: { lg: "hidden" } }
+          ? {
+              ...glassShellSx,
+              display: "flex",
+              flexDirection: "column",
+              minHeight: 0,
+              "@container (min-width: 1102px)": { height: "100%", overflow: "hidden" }
+            }
           : { ...glassShellSx },
         ...(Array.isArray(shellSx) ? shellSx : [shellSx])
       ]}
     >
-      <Typography component="h2" sx={{ m: 0 }}>
-        <Box aria-controls={contentId} aria-expanded={expanded} component="button" onClick={onToggle} sx={headerSx} type="button">
-          <Box
-            component="span"
-            data-testid={titleTestId}
-            sx={[
-              ...(Array.isArray(titleSx) ? titleSx : [titleSx ?? neutralEyebrowSx]),
-              { writingMode: fillHeight ? { xs: "horizontal-tb", lg: expanded ? "horizontal-tb" : "vertical-rl" } : "horizontal-tb" }
-            ]}
-          >
-            {title}
+      <Box sx={{ alignItems: "center", display: "flex", flexShrink: 0, gap: 1, minHeight: 44 }}>
+        <Typography component="h2" sx={{ flex: 1, m: 0, minWidth: 0 }}>
+          <Box aria-controls={contentId} aria-expanded={expanded} component="button" onClick={onToggle} sx={headerSx} type="button">
+            <Box
+              component="span"
+              data-testid={titleTestId}
+              sx={[
+                ...(Array.isArray(titleSx) ? titleSx : [titleSx ?? neutralEyebrowSx]),
+                {
+                  writingMode: "horizontal-tb",
+                  ...(fillHeight && !expanded ? { "@container (min-width: 1102px)": { writingMode: "vertical-rl" } } : {})
+                }
+              ]}
+            >
+              {title}
+            </Box>
+            {summary === undefined ? null : <Box component="span" sx={{ display: "inline-flex", flexWrap: "wrap", gap: 0.5, minWidth: 0 }}>{summary}</Box>}
+            {expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
           </Box>
-          {expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
-        </Box>
-      </Typography>
+        </Typography>
+        {actions === undefined ? null : <Box sx={{ alignItems: "center", display: "flex", flexShrink: 0, gap: 0.75 }}>{actions}</Box>}
+      </Box>
       <Collapse in={expanded} sx={collapseSx} timeout="auto">
         <Box
           id={contentId}
-          sx={[...(fillHeight ? [{ height: { lg: "100%" }, minHeight: 0 }] : []), ...(Array.isArray(bodySx) ? bodySx : [bodySx])]}
+          sx={[
+            ...(fillHeight ? [{ minHeight: 0, "@container (min-width: 1102px)": { height: "100%" } }] : []),
+            ...(Array.isArray(bodySx) ? bodySx : [bodySx])
+          ]}
         >
           {children}
         </Box>

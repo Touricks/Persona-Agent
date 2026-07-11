@@ -48,6 +48,8 @@ import type {
 import { useTranslation } from "../i18n/config";
 import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
+import { CollapsiblePanel } from "../shell/CollapsiblePanel";
+import { collapsiblePanelStorageKey, readCollapsiblePanelExpanded, writeCollapsiblePanelExpanded } from "../shell/collapsible-panel-storage";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { PageScrollShell } from "../shell/PageScrollShell";
 import { CreatePersonDialog } from "./CreatePersonDialog";
@@ -86,6 +88,7 @@ interface RoleRegistryContentProps {
   onSaveSpeakerDraft(sourceSpeakerId: string): void;
   onSelectSource(sourceDocumentId: string): void;
   onStartRoleEdit(role: WorkspaceRole): void;
+  workspaceId?: string | undefined;
 }
 
 interface RoleEditDraft {
@@ -389,6 +392,7 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
           </Typography>
         }
         screenLabel={t("registry.screenLabel")}
+        widthMode="workspace"
       >
         <RoleRegistryContent
           bindingPanelHighlightNonce={bindingPanelHighlightNonce}
@@ -410,6 +414,7 @@ export function RoleRegistryPage({ workspaceId, initialSourceDocumentId }: RoleR
           savingSpeakerId={savingSpeakerId}
           speakerDraftErrors={speakerDraftErrors}
           state={viewState}
+          workspaceId={workspaceId}
         />
 
         <RoleEditDialog
@@ -470,7 +475,8 @@ export function RoleRegistryContent({
   onSaveSpeakerDraft,
   onStartRoleEdit,
   onRequestDeleteSource,
-  expandListsForServerRender = false
+  expandListsForServerRender = false,
+  workspaceId = "server-render"
 }: RoleRegistryContentProps): ReactNode {
   const { t } = useTranslation("roles");
   if (state.status === "loading") {
@@ -513,6 +519,7 @@ export function RoleRegistryContent({
       savingSpeakerId={savingSpeakerId}
       speakerDraftErrors={speakerDraftErrors}
       state={state}
+      workspaceId={workspaceId}
     />
   );
 }
@@ -534,7 +541,8 @@ function RoleRegistryReadyContent({
   onSaveSpeakerDraft,
   onStartRoleEdit,
   onRequestDeleteSource,
-  expandListsForServerRender = false
+  expandListsForServerRender = false,
+  workspaceId
 }: {
   expandListsForServerRender?: boolean;
   expandedPendingSourceDocumentId?: string | undefined;
@@ -552,6 +560,7 @@ function RoleRegistryReadyContent({
   onSaveSpeakerDraft(sourceSpeakerId: string): void;
   onStartRoleEdit(role: WorkspaceRole): void;
   onRequestDeleteSource(source: SourceBindingSummary): void;
+  workspaceId: string;
 }): ReactNode {
   const sources = useMemo(() => splitSourcesByBindingStatus(state.sources), [state.sources]);
   const targetRoles = useMemo(() => rolesByProfileClass(state.roles, "target"), [state.roles]);
@@ -564,10 +573,26 @@ function RoleRegistryReadyContent({
   return (
     <Stack spacing={2.25} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0, overflow: { xs: "visible", lg: "hidden" } }}>
       <Box sx={{ flexShrink: 0 }}>
-        <RolePeopleSection onCreatePerson={onCreatePerson} onStartRoleEdit={onStartRoleEdit} roles={state.roles} />
+        <RolePeopleSection onCreatePerson={onCreatePerson} onStartRoleEdit={onStartRoleEdit} roles={state.roles} workspaceId={workspaceId} />
       </Box>
-      <Grid container spacing={2.25} sx={{ flex: { lg: 1 }, minHeight: 0 }}>
-        <Grid size={{ xs: 12, lg: 8 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+      <Box
+        data-container-query-min-width="1040"
+        data-testid="roles-workspace-layout"
+        sx={{
+          display: "grid",
+          flex: { lg: 1 },
+          gap: 2.25,
+          gridTemplateColumns: "minmax(0, 1fr)",
+          minHeight: 0,
+          overflowY: { lg: "auto" },
+          "@container (min-width: 1040px)": {
+            gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)",
+            height: "100%",
+            overflowY: "hidden"
+          }
+        }}
+      >
+        <Box sx={{ minHeight: 0, "@container (min-width: 1040px)": { height: "100%" } }}>
           <SpeakerBindingPanel
             activeSource={activeSource}
             bindingPanelRef={bindingPanelRef}
@@ -588,8 +613,8 @@ function RoleRegistryReadyContent({
             totalSpeakerCount={state.sourceSpeakers.length}
             bindings={state.bindings}
           />
-        </Grid>
-        <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+        </Box>
+        <Box sx={{ minHeight: 0, "@container (min-width: 1040px)": { height: "100%" } }}>
           <SourceLists
             expandListsForServerRender={expandListsForServerRender}
             expandedSourceDocumentId={expandedPendingSourceDocumentId}
@@ -599,8 +624,8 @@ function RoleRegistryReadyContent({
             processedSources={sources.processedSources}
             selectedSourceDocumentId={state.selectedSourceDocumentId}
           />
-        </Grid>
-      </Grid>
+        </Box>
+      </Box>
     </Stack>
   );
 }
@@ -609,37 +634,67 @@ function RoleRegistryReadyContent({
 function RolePeopleSection({
   roles,
   onCreatePerson,
-  onStartRoleEdit
+  onStartRoleEdit,
+  workspaceId
 }: {
   roles: WorkspaceRole[];
   onCreatePerson?: (() => void) | undefined;
   onStartRoleEdit(role: WorkspaceRole): void;
+  workspaceId: string;
 }): ReactNode {
   const { t } = useTranslation("roles");
   const targetRoles = rolesByProfileClass(roles, "target");
   const contextRoles = rolesByProfileClass(roles, "context");
+  const collapseKey = collapsiblePanelStorageKey("roles", workspaceId, "people-overview");
+  const [expanded, setExpanded] = useState(true);
+
+  useEffect(() => {
+    const stored = readCollapsiblePanelExpanded(collapseKey);
+    if (stored !== undefined) {
+      setExpanded(stored);
+    }
+  }, [collapseKey]);
+
+  function togglePeopleOverview(): void {
+    setExpanded((previous) => {
+      const next = !previous;
+      writeCollapsiblePanelExpanded(collapseKey, next);
+      return next;
+    });
+  }
 
   return (
-    <Stack spacing={1.5}>
-      <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between" }}>
-        <Typography component="h2" sx={panelEyebrowSx}>
-          {t("people.title")}
-        </Typography>
-        {onCreatePerson === undefined ? null : (
+    <CollapsiblePanel
+      actions={
+        onCreatePerson === undefined ? undefined : (
           <Button data-testid="create-person-button" onClick={onCreatePerson} size="small" variant="contained">
             {t("createPerson.title")}
           </Button>
-        )}
-      </Box>
+        )
+      }
+      bodySx={{ pt: 1.5 }}
+      contentId="roles-people-overview-content"
+      expanded={expanded}
+      onToggle={togglePeopleOverview}
+      shellSx={{ borderColor: "rgba(168, 85, 247, 0.28)" }}
+      summary={
+        <Typography component="span" sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
+          {t("people.summary", { contextCount: contextRoles.length, target: targetRoles.length })}
+        </Typography>
+      }
+      title={t("people.title")}
+      titleSx={panelEyebrowSx}
+      titleTestId="roles-people-overview-title"
+    >
       <Grid container spacing={2.25}>
         <Grid size={{ xs: 12, md: 6 }}>
-          <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="target" roles={targetRoles} title={t("people.targetPeople")} />
+          <RoleClassPanel embedded onStartRoleEdit={onStartRoleEdit} profileClass="target" roles={targetRoles} title={t("people.targetPeople")} />
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <RoleClassPanel onStartRoleEdit={onStartRoleEdit} profileClass="context" roles={contextRoles} title={t("people.contextPeople")} />
+          <RoleClassPanel embedded onStartRoleEdit={onStartRoleEdit} profileClass="context" roles={contextRoles} title={t("people.contextPeople")} />
         </Grid>
       </Grid>
-    </Stack>
+    </CollapsiblePanel>
   );
 }
 
@@ -648,8 +703,10 @@ function RoleClassPanel({
   title,
   profileClass,
   roles,
-  onStartRoleEdit
+  onStartRoleEdit,
+  embedded = false
 }: {
+  embedded?: boolean;
   title: string;
   profileClass: WorkspaceRole["profileClass"];
   roles: WorkspaceRole[];
@@ -657,7 +714,16 @@ function RoleClassPanel({
 }): ReactNode {
   const { t } = useTranslation("roles");
   return (
-    <Box sx={{ ...glassPanelSx, borderColor: roleClassBorder(profileClass), display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+    <Box
+      sx={{
+        ...(embedded ? { background: "transparent", border: 0, borderRadius: 0, boxShadow: "none", p: 0 } : glassPanelSx),
+        borderColor: embedded ? "transparent" : roleClassBorder(profileClass),
+        display: "flex",
+        flexDirection: "column",
+        height: "100%",
+        minHeight: 0
+      }}
+    >
       <Stack spacing={1.5} sx={{ minHeight: 0 }}>
         <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between" }}>
           <Typography component="h2" data-testid={`role-class-panel-title-${profileClass}`} sx={panelEyebrowSx}>

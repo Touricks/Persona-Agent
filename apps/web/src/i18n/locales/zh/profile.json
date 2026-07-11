@@ -125,6 +125,7 @@
       "title": "构建就绪状态",
       "statusReady": "可排队",
       "statusBlocked": "已阻塞",
+      "summary": "{{sources}} 个来源 · {{targets}} 个目标 · {{contexts}} 个上下文",
       "sourceLabel": "来源就绪度",
       "sourceValue": "{{buildable}} 个可构建 / {{total}} 个总计",
       "bindingLabel": "绑定就绪度",

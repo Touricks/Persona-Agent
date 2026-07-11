@@ -63,6 +63,10 @@ test("people section shows the create-person button only when a create handler i
 
   expect(withHandler).toContain("data-testid=\"create-person-button\"");
   expect(withHandler).toContain("Create person");
+  expect(withHandler).toContain('data-testid="roles-people-overview-title"');
+  expect(withHandler).toContain('aria-controls="roles-people-overview-content" aria-expanded="true"');
+  expect(withHandler).toContain('data-testid="roles-workspace-layout"');
+  expect(withHandler).toContain('data-container-query-min-width="1040"');
   expect(withoutHandler).not.toContain("data-testid=\"create-person-button\"");
 });
 

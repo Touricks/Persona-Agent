@@ -109,6 +109,15 @@ Invariant (applies to all AppShell routes):
   header) plus inner `ScrollFillPane` / `BoundedScrollPane` panes that carry the
   overflow. At `lg`, `PageScrollShell` caps `<main>` and the inner panes scroll;
   at `xs` it reverts to document flow so the page reflows into one column.
+- `PageScrollShell` owns page canvas semantics, not `AppShell`: `workspace`
+  consumes the real padded main area up to a centered 1800px cap, while
+  `bounded` preserves the 1180px reading/detail canvas. Workspace Home, Import,
+  Roles, Profile Build, Profile Preview, Persona Chat, and Trace overview use
+  `workspace`; Trace detail remains `bounded`. It establishes an inline-size
+  container so multi-column content responds to available main width rather than
+  the browser `lg` breakpoint. In particular, Chat may render three columns only
+  when its core conversation remains at least 480px; otherwise it stacks panels
+  and does not show a desktop rail.
 - Forbidden: `height: 100%; overflow: hidden` on a container that clips its own
   children without giving an inner scroll layer (self-truncation), and a bare
   `position: sticky` tall column (the detail-column reachability trap — a sticky
@@ -177,10 +186,12 @@ Delivered UI migration order:
 - Mobile layouts must keep actions above long content where appropriate.
 - Viewport containment is a **per-viewport** contract (see §2.3), enforced by
   `apps/web/scripts/check-viewport-fit.ts`:
-  - Desktop (1440×900 / 1280×800): `documentScrollDeltaY ≤ 1` and
+  - Desktop (2560×1440 / 1920×1080 / 1440×900 / 1280×800): `documentScrollDeltaY ≤ 1` and
     `documentScrollDeltaX ≤ 1`; per-route skeleton anchors sit above the fold;
     under `PERSONA_CHECK_MAIN_SCROLL=1`, `mainScrollDeltaY ≤ 1` (inner panes
-    scroll, `<main>` does not).
+    scroll, `<main>` does not). Workspace-canvas routes must expose
+    `data-page-width-mode="workspace"`, occupy the main width up to 1800px, and
+    remain centered beyond that cap.
   - 320px reflow: `documentScrollDeltaX ≤ 1` and every per-route critical
     component scrolls into view without horizontal clipping (vertical document
     scroll is expected and allowed here). This supersedes the earlier

@@ -37,6 +37,8 @@ import { useTranslation } from "../i18n/config";
 import { formatLocalDateTime } from "../i18n/datetime";
 import { AppShell } from "../shell/AppShell";
 import { BoundedScrollPane } from "../shell/BoundedScrollPane";
+import { CollapsiblePanel } from "../shell/CollapsiblePanel";
+import { collapsiblePanelStorageKey, readCollapsiblePanelExpanded, writeCollapsiblePanelExpanded } from "../shell/collapsible-panel-storage";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { PageScrollShell } from "../shell/PageScrollShell";
 import { ScrollFillPane } from "../shell/ScrollFillPane";
@@ -77,6 +79,7 @@ interface ProfileBuildContentProps {
   onStartBuild(): void;
   runDetailState: ProfileBuildRunDetailState;
   state: ProfileBuildViewState;
+  workspaceId?: string | undefined;
 }
 
 type ProfileBuildMutationKind = "idle" | "starting";
@@ -310,6 +313,7 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
           </Typography>
         }
         screenLabel={t("common:nav.profileBuild")}
+        widthMode="workspace"
       >
         <ProfileBuildContent
           isStarting={mutationKind === "starting"}
@@ -318,6 +322,7 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
           }}
           runDetailState={runDetailState}
           state={viewState}
+          workspaceId={workspaceId}
         />
       </PageScrollShell>
     </AppShell>
@@ -357,7 +362,8 @@ export function ProfileBuildContent({
   runDetailState,
   isStarting,
   onStartBuild,
-  expandListsForServerRender = false
+  expandListsForServerRender = false,
+  workspaceId = "server-render"
 }: ProfileBuildContentProps): ReactNode {
   const { t } = useTranslation("profile");
   if (state.status === "loading") {
@@ -391,6 +397,7 @@ export function ProfileBuildContent({
       onStartBuild={onStartBuild}
       runDetailState={runDetailState}
       state={state}
+      workspaceId={workspaceId}
     />
   );
 }
@@ -401,53 +408,122 @@ function ProfileBuildReadyContent({
   runDetailState,
   isStarting,
   onStartBuild,
-  expandListsForServerRender = false
+  expandListsForServerRender = false,
+  workspaceId
 }: {
   expandListsForServerRender?: boolean;
   isStarting: boolean;
   onStartBuild(): void;
   runDetailState: ProfileBuildRunDetailState;
   state: ProfileBuildReadyState;
+  workspaceId: string;
 }): ReactNode {
+  const { t } = useTranslation("profile");
   const processedSources = useMemo(() => selectProcessedSources(state.sources), [state.sources]);
   const unavailableProcessedSources = useMemo(() => selectUnavailableProcessedSources(state.sources), [state.sources]);
   const targetRoles = useMemo(() => selectRolesByProfileClass(state.roles, "target"), [state.roles]);
   const contextRoles = useMemo(() => selectRolesByProfileClass(state.roles, "context"), [state.roles]);
   const canStart = buildDefaultProfileBuildRequest(state.sources, state.roles) !== undefined;
   const runDetail = runDetailState.status === "ready" ? runDetailState.detail : undefined;
+  const inFlight = hasInFlightProfileBuildRun(runDetailState);
+  const forceExpanded = isStarting || !canStart || inFlight || runDetailState.status === "loading" || runDetailState.status === "error";
+  const collapseKey = collapsiblePanelStorageKey("profile-build", workspaceId, "readiness-scope");
+  const [storedExpanded, setStoredExpanded] = useState(true);
+  const expanded = forceExpanded || storedExpanded;
+
+  useEffect(() => {
+    const stored = readCollapsiblePanelExpanded(collapseKey);
+    if (stored !== undefined) {
+      setStoredExpanded(stored);
+    }
+  }, [collapseKey]);
+
+  function toggleReadinessScope(): void {
+    setStoredExpanded((previous) => {
+      const next = !previous;
+      writeCollapsiblePanelExpanded(collapseKey, next);
+      return next;
+    });
+  }
 
   return (
     <Stack spacing={2.25} sx={{ height: { xs: "auto", lg: "100%" }, minHeight: 0, overflow: { xs: "visible", lg: "hidden" } }}>
-      <Stack direction={{ xs: "column", lg: "row" }} spacing={2.25} sx={{ flexShrink: 0 }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <BuildReadinessCard
-            contextRoleCount={contextRoles.length}
-            processedSourceCount={processedSources.length}
-            targetRoleCount={targetRoles.length}
-            totalSourceCount={state.sources.length}
-            unavailableProcessedSourceCount={unavailableProcessedSources.length}
-          />
+      <CollapsiblePanel
+        actions={<ProfileBuildStartButton canStart={canStart} inFlight={inFlight} isStarting={isStarting} onStartBuild={onStartBuild} />}
+        bodySx={{ pt: 1.5 }}
+        contentId="profile-build-readiness-scope-content"
+        expanded={expanded}
+        onToggle={toggleReadinessScope}
+        shellSx={{ borderColor: canStart ? "rgba(34, 211, 238, 0.34)" : "rgba(245, 158, 11, 0.30)" }}
+        summary={
+          <>
+            <Typography component="span" sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
+              {canStart ? t("build.readiness.statusReady") : t("build.readiness.statusBlocked")}
+            </Typography>
+            <Typography component="span" sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
+              {t("build.readiness.summary", { contexts: contextRoles.length, sources: processedSources.length, targets: targetRoles.length })}
+            </Typography>
+            {canStart ? null : (
+              <Typography component="span" sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
+                {t("build.run.startBlocked")}
+              </Typography>
+            )}
+          </>
+        }
+        title={t("build.readiness.title")}
+        titleSx={panelEyebrowSx}
+        titleTestId="build-readiness-title"
+      >
+        <Box
+          data-container-query-min-width="1040"
+          data-testid="profile-build-summary-layout"
+          sx={{ display: "grid", gap: 2.25, gridTemplateColumns: "minmax(0, 1fr)", "@container (min-width: 1040px)": { gridTemplateColumns: "minmax(0, 1fr) 320px" } }}
+        >
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <BuildReadinessCard
+              contextRoleCount={contextRoles.length}
+              embedded
+              processedSourceCount={processedSources.length}
+              showTitle={false}
+              targetRoleCount={targetRoles.length}
+              totalSourceCount={state.sources.length}
+              unavailableProcessedSourceCount={unavailableProcessedSources.length}
+            />
+          </Box>
+          <Box sx={{ flexShrink: 0, width: { xs: "auto", lg: 320 } }}>
+            <TargetScopeStrip contextRoles={contextRoles} embedded targetRoles={targetRoles} />
+          </Box>
         </Box>
-        <Box sx={{ flexShrink: 0, width: { xs: "auto", lg: 320 } }}>
-          <TargetScopeStrip contextRoles={contextRoles} targetRoles={targetRoles} />
-        </Box>
-      </Stack>
+      </CollapsiblePanel>
 
-      <Grid container spacing={2.25} sx={{ flex: { lg: 1 }, minHeight: 0 }}>
-        <Grid size={{ xs: 12, lg: 8 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+      <Box
+        data-container-query-min-width="1040"
+        data-testid="profile-build-workspace-layout"
+        sx={{
+          display: "grid",
+          flex: { lg: 1 },
+          gap: 2.25,
+          gridTemplateAreas: '"side" "primary"',
+          gridTemplateColumns: "minmax(0, 1fr)",
+          minHeight: 0,
+          overflowY: { lg: "auto" },
+          "@container (min-width: 1040px)": {
+            gridTemplateAreas: '"primary side"',
+            gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)",
+            height: "100%",
+            overflowY: "hidden"
+          }
+        }}
+      >
+        <Box sx={{ gridArea: "primary", minHeight: 0, "@container (min-width: 1040px)": { height: "100%" } }}>
           <ScrollFillPane as="stack" dataTestId="profile-build-primary-column" spacing={2.25}>
             <ProfileBuildDomainProgressCards domainProgress={runDetail?.domainProgress} />
             <ProfileBuildSteps expandListsForServerRender={expandListsForServerRender} steps={runDetail?.stepViews} />
           </ScrollFillPane>
-        </Grid>
-        <Grid size={{ xs: 12, lg: 4 }} sx={{ height: { lg: "100%" }, minHeight: 0 }}>
+        </Box>
+        <Box sx={{ gridArea: "side", minHeight: 0, "@container (min-width: 1040px)": { height: "100%" } }}>
           <ScrollFillPane as="stack" dataTestId="profile-build-side-column" spacing={2.25}>
-            <ProfileBuildActionCard
-              canStart={canStart}
-              isStarting={isStarting}
-              onStartBuild={onStartBuild}
-              runDetailState={runDetailState}
-            />
+            <ProfileBuildActionCard runDetailState={runDetailState} />
             <ProfileBuildScopeCard
               contextRoles={contextRoles}
               expandListsForServerRender={expandListsForServerRender}
@@ -456,8 +532,8 @@ function ProfileBuildReadyContent({
               unavailableProcessedSourceCount={unavailableProcessedSources.length}
             />
           </ScrollFillPane>
-        </Grid>
-      </Grid>
+        </Box>
+      </Box>
     </Stack>
   );
 }
@@ -465,9 +541,11 @@ function ProfileBuildReadyContent({
 // Renders the target and context role scope selected by Product API read models.
 function TargetScopeStrip({
   targetRoles,
-  contextRoles
+  contextRoles,
+  embedded = false
 }: {
   contextRoles: WorkspaceRole[];
+  embedded?: boolean;
   targetRoles: WorkspaceRole[];
 }): ReactNode {
   const { t } = useTranslation("profile");
@@ -475,8 +553,8 @@ function TargetScopeStrip({
     <Box
       data-testid="target-scope-card"
       sx={{
-        ...glassPanelSx,
-        borderColor: "rgba(168, 85, 247, 0.28)",
+        ...(embedded ? { background: "transparent", border: 0, borderRadius: 0, boxShadow: "none", p: 0 } : glassPanelSx),
+        borderColor: embedded ? "transparent" : "rgba(168, 85, 247, 0.28)",
         display: "flex",
         height: "100%",
         p: { xs: 1.6, md: 1.8 }
@@ -526,10 +604,14 @@ function BuildReadinessCard({
   processedSourceCount,
   targetRoleCount,
   contextRoleCount,
-  unavailableProcessedSourceCount
+  unavailableProcessedSourceCount,
+  embedded = false,
+  showTitle = true
 }: {
   contextRoleCount: number;
+  embedded?: boolean;
   processedSourceCount: number;
+  showTitle?: boolean;
   targetRoleCount: number;
   totalSourceCount: number;
   unavailableProcessedSourceCount: number;
@@ -547,17 +629,19 @@ function BuildReadinessCard({
     <Box
       data-testid="build-readiness-card"
       sx={{
-        ...glassPanelSx,
-        borderColor: readyToQueue ? "rgba(34, 211, 238, 0.34)" : "rgba(245, 158, 11, 0.30)",
+        ...(embedded ? { background: "transparent", border: 0, borderRadius: 0, boxShadow: "none", p: 0 } : glassPanelSx),
+        borderColor: embedded ? "transparent" : readyToQueue ? "rgba(34, 211, 238, 0.34)" : "rgba(245, 158, 11, 0.30)",
         height: "100%",
         p: { xs: 1.6, md: 1.8 }
       }}
     >
       <Stack spacing={1.2}>
         <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1, justifyContent: "space-between" }}>
-          <Typography component="h2" data-testid="build-readiness-title" sx={panelEyebrowSx}>
-            {t("build.readiness.title")}
-          </Typography>
+          {showTitle ? (
+            <Typography component="h2" data-testid="build-readiness-title" sx={panelEyebrowSx}>
+              {t("build.readiness.title")}
+            </Typography>
+          ) : null}
           <Chip label={readyToQueue ? t("build.readiness.statusReady") : t("build.readiness.statusBlocked")} size="small" sx={readyToQueue ? successChipSx : warningChipSx} />
         </Box>
         <Grid container spacing={1.2}>
@@ -780,17 +864,7 @@ function RoleScopeItem({ role }: { role: WorkspaceRole }): ReactNode {
 }
 
 // Renders the action state and the latest queued run returned by the API.
-function ProfileBuildActionCard({
-  canStart,
-  isStarting,
-  runDetailState,
-  onStartBuild
-}: {
-  canStart: boolean;
-  isStarting: boolean;
-  onStartBuild(): void;
-  runDetailState: ProfileBuildRunDetailState;
-}): ReactNode {
+function ProfileBuildActionCard({ runDetailState }: { runDetailState: ProfileBuildRunDetailState }): ReactNode {
   const { t } = useTranslation("profile");
   const inFlight = hasInFlightProfileBuildRun(runDetailState);
   return (
@@ -799,20 +873,30 @@ function ProfileBuildActionCard({
         <Typography component="h2" data-testid="build-run-title" sx={panelEyebrowSx}>
           {t("build.run.title")}
         </Typography>
-        <Button
-          disabled={!canStart || isStarting || inFlight}
-          endIcon={<ArrowForwardIcon />}
-          fullWidth
-          onClick={onStartBuild}
-          variant="contained"
-        >
-          {isStarting ? t("build.run.starting") : t("build.run.start")}
-        </Button>
-        {canStart ? null : <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)" }}>{t("build.run.startBlocked")}</Box>}
         {inFlight ? <Box sx={{ ...noticePanelSx, borderColor: "rgba(245, 158, 11, 0.28)" }}>{t("build.run.inFlightBlocked")}</Box> : null}
         {renderRunDetailState(t, runDetailState)}
       </Stack>
     </Box>
+  );
+}
+
+// Keeps the single write action outside the collapsible body, so blocked/running states cannot hide it.
+function ProfileBuildStartButton({
+  canStart,
+  inFlight,
+  isStarting,
+  onStartBuild
+}: {
+  canStart: boolean;
+  inFlight: boolean;
+  isStarting: boolean;
+  onStartBuild(): void;
+}): ReactNode {
+  const { t } = useTranslation("profile");
+  return (
+    <Button data-testid="profile-build-start-action" disabled={!canStart || isStarting || inFlight} endIcon={<ArrowForwardIcon />} onClick={onStartBuild} size="small" variant="contained">
+      {isStarting ? t("build.run.starting") : t("build.run.start")}
+    </Button>
   );
 }
 

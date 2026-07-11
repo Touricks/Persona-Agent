@@ -1,5 +1,8 @@
 // Browser viewport-fit check for PersonaMemory Observatory routes.
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { writeSync } from "node:fs";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { createViewportEvaluationInput, type ViewportEvaluationInput } from "./viewport-fit-input";
+import { createViewportFitSummary, serializeViewportFitSummary } from "./viewport-fit-report";
 
 interface ViewportFitRoute {
   label: string;
@@ -11,6 +14,7 @@ interface ViewportFitRoute {
 type ViewportKind = "desktop" | "mobile" | "reflow";
 
 interface ViewportFitResult {
+  canvasFailures: string[];
   criticalComponentFailures: string[];
   documentScrollDeltaX: number;
   documentScrollDeltaY: number;
@@ -37,21 +41,15 @@ const skeletonAnchorSelectors: Record<string, string[]> = {
     "[data-testid='pending-sources-title']",
     "[data-testid='processed-sources-title']"
   ],
-  // Five-domain and build-scope cards live inside the internally scrolling grid columns once a
-  // persisted run exists, so the skeleton anchors are the four section entries above the fold.
-  "profile-build": [
-    "[data-testid='build-readiness-title']",
-    "[data-testid='build-scope-strip-title']",
-    "[data-testid='build-timeline-title']",
-    "[data-testid='build-run-title']"
-  ],
-  "profile-preview": [
-    "[data-testid='preview-target-selector-title']",
-    "[data-testid='preview-version-timeline-title']",
-    "[data-testid='preview-read-model-title']"
-  ],
-  chat: ["[data-testid='chat-contacts-title']", "#persona-chat-message", "[data-testid='chat-memory-context-title']"],
+  // Compact/forced-expanded Build states keep the readiness conclusion and write action above the fold;
+  // scope/history remain scroll-reachable. Preview keeps the selected Persona plus current version summary.
+  "profile-build": ["[data-testid='build-readiness-title']", "[data-testid='profile-build-start-action']"],
+  "profile-preview": ["[data-testid='preview-target-selector-title']", "[data-testid='preview-commit-summary-title']"],
+  // Chat's first-screen task is selected from the rendered state inside page.evaluate: composer for an
+  // active conversation, contacts when selection is the task. Memory is reflow-only, never a skeleton anchor.
+  chat: [],
   "workspace-home": ["[data-testid='workspace-home-title']", "[data-testid='workspace-home-module-grid']"],
+  import: ["[data-testid='import-source-intake']", "[data-testid='import-result-panel']"],
   trace: ["[data-testid='trace-console-title']"]
 };
 
@@ -63,9 +61,10 @@ const criticalComponentSelectors: Record<string, string[]> = {
   workbench: ["[data-testid='workbench-catalog-scroll']"],
   roles: ["[data-testid='pending-sources-title']", "[data-testid='processed-sources-title']"],
   "profile-build": ["[data-testid='build-run-title']"],
-  "profile-preview": ["[data-testid='preview-read-model-title']", "#topic-memory-header"],
+  "profile-preview": ["[data-testid='preview-target-selector-title']"],
   chat: ["[data-testid='chat-memory-context-title']"],
   "workspace-home": ["[data-testid='workspace-home-module-grid']", "[data-testid='workspace-home-activity']"],
+  import: ["[data-testid='import-source-intake']", "[data-testid='import-result-panel']"],
   trace: ["[data-testid='trace-detail-pane']", "[data-testid='trace-timeline-pane']"]
 };
 
@@ -74,23 +73,38 @@ interface WorkspaceCatalogResponse {
 }
 
 const desktopViewports = [
+  { width: 2560, height: 1440 },
+  { width: 1920, height: 1080 },
   { width: 1440, height: 900 },
   { width: 1280, height: 800 }
 ] as const;
 const mobileHorizontalViewport = { width: 390, height: 844 } as const;
 const reflowViewport = { width: 320, height: 900 } as const;
 
-// Runs viewport-fit assertions against the configured web base URL.
-async function main(): Promise<void> {
+interface ViewportCheckOutcome {
+  error: Error | undefined;
+  failures: ViewportFitResult[];
+  results: ViewportFitResult[];
+}
+
+// Runs viewport-fit assertions and writes the compact acceptance summary before browser teardown.
+// Browser shutdown can close the tsx event loop in some non-interactive runners, so reporting after the
+// finally block is not reliable enough to serve as a contract gate.
+export async function runViewportCheck(): Promise<ViewportCheckOutcome> {
   const baseUrl = process.env.PERSONA_WEB_BASE_URL ?? "http://127.0.0.1:3000";
   const requireMainVerticalFit = process.env.PERSONA_CHECK_MAIN_SCROLL === "1";
-  const browser = await chromium.launch({ args: ["--disable-extensions"], headless: true });
-  // One shared context so the login session cookie carries into every route/viewport page (browser.newPage
-  // would isolate cookies per page and leave workspace routes anonymous).
-  const context = await browser.newContext();
   const results: ViewportFitResult[] = [];
+  let browser: Browser | undefined;
+  let context: BrowserContext | undefined;
+  let failures: ViewportFitResult[] = [];
+  let error: Error | undefined;
+  let wroteSummary = false;
 
   try {
+    browser = await chromium.launch({ args: ["--disable-extensions"], headless: true });
+    // One shared context so the login session cookie carries into every route/viewport page (browser.newPage
+    // would isolate cookies per page and leave workspace routes anonymous).
+    context = await browser.newContext();
     await authenticate(context, baseUrl);
     const workspaceId = process.env.PERSONA_CHECK_WORKSPACE_ID ?? (await discoverWorkspaceId(context, baseUrl));
     const routes = buildViewportRoutes(workspaceId);
@@ -119,23 +133,59 @@ async function main(): Promise<void> {
         await reflowPage.close();
       }
     }
+    failures = results.filter(
+      (result) =>
+        !result.fitsDocumentX ||
+        !result.fitsDocumentY ||
+        !result.fitsMainY ||
+        !result.fitsSkeletonAnchors ||
+        !result.fitsCriticalComponents ||
+        result.canvasFailures.length > 0
+    );
+    writeViewportSummary(results.length, failures.length);
+    wroteSummary = true;
+    if (failures.length > 0) {
+      error = new Error(`Viewport fit failed for ${failures.length} route/viewport combinations.`);
+    }
+  } catch (caught) {
+    error = toError(caught);
+    if (!wroteSummary) {
+      writeViewportSummary(results.length, Math.max(failures.length, 1));
+    }
   } finally {
-    await context.close();
-    await browser.close();
+    await context?.close().catch((closeError: unknown) => {
+      error ??= toError(closeError);
+    });
+    await browser?.close().catch((closeError: unknown) => {
+      error ??= toError(closeError);
+    });
   }
 
-  const failures = results.filter(
-    (result) =>
-      !result.fitsDocumentX ||
-      !result.fitsDocumentY ||
-      !result.fitsMainY ||
-      !result.fitsSkeletonAnchors ||
-      !result.fitsCriticalComponents
-  );
-  console.log(JSON.stringify({ checked: results.length, failures: failures.length, results }, null, 2));
-  if (failures.length > 0) {
-    throw new Error(`Viewport fit failed for ${failures.length} route/viewport combinations.`);
+  return { error, failures, results };
+}
+
+// Writes directly to stdout's file descriptor before browser/context teardown. `tsx` + non-interactive
+// pnpm runners can otherwise lose buffered stream output while closing their event loop.
+function writeViewportSummary(checked: number, failures: number): void {
+  writeSync(1, serializeViewportFitSummary(createViewportFitSummary(checked, failures)));
+}
+
+function toError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
+}
+
+// Bootstrap separates report execution from final failure propagation so teardown always completes first.
+async function bootstrap(): Promise<void> {
+  const outcome = await runViewportCheck();
+  if (outcome.error === undefined) {
+    return;
   }
+  if (outcome.failures.length > 0) {
+    writeSync(2, `${JSON.stringify({ failures: outcome.failures }, null, 2)}\n`);
+  } else {
+    writeSync(2, `${outcome.error.stack ?? outcome.error.message}\n`);
+  }
+  process.exitCode = 1;
 }
 
 // Signs the shared context into the test account so workspace-scoped routes render real read models.
@@ -184,6 +234,7 @@ function buildViewportRoutes(workspaceId: string | undefined): ViewportFitRoute[
   const encodedWorkspaceId = encodeURIComponent(workspaceId);
   routes.push(
     { label: "workspace-home", path: `/workspaces/${encodedWorkspaceId}` },
+    { label: "import", path: `/workspaces/${encodedWorkspaceId}/import` },
     { label: "roles", path: `/workspaces/${encodedWorkspaceId}/roles` },
     { label: "profile-build", path: `/workspaces/${encodedWorkspaceId}/profile/build` },
     { label: "profile-preview", path: `/workspaces/${encodedWorkspaceId}/profile/preview` },
@@ -229,6 +280,7 @@ async function checkRouteViewport(
   const requireDocumentVerticalFit = viewportKind === "desktop";
   const anchorSelectors = viewportKind === "desktop" ? (skeletonAnchorSelectors[route.label] ?? []) : [];
   const criticalSelectors = viewportKind === "reflow" ? (criticalComponentSelectors[route.label] ?? []) : [];
+  const expectsWorkspaceCanvas = ["workspace-home", "import", "roles", "profile-build", "profile-preview", "chat", "trace"].includes(route.label);
   for (const selector of [...anchorSelectors, ...criticalSelectors]) {
     await page
       .locator(selector)
@@ -237,7 +289,7 @@ async function checkRouteViewport(
       .catch(() => undefined);
   }
   const dimensions = await page.evaluate(
-    ({ anchors, criticals }: { anchors: string[]; criticals: string[] }) => {
+    ({ anchors, criticals, expectsWorkspaceCanvas, routeLabel }: ViewportEvaluationInput) => {
       const scrollingElement = document.scrollingElement ?? document.documentElement;
       const main = document.querySelector("main[data-testid='app-shell-scroll-root']");
       const mainElement = main instanceof HTMLElement ? main : undefined;
@@ -245,6 +297,27 @@ async function checkRouteViewport(
       const documentScrollDeltaX = scrollingElement.scrollWidth - window.innerWidth;
       const mainScrollDeltaY = mainElement === undefined ? 0 : mainElement.scrollHeight - mainElement.clientHeight;
       const skeletonAnchorFailures: string[] = [];
+      const canvasFailures: string[] = [];
+      const canvas = document.querySelector<HTMLElement>("[data-page-width-mode]");
+      if (expectsWorkspaceCanvas) {
+        if (canvas === null) {
+          canvasFailures.push("workspace canvas missing");
+        } else if (canvas.dataset.pageWidthMode !== "workspace") {
+          canvasFailures.push(`expected workspace canvas, received ${canvas.dataset.pageWidthMode ?? "missing"}`);
+        } else if (mainElement !== undefined) {
+          const canvasRect = canvas.getBoundingClientRect();
+          const mainRect = mainElement.getBoundingClientRect();
+          const mainStyle = getComputedStyle(mainElement);
+          const availableMainWidth = mainElement.clientWidth - parseFloat(mainStyle.paddingLeft) - parseFloat(mainStyle.paddingRight);
+          const expectedWidth = Math.min(availableMainWidth, 1800);
+          if (Math.abs(canvasRect.width - expectedWidth) > 2) {
+            canvasFailures.push(`canvas width=${Math.round(canvasRect.width)} expected=${Math.round(expectedWidth)}`);
+          }
+          if (availableMainWidth > 1800 && Math.abs(canvasRect.left - mainRect.left - parseFloat(mainStyle.paddingLeft) - (availableMainWidth - 1800) / 2) > 2) {
+            canvasFailures.push("canvas is not centered inside the oversized main region");
+          }
+        }
+      }
       for (const selector of anchors) {
         const anchor = document.querySelector(selector);
         if (anchor === null) {
@@ -254,6 +327,20 @@ async function checkRouteViewport(
         const rect = anchor.getBoundingClientRect();
         if (rect.top < 0 || rect.left < 0 || rect.bottom > window.innerHeight || rect.right > window.innerWidth) {
           skeletonAnchorFailures.push(`${selector} (out of viewport: top=${Math.round(rect.top)} bottom=${Math.round(rect.bottom)})`);
+        }
+      }
+
+      if (routeLabel === "chat") {
+        const chatLayout = document.querySelector<HTMLElement>("[data-testid='chat-layout-grid']");
+        const primarySelector = chatLayout?.dataset.chatPrimaryPanel === "conversation" ? "[data-testid='chat-composer']" : "[data-testid='chat-contacts-title']";
+        const primary = document.querySelector(primarySelector);
+        if (primary === null) {
+          skeletonAnchorFailures.push(`${primarySelector} (missing)`);
+        } else {
+          const rect = primary.getBoundingClientRect();
+          if (rect.top < 0 || rect.left < 0 || rect.bottom > window.innerHeight || rect.right > window.innerWidth) {
+            skeletonAnchorFailures.push(`${primarySelector} (out of viewport: top=${Math.round(rect.top)} bottom=${Math.round(rect.bottom)})`);
+          }
         }
       }
       // Reflow reachability: scroll each critical component into view, then confirm it is not horizontally
@@ -276,7 +363,17 @@ async function checkRouteViewport(
         }
       }
 
+      const chatLayout = document.querySelector<HTMLElement>("[data-testid='chat-layout-grid']");
+      const chatConversation = document.querySelector<HTMLElement>("[data-testid='chat-conversation-panel']");
+      if (routeLabel === "chat" && chatLayout !== null && chatConversation !== null) {
+        const columns = getComputedStyle(chatLayout).gridTemplateColumns.trim().split(" ").filter(Boolean);
+        if (columns.length >= 3 && chatConversation.getBoundingClientRect().width < 479) {
+          canvasFailures.push(`chat core width=${Math.round(chatConversation.getBoundingClientRect().width)} in three-column layout`);
+        }
+      }
+
       return {
+        canvasFailures,
         criticalComponentFailures,
         documentScrollDeltaX,
         documentScrollDeltaY,
@@ -284,7 +381,7 @@ async function checkRouteViewport(
         skeletonAnchorFailures
       };
     },
-    { anchors: anchorSelectors, criticals: criticalSelectors }
+    createViewportEvaluationInput(route, anchorSelectors, criticalSelectors, expectsWorkspaceCanvas)
   );
 
   return {
@@ -300,4 +397,14 @@ async function checkRouteViewport(
   };
 }
 
-void main();
+// Do not use top-level await: tsx's CJS output does not support it. Keep one active handle until the
+// bootstrap continuation has published its summary and propagated the result; closing the last Playwright
+// page can otherwise leave no active handle for that continuation to run.
+const keepAlive = setInterval(() => undefined, 1_000);
+void bootstrap()
+  .catch((error: unknown) => {
+    const bootstrapError = toError(error);
+    process.exitCode = 1;
+    writeSync(2, `${bootstrapError.stack ?? bootstrapError.message}\n`);
+  })
+  .finally(() => clearInterval(keepAlive));
