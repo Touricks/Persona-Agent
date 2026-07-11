@@ -1,6 +1,6 @@
 # Persona Chat 模块（现状真值）
 
-Status: E1–E6 completed，E7（收口 + 盲测#2）未开始；fix/091 Roleplay 照搬矫正已落地（audited 2026-07-10）；fix/094 087-A Trace 观测接线 + 推理参数 env 化已落地（audited 2026-07-11）
+Status: E1–E6 completed，E7（收口 + 盲测#2）未开始；fix/091 Roleplay 照搬矫正已落地（audited 2026-07-10）；fix/094 087-A Trace 观测接线 + 推理参数 env 化已落地（audited 2026-07-11）；fix/097 user_self 前端唯一性守卫 + Trace 消息下钻入口已落地、087-A 观测链路运行时验收补做通过（audited 2026-07-11）
 Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会话身份——本模块现状真值单页
 
 > 本页为 chat 模块的现状真值（module single source of truth）：并入原 `modules/chat/README.md` 索引与 `modules/chat/CLAUDE.md` 验收成本约束；过程/设计文档已外迁类型目录（见下表新路径）。
@@ -37,6 +37,14 @@ Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会�
 
 - **087-A Trace 观测三层接通**：ark client 支持多 `onCall` hook 组合（`composeArkCallHooks`，`packages/ai/src/client/`）；chat 成稿与检索环两个客户端各挂一个 model-call 落库 hook（`apps/worker/src/provider-model-call-trace-hook.ts`）。落库由 env `PERSONA_PROVIDER_TRACE`（`off`/`meta_only`/`full`，默认 `off`）门控：`off` 不落行、`meta_only` 只落引用行、`full` 另落 payload blob；非法值启动抛错。API 新增 model-calls 列表与 payload 两路由（`requireWorkspaceAccess` + workspace/session/message scope 双重校验，payload 属敏感数据），前端 Trace Console 新增「Provider model calls」面板（prompt 原文/输出/token 含 reasoning/耗时/时间戳，payload 惰性加载）。契约见 `packages/contracts/src/trace-console.ts`。
 - **Chat 推理参数 env 化**：`PERSONA_CHAT_REPLY_REASONING_EFFORT`（默认 medium）、`PERSONA_CHAT_RETRIEVAL_THINKING`（默认 disabled）集中于 loader `apps/worker/src/model-reasoning-config.ts`；默认值即 091/D4 行为，未设 env 字节复现，非白名单值启动抛错。
+
+## fix/097 现状事实（2026-07-11 落地）
+
+097（完整记录 `docs/fix/097-chat-self-guard-trace-drilldown/`）为纯 web 前端修复：
+
+- **user_self 前端唯一性守卫**：每工作区最多一个「我本人」人物的约束此前只有后端层（DB 局部唯一索引 `workspace_roles_user_self_unique_idx` + `USER_SELF_ROLE_ALREADY_EXISTS` 映射）；097 补前端预防层——`CreatePersonDialog` 接受 `selfPersonExists`，为 true 时「这是我本人」复选框禁用（覆盖 `defaultIsSelf`）且文案切换 `createPerson.selfExistsHint`；Chat「将聊天导入记忆」区块在已有 user_self 时不再渲染「新建我的人物」次要入口（零归属人边缘分支主按钮保留）。角色加载中/失败窗口守卫求值 false，仍由后端 409 兜底。
+- **Trace 消息级下钻入口**：「Provider 调用」区块按 091/095 规格只挂消息级详情页；097 在会话级详情页新增「消息追踪入口」面板（每条用户消息一行链接至 `/trace/chat/[sessionId]/[userMessageId]`），使该区块从「追踪」导航路径可达（此前唯一入口为 Chat 页「打开 Trace」按钮）。
+- **087-A 观测链路运行时验收补做**（095 遗留的验收/取证项）：worker 采集（`persona_chat_model_call_refs` + MinIO payload）、API 读路径、Web 代理、前端区块含 payload 懒加载全链路实测通过；095 期「trace 未生效」的用户观感确证为服务重启时序问题（测试早于代码 commit 与进程重启），非代码缺陷。
 
 ## 验收成本约束（2026-07-05 起生效；并入原 `modules/chat/CLAUDE.md`）
 

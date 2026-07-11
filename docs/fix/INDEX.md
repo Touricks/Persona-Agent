@@ -26,3 +26,4 @@
 | 093 | web | [web] | 画像构建告警降噪：quote_mismatch 属校验层正常修正行为，移除侧栏构建警告徽章与追踪详情页"追踪问题"面板 |
 | 094 | personaBuild | [infra,worker,db,api,web,contracts] | 抽取五域全并发+容量/推理参数 env 化；merge 截断止损与 run 终态聚合；Trace 调用详情三层接通（原 092，撞号让号） |
 | 095 | chat | [ai,deepagent-runtime,worker,api,web,contracts] | Chat 启动场景重演矫正（extract v2 去场景化 + supply v6 记忆索引 name-only/当前情境锚点）+ Provider 调用观测收尾（087-A 接线/读路径/调试区块，key 含 callId，与 094 收敛单实现；原 093 撞号让号） |
+| 097 | chat | [web] | user_self 画像前端唯一性守卫（创建弹窗禁用+Chat 导入区块入口隐藏，后端 409 兜底保留）+ Trace 会话级详情页消息下钻入口面板（Provider 调用区块自追踪导航可达）；附 095 观测链路运行时验收补做 |
