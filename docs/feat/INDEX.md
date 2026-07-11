@@ -65,3 +65,4 @@
 | 084 | chat | [contracts,db,deepagent-runtime,api,worker,web] | Chat 消息单一真值：sender 词表/channel/content union 统一与中间轮落库（ADR-021） |
 | 086 | personaBuild | [db,contracts,api,worker,web] | Profile Build run 生命周期监护：queued 看门狗 / running lease / 健康门 503 / 前端三级信号 |
 | 099 | web | [web] | 追踪落地页满宽 opt-in + 对话页联系人/记忆块整块折叠（可持久化） |
+| 100 | web | [web] | Workspace 页面响应式宽度与非 Chat 板块折叠 |

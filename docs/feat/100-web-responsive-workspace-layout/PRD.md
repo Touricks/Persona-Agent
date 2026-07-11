@@ -2,7 +2,7 @@
 type: feat
 scope: web
 layers: [web]
-status: draft
+status: completed
 date: 2026-07-11
 ---
 
