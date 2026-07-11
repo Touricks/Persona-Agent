@@ -38,4 +38,5 @@ voice 是人格的存在方式而非证据，必须走确定性通道常开；�
 - **供给布局按 promptVersion 分支**：`persona.reply.generate.v1` surface 绑定 v4（全中文）时，orchestrator 组装四层布局——L0 全局行为契约（共享冻结常量，含新对话契约/媒介一致/改述纪律/冲突裁决/身份元规则）→ L1 会话世界观 → L2 人格材料区（定界语包裹，指令不入材料）→ L3 输出规则；绑定 v3 及以下时走旧布局（字节一致回滚臂）。本 ADR 的负空间断言不变：`personaIdentity` 在有 commit 会话恒非空、identity 注入不改变 status 决策输入。
 - **gist-only 供给（D1 裁决）**：语感样本一律不入 chat 供给——构建侧 `nl-memory-note.v2` 不再渲染该段，存量 v1 块由 orchestrator 读时按 contracts 冻结常量 `DIALOGUE_SAMPLE_LABEL` 剥离（fail-closed）。样本数据保留于 persona_documents 供后续 surface/A-B 使用。
 - **档位（D4 裁决）**：最终成稿 reasoning.effort minimal→medium；检索环 thinking 保持 disabled（与 profile-build loop 的 enabled 分治）。
+- **档位注（094）**：上列档位/thinking 值自 094 起不再硬编码，而是经 env 注入的默认值（loader `apps/worker/src/model-reasoning-config.ts`）——代码默认即本 D4 裁决值，未设 env 字节复现 D4 行为，`.env.local` 可覆盖（本地 merge 档已设 low）。此为供给机制变化，D4 裁决值本身不变。
 - 运行时复现证据与完整设计：`docs/fix/091-chat-roleplay-startup-trace/`（prompt-assembly-redesign.md、evidence-note.md）。

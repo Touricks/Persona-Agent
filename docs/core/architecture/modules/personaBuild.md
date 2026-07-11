@@ -1,6 +1,6 @@
 # personaBuild 模块（画像构建/合并，现状真值）
 
-Status: current（audited 2026-07-06；2026-07-10 补记 workspace 单飞行触发约束与 run 生命周期监护）——「E1–E7 期间不建议编排图化」仍为现行有效指导（见框架评审 §3）
+Status: current（audited 2026-07-06；2026-07-10 补记 workspace 单飞行触发约束与 run 生命周期监护；2026-07-11 补记 094 抽取全并发/参数 env 化/merge 截断止损/run 终态聚合）——「E1–E7 期间不建议编排图化」仍为现行有效指导（见框架评审 §3）
 Scope: profileBuild 的运行触发约束（workspace 单飞行）、run 生命周期监护（queued 超时 / running lease / POST 健康门）、agentic 抽取、分域 merge 策略、版本/retention/restore、chat insufficient_profile 判定标准
 
 > 本页为 personaBuild 模块的现状真值单页：构建工作流技术真值由 techstack + ADR 承载；框架评审（进展）外迁 `docs/feat/071-personaBuild-build-merge-framework-review.md`。
@@ -53,6 +53,15 @@ Scope: profileBuild 的运行触发约束（workspace 单飞行）、run 生命�
 | `WORKER_RUN_LEASE_TTL_MS` | worker | 180000 | lease TTL（=6×续租周期） |
 
 三级信号单调递进：worker 死后 ~45s POST 开始 503；已接受的 queued run 在 120s+≤30s 内被 sweep 为 `failed`；前端 60s 先亮黄色提示、~2.5min 内转红色失败。与单飞行的关系：run 被监护置 `failed` 即从部分唯一索引谓词（`status IN ('queued','running')`）中退出，workspace 锁释放，后续 POST 恢复可用。迁移 `packages/db/migrations/0014_profile_build_lifecycle_guard.sql`（lease 两列 + `worker_heartbeats` 表，bootstrap 已镜像）。E2E 三段式验收证据：`docs/feat/086-profile-build-run-lifecycle-guard/e2e-evidence/`（503 健康门 en/zh、queued-overdue→WORKER_UNAVAILABLE 补跑防御、RUN_LEASE_EXPIRED 回收）。
+
+## fix/094 现状事实（2026-07-11 落地）
+
+094（原 092，恢复点与完整记录见 `docs/fix/094-profile-build-cost-trace/`）改变了抽取并发、推理参数注入、merge 截断处置与 run 终态翻转四处现状事实：
+
+- **五域抽取全并发**：抽取不再有「role_profile 域先行、其余四域并发上限 2」的串行门——五域进同一并发池全并发跑（`apps/worker/src/profile-section-extraction-service.ts`，牺牲串行墙钟换总时长）。section 并发默认 5，env `PROFILE_BUILD_SECTION_CONCURRENCY`（非正整数即启动抛错）。**失败聚合语义不变**：核心域 `role_profile` 失败仍失败全 run，non-core 域失败仍 `completed_partial`；差异只在时机——所有 section 跑完后按结果统一抛出（`throwForSectionFailures`），不再在核心域失败时提前 fail-fast。共享 token 前缀（ADR-012 缓存经济，仅每域附加指导段不同）在并发下仍保持。
+- **抽取/merge 推理参数 env 化**：`PROFILE_EXTRACTION_REASONING_EFFORT`（默认 medium）、`PROFILE_EXTRACTION_THINKING`（默认 enabled）、`PROFILE_MERGE_REASONING_EFFORT`（默认 medium）集中于 loader `apps/worker/src/model-reasoning-config.ts`；每个默认值即 091/D4 的既有行为，未设 env 字节复现原行为，非白名单值（如 `ultra`/`-3`）在 worker 启动即抛错。dev-worker 一次读取后注入 provider/model 构造，下游不再直读 `process.env`。
+- **merge 截断止损**：`defaultMergeMaxOutputTokens` 提到 16384（`apps/worker/src/profile-merge-provider.ts`）；当 provider 返回截断（`ProfileMergeProviderError.truncated`，providerStatus=incomplete）时第二次尝试预算翻倍（`truncationRetryMaxOutputTokens = defaultMergeMaxOutputTokens × 2`），非截断类 provider 错误重试沿用同参数；两次尝试都失败落 deterministic fallback（`buildFallbackComputation`，`mergeStrategy` 非 `"llm"`）。「每 run target 最多真调一次」的 replay 幂等不变。
+- **run 终态聚合翻转**：`savePersonaVersion` 不再按 target 写 run 终态（新增内部开关 `finalizeRunStatus`，orchestrator 传 `false`，版本/head/blocks/trace 仍逐 target 持久化）；改为全部 target 合并/保存后由 `finalizeAggregateRunStatus` 聚合翻转一次——任一 target 产出真实 commit → `completed`，全部 target no-delta → `completed_no_delta`。双 target 场景下首个 target save 后 run 保持 `running`，直到循环结束。终态→retention→write_trace 顺序与 `updateProfileBuildRunFinalStatus` 幂等（崩溃重投递重达时空转 re-finalize）均保持。
 
 ## 框架评审（进展，§3 现行有效）
 

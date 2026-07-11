@@ -13,7 +13,7 @@
 | `packages/contracts/src/version.ts` | 版本与 head 移动 DTO(commit / head movement)。 |
 | `packages/contracts/src/profile-preview.ts` | Profile Preview 仪表盘只读读模型 DTO。 |
 | `packages/contracts/src/chat.ts` | Persona Chat、回复状态与聊天转录 DTO；消息为 sender 四值 + channel + content union 形态（ADR-021）。 |
-| `packages/contracts/src/trace-console.ts` | Trace Console 只读审计视图读模型 schema。 |
+| `packages/contracts/src/trace-console.ts` | Trace Console 只读审计视图读模型 schema；含 094 provider model-call 观测读 schema（`personaChatModelCallRefSchema` / list / payload response），受 `PERSONA_PROVIDER_TRACE` 门控。 |
 | `packages/contracts/src/transfer.ts` | Transfer(画像记忆导出/导入)DTO(ADR-020;仅 head 快照包)。 |
 | `packages/contracts/src/gate-metadata.ts` | DTO gate 元数据与字段归属矩阵(field ownership)。 |
 | `packages/contracts/src/eval.ts` | eval-harness 评测资产契约(dataset manifest / run / report);非产品 DTO,不入 index 导出面。 |

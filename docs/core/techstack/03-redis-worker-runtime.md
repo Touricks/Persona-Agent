@@ -184,3 +184,22 @@ Release blockers:
 - Cache entry has no source-of-truth declaration.
 - Worker handler does not record `worker_runs`.
 - Workflow write tool can be invoked by ordinary Persona Chat agent.
+
+## 14. Worker concurrency and outbox backpressure (094)
+
+Two cross-queue runtime knobs are env-configurable; both default to the historical behavior, so an
+unset environment reproduces the shipped runtime byte-for-byte.
+
+| Env | Process | Default | Semantics |
+|---|---|---|---|
+| `WORKER_QUEUE_CONCURRENCY` | worker | 1 | BullMQ per-queue worker concurrency, applied uniformly to all four registered worker queues. Non-integer / sub-1 values fail worker startup instead of silently degrading. |
+| `WORKER_MAX_QUEUED_JOBS` | worker | 0 (unlimited) | Per-queue backlog cap (`waiting + delayed`) enforced by the outbox publisher. When a target queue is at or above the cap, the publisher leaves the row `pending` (durable intent is never lost — not published, dropped, or failed) instead of enqueuing it. Negative / non-integer values fail startup. |
+
+Backpressure starvation guard: `claimPublishable` orders the global outbox FIFO by `created_at ASC`
+with no per-queue fairness, so a backpressure-skipped row would otherwise be re-claimed and skipped
+every poll, head-of-line blocking younger rows of other (healthy) queues indefinitely. To yield its
+claim slot, a skipped row's `next_attempt_at` is pushed forward by one poll interval
+(`requeuePending(id, delayMs)`, `delayMs` = `WORKER_OUTBOX_POLL_MS`); the claim's `attempt_count`
+increment is undone so a backpressure skip never counts as a real publish attempt (`delayMs = 0`
+keeps the legacy immediate-re-claim behavior). Source: `apps/worker/src/outbox-publisher.ts`,
+`outbox-repository.ts`, `dev-worker.ts`.

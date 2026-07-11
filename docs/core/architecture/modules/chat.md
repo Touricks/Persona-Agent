@@ -1,6 +1,6 @@
 # Persona Chat 模块（现状真值）
 
-Status: E1–E6 completed，E7（收口 + 盲测#2）未开始；fix/091 Roleplay 照搬矫正已落地（audited 2026-07-10）
+Status: E1–E6 completed，E7（收口 + 盲测#2）未开始；fix/091 Roleplay 照搬矫正已落地（audited 2026-07-10）；fix/094 087-A Trace 观测接线 + 推理参数 env 化已落地（audited 2026-07-11）
 Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会话身份——本模块现状真值单页
 
 > 本页为 chat 模块的现状真值（module single source of truth）：并入原 `modules/chat/README.md` 索引与 `modules/chat/CLAUDE.md` 验收成本约束；过程/设计文档已外迁类型目录（见下表新路径）。
@@ -28,8 +28,15 @@ Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会�
 
 - **最终成稿 prompt**：默认绑定 `persona-reply-generate.v4`（全中文四层：L0 全局契约常量 `personaChatGlobalContractV1` / L1 世界观 / L2 材料区 / L3 输出规则）；v3 为唯一回滚臂，v1/v2 retired（override 激活即抛错）。供给布局由 orchestrator 按 active promptVersion 分支（`composePersonaSupply`），trace 另记 `identityComposeVersion` 与 `sampleSectionStripped`。见 ADR-017 Addendum（2026-07-10）。
 - **gist-only 供给**：语感样本不入 chat 供给（构建侧 `nl-memory-note.v2` + 存量块读时剥离，`DIALOGUE_SAMPLE_LABEL` 常量在 contracts）。见 ADR-019 Addendum C。
-- **档位**：`reasoning.effort` 全链路 medium（chat 成稿/merge/extraction；chat-session-summarize 保持 low）；thinking 分治——chat 检索环 disabled、profile-build langchain loop enabled（dev-worker 双模型实例）。
-- **遗留（未验收，勿当现状）**：087-A provider 调用观测仅 W1/W2 后端半成品落库（`persona_chat_model_call_refs` 表 + worker hook 未装配，运行时不生效），W3 API/W4 Web 未实施；eval 检查体系、拟真度量化后置。恢复点与完整记录见 `docs/fix/091-chat-roleplay-startup-trace/`。
+- **档位**：`reasoning.effort` 全链路 medium（chat 成稿/merge/extraction；chat-session-summarize 保持 low）；thinking 分治——chat 检索环 disabled、profile-build langchain loop enabled（dev-worker 双模型实例）。**（094 起）** D4 各档位/thinking 值现为 env 可配置默认值——代码默认即 D4 裁决值，`.env.local` 可覆盖（本地 merge 档已设 low）；见下「fix/094 现状事实」与 `apps/worker/src/model-reasoning-config.ts`。
+- **遗留**：087-A provider 调用观测的后端半成品（W1/W2）与 W3 API/W4 Web **已在 094 接线**（见下「fix/094 现状事实」）；仅 eval 检查体系、拟真度量化仍后置。恢复点与完整记录见 `docs/fix/091-chat-roleplay-startup-trace/`。
+
+## fix/094 现状事实（2026-07-11 落地）
+
+094（原 092，完整记录 `docs/fix/094-profile-build-cost-trace/`）接线了 087-A 的 provider 调用观测遗留，并把 chat 推理参数 env 化：
+
+- **087-A Trace 观测三层接通**：ark client 支持多 `onCall` hook 组合（`composeArkCallHooks`，`packages/ai/src/client/`）；chat 成稿与检索环两个客户端各挂一个 model-call 落库 hook（`apps/worker/src/provider-model-call-trace-hook.ts`）。落库由 env `PERSONA_PROVIDER_TRACE`（`off`/`meta_only`/`full`，默认 `off`）门控：`off` 不落行、`meta_only` 只落引用行、`full` 另落 payload blob；非法值启动抛错。API 新增 model-calls 列表与 payload 两路由（`requireWorkspaceAccess` + workspace/session/message scope 双重校验，payload 属敏感数据），前端 Trace Console 新增「Provider model calls」面板（prompt 原文/输出/token 含 reasoning/耗时/时间戳，payload 惰性加载）。契约见 `packages/contracts/src/trace-console.ts`。
+- **Chat 推理参数 env 化**：`PERSONA_CHAT_REPLY_REASONING_EFFORT`（默认 medium）、`PERSONA_CHAT_RETRIEVAL_THINKING`（默认 disabled）集中于 loader `apps/worker/src/model-reasoning-config.ts`；默认值即 091/D4 行为，未设 env 字节复现，非白名单值启动抛错。
 
 ## 验收成本约束（2026-07-05 起生效；并入原 `modules/chat/CLAUDE.md`）
 
