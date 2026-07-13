@@ -100,21 +100,54 @@ export async function runLangChainRetrieval(input: RunLangChainRetrievalInput): 
   const profileBlockIds = new Set<string>();
   let signals: PersonaReplySignals | undefined;
   let toolInputFailureCount = 0;
+  // 099: when a round returns plain assistant text (no tool call), the next round is escalated to force
+  // signal emission instead of echoing that text back to the provider (see the toolCalls.length === 0
+  // branch below).
+  let forceEmitNext = false;
 
   for (let round = 1; round <= input.maxToolRounds; round += 1) {
+    const forceEmit = forceEmitNext || round === input.maxToolRounds;
     const response = await input.model.invoke(messages, {
       tools: providerTools,
-      tool_choice: round === input.maxToolRounds ? "emit_persona_reply_signals" : "auto",
+      tool_choice: forceEmit ? "emit_persona_reply_signals" : "auto",
       maxOutputTokens: 1024
     });
-    messages.push(response);
+    // Trace-channel buffering is unconditional (trace truthfulness): every round's assistant content is
+    // recorded even when the plain-text branch below declines to feed it back to the provider.
     if (aiMessageHasPersistableContent(response)) {
       loopMessages.push(fromAIMessage(response));
     }
     const toolCalls = normalizeToolCalls(response);
     if (toolCalls.length === 0) {
+      // 099: a plain-text round (the model chit-chatted instead of calling a tool) must NOT be pushed
+      // back into `messages`. A trailing assistant `message` item makes doubao-seed-2-1-pro read the
+      // next request as assistant continuation/prefill (HTTP 400 without `partial`; wrong "continue
+      // writing that reply" semantics with `partial: true`). Instead escalate: force the next round to
+      // emit reply signals so the loop closes with signals and the request tail stays a user item. If
+      // this round was ALREADY the forced-emit round and still produced no tool call, terminate via the
+      // existing max_rounds fallback.
+      if (forceEmit) {
+        return finishLangChainRetrieval({
+          profileBlocks,
+          historyBlocks,
+          profileBlockIds,
+          loopMessages,
+          signals,
+          traceBuffer,
+          rounds: round,
+          stopReason: "max_rounds",
+          fallbackReason: "max_rounds_without_signals"
+        });
+      }
+      forceEmitNext = true;
       continue;
     }
+
+    // 099: only rounds that actually produced tool calls are echoed back into the provider messages —
+    // the ReAct continuation needs the assistant tool_use turn before its ToolMessage outputs. Any
+    // pending plain-text escalation is consumed once a productive tool round lands.
+    messages.push(response);
+    forceEmitNext = false;
 
     for (const toolCall of toolCalls) {
       const tool = tools.find((entry) => entry.name === toolCall.name);

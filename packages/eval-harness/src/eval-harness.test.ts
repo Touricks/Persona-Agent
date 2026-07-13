@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { evalDatasetManifestSchema, evalReportSchema, type EvalRunRecord } from "@persona-memory/contracts/eval";
 import {
   buildCalibrationResult,
@@ -39,6 +39,7 @@ import {
   verifyDatasetChecksum
 } from "./manifest";
 import { workspaceDisplayName } from "./pipeline-driver";
+import { EvalApiClient } from "./api-client";
 import { assembleEvalReport } from "./report";
 import { RunStore } from "./run-store";
 
@@ -147,12 +148,44 @@ test("run store persists records, resumes stages, and stores artifacts", () => {
   expect(store.loadArtifact("missing")).toBeUndefined();
 });
 
+test("eval API client pages canonical body-free model-call metadata and stops when nextCursor is absent", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (url: URL | string) => {
+    const requestUrl = String(url);
+    requests.push(requestUrl);
+    const isSecondPage = requestUrl.includes("cursor=cursor-1");
+    return new Response(JSON.stringify({
+      modelCalls: isSecondPage
+        ? [{ modelCallId: "wmc_match_2", origin: { profileBuildRunId: "run_build_1" }, tokenUsage: { totalTokens: 7 } }]
+        : [
+            { modelCallId: "wmc_match_1", origin: { profileBuildRunId: "run_build_1" }, tokenUsage: { totalTokens: 5 } },
+            { modelCallId: "wmc_other", origin: { profileBuildRunId: "run_other" }, tokenUsage: { totalTokens: 11 } }
+          ],
+      ...(isSecondPage ? {} : { nextCursor: "cursor-1" }),
+      availability: { state: "current", detail: { retention: { reason: null, unavailableCount: 0 } } }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  try {
+    const modelCalls = await new EvalApiClient({ baseUrl: "http://api.test" }).listProfileBuildModelCallMetadata("workspace_1", "run_build_1");
+    expect(modelCalls.map((modelCall) => modelCall.modelCallId)).toEqual(["wmc_match_1", "wmc_match_2"]);
+    expect(requests).toEqual([
+      "http://api.test/api/workspaces/workspace_1/trace/model-calls",
+      "http://api.test/api/workspaces/workspace_1/trace/model-calls?cursor=cursor-1"
+    ]);
+    expect(JSON.stringify(modelCalls)).not.toContain("input");
+    expect(JSON.stringify(modelCalls)).not.toContain("output");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("assembles a schema-valid report with build completion metrics and summary", () => {
   const datasetRoot = writeDatasetFixture();
   const manifest = generateDatasetManifest({ datasetRoot, datasetId: "genshin-multisource", generatedAt: "2026-07-03T00:00:00.000Z" });
   const runsRoot = join(tempRoot, "runs");
   mkdirSync(join(runsRoot, "run-1"), { recursive: true });
-  writeFileSync(join(runsRoot, "run-1", "profile-build-trace.json"), `${JSON.stringify(candidateTraceFixture(), null, 2)}\n`, "utf8");
+  writeFileSync(join(runsRoot, "run-1", "profile-build-status.json"), `${JSON.stringify(profileBuildStatusFixture(), null, 2)}\n`, "utf8");
+  writeFileSync(join(runsRoot, "run-1", "profile-build-model-calls.json"), `${JSON.stringify(profileBuildModelCallsFixture(), null, 2)}\n`, "utf8");
   const { report, reportDir } = assembleEvalReport({
     reportsRoot: join(tempRoot, "reports"),
     runsRoot,
@@ -182,7 +215,7 @@ test("assembles a schema-valid report with build completion metrics and summary"
       totalCount: 10,
       acceptedCount: 4,
       rejectedCount: 6,
-      rejectionReasons: [{ reason: "message_outside_build_scope", count: 6 }]
+      rejectionReasons: []
     })
   );
   expect(existsSync(join(reportDir, "eval-report.json"))).toBe(true);
@@ -526,72 +559,43 @@ function e2BaselineReportPath(): string {
   return join("eval", "reports", "202607031350-e2baseline-drift", "eval-report.json");
 }
 
-// Returns a local profile-build trace fixture that mirrors the fixcheck 27/47 candidate distribution.
-function candidateTraceFixture(): Record<string, unknown> {
+// Returns the narrow Profile Build status fixture that mirrors the fixcheck 27/47 distribution without
+// including candidate text, evidence pointers, provider payloads, or a legacy Trace envelope.
+function profileBuildStatusFixture(): Record<string, unknown> {
   return {
-    providerTraces: [
-      {
-        tokenUsage: {
-          input_tokens: 120,
-          total_tokens: 150,
-          output_tokens: 30,
-          input_tokens_details: { cached_tokens: 20 },
-          output_tokens_details: { reasoning_tokens: 5 }
-        }
-      }
-    ],
-    candidateDetail: {
+    run: {
+      id: "profile_build_run_1",
       workspaceId: "workspace_1",
-      profileBuildRunId: "profile_build_run_1",
-      summaries: [
-        {
-          targetRoleId: "role_1",
-          section: "decision_action",
-          totalCount: 9,
-          acceptedCount: 3,
-          rejectedCount: 6,
-          rejectionReasons: [{ reason: "message_outside_build_scope", count: 6 }]
-        },
-        {
-          targetRoleId: "role_1",
-          section: "dialogue_style",
-          totalCount: 5,
-          acceptedCount: 5,
-          rejectedCount: 0,
-          rejectionReasons: []
-        },
-        {
-          targetRoleId: "role_1",
-          section: "relationship_memory",
-          totalCount: 10,
-          acceptedCount: 4,
-          rejectedCount: 6,
-          rejectionReasons: [{ reason: "message_outside_build_scope", count: 6 }]
-        },
-        {
-          targetRoleId: "role_1",
-          section: "role_profile",
-          totalCount: 16,
-          acceptedCount: 9,
-          rejectedCount: 7,
-          rejectionReasons: [
-            { reason: "context_role_only_counterpart", count: 4 },
-            { reason: "quote_mismatch", count: 1 },
-            { reason: "message_outside_build_scope", count: 2 }
-          ]
-        },
-        {
-          targetRoleId: "role_1",
-          section: "topic_memory",
-          totalCount: 7,
-          acceptedCount: 6,
-          rejectedCount: 1,
-          rejectionReasons: [{ reason: "message_outside_build_scope", count: 1 }]
-        }
-      ],
-      candidatesByTargetRole: []
-    }
+      sourceDocumentIds: ["source_1"],
+      targetRoleIds: ["role_1"],
+      contextRoleIds: [],
+      otherRoleIds: [],
+      status: "completed",
+      policyVersion: "policy.v1",
+      promptVersion: "v1",
+      resultSummary: {},
+      warnings: [],
+      createdAt: "2026-07-12T10:00:00.000Z",
+      updatedAt: "2026-07-12T10:00:01.000Z"
+    },
+    stepViews: [],
+    domainProgress: [
+      { section: "decision_action", label: "Decision", status: "recorded", candidateCount: 9, verifiedCount: 3, rejectedCount: 6 },
+      { section: "dialogue_style", label: "Dialogue", status: "recorded", candidateCount: 5, verifiedCount: 5, rejectedCount: 0 },
+      { section: "relationship_memory", label: "Relationship", status: "recorded", candidateCount: 10, verifiedCount: 4, rejectedCount: 6 },
+      { section: "role_profile", label: "Role", status: "recorded", candidateCount: 16, verifiedCount: 9, rejectedCount: 7 },
+      { section: "topic_memory", label: "Topic", status: "recorded", candidateCount: 7, verifiedCount: 6, rejectedCount: 1 }
+    ]
   };
+}
+
+// The model-call artifact is sourced from canonical metadata only: origin and token usage, never body.
+function profileBuildModelCallsFixture(): Record<string, unknown>[] {
+  return [{
+    modelCallId: "wmc_eval_1",
+    origin: { profileBuildRunId: "profile_build_run_1" },
+    tokenUsage: { inputTokens: 120, cachedInputTokens: 20, outputTokens: 30, reasoningTokens: 5, totalTokens: 150 }
+  }];
 }
 
 // Writes two run directories whose PersonaDocuments differ by one paraphrased role_profile fact.
@@ -599,7 +603,6 @@ function writeDriftRunsFixture(): string {
   const runsRoot = join(tempRoot, "runs");
   for (const runId of ["run-1", "run-2"]) {
     mkdirSync(join(runsRoot, runId), { recursive: true });
-    writeFileSync(join(runsRoot, runId, "profile-build-trace.json"), `${JSON.stringify(emptyCandidateTraceFixture(runId), null, 2)}\n`, "utf8");
   }
   writeFileSync(join(runsRoot, "run-1", "persona-document-preview.json"), `${JSON.stringify(personaPreviewFixture("Keeps concise plans."), null, 2)}\n`, "utf8");
   writeFileSync(join(runsRoot, "run-2", "persona-document-preview.json"), `${JSON.stringify(personaPreviewFixture("Keeps concise planning."), null, 2)}\n`, "utf8");
@@ -647,25 +650,12 @@ function alignedPair(roleKey: string, section: string, leftText: string, rightTe
   };
 }
 
-// Returns an empty candidate trace for drift tests that only need document content.
-function emptyCandidateTraceFixture(runId: string): Record<string, unknown> {
-  return {
-    candidateDetail: {
-      workspaceId: "workspace_1",
-      profileBuildRunId: `profile_build_${runId}`,
-      summaries: [],
-      candidatesByTargetRole: []
-    }
-  };
-}
-
 // Writes two identical-shape run directories from a plain-JSON PersonaDocument builder, used by the
 // dual-shape tolerance test to feed the analyzer v11 and v12 documents through the real load path.
 function writeShapeToleranceRunsFixture(subdir: string, documentFixture: () => Record<string, unknown>): string {
   const runsRoot = join(tempRoot, subdir);
   for (const runId of ["run-1", "run-2"]) {
     mkdirSync(join(runsRoot, runId), { recursive: true });
-    writeFileSync(join(runsRoot, runId, "profile-build-trace.json"), `${JSON.stringify(emptyCandidateTraceFixture(runId), null, 2)}\n`, "utf8");
     writeFileSync(join(runsRoot, runId, "persona-document-preview.json"), `${JSON.stringify(documentFixture(), null, 2)}\n`, "utf8");
   }
   return runsRoot;

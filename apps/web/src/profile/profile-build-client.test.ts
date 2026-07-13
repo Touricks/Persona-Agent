@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 import type {
   SourceBindingSummaryListResponse,
   StartProfileBuildResponse,
-  TraceConsoleProfileBuildExplainabilityResponse,
+  ProfileBuildRunStatusResponse,
   WorkspaceRoleListResponse
 } from "@persona-memory/contracts";
 import {
@@ -40,7 +40,7 @@ test("builds default request from processed sources and target context roles", (
     contextRoleIds: ["role_context"],
     otherRoleIds: [],
     policyVersion: "persona-memory-v10-p0",
-    promptVersion: "profile-extract-section-v2"
+    promptVersion: "profile-extract-section-v1"
   });
 });
 
@@ -76,7 +76,7 @@ test("starts profile build through one POST", async () => {
   expect(result).toMatchObject({ run: { status: "queued" }, outbox: { jobName: "start_profile_build" } });
 });
 
-test("loads persisted profile build run detail through trace proxy", async () => {
+test("loads persisted profile build run detail through the dedicated status proxy", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(runDetailResponse()));
   const result = await loadProfileBuildRunDetail("workspace_profile_test", "profile_build_run_web", {
     apiBaseUrl: "http://api.test",
@@ -84,7 +84,7 @@ test("loads persisted profile build run detail through trace proxy", async () =>
   });
 
   expect(fetcher.mock.calls[0]?.[0]).toBe(
-    "http://api.test/api/workspaces/workspace_profile_test/trace/profile-build/profile_build_run_web"
+    "http://api.test/api/workspaces/workspace_profile_test/profile-builds/profile_build_run_web/status"
   );
   expect(result).toMatchObject({
     run: { id: "profile_build_run_web", status: "queued" },
@@ -259,17 +259,9 @@ function startResponse(): StartProfileBuildResponse {
 }
 
 // Builds a persisted Profile Build run detail fixture.
-function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
+function runDetailResponse(): ProfileBuildRunStatusResponse {
   return {
     run: startResponse().run,
-    steps: startResponse().steps,
-    workflowToolCalls: [],
-    providerTraces: [],
-    candidateDetail: emptyCandidateDetail(),
-    mergeSummary: {},
-    versionCommits: [],
-    headMovements: [],
-    issues: [],
     stepViews: [
       {
         stepName: "prepare_build",
@@ -290,16 +282,6 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
         rejectedCount: 0
       }
     ]
-  };
-}
-
-// Builds an empty candidate detail fixture for persisted run responses.
-function emptyCandidateDetail(): TraceConsoleProfileBuildExplainabilityResponse["candidateDetail"] {
-  return {
-    workspaceId: "workspace_profile_test",
-    profileBuildRunId: "profile_build_run_web",
-    summaries: [],
-    candidatesByTargetRole: []
   };
 }
 

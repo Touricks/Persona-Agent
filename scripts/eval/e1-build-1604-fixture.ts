@@ -161,15 +161,16 @@ async function request(cookie: string, method: string, path: string, body?: unkn
   return text.length === 0 ? {} : JSON.parse(text);
 }
 
-// Polls the read-only build trace until the run reaches a terminal status or times out.
+// Polls the narrow Profile Build business-status contract until the run reaches a terminal status or
+// times out. This eval must not revive the retired Trace profile-build route as a compatibility reader.
 async function pollBuild(cookie: string, workspaceId: string, runId: string): Promise<string> {
   const deadline = Date.now() + BUILD_POLL_TIMEOUT_MS;
   let lastStatus = "";
   while (Date.now() < deadline) {
-    const trace = (await request(cookie, "GET", `/api/workspaces/${workspaceId}/trace/profile-build/${runId}`)) as {
+    const statusResponse = (await request(cookie, "GET", `/api/workspaces/${workspaceId}/profile-builds/${runId}/status`)) as {
       run?: { status?: string };
     };
-    const status = trace.run?.status ?? "unknown";
+    const status = statusResponse.run?.status ?? "unknown";
     if (status !== lastStatus) {
       console.log(`build status: ${status}`);
       lastStatus = status;

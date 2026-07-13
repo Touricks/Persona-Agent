@@ -1,4 +1,4 @@
-// Registered system/task prompt for the per-section ProfileBuild extraction agent, plus the
+// Canonical v1 system/task prompt for the per-section ProfileBuild extraction agent, plus the
 // per-section guidance map. Cache-prefix layout constraint (ADR-012 §3): systemPrompt and taskPrompt
 // are fully section-agnostic and MUST stay byte-identical across all five per-section calls so the
 // five fan-out calls share one token prefix; the shared canonical message payload goes at the FRONT of
@@ -28,9 +28,9 @@ export const profileExtractSectionPromptV1 = {
 // sections; text here is intentionally the ONLY section-specific content in the whole request.
 export const profileSectionGuidance: Readonly<Record<ProfileSection, string>> = {
   role_profile:
-    "Section = role_profile (核心画像). Extract stable identity facts, values, motivations, and self-described traits of the TARGET role only. Positive: target says 我更看重长期主义 → values claim with that quote. Negative: a counterpart describing the target → not target authorship. Copy each messageId verbatim; keep claims narrow and quote-backed. 无稳定自述证据时 emit noEvidence 并写明具体理由，禁止编造。",
+    "Section = role_profile (核心画像). Extract stable identity facts, values, motivations, and self-described traits of the TARGET role only. 只保留跨场景稳定的身份、价值观与动机；场景／流程性事实（面试流程安排、HR 后续跟进、岗位到岗时间等一次性场合信息）不是稳定身份事实，不得写入 identity facts。Positive: target says 我更看重长期主义 → values claim with that quote. Negative: a counterpart describing the target → not target authorship. Negative: 「面试结束后由 HR 同事推进后续招聘流程」→ 一次性场景流程安排，不是身份事实，禁止写入核心画像。Copy each messageId verbatim; keep claims narrow and quote-backed. 无稳定自述证据时 emit noEvidence 并写明具体理由，禁止编造。",
   dialogue_style:
-    "Section = dialogue_style (表达风格). Extract HOW the TARGET speaks: tone, formality, hedging, emoji/code-switching, sentence shape — grounded in target-authored quotes. Positive: repeated 哈哈 + short clauses → informal, playful tone. Negative: inferring style from a counterpart's messages. Copy each messageId verbatim. 风格证据不足时走空出口，不臆测。",
+    "Section = dialogue_style (表达风格). Extract HOW the TARGET speaks: tone, formality, hedging, emoji/code-switching, sentence shape — grounded in target-authored quotes. 风格必须对象中立、场景中立：只刻画这个人怎么说话（语气、节奏、用词与句式习惯），不刻画他在某个场景角色里对某类对象做什么。特定对话对象类别（候选人／客户／学生等）与场景流程动作（开场感谢对方参加、结尾给对方反馈、推进某流程）属于场景行为，不得泛化为一般表达风格；若某条风格证据来自场景强绑定行为，须改写为对象无关的表达（如「开场友善致意」而非「开场感谢候选人时间」），改写后若不再成立就走空出口。Positive: repeated 哈哈 + short clauses → informal, playful tone（对象与场景无关）. Negative: 「开场主动感谢候选人时间」→ 场景行为，非一般风格；同样不要从 counterpart 的消息反推风格。Copy each messageId verbatim. 风格证据不足时走空出口，不臆测。",
   decision_action:
     "Section = decision_action (决策与行动). Extract the TARGET's decision patterns, action commitments, and how they weigh options, tied to target-authored quotes. Positive: 我先跑个小实验再决定 → incremental, evidence-first decision style. Negative: a numeric claim like 每次都在24小时内决定 without a quote stating it → unsupported. Copy messageId verbatim; no invented counts/frequencies. 无证据即 noEvidence。",
   relationship_memory:

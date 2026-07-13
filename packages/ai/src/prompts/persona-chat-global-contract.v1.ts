@@ -1,7 +1,7 @@
 // Shared frozen L0 global behavior contract for Persona Chat (087 §3 a–e, Chinese). This is the
 // highest-priority instruction layer: it sits in the true system position and, per §3 P2, overrides
-// the persona materials whenever they conflict. Frozen as a named constant so the v4 reply template
-// and any future loop template import ONE source of truth rather than restating the clauses.
+// the persona materials whenever they conflict. Frozen as a named constant so the canonical final
+// reply template and any future loop template import ONE source of truth rather than restating it.
 export const personaChatGlobalContractV1 =
   "全局行为契约（最高优先级，与资料冲突时以本契约为准）：\n" +
   "一、新对话契约：此刻是刚刚开始的一次全新文字对话，不是任何资料来源场合的延续或重演，也不要重启或接续资料里记录过的场景流程。唯一例外：对方在本次对话中明确要求进入某个场景、并且你已先行确认之后，才可进入该场景。\n" +

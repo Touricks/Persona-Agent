@@ -1,8 +1,8 @@
 // Playwright validation for Persona Chat LangChain default-runtime evidence (ADR-017 v2 seven-tool
 // surface). The script is fully self-bootstrapping: it registers a throwaway user through the Next
 // same-origin proxy (pm_session cookie), imports a small Chinese conversation, runs Profile Build to
-// completion, then drives four Persona Chat rounds through the browser UI and asserts the persisted
-// LangChain trace evidence. No pre-seeded workspace/session env is required. Screenshots + evidence
+// completion, then drives four Persona Chat rounds through the browser UI and asserts canonical
+// model-call evidence. No pre-seeded workspace/session env is required. Screenshots + evidence
 // JSON land under output/playwright/p5-chat-langchain-runtime/ for the acceptance report.
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -35,24 +35,17 @@ interface PersonaChatResponseStatus {
   failureCode?: string;
 }
 
-interface PersonaChatToolCall {
-  toolName: string;
-  outputSummary: Record<string, unknown>;
+interface ModelCallMetadata {
+  modelCallId: string;
+  origin: { sessionId?: string; userMessageId?: string };
 }
 
-interface PersonaChatTrace {
-  id: string;
-  strategy?: "fixed" | "langchain";
-  fallbackReason?: string | null;
-  rounds?: number;
-  stopReason?: "completed" | "max_rounds" | "fallback" | "already_completed";
-  replyStatus: "answered" | "needs_clarification" | "insufficient_profile";
+interface ModelCallList {
+  modelCalls: ModelCallMetadata[];
 }
 
-interface TraceDetail {
-  messages: PersonaChatMessage[];
-  toolCalls: PersonaChatToolCall[];
-  traces: PersonaChatTrace[];
+interface ModelCallDetail {
+  record?: { output?: { modelToolCalls?: unknown[] } };
 }
 
 interface RoundEvidence {
@@ -232,7 +225,7 @@ async function bootstrapWorkspace(page: Page): Promise<{ workspaceId: string; ta
   })) as { run: { id: string } };
 
   await waitFor("profile build completion", async () => {
-    const trace = (await apiGet(page, `/api/workspaces/${workspaceId}/trace/profile-build/${started.run.id}`)) as {
+    const trace = (await apiGet(page, `/api/workspaces/${workspaceId}/profile-builds/${started.run.id}/status`)) as {
       run: { status: string };
     };
     if (["failed", "cancelled"].includes(trace.run.status)) {
@@ -274,51 +267,42 @@ async function sendAndAssertRound(
 
   const userMessage = await waitForUserMessage(ctx, input.sessionId, input.messageText);
   const status = await waitForCompletedStatus(ctx, input.sessionId, userMessage.id);
-  const detail = await apiGet<TraceDetail>(
-    page,
-    `/api/workspaces/${workspaceId}/trace/chat/${encodeURIComponent(input.sessionId)}/${encodeURIComponent(userMessage.id)}`
-  );
-  const trace = requiredTrace(detail, status.traceId);
-  const toolNames = detail.toolCalls.map((toolCall) => toolCall.toolName);
   const personaReply = await getPersonaReply(ctx, input.sessionId, userMessage.id);
+  if (personaReply.replyStatus === undefined) {
+    throw new Error(`${input.name} persona reply did not persist replyStatus.`);
+  }
+  const canonical = await waitFor("canonical model calls", () => getCanonicalRoundEvidence(ctx, input.sessionId, userMessage.id));
+  const toolNames = canonical.toolNames;
 
-  if (trace.strategy !== "langchain") {
-    throw new Error(`${input.name} trace ${trace.id} did not use langchain strategy (got ${trace.strategy ?? "undefined"}).`);
-  }
-  if (trace.fallbackReason !== null && trace.fallbackReason !== undefined) {
-    throw new Error(`${input.name} trace ${trace.id} unexpectedly used fallback: ${trace.fallbackReason}`);
-  }
-  if (input.expectedReplyStatus !== undefined && trace.replyStatus !== input.expectedReplyStatus) {
-    throw new Error(`${input.name} trace ${trace.id} replyStatus ${trace.replyStatus} did not match ${input.expectedReplyStatus}.`);
+  if (input.expectedReplyStatus !== undefined && personaReply.replyStatus !== input.expectedReplyStatus) {
+    throw new Error(`${input.name} replyStatus ${personaReply.replyStatus ?? "undefined"} did not match ${input.expectedReplyStatus}.`);
   }
   // Backend-audit terminal tool rows persisted by the orchestrator for every reply regardless of
   // runtime (orchestrator.ts), plus the LangChain terminal reply-signal tool.
   for (const toolName of ["emit_persona_reply_signals", "assess_persona_reply_status", "generate_persona_reply"]) {
     if (!toolNames.includes(toolName)) {
-      throw new Error(`${input.name} trace ${trace.id} missing ${toolName}. Saw: ${toolNames.join(", ")}`);
+      throw new Error(`${input.name} canonical model calls missing ${toolName}. Saw: ${toolNames.join(", ")}`);
     }
   }
   if (input.requiredToolName !== undefined && !toolNames.includes(input.requiredToolName)) {
-    throw new Error(`${input.name} trace ${trace.id} missing ${input.requiredToolName}. Saw: ${toolNames.join(", ")}`);
+    throw new Error(`${input.name} canonical model calls missing ${input.requiredToolName}. Saw: ${toolNames.join(", ")}`);
   }
 
   await page.reload();
   await page.getByText("Persona reply completed").first().waitFor({ timeout: 30_000 });
   const chatScreenshot = resolve(outputDir, `${input.name}-chat.png`);
   await page.screenshot({ fullPage: true, path: chatScreenshot });
-  await page.goto(
-    `${webBaseUrl}/workspaces/${encodeURIComponent(workspaceId)}/trace/chat/${encodeURIComponent(input.sessionId)}/${encodeURIComponent(userMessage.id)}`
-  );
-  await page.getByText("Agent strategy").waitFor({ timeout: 20_000 });
+  await page.goto(`${webBaseUrl}/workspaces/${encodeURIComponent(workspaceId)}/trace/model-calls/${encodeURIComponent(canonical.detailModelCallId)}`);
+  await page.getByText("Sensitive model data").waitFor({ timeout: 20_000 });
   const traceScreenshot = resolve(outputDir, `${input.name}-trace.png`);
   await page.screenshot({ fullPage: true, path: traceScreenshot });
 
   return {
     chatScreenshot,
-    replyStatus: trace.replyStatus,
+    replyStatus: personaReply.replyStatus,
     responseTextLength: projectMessageText(personaReply).length,
     sessionId: input.sessionId,
-    traceId: trace.id,
+    traceId: status.traceId ?? canonical.detailModelCallId,
     traceScreenshot,
     toolNames,
     userMessageId: userMessage.id
@@ -365,14 +349,39 @@ async function waitForCompletedStatus(ctx: FlowContext, sessionId: string, userM
   });
 }
 
-// Returns the trace row that matches the response-status trace id.
-function requiredTrace(detail: TraceDetail, traceId: string | undefined): PersonaChatTrace {
-  const trace = traceId === undefined ? detail.traces[0] : detail.traces.find((candidate) => candidate.id === traceId);
-  if (trace === undefined) {
-    throw new Error(`Trace '${traceId ?? "first"}' was not found.`);
+// Reads canonical model-call records for one chat turn and extracts model-emitted tool names.
+async function getCanonicalRoundEvidence(
+  ctx: FlowContext,
+  sessionId: string,
+  userMessageId: string
+): Promise<{ detailModelCallId: string; toolNames: string[] } | undefined> {
+  const list = await apiGet<ModelCallList>(ctx.page, `/api/workspaces/${ctx.workspaceId}/trace/model-calls?limit=100`);
+  const calls = list.modelCalls.filter((call) => call.origin.sessionId === sessionId && call.origin.userMessageId === userMessageId);
+  if (calls.length === 0) return undefined;
+  const toolNames: string[] = [];
+  for (const call of calls) {
+    const detail = await apiGet<ModelCallDetail>(
+      ctx.page,
+      `/api/workspaces/${ctx.workspaceId}/trace/model-calls/${encodeURIComponent(call.modelCallId)}`
+    );
+    if (detail.record === undefined) return undefined;
+    for (const toolCall of detail.record.output?.modelToolCalls ?? []) {
+      const name = modelToolCallName(toolCall);
+      if (name !== undefined) toolNames.push(name);
+    }
   }
+  return { detailModelCallId: calls[0]!.modelCallId, toolNames };
+}
 
-  return trace;
+function modelToolCallName(value: unknown): string | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (typeof record.name === "string") return record.name;
+  if (typeof record.toolName === "string") return record.toolName;
+  const nested = record.function;
+  return typeof nested === "object" && nested !== null && !Array.isArray(nested) && typeof (nested as Record<string, unknown>).name === "string"
+    ? ((nested as Record<string, unknown>).name as string)
+    : undefined;
 }
 
 // Issues one same-origin GET through the Next proxy with the browser session cookies.

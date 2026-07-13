@@ -21,8 +21,16 @@ export interface PutArtifactInput {
   contentType?: string;
 }
 
+// A create-only object write. The store verifies an existing object against the requested bytes instead
+// of overwriting it, so callers can safely resume deterministic recovery/generation writes after a crash.
+export interface PutIfAbsentArtifactResult {
+  disposition: "created" | "exists";
+  reference: ArtifactReference;
+}
+
 export interface ArtifactStore {
   put(input: PutArtifactInput): Promise<ArtifactReference>;
+  putIfAbsent(input: PutArtifactInput): Promise<PutIfAbsentArtifactResult>;
   get(key: string): Promise<ArtifactObject>;
   stat(key: string): Promise<ArtifactReference>;
   delete(key: string): Promise<void>;

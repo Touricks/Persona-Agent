@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
   sendPersonaChatMessageRequestSchema,
+  type PersonaChatMessageContextResponse,
   type PersonaChatMessageListResponse,
   type PersonaChatResponseStatus,
   type PersonaChatSessionDetailResponse,
@@ -170,6 +171,24 @@ export function registerPersonaChatRoutes(
       handler: async ({ params, request }) => {
         await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
         return requirePersonaChatService(personaChatService).getResponseStatus(params.workspaceId, params.sessionId, params.userMessageId);
+      }
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, PersonaChatMessageContextResponse, WorkspaceSessionMessageParams>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces/:workspaceId/persona-chat/sessions/:sessionId/messages/:userMessageId/context",
+      operationId: "getPersonaChatMessageContext",
+      summary: "Get Persona Chat business context for one user message",
+      tags: ["persona-chat"],
+      responseDescription: "Persona Chat reply state and memory-domain context without Trace payloads",
+      paramsSchema: workspaceSessionMessageParamsSchema,
+      handler: async ({ params, request }) => {
+        await requireWorkspaceAccess(request, authContext, workspaceService, params.workspaceId);
+        return requirePersonaChatService(personaChatService).getMessageContext(params.workspaceId, params.sessionId, params.userMessageId);
       }
     },
     routes

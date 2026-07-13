@@ -96,14 +96,16 @@ Key route groups:
 - Browser validates click paths after route/API changes.
 - Product API and Next proxy both return expected envelopes.
 - Duplicate worker jobs and duplicate chat imports are idempotent.
-- Trace Console has no POST/PATCH/DELETE write actions.
+- Workspace model-call Trace has no POST/PATCH/DELETE write actions.
 
 ## 7. Open Decisions
 
 - Decided (2026-07-02): Profile Build and Persona Chat progress both use
   2-second polling against persisted read models. Server-sent events remain an
   optional P1 optimization, not a requirement.
-- Whether Trace overview is split into evaluator and developer modes.
+- Decided by 101 (2026-07-13): Trace is one model-only observatory for the
+  workspace owner. Evaluator/business/operations audit is not a Trace mode; if
+  needed, it requires a separately specified Workspace Operations/Audit route.
 - Whether a staleness sweeper should mark runs/replies failed when the worker
   process is offline (roadmap Phase 2).
 

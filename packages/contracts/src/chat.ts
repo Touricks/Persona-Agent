@@ -147,8 +147,8 @@ export const personaReplyGenerateInputSchema = strictContractObject({
   // ADR-017 Voice-Core: the always-on identity supply (identity card + session worldview card +
   // memory index card, rendered as one NL string). Deterministically fetched by the orchestrator
   // before the retrieval loop; the provider moves it into the system position (instructions), so it
-  // never mixes with the evidence-position profileBlocks. Optional so the v2 prompt rollback arm
-  // keeps parsing.
+  // never mixes with the evidence-position profileBlocks. It remains optional at the request
+  // boundary for callers that do not yet have identity material; prompt lineage does not select it.
   personaIdentity: z.string().min(1).optional()
 });
 
@@ -293,6 +293,16 @@ export const personaChatResponseStatusSchema = strictContractObject({
   failureCode: z.string().min(1).optional()
 });
 
+// S3 clean-cutover business read. This is deliberately not a legacy Trace envelope: the chat page
+// receives only reply state plus the derived memory-domain labels it needs for its own UI, never
+// model request/response data, provider traces, tool arguments, or a Trace URL.
+export const personaChatMessageContextResponseSchema = strictContractObject({
+  sessionId: idStringSchema,
+  userMessageId: idStringSchema,
+  responseStatus: personaChatResponseStatusSchema,
+  memorySections: z.array(profileSectionSchema)
+});
+
 export const personaChatOutboxSummarySchema = strictContractObject({
   id: idStringSchema,
   queueName: z.literal("chat-response"),
@@ -416,6 +426,7 @@ export type PersonaChatSessionDetailResponse = z.infer<typeof personaChatSession
 export type PersonaChatMessageListResponse = z.infer<typeof personaChatMessageListResponseSchema>;
 export type SendPersonaChatMessageRequest = z.infer<typeof sendPersonaChatMessageRequestSchema>;
 export type PersonaChatResponseStatus = z.infer<typeof personaChatResponseStatusSchema>;
+export type PersonaChatMessageContextResponse = z.infer<typeof personaChatMessageContextResponseSchema>;
 export type PersonaChatOutboxSummary = z.infer<typeof personaChatOutboxSummarySchema>;
 export type SendPersonaChatMessageResponse = z.infer<typeof sendPersonaChatMessageResponseSchema>;
 export type PersonaChatToolKind = z.infer<typeof personaChatToolKindSchema>;

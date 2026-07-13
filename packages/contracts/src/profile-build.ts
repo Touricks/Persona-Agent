@@ -12,7 +12,8 @@ import { headMovementAuditSchema, personaHeadSchema, personaVersionCommitSchema 
 
 // Emitted with HTTP 409 when a queued/running profile build already exists for the workspace
 // (single-flight). The message carries the in-flight runId for diagnostics; the web client
-// re-resolves the run via the Trace Console overview instead of parsing the message.
+// re-resolves the run through the dedicated Profile Build list/status business reads instead of
+// parsing the message or consulting the model-call-only Trace Console.
 export const profileBuildRunConflictErrorCode = "PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT";
 
 // Emitted with HTTP 503 when no fresh worker heartbeat covers the profile-build queue, and written
@@ -237,6 +238,47 @@ export const startProfileBuildResponseSchema = strictContractObject({
   run: profileBuildRunSchema,
   steps: z.array(profileBuildStepSchema),
   outbox: profileBuildOutboxSummarySchema
+});
+
+// S3 clean-cutover business reads. Profile Build owns workflow state, but it must not consume the
+// legacy Trace Console envelope (which contains provider-trace and audit data). These DTOs expose
+// only the run/status facts required by the Profile Build page.
+export const profileBuildRunListResponseSchema = strictContractObject({
+  runs: z.array(profileBuildRunSchema)
+});
+
+const profileBuildStatusStepViewBaseShape = {
+  stepName: profileBuildExplainabilityStepNameSchema,
+  label: z.string().min(1),
+  description: z.string().min(1),
+  status: profileBuildStepViewStatusSchema,
+  hasPersistedRow: z.boolean(),
+  outputSummary: z.record(z.string(), z.unknown()),
+  errorSummary: z.record(z.string(), z.unknown()).optional(),
+  startedAt: isoDateTimeStringSchema.optional(),
+  finishedAt: isoDateTimeStringSchema.optional()
+} as const;
+
+export const profileBuildStatusStepViewBaseSchema = strictContractObject(profileBuildStatusStepViewBaseShape);
+
+export const profileBuildStatusStepViewSchema = strictContractObject({
+  ...profileBuildStatusStepViewBaseShape,
+  children: z.array(profileBuildStatusStepViewBaseSchema).optional()
+});
+
+export const profileBuildStatusDomainProgressSchema = strictContractObject({
+  section: profileSectionSchema,
+  label: z.string().min(1),
+  status: z.enum(["not_started", "recorded"]),
+  candidateCount: z.number().int().nonnegative(),
+  verifiedCount: z.number().int().nonnegative(),
+  rejectedCount: z.number().int().nonnegative()
+});
+
+export const profileBuildRunStatusResponseSchema = strictContractObject({
+  run: profileBuildRunSchema,
+  stepViews: z.array(profileBuildStatusStepViewSchema),
+  domainProgress: z.array(profileBuildStatusDomainProgressSchema)
 });
 
 export const candidateEvidencePointerSchema = strictContractObject({
@@ -642,6 +684,10 @@ export type ProfileBuildExplainabilityStepName = z.infer<typeof profileBuildExpl
 export type WorkflowToolKind = z.infer<typeof workflowToolKindSchema>;
 export type StartProfileBuildRequest = z.infer<typeof startProfileBuildRequestSchema>;
 export type ProfileBuildRun = z.infer<typeof profileBuildRunSchema>;
+export type ProfileBuildRunListResponse = z.infer<typeof profileBuildRunListResponseSchema>;
+export type ProfileBuildStatusStepView = z.infer<typeof profileBuildStatusStepViewSchema>;
+export type ProfileBuildStatusDomainProgress = z.infer<typeof profileBuildStatusDomainProgressSchema>;
+export type ProfileBuildRunStatusResponse = z.infer<typeof profileBuildRunStatusResponseSchema>;
 export type ProfileBuildStep = z.infer<typeof profileBuildStepSchema>;
 export type WorkflowToolCall = z.infer<typeof workflowToolCallSchema>;
 export type ProfileBuildOutboxSummary = z.infer<typeof profileBuildOutboxSummarySchema>;

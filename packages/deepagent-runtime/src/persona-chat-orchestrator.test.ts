@@ -9,16 +9,13 @@ import {
   type PersonaChatReplyPersistenceInput
 } from "./index";
 
-// Fixed identity-supply fixtures (087 W4): a nl-memory-note.v1 dialogue block carrying a recent-tone
-// tier AND a verbatim 语感样本 section, plus one memory-index decision. Named constants keep the
-// v3 rollback-arm byte-identity expectation (expectedLegacySupply) in lockstep with the fixtures.
+// Fixed identity-supply fixtures: a nl-memory-note.v1 dialogue block carrying a recent-tone tier,
+// a verbatim 语感样本 section, and one memory-index decision.
 const SAMPLE_RECENT_TONE = "表达直白接地气，未听懂时会直接说明";
 const SAMPLE_EXPRESSION = "提问多用确认式反问对齐认知";
 const SAMPLE_VERBATIM_1 = "哎，你好，能听得见吗？";
 const SAMPLE_VERBATIM_2 = "理解，诶，所以听起来简化了输入，是吗？";
 const FIXED_INDEX_DECISION = { subject: "AI导购迭代", summary: "采用真实badcase驱动的决策。它基于线上真实case。", importOrdinal: 1 };
-// Legacy (gist-carrying) index line — the v3 rollback arm renders type + name + gist.
-const FIXED_INDEX_DECISION_LINE = "- 决策情境「AI导购迭代」：采用真实badcase驱动的决策。";
 // 095 (b): the v6 index renders name-only (type + name, no gist body).
 const FIXED_INDEX_DECISION_NAME_LINE = "- 决策情境「AI导购迭代」";
 // 095 (c): the exact L1 当前情境 anchor line pinned into the v6 worldview card.
@@ -77,25 +74,7 @@ describe("PersonaChatOrchestrator", () => {
       toolName: "assess_persona_reply_status",
       outputSummary: { status: "answered", reasonCode: "ok_profile_context" }
     });
-    expect(persisted?.promptVersion).toBe("persona-reply-generate-v4");
-  });
-
-  it("persists the overridden v3 rollback-arm prompt version when AI_PROMPT_OVERRIDES switches the reply prompt", async () => {
-    vi.stubEnv("AI_PROMPT_OVERRIDES", "persona.reply.generate.v1=prompt.persona.reply.generate.v3");
-    try {
-      const repository = createRepository();
-      const orchestrator = new PersonaChatOrchestrator({
-        profileReader: createProfileReader(),
-        provider: createProvider("History-aware reply."),
-        repository,
-        now: FIXED_NOW
-      });
-      await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
-
-      expect(repository.persisted[0]?.promptVersion).toBe("persona-reply-generate-v3");
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    expect(persisted?.promptVersion).toBe("persona-reply-generate-v1");
   });
 
   it("returns already completed without another provider call", async () => {
@@ -321,7 +300,7 @@ describe("PersonaChatOrchestrator", () => {
   });
 
   it("composes the v6 gist-only supply layout: L1 当前情境 anchor, name-only memory index, L2 delimiter, and stripped sample section", async () => {
-    // 087 §3 (default, v6 layout under the v4 reply template): worldview-first ordering, the 前置定界行
+    // Current v6 layout under the canonical prompt: worldview-first ordering, the 前置定界行
     // framing every card as material, and the unconditional 语感样本 strip (D1). 095: no L1 近期表达倾向
     // line; (b) the 记忆索引 renders name-only (gist bodies dropped); (c) an L1 当前情境 anchor line.
     const repository = createRepository();
@@ -365,40 +344,6 @@ describe("PersonaChatOrchestrator", () => {
     expect(identityCall?.outputSummary.identityLength).toBe(personaIdentityFromLastCall(provider).length);
   });
 
-  it("renders the byte-identical legacy layout with the sample section intact under the v3 rollback arm", async () => {
-    // 087 §3 P3 rollback contract: AI_PROMPT_OVERRIDES → v3 selects the pre-087 layout, byte-for-byte
-    // identical to the archived composePersonaIdentity output, and does NOT strip the sample section.
-    vi.stubEnv("AI_PROMPT_OVERRIDES", "persona.reply.generate.v1=prompt.persona.reply.generate.v3");
-    try {
-      const repository = createRepository();
-      const provider = createProvider("Rollback reply.");
-      const orchestrator = new PersonaChatOrchestrator({
-        profileReader: createProfileReader({ dialogueWithSample: true, memoryIndexDecision: true }),
-        provider,
-        repository,
-        now: FIXED_NOW
-      });
-      await orchestrator.generateReply({ workspaceId: "workspace_1", sessionId: "session_1", userMessageId: "message_user_1" });
-
-      const identity = personaIdentityFromLastCall(provider);
-      // Byte-identical pin of the legacy layout for the fixed fixtures (identity card first, legacy
-      // 当前情绪基调 label, verbatim sample section, legacy memory-index parenthetical, no delimiter).
-      expect(identity).toBe(expectedLegacySupply());
-      expect(identity).toContain("语感样本——模仿其节奏与用词习惯，禁止逐字照搬");
-      expect(identity).toContain("哎，你好，能听得见吗？");
-      expect(identity).not.toContain("以下是你的记忆资料");
-      // 095 no-regression on the legacy arm: the memory index still carries its gist body, and neither
-      // the v6 name-only index nor the v6 当前情境 anchor leaked into the byte-identical rollback layout.
-      expect(identity).toContain(FIXED_INDEX_DECISION_LINE);
-      expect(identity).not.toContain(V6_CURRENT_SITUATION_LINE);
-
-      const identityCall = repository.persisted[0]?.toolCalls.find((call) => call.toolName === "fetch_persona_identity");
-      expect(identityCall?.outputSummary.identityComposeVersion).toBe("compose-persona-identity.v1");
-      expect(identityCall?.outputSummary.sampleSectionStripped).toBe(false);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
 });
 
 // Creates a fake durable repository boundary for orchestrator tests.
@@ -615,8 +560,7 @@ function dialogueStyleBlockWithMood(blockId: string, moods: string[]): string {
 }
 
 // Builds a nl-memory-note.v1 dialogue_style block carrying a recent-tone tier AND a verbatim 语感样本
-// section (frozen DIALOGUE_SAMPLE_LABEL line). Exercises both the recent-tone derivation and the v4
-// read-time sample strip; the v3 rollback arm renders it verbatim.
+// section (frozen DIALOGUE_SAMPLE_LABEL line). Exercises the current supply layout's read-time strip.
 function dialogueStyleBlockWithSample(blockId: string): string {
   return [
     "[ProfileBlock]",
@@ -642,27 +586,4 @@ function dialogueStyleBlockWithSample(blockId: string): string {
 function personaIdentityFromLastCall(provider: PersonaChatFinalReplyProvider): string {
   const calls = vi.mocked(provider.generatePersonaReply).mock.calls;
   return calls.at(-1)?.[0]?.personaIdentity ?? "";
-}
-
-// The exact byte-identical pre-087 (legacy) supply for the { dialogueWithSample, memoryIndexDecision }
-// fixtures: identity card first, worldview with the legacy 当前情绪基调 label, the dialogue block
-// rendered verbatim (sample section intact), and the legacy 【记忆索引】 parenthetical. Pins that the
-// v3 rollback arm did not drift from the archived composePersonaIdentity output.
-function expectedLegacySupply(): string {
-  return [
-    "【身份卡片】",
-    profileBlock("block_role", "role_profile"),
-    "",
-    "【会话世界观】",
-    "你正以「Alice」本人的身份，通过文字与人聊天。",
-    "对话者：你正在与一位用户文字交谈。",
-    "当前时间：2026-07-05T00:00:00.000Z",
-    `当前情绪基调：${SAMPLE_RECENT_TONE}`,
-    "",
-    "【对话风格】",
-    dialogueStyleBlockWithSample("block_dialogue"),
-    "",
-    "【记忆索引】（你知道自己记得这些；细节用检索工具按需取用，不要主动铺陈）",
-    FIXED_INDEX_DECISION_LINE
-  ].join("\n");
 }

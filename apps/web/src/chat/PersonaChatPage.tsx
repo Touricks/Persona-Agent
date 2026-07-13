@@ -42,6 +42,7 @@ import type {
   AgentChatTranscriptImportResult,
   PersonaChatMessage,
   PersonaChatMessageContent,
+  PersonaChatMessageContextResponse,
   PersonaChatResponseStatus,
   PersonaChatSession,
   PersonaChatSessionDetailResponse,
@@ -56,9 +57,9 @@ import { collapsiblePanelStorageKey, readCollapsiblePanelExpanded, writeCollapsi
 import { PageScrollShell } from "../shell/PageScrollShell";
 import { CreatePersonDialog } from "../roles/CreatePersonDialog";
 import { loadProfilePreview, type ProfilePreviewApiErrorState, type ProfilePreviewViewState } from "../profile/profile-preview-client";
-import { getTraceConsoleChatSessionDetail, type TraceConsoleChatDetailState } from "../trace/trace-console-client";
 import {
   decideChatResponsePollAction,
+  getPersonaChatMessageContext,
   getPersonaChatResponseStatus,
   getPersonaChatSessionDetail,
   importPersonaChatTranscript,
@@ -126,10 +127,10 @@ type PersonaChatConversationViewState =
       status: "ready";
       detail?: PersonaChatSessionDetailResponse;
       messages: PersonaChatMessage[];
+      messageContexts: Record<string, PersonaChatMessageContextResponse>;
       responseStatuses: Record<string, PersonaChatResponseStatus>;
       session?: PersonaChatSession;
       targetRole: ProfilePreviewTargetRole;
-      traceState: TraceConsoleChatDetailState;
     }
   | PersonaChatApiErrorState;
 
@@ -161,12 +162,6 @@ interface PendingResponsePoll {
   sessionId: string;
   userMessageId: string;
 }
-
-const unavailableTraceState = (workspaceId: string): TraceConsoleChatDetailState => ({
-  status: "unavailable",
-  workspaceId,
-  message: "No saved reply trace yet."
-});
 
 // Renders the stateful Persona Chat entry page inside the workspace shell.
 export function PersonaChatPage({ initialSessionId, workspaceId }: PersonaChatPageProps): ReactNode {
@@ -587,9 +582,9 @@ async function loadConversationForTarget(
     return {
       status: "ready",
       messages: [],
+      messageContexts: {},
       responseStatuses: {},
-      targetRole,
-      traceState: unavailableTraceState(workspaceId)
+      targetRole
     };
   }
 
@@ -618,7 +613,8 @@ async function loadConversationForTarget(
   return newestReadyConversation ?? firstError ?? { status: "error", errorCode: "CHAT_CONVERSATION_UNAVAILABLE", message: "Conversation history is unavailable." };
 }
 
-// Loads one persisted conversation thread plus response and trace read models.
+// Loads one persisted conversation thread plus its narrow business context reads. Trace model content
+// is not loaded by Persona Chat after the S3 clean cutover.
 async function loadConversationBySession(workspaceId: string, sessionId: string): Promise<PersonaChatConversationViewState> {
   const detail = await getPersonaChatSessionDetail(workspaceId, sessionId);
   if (isPersonaChatApiErrorState(detail)) {
@@ -629,16 +625,16 @@ async function loadConversationBySession(workspaceId: string, sessionId: string)
     return messages;
   }
   const responseStatuses = await loadResponseStatuses(workspaceId, sessionId, messages.messages);
-  const traceState = await getTraceConsoleChatSessionDetail(workspaceId, sessionId);
+  const messageContexts = await loadMessageContexts(workspaceId, sessionId, messages.messages);
 
   return {
     status: "ready",
     detail,
     messages: messages.messages,
+    messageContexts,
     responseStatuses,
     session: detail.session,
-    targetRole: detail.targetRole,
-    traceState
+    targetRole: detail.targetRole
   };
 }
 
@@ -680,6 +676,24 @@ async function loadResponseStatuses(
   }
 
   return statuses;
+}
+
+async function loadMessageContexts(
+  workspaceId: string,
+  sessionId: string,
+  messages: readonly PersonaChatMessage[]
+): Promise<Record<string, PersonaChatMessageContextResponse>> {
+  const contexts: Record<string, PersonaChatMessageContextResponse> = {};
+  for (const message of messages) {
+    if (message.sender !== "user") {
+      continue;
+    }
+    const result = await getPersonaChatMessageContext(workspaceId, sessionId, message.id);
+    if (!isPersonaChatApiErrorState(result)) {
+      contexts[message.id] = result;
+    }
+  }
+  return contexts;
 }
 
 // Desktop column tracks: expanded panels keep their design widths; a collapsed panel folds to a full-height rail.
@@ -1122,9 +1136,9 @@ function renderConversationPanel({
       : {
           status: "ready" as const,
           messages: [],
+          messageContexts: {},
           responseStatuses: {},
-          targetRole: selectedTarget,
-          traceState: unavailableTraceState(workspaceId)
+          targetRole: selectedTarget
         };
   const canSubmit = messageText.trim().length > 0 && requestState.status !== "submitting";
   const sessionIdentity = deriveSessionIdentity(readyConversation.status === "ready" ? readyConversation.detail : undefined);
@@ -1374,21 +1388,11 @@ function renderMessage(
 }
 
 // Renders the durable reply-generation status for a user message.
-function renderResponseStatus(responseStatus: PersonaChatResponseStatus, workspaceId: string, sessionId: string | undefined, t: TFunction<"chat">): ReactNode {
+function renderResponseStatus(responseStatus: PersonaChatResponseStatus, _workspaceId: string, _sessionId: string | undefined, t: TFunction<"chat">): ReactNode {
   if (responseStatus.status === "completed") {
     return (
       <Box sx={{ alignItems: "center", display: "flex", flexDirection: "row", flexWrap: "wrap", gap: 1 }}>
         <Chip label={t("conversation.replyCompleted")} size="small" sx={successChipSx} />
-        {responseStatus.traceId === undefined || sessionId === undefined ? null : (
-          <Button
-            LinkComponent={Link}
-            href={`/workspaces/${encodeURIComponent(workspaceId)}/trace/chat/${encodeURIComponent(sessionId)}/${encodeURIComponent(responseStatus.userMessageId)}`}
-            size="small"
-            variant="outlined"
-          >
-            {t("conversation.openTrace")}
-          </Button>
-        )}
       </Box>
     );
   }
@@ -2047,7 +2051,8 @@ function MemoryContextAccordion({ children, defaultExpanded = false, id, title }
   );
 }
 
-// Derives current reply status and memory-section labels from persisted messages and trace rows.
+// Derives current reply status and memory-section labels from persisted business message/context rows.
+// It intentionally avoids the retired Trace Console reader and never fetches model I/O into Chat.
 function deriveCurrentReplyContext(conversation: Extract<PersonaChatConversationViewState, { status: "ready" }> | undefined): {
   memorySections: MemorySectionKey[];
   replyStatus?: PersonaChatMessage["replyStatus"];
@@ -2057,80 +2062,15 @@ function deriveCurrentReplyContext(conversation: Extract<PersonaChatConversation
   }
   const personaMessages = conversation.messages.filter((message) => message.sender === "assistant" && message.channel === "chat");
   const latestPersonaMessage = personaMessages[personaMessages.length - 1];
-  const traceData = conversation.traceState.status === "ready" ? conversation.traceState.data : undefined;
-  const latestTrace = traceData?.traces[traceData.traces.length - 1];
-  const replyStatus = latestPersonaMessage?.replyStatus ?? latestTrace?.replyStatus;
-  const memorySections = traceData === undefined || latestTrace === undefined ? [] : deriveMemorySections(traceData.toolCalls, latestTrace.userMessageId);
+  const latestUserMessage = [...conversation.messages].reverse().find((message) => message.sender === "user");
+  const context = latestUserMessage === undefined ? undefined : conversation.messageContexts[latestUserMessage.id];
+  const replyStatus = latestPersonaMessage?.replyStatus;
+  const memorySections: MemorySectionKey[] = context?.memorySections ?? [];
 
   return {
     memorySections,
     ...(replyStatus === undefined ? {} : { replyStatus })
   };
-}
-
-// Maps profile-read tool calls for one reply into five visible memory domains.
-function deriveMemorySections(
-  toolCalls: Extract<TraceConsoleChatDetailState, { status: "ready" }>["data"]["toolCalls"],
-  userMessageId: string
-): MemorySectionKey[] {
-  const sections = new Set<MemorySectionKey>();
-  for (const toolCall of toolCalls) {
-    if (toolCall.toolKind !== "profile_read" || toolCall.userMessageId !== userMessageId) {
-      continue;
-    }
-    for (const section of parseMemorySections(toolCall.inputSummary, toolCall.toolName)) {
-      sections.add(section);
-    }
-  }
-
-  const orderedSections: MemorySectionKey[] = ["role_profile", "dialogue_style", "decision_action", "relationship_memory", "topic_memory"];
-
-  return orderedSections.filter((section) => sections.has(section));
-}
-
-// Parses a profile-read tool call into visible memory sections without exposing internal IDs.
-function parseMemorySections(inputSummary: Record<string, unknown>, toolName: string): MemorySectionKey[] {
-  const sections = new Set<MemorySectionKey>();
-
-  // Legacy single-section pass-through (retained for pre-v2 rows still in history).
-  if (isMemorySectionKey(inputSummary.section)) {
-    sections.add(inputSummary.section);
-  }
-
-  // Voice-Core identity row carries an explicit sections array in inputSummary.sections.
-  if (Array.isArray(inputSummary.sections)) {
-    for (const value of inputSummary.sections) {
-      if (isMemorySectionKey(value)) {
-        sections.add(value);
-      }
-    }
-  }
-
-  // v2 tool-name mapping. Identity keeps role_profile + dialogue_style even when the sections array is absent.
-  if (toolName === "fetch_persona_identity") {
-    sections.add("role_profile");
-    sections.add("dialogue_style");
-  } else if (toolName.includes("relationship")) {
-    sections.add("relationship_memory");
-  } else if (toolName.includes("topic")) {
-    sections.add("topic_memory");
-  } else if (toolName.includes("decision")) {
-    sections.add("decision_action");
-  }
-  // History tools (list_history_sessions/get_history_messages) are episodic and intentionally map to none of the five memory domains.
-
-  return [...sections];
-}
-
-// Narrows an unknown value to one of the five visible memory-section keys.
-function isMemorySectionKey(value: unknown): value is MemorySectionKey {
-  return (
-    value === "role_profile" ||
-    value === "dialogue_style" ||
-    value === "decision_action" ||
-    value === "relationship_memory" ||
-    value === "topic_memory"
-  );
 }
 
 // Converts memory section keys into product-facing labels.

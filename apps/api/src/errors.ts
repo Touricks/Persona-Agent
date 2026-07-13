@@ -12,6 +12,7 @@ export interface ApiErrorEnvelope {
     message: string;
     requestId: string;
     issues?: ApiErrorIssue[];
+    context?: Record<string, unknown>;
   };
 }
 
@@ -19,15 +20,19 @@ export class ApiError extends Error {
   readonly statusCode: number;
   readonly code: string;
   readonly issues?: ApiErrorIssue[];
+  readonly context?: Record<string, unknown>;
 
   // Creates a typed API error with optional validation issue details.
-  constructor(statusCode: number, code: string, message: string, issues?: ApiErrorIssue[]) {
+  constructor(statusCode: number, code: string, message: string, issues?: ApiErrorIssue[], context?: Record<string, unknown>) {
     super(message);
     this.name = "ApiError";
     this.statusCode = statusCode;
     this.code = code;
     if (issues !== undefined) {
       this.issues = issues;
+    }
+    if (context !== undefined) {
+      this.context = context;
     }
   }
 }
@@ -72,6 +77,9 @@ async function sendApiError(reply: FastifyReply, request: FastifyRequest, error:
   };
   if (error.issues !== undefined) {
     envelope.error.issues = error.issues;
+  }
+  if (error.context !== undefined) {
+    envelope.error.context = error.context;
   }
 
   await reply.status(error.statusCode).send(envelope);

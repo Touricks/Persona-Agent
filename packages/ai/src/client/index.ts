@@ -19,8 +19,25 @@ export {
   parseToolArguments,
   summarizeProviderErrorBody
 } from "./responses-shapes";
-export { composeArkCallHooks } from "./trace";
-export type { ArkCallTraceEvent, ArkCallTraceHook } from "./trace";
+export { composeArkCallHooks, createArkPromptTraceIdentity } from "./trace";
+export type { ArkCallTraceEvent, ArkCallTraceHook, ArkPromptTraceIdentity } from "./trace";
+export {
+  getProviderCallContext,
+  getWorkspaceModelCallContext,
+  runWithProviderCallContext,
+  runWithWorkspaceModelCallContext,
+  runWithWorkspaceModelCallOrigin
+} from "./workspace-model-call-context";
+export type {
+  ProviderCallAttribution,
+  ProviderCallContextStore,
+  WorkspaceModelCallContextInput,
+  WorkspaceModelCallContextStore,
+  WorkspaceModelCallOrigin,
+  WorkspaceModelCallOriginKind
+} from "./workspace-model-call-context";
+export { createWorkspaceModelCallHandoffHook } from "./workspace-model-call-handoff";
+export type { WorkspaceModelCallCaptureCoordinator, WorkspaceModelCallCaptureHandoff } from "./workspace-model-call-handoff";
 export {
   ArkChatSessionSummarizeProvider,
   ChatSessionSummarizeProviderError,

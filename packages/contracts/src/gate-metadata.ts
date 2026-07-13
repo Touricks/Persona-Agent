@@ -581,37 +581,6 @@ export const backendOwnedDtoContracts = [
     }
   },
   {
-    dtoName: "TraceConsoleProfileBuildExplainabilityResponse",
-    topLevelFields: [
-      "run",
-      "steps",
-      "workflowToolCalls",
-      "providerTraces",
-      "candidateDetail",
-      "mergeSummary",
-      "versionCommits",
-      "headMovements",
-      "retentionResult",
-      "issues",
-      "stepViews",
-      "domainProgress"
-    ],
-    fieldOwnership: {
-      run: "db",
-      steps: "db",
-      workflowToolCalls: "db",
-      providerTraces: "validator",
-      candidateDetail: "validator",
-      mergeSummary: "orchestrator",
-      versionCommits: "db",
-      headMovements: "db",
-      retentionResult: "db",
-      issues: "validator",
-      stepViews: "orchestrator",
-      domainProgress: "validator"
-    }
-  },
-  {
     dtoName: "ProfileMergePatch",
     topLevelFields: [
       "workspaceId",

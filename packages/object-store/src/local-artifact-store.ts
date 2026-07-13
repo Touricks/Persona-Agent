@@ -8,8 +8,15 @@ import {
   sha256Hex,
   toArtifactBytes
 } from "./artifact-uri";
-import { ArtifactNotFoundError } from "./errors";
-import type { ArtifactObject, ArtifactReference, ArtifactStore, LocalArtifactStoreConfig, PutArtifactInput } from "./types";
+import { ArtifactImmutableCollisionError, ArtifactNotFoundError } from "./errors";
+import type {
+  ArtifactObject,
+  ArtifactReference,
+  ArtifactStore,
+  LocalArtifactStoreConfig,
+  PutArtifactInput,
+  PutIfAbsentArtifactResult
+} from "./types";
 
 interface LocalMetadataFile {
   contentType: string;
@@ -55,6 +62,40 @@ export class LocalArtifactStore implements ArtifactStore {
     );
 
     return reference;
+  }
+
+  // Atomically creates a local object when absent. A concurrent/existing object is accepted only after
+  // its bytes and checksum match the requested immutable body; it is never overwritten.
+  async putIfAbsent(input: PutArtifactInput): Promise<PutIfAbsentArtifactResult> {
+    const key = normalizeArtifactKey(input.key);
+    const body = toArtifactBytes(input.body);
+    const contentType = input.contentType ?? defaultContentType;
+    const reference = this.buildReference(key, body, contentType);
+
+    await mkdir(dirname(this.objectPathForKey(key)), { recursive: true });
+    await mkdir(dirname(this.metadataPathForKey(key)), { recursive: true });
+    try {
+      await writeFile(this.objectPathForKey(key), body, { flag: "wx" });
+      await writeFile(
+        this.metadataPathForKey(key),
+        JSON.stringify(
+          {
+            contentType: reference.contentType,
+            byteLength: reference.byteLength,
+            sha256: reference.sha256,
+            updatedAt: new Date().toISOString()
+          } satisfies LocalMetadataFile,
+          null,
+          2
+        )
+      );
+      return { disposition: "created", reference };
+    } catch (error) {
+      if (!isNodeAlreadyExistsError(error)) {
+        throw error;
+      }
+      return { disposition: "exists", reference: await this.assertExistingMatches(key, reference) };
+    }
   }
 
   // Reads artifact bytes and reference metadata by key.
@@ -106,6 +147,17 @@ export class LocalArtifactStore implements ArtifactStore {
     };
   }
 
+  // Reads the existing bytes instead of trusting sidecar metadata alone, which makes immutable retry
+  // verification resilient to a crash between object creation and metadata write.
+  private async assertExistingMatches(key: string, expected: ArtifactReference): Promise<ArtifactReference> {
+    const existing = await this.get(key);
+    const observedSha256 = sha256Hex(existing.body);
+    if (observedSha256 !== expected.sha256 || existing.body.byteLength !== expected.byteLength) {
+      throw new ArtifactImmutableCollisionError(key, expected.sha256, observedSha256);
+    }
+    return { ...existing.reference, sha256: observedSha256, byteLength: existing.body.byteLength };
+  }
+
   // Resolves a storage key inside the object root and rejects escapes defensively.
   private objectPathForKey(key: string): string {
     return this.safeResolve(this.rootDir, key);
@@ -153,4 +205,8 @@ export class LocalArtifactStore implements ArtifactStore {
 // Detects Node filesystem ENOENT errors.
 function isNodeNotFoundError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+function isNodeAlreadyExistsError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

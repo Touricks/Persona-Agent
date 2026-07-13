@@ -88,18 +88,17 @@ import {
   startPersonaChatSessionResponseSchema,
   startProfileBuildRequestSchema,
   startProfileBuildResponseSchema,
-  traceConsoleChatDetailResponseSchema,
-  traceConsoleProfileBuildExplainabilityResponseSchema,
-  traceConsoleProfileBuildStepViewSchema,
-  traceConsoleOverviewResponseSchema,
-  traceConsoleProfileBuildDetailResponseSchema,
-  traceIssueSchema,
   updateWorkspaceRequestSchema,
   updateWorkspaceRoleRequestSchema,
   workflowToolCallSchema,
   assessPersonaReplyStatusInputSchema,
   personaReplyGenerateInputSchema,
   workspaceDisplayNameMaxLength,
+  workspaceModelCallAvailabilitySchema,
+  workspaceModelCallDetailResponseSchema,
+  workspaceModelCallListResponseSchema,
+  workspaceModelCallRecordSchema,
+  workspaceModelCallSnapshotSchema,
   workspaceRecordSchema,
   workspaceResponseSchema,
   workspaceHomeSummaryResponseSchema,
@@ -171,9 +170,7 @@ function expectCanonicalDtoSchemasToParse(): void {
           profileBuildRunCount: 1,
           activePersonaHeadCount: 1,
           chatSessionCount: 1,
-          providerTraceCount: 1,
-          chatTraceCount: 1,
-          traceIssueCount: 1
+          modelCallCount: 1
         },
         modules: [
           { key: "import", status: "ready", primaryCount: 1, attentionCount: 1, updatedAt: now },
@@ -575,122 +572,6 @@ function expectCanonicalDtoSchemasToParse(): void {
   expect(profileBuildDomainMetadataMap.decision_action.label).toBe("Decision / Action");
   expect(profileBuildDomainMetadataMap.relationship_memory.label).toBe("Relationships");
   expect(profileBuildDomainMetadataMap.topic_memory.label).toBe("Topics");
-  const profileBuildExplainabilityResponse = traceConsoleProfileBuildExplainabilityResponseSchema.parse({
-    run: profileBuildRun,
-    steps: [profileBuildStep],
-    workflowToolCalls: [],
-    providerTraces: [],
-    candidateDetail: {
-      workspaceId: "workspace_1",
-      profileBuildRunId: "run_1",
-      summaries: [],
-      candidatesByTargetRole: []
-    },
-    mergeSummary: {},
-    versionCommits: [],
-    headMovements: [],
-    issues: [],
-    stepViews: [
-      {
-        stepName: "prepare_build",
-        label: "Prepare build",
-        description: "Validate build scope.",
-        status: "succeeded",
-        hasPersistedRow: true,
-        outputSummary: { prepared: true },
-        finishedAt: now
-      },
-      {
-        stepName: "extract_profile_patch",
-        label: "Extract five-domain profile candidates",
-        description: "Run extraction.",
-        status: "not_started",
-        hasPersistedRow: false,
-        outputSummary: {},
-        children: [
-          {
-            stepName: "extract_profile_patch:role_profile",
-            label: "Extract Role & Identity candidates",
-            description: "Run role extraction.",
-            status: "not_started",
-            hasPersistedRow: false,
-            outputSummary: {}
-          },
-          {
-            stepName: "extract_profile_patch:dialogue_style",
-            label: "Extract Dialogue Style candidates",
-            description: "Run dialogue extraction.",
-            status: "not_started",
-            hasPersistedRow: false,
-            outputSummary: {}
-          },
-          {
-            stepName: "extract_profile_patch:decision_action",
-            label: "Extract Decision / Action candidates",
-            description: "Run decision extraction.",
-            status: "not_started",
-            hasPersistedRow: false,
-            outputSummary: {}
-          },
-          {
-            stepName: "extract_profile_patch:relationship_memory",
-            label: "Extract Relationship Memory candidates",
-            description: "Run relationship extraction.",
-            status: "not_started",
-            hasPersistedRow: false,
-            outputSummary: {}
-          },
-          {
-            stepName: "extract_profile_patch:topic_memory",
-            label: "Extract Topic Memory candidates",
-            description: "Run topic extraction.",
-            status: "not_started",
-            hasPersistedRow: false,
-            outputSummary: {}
-          }
-        ]
-      }
-    ],
-    domainProgress: [
-      {
-        section: "role_profile",
-        label: "Role & Identity",
-        status: "not_started",
-        candidateCount: 0,
-        verifiedCount: 0,
-        rejectedCount: 0
-      }
-    ]
-  });
-  expect(profileBuildExplainabilityResponse.stepViews).toContainEqual(expect.objectContaining({ label: "Prepare build" }));
-  expect(profileBuildExplainabilityResponse.domainProgress).toContainEqual(expect.objectContaining({ label: "Role & Identity" }));
-  // The five per-section extraction steps nest under the rollup; the top level never flattens them.
-  const explainabilityExtractStep = profileBuildExplainabilityResponse.stepViews.find((step) => step.stepName === "extract_profile_patch");
-  expect(explainabilityExtractStep?.children).toHaveLength(5);
-  expect(profileBuildExplainabilityResponse.stepViews.every((step) => !step.stepName.includes(":"))).toBe(true);
-  // Nesting is one level deep only: a child (base) node rejects its own children under strict parsing.
-  expect(
-    traceConsoleProfileBuildStepViewSchema.safeParse({
-      stepName: "extract_profile_patch:role_profile",
-      label: "Extract Role & Identity candidates",
-      description: "Run role extraction.",
-      status: "not_started",
-      hasPersistedRow: false,
-      outputSummary: {},
-      children: [
-        {
-          stepName: "extract_profile_patch:role_profile",
-          label: "Nested",
-          description: "Nested",
-          status: "not_started",
-          hasPersistedRow: false,
-          outputSummary: {},
-          children: []
-        }
-      ]
-    }).success
-  ).toBe(false);
-
   expect(
     candidateObservationSchema.parse({
       claim: "Alice gives concise answers.",
@@ -1426,195 +1307,6 @@ function expectCanonicalDtoSchemasToParse(): void {
     })
   ).toMatchObject({ importPolicy: "user_messages_only_with_agent_context" });
 
-  expect(
-    traceIssueSchema.parse({
-      id: "trace_issue_1",
-      workspaceId: "workspace_1",
-      traceScope: "chat",
-      scopeId: "session_1",
-      severity: "warning",
-      issueCode: "reply_status_missing",
-      message: "Reply status toolcall missing.",
-      createdAt: now
-    })
-  ).toMatchObject({ traceScope: "chat" });
-
-  expect(
-    traceConsoleOverviewResponseSchema.parse({
-      workspaceId: "workspace_1",
-      imports: [
-        {
-          sourceDocumentId: "source_1",
-          sourceKind: "uploaded_conversation",
-          parseStatus: "parsed",
-          lifecycleStatus: "staged",
-          speakerCount: 2,
-          canonicalMessageCount: 4,
-          importQualityStatus: "parsed",
-          createdAt: now
-        }
-      ],
-      profileBuilds: [
-        {
-          profileBuildRunId: "run_1",
-          status: "queued",
-          sourceDocumentIds: ["source_1"],
-          targetRoleIds: ["role_1"],
-          stepCount: 7,
-          workflowToolCallCount: 0,
-          providerTraceCount: 0,
-          createdAt: now,
-          updatedAt: now
-        }
-      ],
-      chatSessions: [
-        {
-          sessionId: "session_1",
-          status: "active",
-          targetRoleId: "role_1",
-          messageCount: 2,
-          toolCallCount: 1,
-          traceCount: 1,
-          updatedAt: now
-        }
-      ],
-      queueOutbox: [
-        {
-          outboxId: "outbox_1",
-          queueName: "profile-build",
-          jobName: "start_profile_build",
-          status: "pending",
-          attemptCount: 0,
-          createdAt: now
-        }
-      ],
-      workerRuns: [],
-      issues: []
-    })
-  ).toMatchObject({ workspaceId: "workspace_1" });
-
-  const profileBuildResponse = startProfileBuildResponseSchema.parse(validStartProfileBuildResponse());
-  expect(
-    traceConsoleProfileBuildDetailResponseSchema.parse({
-      run: profileBuildResponse.run,
-      steps: profileBuildResponse.steps,
-      workflowToolCalls: [],
-      providerTraces: [],
-      candidateDetail: {
-        workspaceId: "workspace_1",
-        profileBuildRunId: "run_1",
-        summaries: [
-          {
-            targetRoleId: "role_1",
-            section: "dialogue_style",
-            totalCount: 2,
-            acceptedCount: 1,
-            rejectedCount: 1,
-            rejectionReasons: [{ reason: "quote_mismatch", count: 1 }]
-          }
-        ],
-        candidatesByTargetRole: [
-          {
-            targetRoleId: "role_1",
-            sections: [
-              {
-                section: "dialogue_style",
-                summary: {
-                  targetRoleId: "role_1",
-                  section: "dialogue_style",
-                  totalCount: 2,
-                  acceptedCount: 1,
-                  rejectedCount: 1,
-                  rejectionReasons: [{ reason: "quote_mismatch", count: 1 }]
-                },
-                observations: [
-                  {
-                    observationRecordId: "observation_accepted",
-                    workspaceId: "workspace_1",
-                    profileBuildRunId: "run_1",
-                    targetRoleId: "role_1",
-                    section: "dialogue_style",
-                    claim: "Alice prefers concise replies.",
-                    scope: { targetRoleHint: "Alice" },
-                    verification: {
-                      validationStatus: "accepted",
-                      evidenceRefIds: ["evidence_1"],
-                      evidenceRefs: [
-                        {
-                          evidenceRefId: "evidence_1",
-                          sourceDocumentId: "source_1",
-                          canonicalMessageId: "message_1",
-                          sourceMessageId: "m1",
-                          speakerRoleId: "role_1",
-                          quote: "短一点就好",
-                          quoteMatchStatus: "exact",
-                          evidenceRole: "support",
-                          createdAt: now
-                        }
-                      ]
-                    },
-                    createdAt: now
-                  },
-                  {
-                    observationRecordId: "observation_rejected",
-                    workspaceId: "workspace_1",
-                    profileBuildRunId: "run_1",
-                    targetRoleId: "role_1",
-                    section: "dialogue_style",
-                    claim: "Alice always wants 100% concise replies.",
-                    scope: { targetRoleHint: "Alice" },
-                    verification: {
-                      validationStatus: "rejected",
-                      rejectionReason: "quote_mismatch",
-                      evidenceRefIds: [],
-                      evidenceRefs: []
-                    },
-                    createdAt: now
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      mergeSummary: {},
-      versionCommits: [],
-      headMovements: [],
-      issues: []
-    })
-  ).toMatchObject({ workflowToolCalls: [] });
-
-  expect(
-    traceConsoleChatDetailResponseSchema.parse({
-      session: {
-        id: "session_1",
-        workspaceId: "workspace_1",
-        personaAgentId: "agent_1",
-        targetRoleId: "role_1",
-        status: "active",
-        createdAt: now,
-        updatedAt: now
-      },
-      messages: [
-        {
-          id: "message_1",
-          sessionId: "session_1",
-          sender: "user",
-          channel: "chat",
-          content: { kind: "text", text: "Question" },
-          createdAt: now
-        }
-      ],
-      toolCalls: [],
-      traces: [],
-      replyStatusAudit: {
-        statusToolCallCount: 1,
-        personaMessageCount: 1,
-        statusToolCallSeenBeforePersonaMessage: true
-      },
-      issues: []
-    })
-  ).toMatchObject({ replyStatusAudit: { statusToolCallSeenBeforePersonaMessage: true } });
 }
 
 // Verifies bulk workspace delete request guardrails.
@@ -1914,6 +1606,194 @@ function expectWorkspaceResponseActiveProfile(): void {
   });
 }
 
+function workspaceModelCallIdentityFields(): Record<string, unknown> {
+  return {
+    modelCallId: "model_call_1",
+    workspaceId: "workspace_1",
+    origin: {
+      kind: "persona_chat",
+      sessionId: "session_1",
+      userMessageId: "message_1",
+      attempt: 1
+    },
+    provider: "ark",
+    modelRef: "model.test",
+    endpointPath: "/responses",
+    providerSurfaceId: "persona.chat.agent.v1",
+    promptTemplateId: "persona-chat-agent-system.v1",
+    promptVersion: "v1",
+    contentHash: "sha256:prompt",
+    experimentArm: "baseline",
+    promptContractId: "persona-chat-global-contract.v1",
+    supplyLayoutId: "compose-persona-supply.v6",
+    responseSchemaId: "persona-chat-response.v1",
+    policyVersion: "persona-chat-policy.v1",
+    startedAt: now,
+    completedAt: now,
+    durationMs: 42,
+    status: "succeeded",
+    httpStatus: 200,
+    providerStatus: "completed",
+    providerResponseId: "response_1",
+    tokenUsage: {
+      inputTokens: 12,
+      cachedInputTokens: 2,
+      outputTokens: 8,
+      reasoningTokens: 1,
+      totalTokens: 20
+    },
+    parameters: {
+      reasoningEffort: "medium",
+      maxOutputTokens: 1024,
+      stream: false
+    }
+  };
+}
+
+function validWorkspaceModelCallMetadata(): Record<string, unknown> {
+  return {
+    ...workspaceModelCallIdentityFields(),
+    captureState: "payload_ready"
+  };
+}
+
+function validWorkspaceModelCallRecord(): Record<string, unknown> {
+  return {
+    schemaVersion: "workspace-model-call-record.v1",
+    ...workspaceModelCallIdentityFields(),
+    capture: {
+      state: "complete",
+      completeRecordSha256: "sha256:record",
+      redactionVersion: "model-call-redaction.v1",
+      recoveryCopy: {
+        state: "ready",
+        sha256: "sha256:record"
+      }
+    },
+    input: {
+      instructions: "Use the canonical persona prompt.",
+      messagesOrStructuredInput: [{ role: "user", content: "Hello" }],
+      tools: [],
+      parameters: {
+        reasoningEffort: "medium",
+        maxOutputTokens: 1024,
+        stream: false
+      }
+    },
+    output: {
+      response: { id: "response_1", outputText: "Hi" },
+      modelToolCalls: []
+    },
+    providerResult: {
+      responseId: "response_1",
+      finishReason: "completed",
+      httpStatus: 200
+    }
+  };
+}
+
+function expectCanonicalWorkspaceModelCallContracts(): void {
+  const metadata = validWorkspaceModelCallMetadata();
+  const record = workspaceModelCallRecordSchema.parse(validWorkspaceModelCallRecord());
+  const availability = {
+    state: "current",
+    detail: {
+      retention: { reason: null, unavailableCount: 0 }
+    }
+  };
+
+  expect(
+    workspaceModelCallListResponseSchema.parse({
+      modelCalls: [metadata],
+      nextCursor: "cursor_2",
+      availability
+    })
+  ).toMatchObject({ modelCalls: [{ modelCallId: "model_call_1" }], nextCursor: "cursor_2" });
+  expect(
+    workspaceModelCallDetailResponseSchema.parse({
+      modelCall: metadata,
+      record,
+      availability
+    })
+  ).toMatchObject({
+    modelCall: { modelCallId: "model_call_1" },
+    record: { schemaVersion: "workspace-model-call-record.v1" }
+  });
+  expect(
+    workspaceModelCallDetailResponseSchema.parse({
+      modelCall: { ...metadata, captureState: "payload_expired" },
+      availability: { state: "unavailable", code: "retention_expired" }
+    })
+  ).not.toHaveProperty("record");
+  expect(
+    workspaceModelCallSnapshotSchema.parse({
+      schemaVersion: "workspace-model-call-events.snapshot.v1",
+      workspaceId: "workspace_1",
+      generation: 3,
+      consistency: "eventual",
+      updatedAt: now,
+      order: ["model_call_1"],
+      availability: { state: "current" },
+      events: [record]
+    })
+  ).toMatchObject({ generation: 3, order: ["model_call_1"] });
+
+  expect(
+    workspaceModelCallListResponseSchema.safeParse({
+      modelCalls: [{ ...metadata, artifactUri: "s3://legacy/model-call.json" }],
+      availability
+    }).success
+  ).toBe(false);
+  expect(
+    workspaceModelCallDetailResponseSchema.safeParse({
+      modelCall: metadata,
+      record,
+      availability,
+      ref: { id: "legacy_ref" }
+    }).success
+  ).toBe(false);
+  expect(
+    workspaceModelCallRecordSchema.safeParse({
+      ...record,
+      input: { ...record.input, apiKey: "must-not-be-exposed" }
+    }).success
+  ).toBe(false);
+  expect(record.capture.state).toBe("complete");
+  expect(
+    workspaceModelCallRecordSchema.safeParse({
+      ...record,
+      capture: { ...record.capture, state: "truncated" }
+    }).success
+  ).toBe(false);
+  expect(
+    workspaceModelCallRecordSchema.safeParse({
+      ...record,
+      capture: { ...record.capture, truncatedSections: ["response"] }
+    }).success
+  ).toBe(false);
+}
+
+function expectSnapshotCapacityWarningAvailability(): void {
+  const detail = {
+    candidateBytes: 52 * 1024 * 1024,
+    warningBytes: 48 * 1024 * 1024,
+    limitBytes: 64 * 1024 * 1024,
+    retainedCount: 4,
+    retention: { reason: null, unavailableCount: 0 }
+  };
+  expect(workspaceModelCallAvailabilitySchema.parse({
+    state: "warning",
+    code: "trace_snapshot_capacity_warning",
+    detail
+  })).toMatchObject({ state: "warning", code: "trace_snapshot_capacity_warning", detail });
+  expect(workspaceModelCallAvailabilitySchema.safeParse({ state: "warning", detail }).success).toBe(false);
+  expect(workspaceModelCallAvailabilitySchema.safeParse({
+    state: "warning",
+    code: "trace_snapshot_capacity_warning",
+    detail: { ...detail, warningBytes: 1 }
+  }).success).toBe(false);
+}
+
 test("enforces workspace display name 15-character limit", expectWorkspaceDisplayNameLimit);
 test("carries optional active profile in workspace detail response", expectWorkspaceResponseActiveProfile);
 
@@ -1924,3 +1804,5 @@ test("enforces LLM-facing DTO width gates", expectLlmFacingDtoWidthGates);
 test("rejects forbidden backend-owned fields in model outputs", expectForbiddenModelFieldsToBeRejected);
 test("covers backend-owned DTO field ownership", expectBackendOwnershipCoverage);
 test("keeps deprecated DTO names out of product contracts", expectDeprecatedDtoNamesToStayUnexported);
+test("parses only canonical workspace model-call Trace contracts", expectCanonicalWorkspaceModelCallContracts);
+test("requires explicit capacity detail for canonical snapshot warnings", expectSnapshotCapacityWarningAvailability);

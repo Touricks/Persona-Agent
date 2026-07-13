@@ -13,9 +13,8 @@ This repository is a TypeScript monorepo for the PersonaMemory v10 web, API, wor
 | Profile Build | `/workspaces/:workspaceId/profile/build` |
 | Profile Preview / Restore | `/workspaces/:workspaceId/profile/preview` |
 | Persona Chat | `/workspaces/:workspaceId/chat`, `/workspaces/:workspaceId/chat/:sessionId` |
-| Trace Overview | `/workspaces/:workspaceId/trace` |
-| Profile Build Trace | `/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` |
-| Chat Trace | `/workspaces/:workspaceId/trace/chat/:sessionId`, `/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` |
+| Model-call Trace | `/workspaces/:workspaceId/trace` |
+| Model-call Trace detail | `/workspaces/:workspaceId/trace/model-calls/:modelCallId` |
 
 Root compatibility routes `/import`, `/roles`, `/profile`, `/chat`, and `/trace` are workspace-selection blockers only. They do not host old full-page UI.
 

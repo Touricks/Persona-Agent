@@ -46,8 +46,32 @@ export interface StartedProfileBuild {
   run: { id: string; status: string };
 }
 
-export interface ProfileBuildTrace {
+// Dedicated Profile Build business status. It has no model effective input/output or Trace envelope.
+export interface ProfileBuildRunStatus {
   run: { id: string; status: string; resultSummary: Record<string, unknown>; warnings: string[] };
+  domainProgress: Array<{
+    section: string;
+    candidateCount: number;
+    verifiedCount: number;
+    rejectedCount: number;
+  }>;
+}
+
+// Canonical Trace list metadata deliberately omits record/input/output/object-store fields. The eval
+// harness uses its durable origin and usage facts only, then scopes locally to the Profile Build run.
+export interface WorkspaceModelCallMetadataPage {
+  modelCalls: Array<{
+    modelCallId: string;
+    origin: { profileBuildRunId?: string };
+    tokenUsage?: {
+      inputTokens?: number;
+      cachedInputTokens?: number;
+      outputTokens?: number;
+      reasoningTokens?: number;
+      totalTokens?: number;
+    };
+  }>;
+  nextCursor?: string;
 }
 
 export interface ProfilePreview {
@@ -135,9 +159,32 @@ export class EvalApiClient {
     return (await this.request("POST", `/api/workspaces/${workspaceId}/profile-builds`, input)) as StartedProfileBuild;
   }
 
-  // Reads the read-only profile build trace used for run status polling.
-  async getProfileBuildTrace(workspaceId: string, profileBuildRunId: string): Promise<ProfileBuildTrace> {
-    return (await this.request("GET", `/api/workspaces/${workspaceId}/trace/profile-build/${profileBuildRunId}`)) as ProfileBuildTrace;
+  // Reads the narrow Profile Build business status used for polling. This replaces the retired broad
+  // Profile Trace envelope and cannot return provider requests/responses.
+  async getProfileBuildRunStatus(workspaceId: string, profileBuildRunId: string): Promise<ProfileBuildRunStatus> {
+    return (await this.request("GET", `/api/workspaces/${workspaceId}/profile-builds/${profileBuildRunId}/status`)) as ProfileBuildRunStatus;
+  }
+
+  // Reads every cursor page of the canonical body-free metadata list and retains only calls whose durable
+  // origin belongs to this run. There is intentionally no legacy route, retired provider-sink reader, or local
+  // artifact fallback. A repeated cursor is rejected instead of spinning on a malformed API response.
+  async listProfileBuildModelCallMetadata(workspaceId: string, profileBuildRunId: string): Promise<WorkspaceModelCallMetadataPage["modelCalls"]> {
+    const matching: WorkspaceModelCallMetadataPage["modelCalls"] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const query = cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+      const page = (await this.request("GET", `/api/workspaces/${workspaceId}/trace/model-calls${query}`)) as WorkspaceModelCallMetadataPage;
+      matching.push(...page.modelCalls.filter((modelCall) => modelCall.origin.profileBuildRunId === profileBuildRunId));
+      cursor = page.nextCursor;
+      if (cursor !== undefined) {
+        if (seenCursors.has(cursor)) {
+          throw new Error("Canonical Trace list repeated a cursor while collecting Profile Build model-call metadata.");
+        }
+        seenCursors.add(cursor);
+      }
+    } while (cursor !== undefined);
+    return matching;
   }
 
   // Reads the active or role-scoped PersonaDocument preview read model.

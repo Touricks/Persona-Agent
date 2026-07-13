@@ -2,9 +2,9 @@
 
 Status: Accepted synthesis
 Owner: Architecture maintainers
-Last Updated: 2026-07-06
+Last Updated: 2026-07-12
 Applies To: PersonaMemory v10 architecture decisions
-Depends On: ADR source files in this directory (`ADR-001` ~ `ADR-020`)
+Depends On: ADR source files in this directory (`ADR-001` ~ `ADR-022`)
 Blocks: Product or architecture changes that conflict with accepted ADRs
 Decision State: Accepted
 
@@ -34,12 +34,14 @@ Decision State: Accepted
 | ADR-018 | Memory RAG infrastructure uses Qdrant (docker) + embedding service. | **2026-07-05 晚**: embedding switched to the Byte Ark embedding endpoint (`EMBEDDING_*` env); the "local embedding model via host sidecar" half is revoked. Vectors never enter document hash. |
 | ADR-019 | Growth-style memory domains adopt object→content Map layout per Agentopia memory files; decision_action migrates to flat-append records (PersonaDocument v12). | **Addendum A** (source-calibrated three-domain shapes; A3: decision migration executes inside chat E2, not a separate personaBuild plan) + **Addendum B** (second-round Agentopia borrowing verdicts, incl. B4 session precipitation alignment with ADR-003 Addendum). |
 | ADR-020 | Transfer moves persona memory as head-snapshot-only JSON: full id remap on import, auto-created context counterparts, provenance-based context→target promotion (`memory_import` trigger), strict `personaSchemaVersion` rejection. profileClass immutability is relaxed for this one direction only. | **2026-07-07**: implementation-layer verdicts Q1–Q10 (stateless two-phase import, 20MB JSON body, origin dedicated columns, manifest-hash-before-remap ordering, Transfer-only `persona-embedding` outbox chain, user_self demotion on person import, repo-level `upgradeRoleClassToTarget`, counterpart decision contract, pure-JSON export) + fact correction: embedding is NOT on the outbox today (inline in profile-merge worker); the outbox embedding link is new. Design doc: `architecture/modules/transfer/transfer-backend-design.md`. |
+| ADR-021 | Chat message truth is one contract-message row with two pure provider/LangChain projections; trace visibility is orthogonal to sender vocabulary. | — |
+| ADR-022 | Workspace model-call observability uses Postgres event/outbox write truth, immutable recovery copies, and serialized eventual MinIO `events.json` snapshots; Trace is a model-only clean cutover. | **2026-07-12**: locks 2 MiB event, 64 MiB snapshot, 14-day retention, no automatic partition, ownership/redaction, v1 gating, and liveness/readiness/canary split. |
 
 ## 2. UI Migration Decisions
 
 - `Profile Build` and `Profile Preview` are separate modules.
 - `Profile Preview` is the user-facing five-domain dashboard.
-- `Trace Console` is an audit surface, not a repair or write surface.
+- `Trace` is the read-only workspace model-interaction observatory defined by ADR-022, not a repair, workflow-audit, or write surface.
 - `other` never appears as a Role Registry person or profile participant.
 - Chat transcript import is explicit and confirmation-gated.
 

@@ -11,10 +11,10 @@
 -- 0000-through-0014 migrated databases.
 
 ALTER TABLE profile_build_runs
-  ADD COLUMN lease_expires_at timestamptz,
-  ADD COLUMN lease_owner text;
+  ADD COLUMN IF NOT EXISTS lease_expires_at timestamptz,
+  ADD COLUMN IF NOT EXISTS lease_owner text;
 
-CREATE TABLE worker_heartbeats (
+CREATE TABLE IF NOT EXISTS worker_heartbeats (
   id text PRIMARY KEY,
   worker_name text NOT NULL,
   queues jsonb NOT NULL DEFAULT '[]'::jsonb,

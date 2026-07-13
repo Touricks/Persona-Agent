@@ -31,6 +31,15 @@ export class ArtifactNotFoundError extends ArtifactStoreError {
   }
 }
 
+// Raised when an immutable key already contains bytes different from the caller's requested body.
+// The key is safe to report to a server-side operator; callers must never try to overwrite it.
+export class ArtifactImmutableCollisionError extends ArtifactStoreError {
+  constructor(key: string, expectedSha256: string, observedSha256: string) {
+    super(`Immutable artifact collision for ${key}: expected ${expectedSha256}, observed ${observedSha256}`);
+    this.name = "ArtifactImmutableCollisionError";
+  }
+}
+
 // Detects the typed not-found error without leaking adapter-specific details.
 export function isArtifactNotFoundError(error: unknown): error is ArtifactNotFoundError {
   return error instanceof ArtifactNotFoundError;

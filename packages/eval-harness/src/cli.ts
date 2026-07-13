@@ -43,7 +43,7 @@ import { RunStore } from "./run-store";
 
 const defaultApiBaseUrl = "http://127.0.0.1:8787";
 const defaultPolicyVersion = "persona-memory-v10-p0";
-const defaultPromptVersion = "profile-extract-section-v2";
+const defaultPromptVersion = "profile-extract-section-v1";
 
 // Parses argv into a command plus --key value flags; tolerates pnpm's leading "--" separators.
 function parseArgs(argv: string[]): { command: string; flags: Map<string, string> } {
@@ -549,7 +549,7 @@ function renderDriftSummaryMarkdown(report: EvalReport, baseline?: EvalReport): 
     "",
     "## Provider tokens",
     "",
-    `traced runs ${report.metrics.tokenUsage.tracedRunCount} / provider traces ${report.metrics.tokenUsage.traceCount} / total ${report.metrics.tokenUsage.totalTokens}`,
+    `traced runs ${report.metrics.tokenUsage.tracedRunCount} / model calls ${report.metrics.tokenUsage.traceCount} / total ${report.metrics.tokenUsage.totalTokens}`,
     "",
     `input ${report.metrics.tokenUsage.inputTokens} / cached input ${report.metrics.tokenUsage.cachedInputTokens} / output ${report.metrics.tokenUsage.outputTokens} / reasoning ${report.metrics.tokenUsage.reasoningTokens}`,
     "",

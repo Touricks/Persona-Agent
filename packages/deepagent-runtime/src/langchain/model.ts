@@ -39,7 +39,7 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
   // 087-A observability: an optional trace hook wired into the shared client (every retrieval-loop provider
   // call) and an optional static traceContext threaded onto each generateWithTools call. Both are
   // instance-level so bindTools keeps the same observability posture on the derived model.
-  private readonly onCall: ArkCallTraceHook | undefined;
+  private readonly onCall: ArkCallTraceHook | readonly ArkCallTraceHook[] | undefined;
   private readonly traceContext: Record<string, unknown> | undefined;
 
   // Creates a LangChain chat model backed by the shared Ark Responses client.
@@ -49,7 +49,7 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
       tools?: readonly (PersonaChatProviderToolSchema | BindToolsInput)[];
       options?: Partial<ArkResponsesChatModelCallOptions>;
       thinkingDisabled?: boolean;
-      onCall?: ArkCallTraceHook;
+      onCall?: ArkCallTraceHook | readonly ArkCallTraceHook[];
       traceContext?: Record<string, unknown>;
     } = {}
   ) {
@@ -150,7 +150,7 @@ export class ArkResponsesChatModel extends BaseChatModel<ArkResponsesChatModelCa
 // turn; omit them (profile-build) so no chat model-call reference rows are written.
 export function createArkResponsesChatModel(
   config: ArkResponsesChatModelConfig,
-  options: { thinkingDisabled?: boolean; onCall?: ArkCallTraceHook; traceContext?: Record<string, unknown> } = {}
+  options: { thinkingDisabled?: boolean; onCall?: ArkCallTraceHook | readonly ArkCallTraceHook[]; traceContext?: Record<string, unknown> } = {}
 ): ArkResponsesChatModel {
   return new ArkResponsesChatModel(config, {
     ...(options.thinkingDisabled === undefined ? {} : { thinkingDisabled: options.thinkingDisabled }),

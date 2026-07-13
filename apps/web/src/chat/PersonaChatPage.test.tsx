@@ -64,7 +64,7 @@ test("derives pending poll target from the newest pending user message", () => {
     },
     session: chatSession(),
     targetRole: targetRole({ hasActivePersonaDocument: true }),
-    traceState: readyTraceState()
+    messageContexts: readyMessageContexts()
   };
   expect(derivePendingPoll(pendingState)).toEqual({ sessionId: "chat_session_1", userMessageId: "chat_message_user" });
 
@@ -81,7 +81,7 @@ test("derives pending poll target from the newest pending user message", () => {
       messages: pendingState.messages,
       responseStatuses: pendingState.responseStatuses,
       targetRole: pendingState.targetRole,
-      traceState: pendingState.traceState
+      messageContexts: pendingState.messageContexts
     })
   ).toBeUndefined();
 });
@@ -112,7 +112,7 @@ test("persona chat content renders active contact, empty thread, composer, and m
       messages: [],
       responseStatuses: {},
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     state: { status: "ready", preview: activePreview() }
   });
@@ -145,7 +145,7 @@ test("persona chat content renders active contact, empty thread, composer, and m
   expect(html).not.toContain("commit_active_2");
 });
 
-test("persona chat content renders current thread and trace-backed memory sections", () => {
+test("persona chat content renders current thread and business-context memory sections", () => {
   const userMessage = chatMessage({ sender: "user", text: "How would Alice respond?" });
   const personaMessage = chatMessage({ sender: "assistant", text: "Persona reply.", replyStatus: "answered" });
   const html = renderPersonaChatContent({
@@ -158,7 +158,7 @@ test("persona chat content renders current thread and trace-backed memory sectio
       },
       session: chatSession(),
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: readyTraceState()
+      messageContexts: readyMessageContexts()
     },
     sessionListState: { status: "ready", sessions: [chatSession()] },
     state: { status: "ready", preview: activePreview() }
@@ -172,7 +172,6 @@ test("persona chat content renders current thread and trace-backed memory sectio
   expect(html).toContain("Dialogue Style");
   expect(html).toContain("Decision-Action");
   expect(html).toContain("Relationships");
-  expect(html).toContain("Memory owner: User Owner");
   expect(html).toContain("Import chat into memory");
   expect(html).not.toContain("Open session");
   expect(html).not.toContain("Session history");
@@ -196,7 +195,7 @@ test("persona chat stream hides assistant trace rounds and renders tool_result a
       responseStatuses: { [userMessage.id]: responseStatus(userMessage.id) },
       session: chatSession(),
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: readyTraceState()
+      messageContexts: readyMessageContexts()
     },
     sessionListState: { status: "ready", sessions: [chatSession()] },
     state: { status: "ready", preview: activePreview() }
@@ -241,7 +240,7 @@ test("persona chat content warns when a persona reply is unusually long", () => 
       },
       session: chatSession(),
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: readyTraceState()
+      messageContexts: readyMessageContexts()
     },
     state: { status: "ready", preview: activePreview() }
   });
@@ -261,7 +260,7 @@ test("persona chat content renders import confirmation without exposing backend 
       responseStatuses: {},
       session: chatSession(),
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     importState: { status: "confirming" },
     state: { status: "ready", preview: activePreview() }
@@ -287,7 +286,7 @@ test("persona chat content renders import success as product state", () => {
       responseStatuses: {},
       session: chatSession(),
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     importState: { status: "succeeded", result: chatTranscriptImportResult() },
     state: { status: "ready", preview: activePreview() }
@@ -378,7 +377,7 @@ test("conversation header renders the new-session button and a self identity bad
       responseStatuses: {},
       session: chatSession({ interlocutorMode: "self" }),
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     state: { status: "ready", preview: activePreview() }
   });
@@ -400,7 +399,7 @@ test("self identity badge shows the resolved counterpart name when the backend b
       responseStatuses: {},
       session: chatSession({ interlocutorMode: "self", counterpartRoleId: "role_self" }),
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     state: { status: "ready", preview: activePreview() }
   });
@@ -418,7 +417,7 @@ test("roleplay session hides the import entry, shows the disabled notice, and re
       responseStatuses: {},
       session: chatSession({ interlocutorMode: "roleplay", counterpartRoleId: "role_boss" }),
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     state: { status: "ready", preview: activePreview() }
   });
@@ -437,7 +436,7 @@ test("identity dialog renders self and roleplay choices and blocks confirm until
       messages: [],
       responseStatuses: {},
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     identity: { dialogOpen: true, mode: "roleplay", counterpartRoleId: "" },
     state: { status: "ready", preview: activePreview() }
@@ -460,7 +459,7 @@ test("identity dialog enables confirm for the default self identity and shows th
       messages: [],
       responseStatuses: {},
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     identity: {
       dialogOpen: true,
@@ -483,7 +482,7 @@ test("identity dialog shows an empty-roles notice when no counterpart role exist
       messages: [],
       responseStatuses: {},
       targetRole: targetRole({ hasActivePersonaDocument: true }),
-      traceState: unavailableTraceState()
+      messageContexts: {}
     },
     identity: {
       dialogOpen: true,
@@ -771,7 +770,7 @@ function importReadyConversation(): Parameters<typeof PersonaChatContent>[0]["co
     responseStatuses: {},
     session: chatSession(),
     targetRole: targetRole({ hasActivePersonaDocument: true }),
-    traceState: unavailableTraceState()
+    messageContexts: {}
   };
 }
 
@@ -911,82 +910,15 @@ function responseStatus(userMessageId: string): PersonaChatResponseStatus {
   };
 }
 
-// Builds a Trace Console ready state with profile-read section evidence.
-function readyTraceState(): Extract<Parameters<typeof PersonaChatContent>[0]["conversationState"], { status: "ready" }>["traceState"] {
-  const now = "2026-07-01T00:00:00.000Z";
-
+// Builds a narrow business context fixture. It intentionally carries only section labels, never a
+// Trace envelope, model request/output, provider metadata, or a route back to the retired API.
+function readyMessageContexts(): Extract<Parameters<typeof PersonaChatContent>[0]["conversationState"], { status: "ready" }>["messageContexts"] {
   return {
-    status: "ready",
-    data: {
-      session: chatSession(),
-      messages: [chatMessage({ sender: "user", text: "Hello" }), chatMessage({ sender: "assistant", text: "Persona reply.", replyStatus: "answered" })],
-      toolCalls: [
-        {
-          id: "tool_identity",
-          workspaceId: "workspace_chat_test",
-          sessionId: "chat_session_1",
-          userMessageId: "chat_message_user",
-          toolName: "fetch_persona_identity",
-          toolKind: "profile_read",
-          inputSummary: { sections: ["role_profile", "dialogue_style"] },
-          outputSummary: { profileBlockIds: ["profile_block_role", "profile_block_dialogue"] },
-          status: "succeeded",
-          createdAt: now
-        },
-        {
-          id: "tool_relationship",
-          workspaceId: "workspace_chat_test",
-          sessionId: "chat_session_1",
-          userMessageId: "chat_message_user",
-          toolName: "search_relationship_memory",
-          toolKind: "profile_read",
-          inputSummary: { query: "How would Alice respond?" },
-          outputSummary: { profileBlockIds: ["profile_block_relationship"] },
-          status: "succeeded",
-          createdAt: now
-        },
-        {
-          id: "tool_decision",
-          workspaceId: "workspace_chat_test",
-          sessionId: "chat_session_1",
-          userMessageId: "chat_message_user",
-          toolName: "search_decision_memory",
-          toolKind: "profile_read",
-          inputSummary: { query: "How would Alice respond?" },
-          outputSummary: { profileBlockIds: ["profile_block_decision"] },
-          status: "succeeded",
-          createdAt: now
-        }
-      ],
-      traces: [
-        {
-          id: "chat_trace_1",
-          workspaceId: "workspace_chat_test",
-          sessionId: "chat_session_1",
-          userMessageId: "chat_message_user",
-          targetRoleIds: ["role_target"],
-          usedPersonaCommitIds: ["commit_active_2"],
-          usedProfileBlockIds: ["profile_block_role", "profile_block_dialogue", "profile_block_relationship", "profile_block_decision"],
-          toolCallTraceIds: ["tool_identity", "tool_relationship", "tool_decision"],
-          replyStatus: "answered",
-          createdAt: now
-        }
-      ],
-      replyStatusAudit: {
-        statusToolCallCount: 1,
-        personaMessageCount: 1,
-        statusToolCallSeenBeforePersonaMessage: true
-      },
-      issues: []
+    chat_message_user: {
+      sessionId: "chat_session_1",
+      userMessageId: "chat_message_user",
+      responseStatus: responseStatus("chat_message_user"),
+      memorySections: ["role_profile", "dialogue_style", "decision_action", "relationship_memory"]
     }
-  };
-}
-
-// Builds a Trace Console unavailable state for conversations without saved replies yet.
-function unavailableTraceState(): Extract<Parameters<typeof PersonaChatContent>[0]["conversationState"], { status: "ready" }>["traceState"] {
-  return {
-    status: "unavailable",
-    workspaceId: "workspace_chat_test",
-    message: "Trace detail unavailable until Persona Agent response is saved."
   };
 }

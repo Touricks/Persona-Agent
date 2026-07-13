@@ -4,11 +4,11 @@
 // takeover re-adopting the SAME run id (a same-value setActiveRunId React bails out of) still tears
 // down and restarts the poll effect instead of stranding the page on the loading banner.
 //
-// Real system boundary only: fetch is stubbed via vi.stubGlobal (matching trace-console-proxy.test.ts /
-// profile-build-trace-proxy.test.ts). No internal module is mocked. Fake timers drive the 2s poll.
+// Real system boundary only: fetch is stubbed via vi.stubGlobal and only the dedicated Profile Build
+// list/status proxies are exercised. No internal module is mocked. Fake timers drive the 2s poll.
 import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type { TraceConsoleProfileBuildExplainabilityResponse } from "@persona-memory/contracts";
+import type { ProfileBuildRunStatusResponse } from "@persona-memory/contracts";
 import { useProfileBuildRunPolling } from "./ProfileBuildPage";
 
 const workspaceId = "workspace_polling_test";
@@ -102,22 +102,22 @@ test("a reconnected queued run keeps polling on the 2s interval", async () => {
 
 interface FetchCalls {
   detail: number;
-  overview: number;
+  runs: number;
 }
 
-// Routes the two endpoints the hook touches: the trace overview (mount-restore) and the profile-build
-// trace detail (poll). Detail responses come from a fresh-Response factory so each call gets an
-// unconsumed body. Counts let assertions detect a re-issued fetch without reaching into React internals.
+// Routes the two business endpoints the hook touches: the run list (mount-restore) and one run's
+// status (poll). Detail responses come from a fresh-Response factory so each call gets an unconsumed
+// body. Counts let assertions detect a re-issued fetch without reaching into React internals.
 function stubFetch(detail: () => Response): { calls: FetchCalls; fetcher: typeof fetch } {
-  const calls: FetchCalls = { detail: 0, overview: 0 };
+  const calls: FetchCalls = { detail: 0, runs: 0 };
   const fetcher = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
-    if (url.includes("/trace/profile-build/")) {
+    if (url.includes(`/profile-builds/${runId}/status`)) {
       calls.detail += 1;
       return detail();
     }
-    calls.overview += 1;
-    return overviewResponse();
+    calls.runs += 1;
+    return runListResponse();
   });
 
   return { calls, fetcher: fetcher as unknown as typeof fetch };
@@ -133,32 +133,22 @@ async function flushAsync(): Promise<void> {
   });
 }
 
-// Builds an empty-but-valid trace overview so mount-restore resolves with no run to adopt.
-function overviewResponse(): Response {
-  return jsonResponse({
-    workspaceId,
-    imports: [],
-    profileBuilds: [],
-    chatSessions: [],
-    queueOutbox: [],
-    workerRuns: [],
-    issues: []
-  });
+// Builds an empty business run list so mount-restore resolves with no run to adopt.
+function runListResponse(): Response {
+  return jsonResponse({ runs: [] });
 }
 
-// Builds the upstream missing-run envelope shape the profile-build trace proxy forwards on failure.
+// Builds the upstream missing-run envelope shape the business status proxy forwards on failure.
 function errorResponse(): Response {
   return jsonResponse({ error: { code: "PROFILE_BUILD_RUN_NOT_FOUND", message: "Profile build run was not found." } }, 404);
 }
 
-// Builds a minimal-but-schema-valid explainability response for a run in the given lifecycle status.
-function readyResponse(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]): Response {
-  return jsonResponse(explainabilityResponse(status));
+// Builds a minimal-but-schema-valid business status response for a run in the given lifecycle status.
+function readyResponse(status: ProfileBuildRunStatusResponse["run"]["status"]): Response {
+  return jsonResponse(statusResponse(status));
 }
 
-function explainabilityResponse(
-  status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]
-): TraceConsoleProfileBuildExplainabilityResponse {
+function statusResponse(status: ProfileBuildRunStatusResponse["run"]["status"]): ProfileBuildRunStatusResponse {
   const iso = "2026-06-30T09:00:00.000Z";
   return {
     run: {
@@ -176,19 +166,6 @@ function explainabilityResponse(
       createdAt: iso,
       updatedAt: iso
     },
-    steps: [],
-    workflowToolCalls: [],
-    providerTraces: [],
-    candidateDetail: {
-      workspaceId,
-      profileBuildRunId: runId,
-      summaries: [],
-      candidatesByTargetRole: []
-    },
-    mergeSummary: {},
-    versionCommits: [],
-    headMovements: [],
-    issues: [],
     stepViews: [],
     domainProgress: []
   };

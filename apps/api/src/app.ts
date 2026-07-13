@@ -17,12 +17,12 @@ import { registerProfileBuildRoutes } from "./routes/profile-builds";
 import { registerProfilePreviewRoutes } from "./routes/profile-preview";
 import { registerRoleRoutes } from "./routes/roles";
 import { registerSystemRoutes } from "./routes/system";
-import { registerTraceConsoleRoutes } from "./routes/trace-console";
+import { registerWorkspaceModelCallTraceRoutes } from "./routes/workspace-model-calls";
 import { registerTransferRoutes } from "./routes/transfer";
 import { registerWorkspaceRoutes } from "./routes/workspaces";
-import type { SystemReadinessCheck } from "./routes/system";
+import type { SystemReadinessCheck, SystemReadinessProvider } from "./routes/system";
 import type { SourceImportService } from "./source-import-service";
-import type { TraceConsoleService } from "./trace-console-service";
+import type { WorkspaceModelCallTraceService } from "./workspace-model-call-trace-service";
 import type { TransferService } from "./transfer-service";
 import type { WorkspaceService } from "./workspace-service";
 
@@ -38,10 +38,11 @@ export interface CreateApiAppOptions {
   profilePreviewService?: ProfilePreviewService;
   roleBindingService?: RoleBindingService;
   sourceImportService?: SourceImportService;
-  traceConsoleService?: TraceConsoleService;
+  workspaceModelCallTraceService?: WorkspaceModelCallTraceService;
   transferService?: TransferService;
   workspaceService?: WorkspaceService;
   readinessChecks?: readonly SystemReadinessCheck[];
+  readinessProvider?: SystemReadinessProvider;
 }
 
 // Creates the Fastify app without binding a network port.
@@ -58,7 +59,7 @@ export async function createApiApp(options: CreateApiAppOptions = {}): Promise<F
 
   await app.register(fastifyCookie);
   registerApiErrorHandler(app);
-  registerSystemRoutes(app, routes, options.readinessChecks);
+  registerSystemRoutes(app, routes, options.readinessChecks, options.readinessProvider);
   registerAuthRoutes(app, routes, options.authService);
   registerWorkspaceRoutes(app, routes, authContext, options.workspaceService, options.sourceImportService);
   registerRoleRoutes(app, routes, authContext, options.workspaceService, options.roleBindingService);
@@ -66,7 +67,9 @@ export async function createApiApp(options: CreateApiAppOptions = {}): Promise<F
   registerProfilePreviewRoutes(app, routes, authContext, options.workspaceService, options.profilePreviewService);
   registerPersonaChatRoutes(app, routes, authContext, options.workspaceService, options.personaChatService);
   registerAgentChatImportRoutes(app, routes, authContext, options.workspaceService, options.agentChatTranscriptImportService);
-  registerTraceConsoleRoutes(app, routes, authContext, options.workspaceService, options.traceConsoleService);
+  // S3 clean cutover: only canonical workspace model-call Trace routes are active. The retired
+  // mixed audit routes are deliberately not registered and cannot provide a fallback data source.
+  registerWorkspaceModelCallTraceRoutes(app, routes, authContext, options.workspaceService, options.workspaceModelCallTraceService);
   registerTransferRoutes(app, routes, authContext, options.workspaceService, options.transferService);
   app.get("/openapi.json", async () => buildOpenApiDocument(routes));
 

@@ -238,13 +238,10 @@ export class PersonaChatOrchestrator {
     const userMessage = requireUserMessage(messages.messages, input.userMessageId);
     const userMessageText = requireUserMessageText(userMessage);
     const resolvedCommitId = resolveChatCommitId(detail);
-    // 087 §3 P3: resolve the active reply prompt BEFORE identity composition so the supply layout is
-    // a pure function of the bound template version. v4 → gist-only new layout (§3 L1/L2, dialogue
-    // sample section stripped); every earlier version → the byte-identical legacy layout (the sole
-    // rollback arm's contract). The same resolved prompt records promptVersion/policyVersion below.
+    // Resolve prompt identity for trace/persistence, while the independently named supply layout
+    // remains fixed across prompt lineage resets and future experiments.
     const replyPrompt = requirePersonaReplyPrompt();
-    const identityComposeVersion: IdentityComposeVersion =
-      replyPrompt.promptVersion === "persona-reply-generate-v4" ? "compose-persona-supply.v6" : "compose-persona-identity.v1";
+    const identityComposeVersion: IdentityComposeVersion = "compose-persona-supply.v6";
     // ADR-017 Voice-Core: deterministic identity fetch BEFORE the retrieval loop. A core
     // (role_profile) failure locks insufficient_profile without entering the loop; the loop only
     // ever retrieves memory, never identity.
@@ -573,7 +570,6 @@ export class PersonaChatOrchestrator {
 
     const dialogueStyleBlock = sectionBlocks.get("dialogue_style");
     const supply = composePersonaSupply({
-      composeVersion: input.identityComposeVersion,
       targetRoleDisplayName: input.targetRoleDisplayName,
       roleProfileBlock: sectionBlocks.get("role_profile") ?? "",
       ...(dialogueStyleBlock === undefined ? {} : { dialogueStyleBlock }),
@@ -1080,17 +1076,9 @@ function composeRecentHistoryBlock(
   ].join("\n");
 }
 
-// 087 §3 P3: the identity-supply layout is a pure function of the bound reply template version.
-// "compose-persona-identity.v1" is the byte-identical legacy (pre-v4) layout — the sole rollback
-// arm's contract; "compose-persona-supply.v6" is the gist-only new layout (§3 L2, sample section
-// stripped). 095: v5 dropped the L1「近期表达倾向」line that v4 carried — L2 对话风格 already holds the
-// full tone signal, and取证 confirmed the duplicated L1 injection amplified scene re-enactment. v6
-// (095 冷启动场景框架收敛) additionally (b) renders the 记忆索引 name-only (type + name, gist bodies
-// dropped so decision/topic scene gists no longer frame the opening) and (c) adds an L1「当前情境」
-// anchor line pinning a no-agenda casual chat. The promptVersion→layout branch is unchanged (the v4
-// reply template still selects the new layout). The legacy memory-index body (with gist) stays for
-// the rollback arm; only the new layout renders the name-only index.
-export type IdentityComposeVersion = "compose-persona-identity.v1" | "compose-persona-supply.v6";
+// Independent identity for the current final-reply supply layout. Prompt versions do not select
+// runtime, schema, policy, or supply behaviour.
+export type IdentityComposeVersion = "compose-persona-supply.v6";
 
 type PersonaSupplyComposeInput = {
   targetRoleDisplayName: string;
@@ -1104,47 +1092,9 @@ type PersonaSupplyComposeInput = {
 
 export type PersonaSupplyResult = { text: string; sampleSectionStripped: boolean | "fail_closed" };
 
-// Dispatches to the layout selected by the resolved reply template version. Pure function of its
-// inputs (injected clock) so tests can freeze both arms.
-function composePersonaSupply(input: PersonaSupplyComposeInput & { composeVersion: IdentityComposeVersion }): PersonaSupplyResult {
-  if (input.composeVersion === "compose-persona-supply.v6") {
-    return composePersonaSupplyV6(input);
-  }
-  return { text: composePersonaIdentityLegacy(input), sampleSectionStripped: false };
-}
-
-// Legacy (pre-v4) supply layout: identity card first, then the worldview card (with the original
-// 当前情绪基调 label), the dialogue-style card rendered verbatim (samples NOT stripped), and the
-// memory index card. Byte-identical to the pre-087 composePersonaIdentity output — pinned by the v3
-// rollback-arm test. Do not restructure without updating that snapshot.
-function composePersonaIdentityLegacy(input: PersonaSupplyComposeInput): string {
-  const lines: string[] = ["【身份卡片】", input.roleProfileBlock, "", "【会话世界观】"];
-  lines.push(`你正以「${input.targetRoleDisplayName}」本人的身份，通过文字与人聊天。`);
-  // E6 (PRD §4 C2): the interlocutor line carries the session's true identity binding.
-  if (input.counterpartDisplayName !== undefined) {
-    lines.push(
-      input.interlocutorMode === "roleplay"
-        ? `对话者：对方正在扮演「${input.counterpartDisplayName}」与你交谈（角色扮演场景，对方并非本人）。`
-        : `对话者：你正在与「${input.counterpartDisplayName}」文字交谈。`
-    );
-  } else {
-    lines.push("对话者：你正在与一位用户文字交谈。");
-  }
-  lines.push(`当前时间：${input.sessionTime.toISOString()}`);
-  const recentMood = deriveRecentToneMood(input.dialogueStyleBlock);
-  if (recentMood !== undefined) {
-    lines.push(`当前情绪基调：${recentMood}`);
-  }
-  if (input.dialogueStyleBlock !== undefined) {
-    lines.push("", "【对话风格】", input.dialogueStyleBlock);
-  }
-  const indexLines = buildMemoryIndexLines(input.memoryIndex);
-  if (indexLines.length > 0) {
-    lines.push("", "【记忆索引】（你知道自己记得这些；细节用检索工具按需取用，不要主动铺陈）");
-    lines.push(...indexLines);
-  }
-
-  return lines.join("\n");
+// Composes the independently selected current supply layout.
+function composePersonaSupply(input: PersonaSupplyComposeInput): PersonaSupplyResult {
+  return composePersonaSupplyV6(input);
 }
 
 // v6 (095 冷启动场景框架收敛) gist-only supply layout. L1 会话世界观 stays at the top (identity
@@ -1200,27 +1150,6 @@ function composePersonaSupplyV6(input: PersonaSupplyComposeInput): PersonaSupply
   return { text: lines.join("\n"), sampleSectionStripped };
 }
 
-// Builds the memory-index bullet lines WITH gist bodies (relationship one-liners + topic/decision key
-// summaries), capped at MEMORY_INDEX_CAP. Legacy (rollback) layout only — the gist-carrying index is
-// pinned byte-identical by the v3 rollback-arm test.
-function buildMemoryIndexLines(memoryIndex: PersonaChatMemoryIndexRead | undefined): string[] {
-  if (memoryIndex === undefined) {
-    return [];
-  }
-  const indexLines: string[] = [];
-  for (const relationship of memoryIndex.relationships) {
-    indexLines.push(`- 人物「${relationship.counterpartDisplayName}」：${relationship.currentSummary}`);
-  }
-  for (const topic of memoryIndex.topics) {
-    indexLines.push(`- 话题「${topic.topicKey}」：${firstIndexSentence(topic.currentSummary)}`);
-  }
-  for (const decision of [...memoryIndex.decisions].sort((left, right) => right.importOrdinal - left.importOrdinal)) {
-    indexLines.push(`- 决策情境「${decision.subject}」：${firstIndexSentence(decision.summary)}`);
-  }
-
-  return indexLines.slice(0, MEMORY_INDEX_CAP);
-}
-
 // 095 (b): builds the memory-index bullet lines NAME-ONLY (type + name, no gist body), capped at
 // MEMORY_INDEX_CAP. The v6 layout uses this so the decision/topic scene gists never render into the
 // identity supply (取证-confirmed cold-open scene framer). Same source data, same order/cap as the
@@ -1260,36 +1189,6 @@ export function stripDialogueSampleSection(block: string): { block: string; stri
   }
 
   return { block: [...lines.slice(0, labelIndex), ...lines.slice(closeIndex)].join("\n"), stripped: true };
-}
-
-// Extracts the recent-tone tier bullets from the dialogue_style NL block (ADR-019 B2): the lines
-// after the 近期语气基调 header until the next non-bullet line, joined as one mood phrase.
-function deriveRecentToneMood(dialogueStyleBlock: string | undefined): string | undefined {
-  if (dialogueStyleBlock === undefined) {
-    return undefined;
-  }
-  const blockLines = dialogueStyleBlock.split("\n");
-  const headerIndex = blockLines.findIndex((line) => line.startsWith("近期语气基调"));
-  if (headerIndex === -1) {
-    return undefined;
-  }
-  const moods: string[] = [];
-  for (let index = headerIndex + 1; index < blockLines.length; index += 1) {
-    const line = blockLines[index] ?? "";
-    if (!line.startsWith("- ")) {
-      break;
-    }
-    moods.push(line.slice(2));
-  }
-
-  return moods.length === 0 ? undefined : moods.join("；");
-}
-
-// Returns the first sentence of a memory-index summary line (deterministic truncation).
-function firstIndexSentence(text: string): string {
-  const match = /^[^。！？!?]*[。！？!?]?/u.exec(text.trim());
-  const sentence = (match?.[0] ?? text).trim();
-  return sentence.length === 0 ? text.trim() : sentence;
 }
 
 // Detects ambiguity signals without using free-form model output. Only the regex_fallback path

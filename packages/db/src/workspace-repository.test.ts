@@ -40,9 +40,7 @@ test("reads an empty workspace home summary from persisted workspace state", asy
     profileBuildRunCount: 0,
     activePersonaHeadCount: 0,
     chatSessionCount: 0,
-    providerTraceCount: 0,
-    chatTraceCount: 0,
-    traceIssueCount: 0
+    modelCallCount: 0
   });
   expect(summary.modules).toContainEqual(expect.objectContaining({ key: "import", status: "waiting", primaryCount: 0 }));
   expect(summary.nextActions[0]).toMatchObject({ key: "import" });
@@ -61,9 +59,7 @@ test("reads workspace home module status from persisted product tables", async (
     profileBuildRunCount: 1,
     activePersonaHeadCount: 1,
     chatSessionCount: 1,
-    providerTraceCount: 1,
-    chatTraceCount: 1,
-    traceIssueCount: 1
+    modelCallCount: 1
   });
   expect(summary.modules).toEqual(
     expect.arrayContaining([
@@ -72,7 +68,7 @@ test("reads workspace home module status from persisted product tables", async (
       expect.objectContaining({ key: "profileBuild", status: "ready", primaryCount: 1 }),
       expect.objectContaining({ key: "profilePreview", status: "ready", primaryCount: 1 }),
       expect.objectContaining({ key: "chat", status: "ready", primaryCount: 1 }),
-      expect.objectContaining({ key: "trace", status: "ready", primaryCount: 3, attentionCount: 1 })
+      expect.objectContaining({ key: "trace", status: "ready", primaryCount: 1, attentionCount: 0 })
     ])
   );
   expect(summary.nextActions[0]).toMatchObject({ key: "roles" });
@@ -132,7 +128,6 @@ async function createWorkspaceHomeFixture(): Promise<WorkspaceHomeFixture> {
   const agentId = `persona_agent_${suffix}`;
   const sessionId = `chat_session_${suffix}`;
   const userMessageId = `chat_message_${suffix}`;
-  const chatTraceId = `chat_trace_${suffix}`;
 
   await pool.query(
     `INSERT INTO source_documents
@@ -175,21 +170,16 @@ async function createWorkspaceHomeFixture(): Promise<WorkspaceHomeFixture> {
     [userMessageId, workspace.id, sessionId]
   );
   await pool.query(
-    `INSERT INTO provider_traces
-       (id, workspace_id, profile_build_run_id, provider_surface_id, prompt_template_id, json_schema_id, policy_version, request_hash, parse_status)
-     VALUES ($1, $2, $3, 'profile.extract.signal.v1', 'prompt.profile.extract.signal.v1', 'schema.profile.extract.signal.output.v1', 'policy.v1', $4, 'parsed')`,
-    [`provider_trace_${suffix}`, workspace.id, profileBuildRunId, `hash-${suffix}`]
-  );
-  await pool.query(
-    `INSERT INTO persona_chat_traces
-       (id, workspace_id, session_id, user_message_id, target_role_ids, used_persona_commit_ids, used_profile_block_ids, tool_call_trace_ids, reply_status, prompt_version, policy_version)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, '[]'::jsonb, '[]'::jsonb, 'answered', 'prompt.chat.v1', 'policy.chat.v1')`,
-    [chatTraceId, workspace.id, sessionId, userMessageId, JSON.stringify([targetRoleId]), JSON.stringify([commitId])]
-  );
-  await pool.query(
-    `INSERT INTO trace_issues (id, workspace_id, trace_scope, scope_id, severity, issue_code, message)
-     VALUES ($1, $2, 'profile_build', $3, 'info', 'home_fixture', 'Home fixture issue')`,
-    [`trace_issue_${suffix}`, workspace.id, profileBuildRunId]
+    `INSERT INTO workspace_model_call_events
+       (id, workspace_id, origin, attempt, provider, model_ref, endpoint_path, provider_surface_id,
+        prompt_template_id, prompt_version, content_hash, experiment_arm, prompt_contract_id,
+        supply_layout_id, response_schema_id, policy_version, started_at, completed_at, duration_ms,
+        status, parameters, capture_state, capture_sha256)
+     VALUES ($1, $2, '{}'::jsonb, 1, 'ark', 'model.v1', '/responses', 'profile.extract.section.v1',
+             'prompt.profile.extract.section.v1', 'v1', 'content-hash', 'baseline', 'contract.v1',
+             'layout.v1', 'schema.v1', 'policy.v1', clock_timestamp(), clock_timestamp(), 1,
+             'succeeded', '{}'::jsonb, 'payload_ready', 'capture-sha256')`,
+    [`model_call_${suffix}`, workspace.id]
   );
   await pool.query("UPDATE source_documents SET updated_at = clock_timestamp() + interval '10 seconds' WHERE id = $1", [sourceDocumentId]);
 

@@ -6,9 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  profileBuildCandidateDetailResponseSchema,
   type PersonaDocument,
-  type ProfileCandidateObservationView,
   type ProfileSection
 } from "@persona-memory/contracts";
 import type { EvalDriftMetrics, EvalDriftSection, EvalRunRecord } from "@persona-memory/contracts/eval";
@@ -174,11 +172,12 @@ async function runDriftAnalysis(input: AnalyzeDriftInput): Promise<{ metrics: Ev
   };
 }
 
-// Loads one run's PersonaDocument and accepted observation evidence from local artifacts.
+// Loads one run's PersonaDocument from the dedicated preview artifact. Candidate-level observations
+// previously arrived through the retired Profile Trace envelope; they are deliberately not re-read or
+// reconstructed here. The drift evidence layer therefore records empty evidence sets after S3 clean cutover.
 function loadRunProfileBlocks(runsRoot: string, record: EvalRunRecord): RunProfileBlocks | undefined {
   const previewPath = join(runsRoot, record.runId, "persona-document-preview.json");
-  const tracePath = join(runsRoot, record.runId, "profile-build-trace.json");
-  if (!existsSync(previewPath) || !existsSync(tracePath)) {
+  if (!existsSync(previewPath)) {
     return undefined;
   }
 
@@ -187,34 +186,10 @@ function loadRunProfileBlocks(runsRoot: string, record: EvalRunRecord): RunProfi
     return undefined;
   }
 
-  const trace = JSON.parse(readFileSync(tracePath, "utf8")) as Record<string, unknown>;
-  const candidateDetail = profileBuildCandidateDetailResponseSchema.parse(trace.candidateDetail);
-  const evidenceByClaim = buildEvidenceBySectionClaim(
-    candidateDetail.candidatesByTargetRole.flatMap((group) => group.sections.flatMap((section) => section.observations))
-  );
   return {
     record,
-    blocksBySection: extractDocumentBlocks(preview.personaDocument, evidenceByClaim)
+    blocksBySection: extractDocumentBlocks(preview.personaDocument, new Map())
   };
-}
-
-// Builds accepted-observation evidence sets keyed by section and exact claim text.
-function buildEvidenceBySectionClaim(observations: ProfileCandidateObservationView[]): Map<string, Set<string>> {
-  const evidenceByClaim = new Map<string, Set<string>>();
-  for (const observation of observations) {
-    if (observation.verification.validationStatus !== "accepted") {
-      continue;
-    }
-
-    const key = sectionClaimKey(observation.section, observation.claim);
-    const evidence = evidenceByClaim.get(key) ?? new Set<string>();
-    for (const evidenceRefId of observation.verification.evidenceRefIds) {
-      evidence.add(evidenceRefId);
-    }
-    evidenceByClaim.set(key, evidence);
-  }
-
-  return evidenceByClaim;
 }
 
 // Extracts comparable blocks from all five PersonaDocument sections.

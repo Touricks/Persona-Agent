@@ -2,6 +2,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
+  type ProfileBuildRunListResponse,
+  type ProfileBuildRunStatusResponse,
   startProfileBuildRequestSchema,
   type StartProfileBuildRequest,
   type StartProfileBuildResponse
@@ -21,6 +23,21 @@ const workspaceParamsSchema = z
 
 type WorkspaceParams = z.infer<typeof workspaceParamsSchema>;
 
+const profileBuildParamsSchema = workspaceParamsSchema
+  .extend({
+    profileBuildRunId: z.string().min(1)
+  })
+  .strict();
+
+const profileBuildListQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).optional()
+  })
+  .strict();
+
+type ProfileBuildParams = z.infer<typeof profileBuildParamsSchema>;
+type ProfileBuildListQuery = z.infer<typeof profileBuildListQuerySchema>;
+
 // Registers profile build workflow routes.
 export function registerProfileBuildRoutes(
   app: FastifyInstance,
@@ -29,6 +46,26 @@ export function registerProfileBuildRoutes(
   workspaceService: WorkspaceService | undefined,
   profileBuildService: ProfileBuildService | undefined
 ): void {
+  registerZodRoute<ProfileBuildListQuery, Record<string, never>, ProfileBuildRunListResponse, WorkspaceParams>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces/:workspaceId/profile-builds",
+      operationId: "listProfileBuildRuns",
+      summary: "List workspace Profile Build runs",
+      tags: ["profile-builds"],
+      responseDescription: "Profile Build business runs",
+      paramsSchema: workspaceParamsSchema,
+      querySchema: profileBuildListQuerySchema,
+      handler: async ({ params, query, request }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        await requireWorkspaceOwnedByUser(requireWorkspaceServiceForAccessCheck(workspaceService), params.workspaceId, userId);
+        return requireProfileBuildService(profileBuildService).listProfileBuildRuns(params.workspaceId, query.limit);
+      }
+    },
+    routes
+  );
+
   registerZodRoute<Record<string, never>, StartProfileBuildRequest, StartProfileBuildResponse, WorkspaceParams>(
     app,
     {
@@ -47,6 +84,25 @@ export function registerProfileBuildRoutes(
         const response = await requireProfileBuildService(profileBuildService).startProfileBuild(params.workspaceId, body);
         reply.status(201);
         return response;
+      }
+    },
+    routes
+  );
+
+  registerZodRoute<Record<string, never>, Record<string, never>, ProfileBuildRunStatusResponse, ProfileBuildParams>(
+    app,
+    {
+      method: "get",
+      url: "/api/workspaces/:workspaceId/profile-builds/:profileBuildRunId/status",
+      operationId: "getProfileBuildRunStatus",
+      summary: "Get Profile Build business status",
+      tags: ["profile-builds"],
+      responseDescription: "Profile Build business status without Trace payloads",
+      paramsSchema: profileBuildParamsSchema,
+      handler: async ({ params, request }) => {
+        const userId = await resolveAuthenticatedUserId(request, authContext);
+        await requireWorkspaceOwnedByUser(requireWorkspaceServiceForAccessCheck(workspaceService), params.workspaceId, userId);
+        return requireProfileBuildService(profileBuildService).getProfileBuildRunStatus(params.workspaceId, params.profileBuildRunId);
       }
     },
     routes

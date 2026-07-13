@@ -9,6 +9,7 @@ import {
 import {
   generatePersonaChatReplyTaskSchema,
   personaChatMessageListResponseSchema,
+  personaChatMessageContextResponseSchema,
   personaChatOutboxSummarySchema,
   personaChatResponseStatusSchema,
   personaChatSessionDetailResponseSchema,
@@ -17,6 +18,7 @@ import {
   personaChatToolCallSchema,
   personaChatTraceSchema,
   type PersonaChatMessageContent,
+  type PersonaChatMessageContextResponse,
   type PersonaChatMessageListResponse,
   type PersonaChatOutboxSummary,
   type PersonaChatResponseStatus,
@@ -30,6 +32,7 @@ import {
   type PersonaChatToolCallStatus,
   type PersonaChatToolKind,
   type PersonaChatTrace,
+  type ProfileSection,
   type PersonaReplyStatus,
   type SendPersonaChatMessageResponse
 } from "@persona-memory/contracts";
@@ -450,6 +453,37 @@ export class PersonaChatTraceRepository {
     } finally {
       client.release();
     }
+  }
+
+  // Returns the compact Chat-page context for one user message. This is a business read rather than a
+  // Trace Console projection: it exposes no model request/response, provider trace, tool arguments, or
+  // legacy trace envelope. The durable chat trace relation is used only to associate the already-saved
+  // reply with its user message until that business relationship is modeled separately.
+  async getPersonaChatMessageContext(input: GetPersonaChatResponseStatusInput): Promise<PersonaChatMessageContextResponse> {
+    const responseStatus = await this.getPersonaChatResponseStatus(input);
+    const toolCalls = await this.pool.query<{ tool_name: string; input_summary: unknown }>(
+      `SELECT tool_name, input_summary
+         FROM persona_chat_tool_calls
+        WHERE workspace_id = $1
+          AND session_id = $2
+          AND user_message_id = $3
+          AND tool_kind = 'profile_read'
+        ORDER BY created_at ASC, id ASC`,
+      [input.workspaceId, input.sessionId, input.userMessageId]
+    );
+    const memorySections = new Set<ProfileSection>();
+    for (const toolCall of toolCalls.rows) {
+      for (const section of memorySectionsForToolCall(toolCall.tool_name, parseRecord(toolCall.input_summary))) {
+        memorySections.add(section);
+      }
+    }
+    return personaChatMessageContextResponseSchema.parse({
+      sessionId: input.sessionId,
+      userMessageId: input.userMessageId,
+      // Trace ids are not a business-page contract and must not preserve the former nested Trace link.
+      responseStatus: omitTraceId(responseStatus),
+      memorySections: profileSectionOrder.filter((section) => memorySections.has(section))
+    });
   }
 
   // Records a complete Persona Chat turn atomically after reply status has been locked.
@@ -1122,6 +1156,51 @@ function mapPersonaChatResponseStatusRow(
     userMessageId,
     status: "pending"
   });
+}
+
+const profileSectionOrder = [
+  "role_profile",
+  "dialogue_style",
+  "decision_action",
+  "relationship_memory",
+  "topic_memory"
+] as const satisfies readonly ProfileSection[];
+
+// Derives the five safe memory-domain labels from persisted tool metadata. It intentionally avoids
+// returning the underlying tool-call input/output summaries to the business page.
+function memorySectionsForToolCall(toolName: string, inputSummary: Record<string, unknown>): ProfileSection[] {
+  const sections = new Set<ProfileSection>();
+  const declared = inputSummary.sections;
+  if (Array.isArray(declared)) {
+    for (const item of declared) {
+      if (isProfileSection(item)) {
+        sections.add(item);
+      }
+    }
+  }
+  if (isProfileSection(inputSummary.section)) {
+    sections.add(inputSummary.section);
+  }
+  if (toolName === "fetch_persona_identity") {
+    sections.add("role_profile");
+    sections.add("dialogue_style");
+  } else if (toolName.includes("relationship")) {
+    sections.add("relationship_memory");
+  } else if (toolName.includes("topic")) {
+    sections.add("topic_memory");
+  } else if (toolName.includes("decision")) {
+    sections.add("decision_action");
+  }
+  return profileSectionOrder.filter((section) => sections.has(section));
+}
+
+function isProfileSection(value: unknown): value is ProfileSection {
+  return typeof value === "string" && (profileSectionOrder as readonly string[]).includes(value);
+}
+
+function omitTraceId(status: PersonaChatResponseStatus): PersonaChatResponseStatus {
+  const { traceId: _traceId, ...businessStatus } = status;
+  return businessStatus;
 }
 
 // Maps a PostgreSQL chat tool call row into the public DTO.

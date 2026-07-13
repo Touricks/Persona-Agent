@@ -2,6 +2,7 @@
 import {
   agentChatTranscriptImportResultSchema,
   personaChatMessageListResponseSchema,
+  personaChatMessageContextResponseSchema,
   personaChatResponseStatusSchema,
   personaChatSessionDetailResponseSchema,
   personaChatSessionListResponseSchema,
@@ -10,6 +11,7 @@ import {
   workspaceRoleListResponseSchema,
   type AgentChatTranscriptImportResult,
   type PersonaChatMessageListResponse,
+  type PersonaChatMessageContextResponse,
   type PersonaChatResponseStatus,
   type PersonaChatSessionDetailResponse,
   type PersonaChatSessionListResponse,
@@ -34,6 +36,7 @@ export type GetPersonaChatSessionDetailResult = PersonaChatSessionDetailResponse
 export type ListPersonaChatMessagesResult = PersonaChatMessageListResponse | PersonaChatApiErrorState;
 export type SendPersonaChatMessageResult = SendPersonaChatMessageResponse | PersonaChatApiErrorState;
 export type GetPersonaChatResponseStatusResult = PersonaChatResponseStatus | PersonaChatApiErrorState;
+export type GetPersonaChatMessageContextResult = PersonaChatMessageContextResponse | PersonaChatApiErrorState;
 export type ImportPersonaChatTranscriptResult = AgentChatTranscriptImportResult | PersonaChatApiErrorState;
 export type ListWorkspaceRolesForChatResult = { roles: WorkspaceRole[] } | PersonaChatApiErrorState;
 
@@ -271,6 +274,36 @@ export async function getPersonaChatResponseStatus(
   }
 }
 
+// Loads the narrow business context for one user message. It supersedes the page's former dependency
+// on the legacy Trace Console detail and never returns provider/model input or output.
+export async function getPersonaChatMessageContext(
+  workspaceId: string,
+  sessionId: string,
+  userMessageId: string,
+  options: PersonaChatApiClientOptions = {}
+): Promise<GetPersonaChatMessageContextResult> {
+  const normalizedWorkspaceId = workspaceId.trim();
+  const normalizedSessionId = sessionId.trim();
+  const normalizedUserMessageId = userMessageId.trim();
+  if (normalizedWorkspaceId.length === 0 || normalizedSessionId.length === 0 || normalizedUserMessageId.length === 0) {
+    return clientValidationError("Select a workspace, conversation, and message before reading chat context.");
+  }
+  const result = await requestJson(
+    "GET",
+    buildPersonaChatMessageContextPath(normalizedWorkspaceId, normalizedSessionId, normalizedUserMessageId),
+    undefined,
+    options
+  );
+  if (!result.ok) {
+    return result.error;
+  }
+  try {
+    return personaChatMessageContextResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
 // Imports one explicit chat transcript into the source/Profile Build workflow.
 export async function importPersonaChatTranscript(
   workspaceId: string,
@@ -332,6 +365,10 @@ export function buildPersonaChatMessagesPath(workspaceId: string, sessionId: str
 // Builds the same-origin Persona Chat response-status path.
 export function buildPersonaChatResponseStatusPath(workspaceId: string, sessionId: string, userMessageId: string): string {
   return `${buildPersonaChatMessagesPath(workspaceId, sessionId)}/${encodeURIComponent(userMessageId)}/response-status`;
+}
+
+export function buildPersonaChatMessageContextPath(workspaceId: string, sessionId: string, userMessageId: string): string {
+  return `${buildPersonaChatMessagesPath(workspaceId, sessionId)}/${encodeURIComponent(userMessageId)}/context`;
 }
 
 export type ChatResponsePollDecision =

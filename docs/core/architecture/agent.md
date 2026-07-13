@@ -2,7 +2,7 @@
 
 Status: Accepted synthesis (rewritten 2026-07-06 to reflect the LangChain runtime and tool surface v2)
 Owner: Agent/runtime maintainers
-Last Updated: 2026-07-06
+Last Updated: 2026-07-12
 Applies To: Provider surfaces, DeepAgent orchestration, Persona Chat, Profile Build extraction
 Depends On: `techstack/04-deepagent-toolcall-runtime.md`, `techstack/08-prompt-tool-surface-registry.md`, `../decisions/ADR-008` ~ `ADR-013`, `ADR-017`, `ADR-018`, `ADR-019`
 Blocks: Persona Chat and provider-backed changes
@@ -33,8 +33,9 @@ user message
        assess_persona_reply_status   (status locked here, tool-owned, ADR-005)
        emit_persona_reply_signals    (exit tool)
 -> Phase 2: deterministic final reply provider call
-     prompt surface persona.reply.generate.v1 -> active template prompt.persona.reply.generate.v3
-     Voice-Core personaIdentity spliced into the TRUE system position (ADR-017)
+     prompt surface persona.reply.generate.v1 -> canonical template prompt.persona.reply.generate.v1
+     Voice-Core personaIdentity spliced into the TRUE system position through the independently
+     versioned compose-persona-supply.v6 layout (ADR-017)
 -> validated final output (Zod contracts; reply must not claim to be the real person)
 -> persona_agent message + tool calls + chat trace (Postgres)
 ```
@@ -71,8 +72,10 @@ never agent-ized (ADR-014).
 
 Key surfaces (registered in `packages/ai`, see `active-versions.ts`):
 
-- `persona.reply.generate.v1` -> `prompt.persona.reply.generate.v3` + `schema.persona.reply.generate.input.v3`
-- `persona.reply_signals.emit.v1` -> `prompt.persona.chat_agent.system.v2`
+- `persona.reply.generate.v1` -> `prompt.persona.reply.generate.v1` + `schema.persona.reply.generate.input.v3`
+- `persona.reply_signals.emit.v1` -> `prompt.persona.chat_agent.system.v1`
+- Prompt lineage is a canonical-v1 baseline. Supply layout and input/output schema identities are
+  independent contracts; runtime behavior must not branch on `promptVersion`.
 - Tool schemas for the v2 tool surface in `packages/ai/src/tools/persona-chat-tools.ts`
 - Memory read tools return string-form blocks/records, never raw DTO/DB rows.
 

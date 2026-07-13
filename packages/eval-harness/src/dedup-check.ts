@@ -88,13 +88,13 @@ async function runDedupRound(
   const startedAt = Date.now();
   while (Date.now() - startedAt < buildTimeoutMs) {
     await new Promise((resolveSleep) => setTimeout(resolveSleep, pollIntervalMs));
-    const trace = await input.client.getProfileBuildTrace(workspaceId, started.run.id);
-    if (terminalStatuses.has(trace.run.status)) {
+    const buildStatus = await input.client.getProfileBuildRunStatus(workspaceId, started.run.id);
+    if (terminalStatuses.has(buildStatus.run.status)) {
       return {
         profileBuildRunId: started.run.id,
-        status: trace.run.status,
-        mergeStrategies: trace.run.resultSummary.mergeStrategies ?? null,
-        mergePolicyVersion: trace.run.resultSummary.mergePolicyVersion ?? null
+        status: buildStatus.run.status,
+        mergeStrategies: buildStatus.run.resultSummary.mergeStrategies ?? null,
+        mergePolicyVersion: buildStatus.run.resultSummary.mergePolicyVersion ?? null
       };
     }
   }

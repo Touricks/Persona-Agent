@@ -159,7 +159,9 @@ async function confirmBindingsForAllSources(input: BuildPipelineInput, record: E
   });
 }
 
-// Polls the read-only build trace until a terminal status or the timeout budget elapses.
+// Polls narrow Profile Build business status until terminal. Once terminal, it saves that safe
+// business summary plus the canonical model-call metadata for this run; neither artifact contains
+// provider input/output or a retired Trace envelope.
 async function pollBuildUntilTerminal(input: BuildPipelineInput, record: EvalRunRecord, workspaceId: string): Promise<EvalRunRecord> {
   const log = input.log ?? (() => undefined);
   const pollIntervalMs = input.pollIntervalMs ?? 5_000;
@@ -171,10 +173,14 @@ async function pollBuildUntilTerminal(input: BuildPipelineInput, record: EvalRun
 
   const deadline = Date.now() + buildTimeoutMs;
   for (;;) {
-    const trace = await input.client.getProfileBuildTrace(workspaceId, profileBuildRunId);
-    const status = parseBuildStatus(trace.run.status);
+    const buildStatus = await input.client.getProfileBuildRunStatus(workspaceId, profileBuildRunId);
+    const status = parseBuildStatus(buildStatus.run.status);
     if (terminalBuildStatuses.has(status)) {
-      input.store.saveArtifact("profile-build-trace", trace);
+      input.store.saveArtifact("profile-build-status", buildStatus);
+      input.store.saveArtifact(
+        "profile-build-model-calls",
+        await input.client.listProfileBuildModelCallMetadata(workspaceId, profileBuildRunId)
+      );
       const next: EvalRunRecord = { ...record, buildStatus: status };
       log(`profile build ${profileBuildRunId} finished with status ${status}`);
       return input.store.appendStage(next, "build_finished", nowIso(), { buildStatus: status });

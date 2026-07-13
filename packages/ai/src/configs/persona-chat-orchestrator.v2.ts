@@ -1,7 +1,7 @@
 // Registered DeepAgent config for the Persona Chat orchestrator runtime over the ADR-017 tool
 // surface v2 (seven-tool loop whitelist: roles + three unified search tools + the history pair +
-// the emit exit; identity sections are orchestrator-injected, never loop-fetched). Registered
-// alongside v1; the deepagent-runtime consumer resolves this config id.
+// the emit exit; identity sections are orchestrator-injected, never loop-fetched). This is the
+// sole current v2 tool/config identity; its prompt binding is the independent canonical v1.
 import { SURFACE_VERSION, type DeepAgentConfigEntry } from "../types";
 
 export const personaChatOrchestratorConfigV2: DeepAgentConfigEntry = {
@@ -9,7 +9,7 @@ export const personaChatOrchestratorConfigV2: DeepAgentConfigEntry = {
   agentName: "PersonaChatOrchestrator",
   agentVersion: SURFACE_VERSION,
   modelRef: "TEXT_ENDPOINT_ID",
-  systemPromptTemplateId: "prompt.persona.chat_agent.system.v2",
+  systemPromptTemplateId: "prompt.persona.chat_agent.system.v1",
   maxToolRounds: 6,
   toolAllowlist: [
     "profile.read.workspace_roles.v1",

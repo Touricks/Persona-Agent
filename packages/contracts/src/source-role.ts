@@ -121,9 +121,7 @@ export const workspaceHomeCountsSchema = strictContractObject({
   profileBuildRunCount: z.number().int().nonnegative(),
   activePersonaHeadCount: z.number().int().nonnegative(),
   chatSessionCount: z.number().int().nonnegative(),
-  providerTraceCount: z.number().int().nonnegative(),
-  chatTraceCount: z.number().int().nonnegative(),
-  traceIssueCount: z.number().int().nonnegative()
+  modelCallCount: z.number().int().nonnegative()
 });
 
 export const workspaceHomeModuleSchema = strictContractObject({

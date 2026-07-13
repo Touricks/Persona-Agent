@@ -1,6 +1,12 @@
 # Architecture 09: Testing and Quality Gates
 
-Status: current (audited 2026-07-06) — target standard
+Status: Accepted
+Owner: QA and engineering
+Last Updated: 2026-07-12
+Applies To: Product, provider, persistence, worker, Trace, and browser release gates
+Depends On: ADR-022; `docs/core/testing/test_strategy.md`
+Blocks: Implementation/release claims without named proof
+Decision State: Accepted
 
 ## 1. Release rule
 
@@ -16,7 +22,7 @@ P0 is not complete until product, technology-stack, preflight, DTO, persistence,
 | Next.js boundary | Next.js owns web/BFF-lite; it does not own long-running profile build or worker workflows. |
 | Postgres/Drizzle boundary | New durable product state has Drizzle schema, migration, comments, indexes, and repository methods. |
 | Redis/BullMQ boundary | Redis is queue/runtime/cache only; BullMQ is not called cache and cannot own product truth. |
-| ArtifactStore boundary | Object storage uses `ArtifactStore`; DB metadata remains authoritative. |
+| ArtifactStore boundary | Object storage uses `ArtifactStore`; DB/outbox remains authoritative. General immutable create `putIfAbsent` is checksum-verified for recovery copies and deterministic snapshot generations; only the lock-serialized canonical pointer may use overwrite. |
 | Environment confirmation | Required env keys are reported present/missing without printing secret values. |
 | Docker runtime | Postgres, Redis, and MinIO/object-store are started or blockers are reported for tasks that need them. |
 | Baseline checks | `pnpm typecheck`, `pnpm test`, `pnpm lint`, and `git diff --check` are run or blockers are reported. |
@@ -131,15 +137,20 @@ Allowed appearances: migration notes, deprecated mapping, or explicit “removed
 | No Redis truth | Redis keys do not define accepted memory or active head. |
 | Shutdown/readiness | Worker readiness and graceful shutdown covered. |
 
-## 11. Trace Console gates
+## 11. Workspace model-call Trace gates
 
 | Gate | Required result |
 |---|---|
-| Read-only routes | Trace Console has no manual write builders. |
-| No `/test` route | Product/dev audit does not use `/test`. |
-| Data backed | Views read from DB trace tables or redacted local trace metadata. |
-| DTO fixtures not UI | Contract rejection and fixture reports are CLI/CI/test outputs. |
-| Status visibility | Trace can show reply-status toolcall before final response. |
+| Read-only canonical routes | New Trace exposes only GET model-call list/detail routes; no manual writer, editor, replay, export, or `/test` behavior. |
+| Authority split | Postgres event/outbox is write truth; immutable object is recovery/checksum copy; `${workspaceId}/trace/events.json` is the eventual canonical snapshot. New Trace never reads/backfills `persona_chat_model_call_refs`, `provider_traces`, or legacy artifacts. |
+| Complete retained event | Each retained canonical event directly embeds complete server-redacted actual input/output. A 2 MiB event failure is visible; no clipped body or pointer-only event is accepted. |
+| Projection safety | Session advisory lock serializes one workspace; distinct workspaces may run concurrently. `epoch-${targetEpoch}` generation uses `putIfAbsent`; matching checksum resumes, differing checksum fails before canonical replace. Generation -> canonical replace -> state update survives crash/retry without partial JSON or lost event. |
+| Limits and retention | Warn at 48 MiB, fail transparently at 64 MiB while preserving prior snapshot, retain complete bodies 14 days, and publish retention range/count/reason before deletion. No implicit partition/window. |
+| Ownership/redaction | `requireWorkspaceOwnedByUser` authorizes sensitive effective content; capture-time and response-time redaction remove secrets/headers/config while browser sees no storage key. |
+| Clean cutover | Consumer scan classifies every legacy producer/consumer remove/replace/inert-history. `ProfileBuildPage` uses `profile-builds/:id/status` and `PersonaChatPage` uses message `context` before legacy Trace reads/routes are deleted. |
+| Prompt identity | Events carry template/version/content hash/experiment arm and contract/supply/schema identity. S5 begins only after reviewer-accepted real-provider 098 and 099 evidence. |
+| Health layering | `/health` is cheap liveness; trace-enabled `/ready` requires fresh object-store canary and capture/projector heartbeats. Canary proves unique put/get/SHA/delete/absence; provider check stays separate. |
+| Browser | The canonical model-only route/detail pass desktop/mobile, loading/empty/success/failure/capacity/retention/unavailable, keyboard, i18n, and no horizontal overflow checks. |
 
 ## 12. Suggested validation commands
 
@@ -158,6 +169,10 @@ pnpm typecheck
 pnpm test
 pnpm lint
 git diff --check
+
+# Trace-specific static cutover and prompt scans
+rg -n "persona_chat_model_call_refs|provider_traces|trace/chat|trace/profile-build|ProviderModelCallsSection|TraceConsoleWorkspaceView" apps packages docs
+rg -n "promptVersion.*(if|switch|===)|v[0-9].*(if|switch|===)" packages apps
 
 # DTO and deprecated concept scan
 rg -n "PersonaSnapshot|EvidenceGap\[\]|PersonaAnswerMode|direct\s*\|\s*applied\s*\|\s*bounded\s*\|\s*no_answer|/test" apps packages docs
@@ -187,3 +202,8 @@ rg -n "buildCandidateObservation|snapshotSeeds|pipelineManifest|manual DTO|fixtu
 - Trace Console offers manual DTO construction.
 - Codex begins implementation without dependency/runtime preflight.
 - Object-store artifacts become product truth without Postgres metadata.
+- A retained model-call event is metadata plus a payload reference, silently clipped, or reconstructed from a prompt registry/business table.
+- Two same-workspace projectors can overwrite one another, or a failed projection publishes a partial/newest-N canonical snapshot.
+- Legacy Trace API/objects are used as a new Trace fallback or are deleted while Profile Build/Persona Chat still consume them as business reads.
+- Prompt v1 reset proceeds from scripted/unit-only 098/099 evidence.
+- `/api/system/ready` declares trace ready without fresh MinIO R/W/D canary and capture/projector writer readiness, or provider health is substituted by any local readiness check.

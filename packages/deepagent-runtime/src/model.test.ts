@@ -78,6 +78,30 @@ test("087-A: bindTools preserves the onCall hook and traceContext on the returne
   expect(generateEvent).toBeDefined();
 });
 
+test("S1: bindTools preserves every hook when the model is given a hook array", async () => {
+  stubProbeThenGenerate();
+  const first: ArkCallTraceEvent[] = [];
+  const second: ArkCallTraceEvent[] = [];
+  const model = createArkResponsesChatModel(uniqueConfig(), {
+    onCall: [
+      async (event) => {
+        first.push(event);
+      },
+      async (event) => {
+        second.push(event);
+      }
+    ],
+    traceContext: { providerSurfaceId: "persona.reply_signals.emit.v1" }
+  });
+
+  await (model.bindTools([]) as ArkResponsesChatModel).invoke([new HumanMessage("hello")]);
+
+  expect(first).toHaveLength(2);
+  expect(second).toHaveLength(2);
+  expect(first[1]?.traceContext?.providerSurfaceId).toBe("persona.reply_signals.emit.v1");
+  expect(second[1]?.traceContext?.providerSurfaceId).toBe("persona.reply_signals.emit.v1");
+});
+
 // Builds a client config with a unique endpoint id so the memoized capability probe runs per test.
 function uniqueConfig() {
   return {

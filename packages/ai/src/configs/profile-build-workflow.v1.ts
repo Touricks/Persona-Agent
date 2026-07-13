@@ -11,7 +11,7 @@ export const profileBuildWorkflowConfigV1: DeepAgentConfigEntry = {
   agentName: "ProfileBuildWorkflowAgent",
   agentVersion: SURFACE_VERSION,
   modelRef: "TEXT_ENDPOINT_ID",
-  systemPromptTemplateId: "prompt.profile.extract.section.v2",
+  systemPromptTemplateId: "prompt.profile.extract.section.v1",
   toolSurfaceIds: [
     "source.normalize.v1",
     "source.speaker_binding.readiness.v1",

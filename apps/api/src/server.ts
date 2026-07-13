@@ -50,9 +50,10 @@ export async function createRuntimeApiApp(options: CreateRuntimeApiAppOptions = 
     roleBindingService: runtimeServices.roleBindingService,
     workspaceService: runtimeServices.workspaceService,
     sourceImportService: runtimeServices.sourceImportService,
-    traceConsoleService: runtimeServices.traceConsoleService,
+    workspaceModelCallTraceService: runtimeServices.workspaceModelCallTraceService,
     transferService: runtimeServices.transferService,
-    readinessChecks: runtimeServices.readinessChecks
+    readinessChecks: runtimeServices.readinessChecks,
+    readinessProvider: runtimeServices.readinessProvider
   });
 
   return {

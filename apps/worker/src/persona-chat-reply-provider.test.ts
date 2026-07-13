@@ -1,7 +1,4 @@
 // Unit tests for the Responses API Persona Chat final reply provider boundary.
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   PersonaChatReplyProviderError,
@@ -14,65 +11,38 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test("Responses Persona Chat reply provider records overridden v3 rollback-arm prompt ids in the local trace", async () => {
-  const traceRoot = await mkdtemp(join(tmpdir(), "persona-chat-reply-provider-override-"));
-  vi.stubEnv("AI_PROMPT_OVERRIDES", "persona.reply.generate.v1=prompt.persona.reply.generate.v3");
+test("Responses Persona Chat reply provider uses the canonical-v1 all-Chinese prompt", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody({ messageText: "A history-aware reply." })));
   vi.stubGlobal("fetch", fetcher);
 
-  try {
-    const provider = new ResponsesPersonaChatReplyProvider(providerConfig(), {
-      enabled: true,
-      traceFilePath: join(traceRoot, ".persona", "traces", "model-calls.jsonl")
-    });
-    await provider.generatePersonaReply(providerRequest());
-    const requestBody = JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body)) as Record<string, unknown>;
-    const traceLine = await readSingleTraceLine(traceRoot);
+  const provider = new ResponsesPersonaChatReplyProvider(providerConfig());
+  await provider.generatePersonaReply(providerRequest());
+  const requestBody = JSON.parse(String((fetcher.mock.calls[0]?.[1] as RequestInit).body)) as Record<string, unknown>;
 
-    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v3");
-    expect(traceLine.inputSchemaId).toBe("schema.persona.reply.generate.input.v3");
-    expect(traceLine.jsonSchemaId).toBe("schema.persona.reply.generate.output.v1");
-    expect(String(requestBody.instructions)).toContain("bounded HistoryBlock strings");
-  } finally {
-    await rm(traceRoot, { force: true, recursive: true });
-  }
+  expect(String(requestBody.instructions)).toContain("全局行为契约");
 });
 
-test("Responses Persona Chat reply provider calls JSON-schema surface and writes local trace", async () => {
-  const traceRoot = await mkdtemp(join(tmpdir(), "persona-chat-reply-provider-success-"));
+test("Responses Persona Chat reply provider calls the JSON-schema surface", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(providerSuccessBody({ messageText: "A profile-grounded reply." })));
   vi.stubGlobal("fetch", fetcher);
 
-  try {
-    const provider = new ResponsesPersonaChatReplyProvider(providerConfig(), {
-      enabled: true,
-      traceFilePath: join(traceRoot, ".persona", "traces", "model-calls.jsonl")
-    });
-    const result = await provider.generatePersonaReply(providerRequest());
-    const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
-    const requestBody = JSON.parse(String(requestInit.body)) as Record<string, unknown>;
-    const traceLine = await readSingleTraceLine(traceRoot);
+  const provider = new ResponsesPersonaChatReplyProvider(providerConfig());
+  const result = await provider.generatePersonaReply(providerRequest());
+  const requestInit = fetcher.mock.calls[0]?.[1] as RequestInit;
+  const requestBody = JSON.parse(String(requestInit.body)) as Record<string, unknown>;
 
-    expect(fetcher.mock.calls[0]?.[0]).toBe("https://provider.example/api/v3/responses");
-    expect((requestInit.headers as Record<string, string>).Authorization).toBe("Bearer secret-key");
-    expect(requestBody).toMatchObject({
-      model: "endpoint_chat",
-      store: false,
-      stream: false
-    });
-    expect(JSON.stringify(requestBody)).toContain("schema_persona_reply_generate_output_v1");
-    // 094 slice 1: reasoning effort defaults to medium (091/D4) when no override is injected.
-    expect(requestBody.reasoning).toEqual({ effort: "medium" });
-    expect(result.finalOutput).toEqual({ messageText: "A profile-grounded reply." });
-    expect(result.responseId).toBe("resp_chat_success");
-    expect(traceLine.status).toBe("succeeded");
-    expect(traceLine.providerSurfaceId).toBe("persona.reply.generate.v1");
-    expect(traceLine.promptTemplateId).toBe("prompt.persona.reply.generate.v4");
-    expect(traceLine.inputSchemaId).toBe("schema.persona.reply.generate.input.v3");
-    expect(JSON.stringify(traceLine)).not.toContain("secret-key");
-  } finally {
-    await rm(traceRoot, { force: true, recursive: true });
-  }
+  expect(fetcher.mock.calls[0]?.[0]).toBe("https://provider.example/api/v3/responses");
+  expect((requestInit.headers as Record<string, string>).Authorization).toBe("Bearer secret-key");
+  expect(requestBody).toMatchObject({
+    model: "endpoint_chat",
+    store: false,
+    stream: false
+  });
+  expect(JSON.stringify(requestBody)).toContain("schema_persona_reply_generate_output_v1");
+  // 094 slice 1: reasoning effort defaults to medium (091/D4) when no override is injected.
+  expect(requestBody.reasoning).toEqual({ effort: "medium" });
+  expect(result.finalOutput).toEqual({ messageText: "A profile-grounded reply." });
+  expect(result.responseId).toBe("resp_chat_success");
 });
 
 test("Responses Persona Chat reply provider splices personaIdentity into instructions and strips it from provider input", async () => {
@@ -176,11 +146,4 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { "content-type": "application/json" }
   });
-}
-
-// Reads the first local provider trace JSON line from a temp workspace root.
-async function readSingleTraceLine(traceRoot: string): Promise<Record<string, unknown>> {
-  const content = await readFile(join(traceRoot, ".persona", "traces", "model-calls.jsonl"), "utf8");
-
-  return JSON.parse(content.trim()) as Record<string, unknown>;
 }

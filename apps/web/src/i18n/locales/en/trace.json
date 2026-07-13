@@ -1,342 +1,166 @@
 {
-  "common": {
-    "backToTrace": "Back to Trace",
-    "statusLine": "Status {{code}}",
-    "notRecorded": "not recorded",
-    "none": "none",
-    "codeMessage": "{{code}}: {{message}}"
-  },
-  "chatDetail": {
-    "titleMessage": "Persona Chat Message Trace",
-    "titleConversation": "Persona Chat Conversation Trace",
-    "subtitle": "Read-only audit of role resolution, profile retrieval, reply-status assessment, final response, and saved chat state.",
-    "unavailableTitle": "Trace detail unavailable",
-    "summary": {
-      "heading": "Conversation metadata",
-      "description": "Durable chat trace read from saved records; message text is redacted on this audit surface.",
-      "chipMessageDetail": "message detail",
-      "chipConversationDetail": "conversation detail",
-      "messages": "{{count}} messages",
-      "toolCalls": "{{count}} tool calls",
-      "traces": "{{count}} traces",
-      "fallbackRate": "{{rate}} fallback rate",
-      "identifiersTitle": "Conversation identifiers",
-      "conversationId": "conversation {{id}}",
-      "targetId": "target {{id}}",
-      "commitId": "commit {{id}}",
-      "readOnly": "read-only",
-      "textRedacted": "conversation text redacted"
-    },
-    "proof": {
-      "heading": "Reply-status proof",
-      "statusBeforeFinal": "Status before final response",
-      "statusOrderIncomplete": "Status order incomplete",
-      "savedMatches": "Saved replyStatus matches tool output",
-      "savedNeedsReview": "Saved replyStatus needs review",
-      "statusToolCalls": "{{count}} status tool calls",
-      "personaReplies": "{{count}} persona replies",
-      "statusToolOutputLabel": "status tool output",
-      "traceReplyStatusLabel": "trace replyStatus",
-      "savedReplyStatusLabel": "saved persona message replyStatus",
-      "orderedToolCallsLabel": "ordered tool calls",
-      "orderedToolCallsValue": "assess_persona_reply_status index {{statusIndex}} / {{finalName}} index {{finalIndex}}",
-      "finalResponseFallback": "final response",
-      "indexMissing": "missing"
-    },
-    "message": {
-      "userTitle": "User message",
-      "personaTitle": "Persona Agent reply",
-      "noRow": "No message row recorded.",
-      "rowRecorded": "{{title}} row recorded; raw conversation text is redacted in Trace Console."
-    },
-    "messageIndex": {
-      "heading": "Message trace entry points",
-      "description": "One drill-down per user message; the message detail includes provider calls.",
-      "empty": "No user messages recorded.",
-      "viewDetail": "View message detail (provider calls)"
-    },
-    "traceFacts": {
-      "heading": "ProfileBlocks and trace facts",
-      "noRow": "No chat trace row recorded.",
-      "targetRolesLabel": "Target roles",
-      "targetRolesValue": "{{count}} resolved",
-      "personaCommitsLabel": "Persona commits",
-      "personaCommitsValue": "{{count}} used",
-      "profileBlocksLabel": "ProfileBlocks",
-      "profileBlocksValueOne": "{{count}} block retrieved",
-      "profileBlocksValueOther": "{{count}} blocks retrieved",
-      "toolOrderLabel": "Tool order",
-      "toolOrderValue": "{{count}} ordered tool traces",
-      "strategyLabel": "Agent strategy",
-      "roundsLabel": "Agent rounds",
-      "stopReasonLabel": "Stop reason",
-      "fallbackReasonLabel": "Fallback reason"
-    },
-    "toolCalls": {
-      "heading": "Tool calls in order",
-      "empty": "No tool calls recorded.",
-      "inputSummary": "input summary",
-      "outputSummary": "output summary"
-    },
-    "loop": {
-      "heading": "Retrieval loop turns",
-      "empty": "No retrieval loop turns recorded.",
-      "toolUse": "Tool request",
-      "toolResult": "Tool result",
-      "argCountOne": "{{count}} argument",
-      "argCountOther": "{{count}} arguments",
-      "blocksOne": "{{count}} block",
-      "blocksOther": "{{count}} blocks",
-      "section": "section {{value}}",
-      "query": "query recorded",
-      "emptySection": "empty section",
-      "outputLength": "{{count}} chars"
-    },
-    "modelCalls": {
-      "heading": "Provider calls",
-      "debugBadge": "Debug view · includes persona and prompt body",
-      "description": "Every provider model call for this message (each retrieval-loop round plus the final reply). Payload bodies are shown verbatim and are not redacted.",
-      "loading": "Loading provider calls…",
-      "empty": "No provider calls recorded for this message.",
-      "seq": "call #{{seq}}",
-      "kindRetrievalLoop": "retrieval loop",
-      "kindFinalReply": "final reply",
-      "statusSucceeded": "succeeded",
-      "statusFailed": "failed",
-      "latency": "{{ms}} ms",
-      "httpStatus": "HTTP {{code}}",
-      "inputTokens": "{{count}} input tokens",
-      "outputTokens": "{{count}} output tokens",
-      "reasoningTokens": "{{count}} reasoning tokens",
-      "reasoningEffort": "reasoning {{value}}",
-      "thinkingType": "thinking {{value}}",
-      "payloadBytes": "{{bytes}} bytes",
-      "truncated": "payload truncated",
-      "rawTokenUsage": "token usage",
-      "errorMessage": "Error: {{message}}",
-      "expandPayload": "Show payload",
-      "collapsePayload": "Hide payload",
-      "payloadLoading": "Loading payload…",
-      "payloadMissing": "Payload not stored (meta_only gate or object missing).",
-      "requestInstructions": "request instructions",
-      "requestInput": "request input messages",
-      "requestTools": "request tools ({{count}})",
-      "toolsUnnamed": "No named tools in request.",
-      "showSchema": "Show schema",
-      "hideSchema": "Hide schema",
-      "responseOutput": "response output text",
-      "responseUsage": "response usage",
-      "meta": "call meta",
-      "metaDuration": "duration",
-      "metaProviderStatus": "provider status",
-      "metaProviderResponseId": "provider response id",
-      "metaHttpStatus": "HTTP status",
-      "metaCompletedAt": "completed at",
-      "payloadError": "provider error",
-      "expand": "Expand",
-      "collapse": "Collapse",
-      "totalTokens": "{{count}} total tokens",
-      "createdAt": "Called {{value}}"
-    },
-    "issues": {
-      "heading": "Issues"
-    }
-  },
-  "profileBuild": {
-    "title": "Profile Build Trace",
-    "subtitle": "Read-only workflow audit for extraction, verification, merge, version save, retention, and head movement.",
-    "unavailableTitle": "Profile Build trace unavailable",
-    "runLine": "Run {{id}}",
-    "runSummary": {
-      "heading": "Run summary",
-      "runChip": "run {{id}}",
-      "sources": "{{count}} sources",
-      "targets": "{{count}} targets",
-      "contextRoles": "{{count}} context roles",
-      "updated": "updated {{date}}",
-      "description": "Product truth comes from persisted Profile Build run, step, tool, provider, version, head movement, and retention rows."
-    },
-    "steps": {
-      "heading": "Run steps",
-      "persistedRow": "persisted row",
-      "notPersisted": "not persisted",
-      "started": "started {{date}}",
-      "finished": "finished {{date}}",
-      "outputFields": "{{count}} output fields",
-      "redactedError": "Redacted error: {{count}} fields recorded.",
-      "roundOne": "{{count}} round",
-      "roundOther": "{{count}} rounds",
-      "stop": "stop: {{reason}}",
-      "fallback": "fallback: {{reason}}",
-      "redactions": "{{count}} redactions"
-    },
-    "domainProgress": {
-      "heading": "Five-domain progress",
-      "candidates": "{{count}} candidates",
-      "verified": "{{count}} verified",
-      "rejected": "{{count}} rejected"
-    },
-    "candidateSummary": {
-      "empty": "No candidate verification summaries have been recorded.",
-      "heading": "Candidate and rejection summary",
-      "candidates": "{{count}} candidates",
-      "accepted": "{{count}} accepted",
-      "rejected": "{{count}} rejected"
-    },
-    "provider": {
-      "heading": "Provider/tool calls",
-      "workflowTools": "{{count}} workflow tools",
-      "providerTraces": "{{count}} provider traces",
-      "parsed": "{{count}} parsed",
-      "rejected": "{{count}} rejected",
-      "failed": "{{count}} failed",
-      "empty": "No provider traces have been recorded.",
-      "dialogTitle": "Provider traces",
-      "latency": "{{count}} ms",
-      "reasoningTokens": "{{count}} reasoning tokens",
-      "totalTokens": "{{count}} total tokens",
-      "expandDetails": "Expand call details",
-      "collapseDetails": "Collapse call details",
-      "promptTemplate": "Prompt template",
-      "jsonSchema": "Output schema",
-      "policyVersion": "Policy version",
-      "modelRef": "Model",
-      "calledAt": "Called at",
-      "tokenUsage": "Token usage",
-      "tokenUsageValue": "prompt {{prompt}} / completion {{completion}} / reasoning {{reasoning}} / total {{total}}",
-      "redactedRequest": "Redacted request (prompt input reference)",
-      "redactedResponse": "Redacted response (output summary)",
-      "rejectionReason": "Rejection reason"
-    },
-    "workflow": {
-      "empty": "No workflow tool calls have been recorded.",
-      "dialogTitle": "Workflow tool calls",
-      "toolCallOne": "{{count}} tool call",
-      "toolCallOther": "{{count}} tool calls",
-      "rowValue": "{{toolKind}} / {{status}} / idempotency {{idempotencyKey}}"
-    },
-    "merge": {
-      "heading": "Merge/version/head",
-      "mergeFields": "{{count}} merge fields",
-      "versionCommits": "{{count}} version commits",
-      "headMovements": "{{count}} head movements",
-      "noVersion": "No Persona version commit was saved for this run.",
-      "dialogTitle": "Persona version commits",
-      "versionLabel": "version #{{number}}",
-      "pairValue": "{{left}} / {{right}}",
-      "noRetention": "No retention cleanup result has been recorded.",
-      "sourceDiscardedOne": "{{count}} source discarded",
-      "sourceDiscardedOther": "{{count}} sources discarded",
-      "canonicalRedacted": "{{count}} canonical messages redacted"
-    },
-    "issues": {
-      "warningsHeading": "Redacted warnings"
-    }
-  },
-  "workspaceView": {
-    "title": "Trace Console",
-    "readOnly": "Read-only",
-    "unavailableTitle": "Trace data unavailable",
-    "metric": {
-      "importsLabel": "imports",
-      "importsDetail": "source events",
-      "profileBuildsLabel": "profile builds",
-      "profileBuildsDetail": "run records",
-      "personaVersionsLabel": "persona versions",
-      "personaVersionsDetail": "saved or no-delta",
-      "chatTracesLabel": "chat traces",
-      "chatTracesDetail": "conversations",
-      "warningsLabel": "warnings",
-      "warningsDetail": "investigation only"
-    },
-    "lastUpdated": "Last updated {{date}}",
-    "category": {
-      "import": "Import",
-      "binding": "Binding",
-      "role_classification": "Role classification",
-      "profile_build": "Profile build",
-      "provider_tool_calls": "Provider/tool calls",
-      "merge_version_head": "Merge/version/head",
-      "chat": "Chat",
-      "queue_worker": "Queue/worker",
-      "issues": "Issues"
-    },
-    "filters": {
-      "aria": "Trace event category filters",
-      "all": "All"
+  "modelCalls": {
+    "common": {
+      "readOnly": "Read-only",
+      "notReported": "Not reported",
+      "noneReported": "None reported",
+      "retryRead": "Try reading again",
+      "statusCode": "Status {{code}}",
+      "yes": "Yes",
+      "no": "No"
     },
     "timeline": {
-      "empty": "No trace events recorded for this category.",
-      "heading": "Observatory event timeline",
-      "description": "Read-only detail drawer opens from timeline rows; links stay on workspace-scoped trace routes.",
-      "total": "{{count}} total",
-      "expand": "Expand",
-      "expandDetails": "Expand details",
-      "collapseDetails": "Collapse details"
+      "title": "Model calls",
+      "description": "Inspect the effective model input, output, timing, token usage, and inference parameters recorded for this workspace.",
+      "aria": "Workspace model-call timeline",
+      "loading": "Loading model calls",
+      "emptyTitle": "No model calls recorded",
+      "emptyBody": "A model-backed action in this workspace will appear here after its call is captured.",
+      "duration": "{{value}} ms",
+      "loadMore": "Load earlier calls",
+      "loadingMore": "Loading earlier calls"
+    },
+    "filters": {
+      "status": "Status",
+      "anyStatus": "Any status",
+      "model": "Model",
+      "surface": "Model surface",
+      "from": "Started after",
+      "to": "Started before",
+      "apply": "Apply filters",
+      "clear": "Clear"
+    },
+    "status": {
+      "succeeded": "Succeeded",
+      "failed": "Failed"
+    },
+    "tokens": {
+      "notReported": "Tokens not reported",
+      "total": "{{count}} tokens",
+      "input": "{{count}} input",
+      "output": "{{count}} output",
+      "reasoning": "{{count}} reasoning",
+      "cached": "{{count}} cached input"
+    },
+    "capture": {
+      "payload_pending": "Capture pending",
+      "payload_ready": "Capture ready",
+      "payload_missing": "Capture missing",
+      "payload_expired": "Capture expired",
+      "capture_size_limit_exceeded": "Capture size exceeded",
+      "record": {
+        "complete": "Complete capture"
+      },
+      "checksum": "Complete-record checksum",
+      "redaction": "Redaction version",
+      "recovery": "Recovery copy",
+      "recoveryState": {
+        "pending": "Pending",
+        "ready": "Ready",
+        "missing": "Missing"
+      },
+      "sizeFacts": "Measured {{measured}} bytes; limit {{limit}} bytes. No complete input or output record was retained."
+    },
+    "retention": {
+      "title": "Older model-call history expired",
+      "summary": "{{count}} older calls are unavailable under the workspace retention policy.",
+      "range": "Unavailable start-time range: {{from}} to {{to}}."
+    },
+    "availability": {
+      "warning": {
+        "title": "Trace snapshot nearing capacity",
+        "body": "The complete canonical snapshot is readable, but it is approaching the fixed capacity limit.",
+        "capacity": "Current candidate size {{candidate}} bytes; limit {{limit}} bytes."
+      },
+      "pending": {
+        "title": "Trace projection pending",
+        "body": "Metadata is available, but the canonical model-call snapshot has not caught up yet."
+      },
+      "stale": {
+        "title": "Trace projection is stale",
+        "body": "The canonical snapshot is behind the latest captured model calls."
+      },
+      "failed": {
+        "title": "Trace projection failed",
+        "body": "The canonical snapshot could not be published. Effective input and output remain unavailable."
+      },
+      "unavailable": {
+        "title": "Model-call record unavailable",
+        "body": "The complete canonical model-call record cannot be read."
+      },
+      "captureSize": {
+        "body": "This call exceeded the approved capture size. No clipped input or output is shown."
+      },
+      "canonical": {
+        "body": "The canonical snapshot is missing, invalid, or does not match its published identity. Recovery and legacy data are not used as fallback."
+      }
+    },
+    "unavailable": {
+      "unauthorized": {
+        "title": "Sign-in required",
+        "body": "Sign in to inspect model calls owned by this workspace."
+      },
+      "forbidden": {
+        "title": "Model-call data unavailable",
+        "body": "This workspace does not belong to the current account. No model content was returned."
+      },
+      "missing": {
+        "title": "Model call not found",
+        "body": "The call id is unknown or no longer retained. The server does not infer expiry for a specific missing id."
+      },
+      "network": {
+        "title": "Trace service unavailable",
+        "body": "The model-call read could not be completed. No cached event is being shown."
+      }
     },
     "detail": {
-      "heading": "Read-only detail drawer",
-      "placeholder": "Select a timeline event to inspect structured trace facts.",
-      "empty": "No trace event selected."
+      "back": "Back to model calls",
+      "title": "Model-call detail",
+      "loading": "Loading model-call detail",
+      "recordUnavailableTitle": "Effective input and output unavailable"
     },
-    "link": {
-      "openProfileBuildTrace": "Open profile-build trace",
-      "openChatTrace": "Open chat trace"
+    "identity": {
+      "template": "Prompt template",
+      "version": "Prompt version",
+      "arm": "Experiment arm",
+      "hash": "Content hash",
+      "contract": "Prompt contract",
+      "supply": "Supply layout",
+      "schema": "Response schema",
+      "policy": "Policy version",
+      "provider": "Provider",
+      "providerStatus": "Provider status",
+      "completedAt": "Completed at"
     },
-    "event": {
-      "importTitleAgent": "Agent chat transcript import",
-      "importTitleConversation": "Conversation source import",
-      "importSubtitle": "{{count}} canonical messages recorded from persisted source metadata.",
-      "bindingTitle": "Speaker binding recorded",
-      "bindingSubtitle": "{{count}} source speakers are available for role binding audit.",
-      "roleClassificationTitle": "Target role class entered build scope",
-      "roleClassificationSubtitleOne": "{{count}} target role recorded by the run scope.",
-      "roleClassificationSubtitleOther": "{{count}} target roles recorded by the run scope.",
-      "profileBuildTitle": "Profile Build run",
-      "profileBuildSubtitle": "{{count}} steps persisted for this workflow run.",
-      "providerToolTitle": "Provider/tool calls redacted summary",
-      "providerToolSubtitle": "{{tools}} workflow tools and {{providers}} provider traces recorded.",
-      "mergeVersionHeadTitle": "Merge/version/head state finalized",
-      "mergeVersionHeadSubtitle": "Run finished as {{status}}; open detail for merge, version, retention, and head movement rows.",
-      "chatTitle": "Persona Chat conversation",
-      "chatSubtitle": "{{messages}} messages, {{tools}} tool calls, and {{traces}} trace rows recorded.",
-      "queueSubtitle": "{{queue}} outbox row with {{count}} attempts.",
-      "workerSubtitle": "{{queue}} worker attempt {{attempt}}.",
-      "speakers": "{{count}} speakers",
-      "targets": "{{count}} targets",
-      "sources": "{{count}} sources",
-      "steps": "{{count}} steps",
-      "tools": "{{count}} tools",
-      "providers": "{{count}} providers",
-      "traces": "{{count}} traces",
-      "stillRunning": "still running"
+    "parameters": {
+      "reasoning": "Reasoning: {{value}}",
+      "thinking": "Thinking: {{value}}",
+      "maxOutput": "Max output: {{value}}",
+      "stream": "Stream: {{value}}",
+      "notReported": "Inference parameters not reported"
     },
-    "row": {
-      "source": "Source",
-      "parseStatus": "Parse status",
-      "lifecycle": "Lifecycle",
-      "importQuality": "Import quality",
-      "canonicalMessages": "Canonical messages",
-      "profileBuild": "Profile Build",
-      "targetRoleCount": "Target role count",
-      "sourceCount": "Source count",
-      "status": "Status",
-      "workflowToolCalls": "Workflow tool calls",
-      "providerTraces": "Provider traces",
-      "updated": "Updated",
-      "conversation": "Conversation",
-      "targetRole": "Target role",
-      "outbox": "Outbox",
-      "queue": "Queue",
-      "attempts": "Attempts",
-      "workerRun": "Worker run",
-      "job": "Job",
-      "started": "Started",
-      "finished": "Finished",
-      "issue": "Issue",
-      "scope": "Scope",
-      "scopeId": "Scope id",
-      "message": "Message"
+    "sensitive": {
+      "title": "Sensitive model data",
+      "body": "This view contains effective prompts, persona context, user input, and model output for workspace debugging. Credentials and secrets are removed server-side."
+    },
+    "input": {
+      "title": "Input",
+      "instructions": "Instructions / system prompt",
+      "messages": "Messages / structured input",
+      "toolsParameters": "Tools / runtime parameters"
+    },
+    "output": {
+      "title": "Output",
+      "response": "Model reply",
+      "toolCalls": "Model-emitted tool calls",
+      "toolCallOnly": "No text response was reported; emitted tool calls are the model output.",
+      "textNotReported": "No readable model text was reported.",
+      "providerDiagnostics": "Provider response diagnostics (raw, redacted)",
+      "providerResult": "Provider result",
+      "usage": "Usage",
+      "error": "Sanitized failure",
+      "failedTitle": "Model call failed",
+      "failedBody": "No model response is manufactured for a failed call. Available provider and sanitized error facts are shown below."
     }
   }
 }

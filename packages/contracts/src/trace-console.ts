@@ -1,244 +1,219 @@
-// Trace Console read-model schemas for read-only PersonaMemory v10 audit views.
+// Canonical workspace model-call observability contracts (ADR-022).
 import { z } from "zod";
-import {
-  idStringSchema,
-  isoDateTimeStringSchema,
-  profileSectionSchema,
-  strictContractObject
-} from "./core";
-import {
-  personaChatMessageSchema,
-  personaChatSessionSchema,
-  personaChatToolCallSchema,
-  personaChatTraceSchema
-} from "./chat";
-import {
-  profileBuildExplainabilityStepNameSchema,
-  profileBuildCandidateDetailResponseSchema,
-  profileBuildRunSchema,
-  profileBuildRunStatusSchema,
-  profileBuildStepSchema,
-  profileBuildStepViewStatusSchema,
-  providerTraceSchema,
-  retentionCleanupResultSchema,
-  workflowToolCallSchema
-} from "./profile-build";
-import { headMovementAuditSchema, personaVersionCommitSchema } from "./version";
+import { idStringSchema, isoDateTimeStringSchema, strictContractObject } from "./core";
 
-export const traceIssueSchema = strictContractObject({
-  id: idStringSchema,
-  workspaceId: idStringSchema,
-  traceScope: z.enum(["import", "binding", "profile_build", "merge", "version", "chat", "queue", "worker"]),
-  scopeId: idStringSchema,
-  severity: z.enum(["info", "warning", "error"]),
-  issueCode: z.string().min(1),
-  message: z.string().min(1),
-  createdAt: isoDateTimeStringSchema
+// Workspace model-call observability (ADR-022). These contracts describe the new, workspace-wide
+// durable record and are the only current Trace Console contract surface.
+export const workspaceModelCallOriginSchema = strictContractObject({
+  kind: z.string().min(1),
+  sessionId: idStringSchema.optional(),
+  userMessageId: idStringSchema.optional(),
+  profileBuildRunId: idStringSchema.optional(),
+  section: z.string().min(1).optional(),
+  attempt: z.number().int().positive().optional()
 });
 
-export const traceImportSummarySchema = strictContractObject({
-  sourceDocumentId: idStringSchema,
-  sourceKind: z.enum(["uploaded_conversation", "agent_chat_transcript"]),
-  parseStatus: z.enum(["pending", "parsed", "warning", "failed"]),
-  lifecycleStatus: z.enum(["staged", "building", "merged", "discarded", "failed"]),
-  speakerCount: z.number().int().nonnegative(),
-  canonicalMessageCount: z.number().int().nonnegative(),
-  importQualityStatus: z.enum(["parsed", "warning", "failed"]).optional(),
-  createdAt: isoDateTimeStringSchema
+export const workspaceModelCallTokenUsageSchema = strictContractObject({
+  inputTokens: z.number().int().nonnegative().optional(),
+  cachedInputTokens: z.number().int().nonnegative().optional(),
+  outputTokens: z.number().int().nonnegative().optional(),
+  reasoningTokens: z.number().int().nonnegative().optional(),
+  totalTokens: z.number().int().nonnegative().optional()
 });
 
-export const traceProfileBuildSummarySchema = strictContractObject({
-  profileBuildRunId: idStringSchema,
-  status: profileBuildRunStatusSchema,
-  sourceDocumentIds: z.array(idStringSchema),
-  targetRoleIds: z.array(idStringSchema),
-  stepCount: z.number().int().nonnegative(),
-  workflowToolCallCount: z.number().int().nonnegative(),
-  providerTraceCount: z.number().int().nonnegative(),
-  createdAt: isoDateTimeStringSchema,
-  updatedAt: isoDateTimeStringSchema
-});
-
-export const traceChatSessionSummarySchema = strictContractObject({
-  sessionId: idStringSchema,
-  status: z.enum(["active", "archived", "imported", "deleted"]),
-  targetRoleId: idStringSchema,
-  messageCount: z.number().int().nonnegative(),
-  toolCallCount: z.number().int().nonnegative(),
-  traceCount: z.number().int().nonnegative(),
-  updatedAt: isoDateTimeStringSchema
-});
-
-export const traceQueueOutboxSummarySchema = strictContractObject({
-  outboxId: idStringSchema,
-  queueName: z.string().min(1),
-  jobName: z.string().min(1),
-  status: z.enum(["pending", "sent", "failed_retryable", "failed_final"]),
-  attemptCount: z.number().int().nonnegative(),
-  createdAt: isoDateTimeStringSchema
-});
-
-export const traceWorkerRunSummarySchema = strictContractObject({
-  workerRunId: idStringSchema,
-  queueName: z.string().min(1),
-  jobId: z.string().min(1),
-  workerName: z.string().min(1),
-  status: z.enum(["running", "succeeded", "failed_retryable", "failed_final", "cancelled"]),
-  attemptNumber: z.number().int().positive(),
-  startedAt: isoDateTimeStringSchema,
-  finishedAt: isoDateTimeStringSchema.optional()
-});
-
-export const traceConsoleOverviewResponseSchema = strictContractObject({
-  workspaceId: idStringSchema,
-  imports: z.array(traceImportSummarySchema),
-  profileBuilds: z.array(traceProfileBuildSummarySchema),
-  chatSessions: z.array(traceChatSessionSummarySchema),
-  queueOutbox: z.array(traceQueueOutboxSummarySchema),
-  workerRuns: z.array(traceWorkerRunSummarySchema),
-  issues: z.array(traceIssueSchema)
-});
-
-export const traceConsoleProfileBuildDetailResponseSchema = strictContractObject({
-  run: profileBuildRunSchema,
-  steps: z.array(profileBuildStepSchema),
-  workflowToolCalls: z.array(workflowToolCallSchema),
-  providerTraces: z.array(providerTraceSchema),
-  candidateDetail: profileBuildCandidateDetailResponseSchema,
-  mergeSummary: z.record(z.string(), z.unknown()),
-  versionCommits: z.array(personaVersionCommitSchema),
-  headMovements: z.array(headMovementAuditSchema),
-  retentionResult: retentionCleanupResultSchema.optional(),
-  issues: z.array(traceIssueSchema)
-});
-
-// One flat step-view node. The aggregate `extract_profile_patch` rollup carries its five per-section
-// steps as `children` (one level of nesting only — a child never has `children`), so the timeline can
-// render the section sub-steps indented under their rollup without changing any step-name coordinate.
-const traceConsoleProfileBuildStepViewBaseShape = {
-  stepName: profileBuildExplainabilityStepNameSchema,
-  label: z.string().min(1),
-  description: z.string().min(1),
-  status: profileBuildStepViewStatusSchema,
-  hasPersistedRow: z.boolean(),
-  outputSummary: z.record(z.string(), z.unknown()),
-  errorSummary: z.record(z.string(), z.unknown()).optional(),
-  startedAt: isoDateTimeStringSchema.optional(),
-  finishedAt: isoDateTimeStringSchema.optional()
-} as const;
-
-export const traceConsoleProfileBuildStepViewBaseSchema = strictContractObject(traceConsoleProfileBuildStepViewBaseShape);
-
-export const traceConsoleProfileBuildStepViewSchema = strictContractObject({
-  ...traceConsoleProfileBuildStepViewBaseShape,
-  children: z.array(traceConsoleProfileBuildStepViewBaseSchema).optional()
-});
-
-export const traceConsoleProfileBuildDomainProgressSchema = strictContractObject({
-  section: profileSectionSchema,
-  label: z.string().min(1),
-  status: z.enum(["not_started", "recorded"]),
-  candidateCount: z.number().int().nonnegative(),
-  verifiedCount: z.number().int().nonnegative(),
-  rejectedCount: z.number().int().nonnegative()
-});
-
-export const traceConsoleProfileBuildExplainabilityResponseSchema = traceConsoleProfileBuildDetailResponseSchema.extend({
-  stepViews: z.array(traceConsoleProfileBuildStepViewSchema),
-  domainProgress: z.array(traceConsoleProfileBuildDomainProgressSchema)
-});
-
-export const traceConsoleReplyStatusAuditSchema = strictContractObject({
-  statusToolCallCount: z.number().int().nonnegative(),
-  personaMessageCount: z.number().int().nonnegative(),
-  statusToolCallSeenBeforePersonaMessage: z.boolean()
-});
-
-export const traceConsoleChatDetailResponseSchema = strictContractObject({
-  session: personaChatSessionSchema,
-  messages: z.array(personaChatMessageSchema),
-  toolCalls: z.array(personaChatToolCallSchema),
-  traces: z.array(personaChatTraceSchema),
-  replyStatusAudit: traceConsoleReplyStatusAuditSchema,
-  issues: z.array(traceIssueSchema)
-});
-
-// 087-A provider model-call observability. Each Persona Chat provider call (every langchain retrieval
-// loop round plus the final reply) leaves one DB reference row here; the large request/response blob is
-// stored as a MinIO/local ArtifactStore object (A3'). The DTO carries only "answerable without opening
-// the object" metadata; the payload endpoint lazily returns the blob. callKind is derived from the
-// traceContext providerSurfaceId inside the worker hook (persona.reply.generate.v1 => final_reply).
-export const personaChatModelCallKindSchema = z.enum(["retrieval_loop", "final_reply"]);
-export const personaChatModelCallStatusSchema = z.enum(["succeeded", "failed"]);
-
-export const personaChatModelCallRefSchema = strictContractObject({
-  id: idStringSchema,
-  workspaceId: idStringSchema,
-  sessionId: idStringSchema,
-  userMessageId: idStringSchema,
-  callSeq: z.number().int().positive(),
-  callKind: personaChatModelCallKindSchema,
-  modelRef: z.string().min(1),
-  status: personaChatModelCallStatusSchema,
-  httpStatus: z.number().int().optional(),
-  latencyMs: z.number().int().nonnegative(),
-  tokenUsage: z.record(z.string(), z.unknown()).optional(),
-  promptTemplateId: z.string().min(1).optional(),
-  policyVersion: z.string().min(1).optional(),
+export const workspaceModelCallParametersSchema = strictContractObject({
   reasoningEffort: z.string().min(1).optional(),
   thinkingType: z.string().min(1).optional(),
-  artifactUri: z.string().min(1).optional(),
-  payloadSha256: z.string().min(1).optional(),
-  payloadBytes: z.number().int().nonnegative().optional(),
-  truncated: z.boolean(),
-  errorMessage: z.string().min(1).optional(),
-  createdAt: isoDateTimeStringSchema
+  maxOutputTokens: z.number().int().positive().optional(),
+  stream: z.boolean().optional()
 });
 
-export const personaChatModelCallListResponseSchema = strictContractObject({
-  modelCalls: z.array(personaChatModelCallRefSchema)
+export const workspaceModelCallCaptureFailureSchema = strictContractObject({
+  code: z.literal("capture_size_limit_exceeded"),
+  measuredBytes: z.number().int().nonnegative(),
+  limitBytes: z.number().int().positive(),
+  noCompleteRecordRetained: z.literal(true)
 });
 
-// payload is null when the reference is dangling (meta_only gate or the object is missing); the reason
-// field then explains the graceful degradation instead of returning a 404 for a real reference row.
-export const personaChatModelCallPayloadResponseSchema = strictContractObject({
-  ref: personaChatModelCallRefSchema,
-  payload: z.record(z.string(), z.unknown()).nullable(),
-  reason: z.enum(["payload_missing"]).optional()
+export const workspaceModelCallErrorSchema = strictContractObject({
+  name: z.string().min(1).optional(),
+  code: z.string().min(1).optional(),
+  message: z.string().min(1)
 });
 
-// Single source of truth for the ArtifactStore object key layout so the worker hook (put) and the API
-// read path (get) never diverge. The key is fully derivable from the reference row, so the read path
-// reconstructs it from DTO fields rather than parsing the opaque artifactUri. The reference row id
-// (callId) is part of the key so a BullMQ retry — which reruns the turn with callSeq counting from 1
-// again — writes a distinct object per attempt instead of the later attempt overwriting the earlier
-// one under a colliding {seq}-{kind} key and orphaning the first attempt's ref row.
-export function buildPersonaChatModelCallArtifactKey(input: {
-  workspaceId: string;
-  sessionId: string;
-  userMessageId: string;
-  callSeq: number;
-  callKind: z.infer<typeof personaChatModelCallKindSchema>;
-  callId: string;
-}): string {
-  return `model-calls/${input.workspaceId}/${input.sessionId}/${input.userMessageId}/${input.callSeq}-${input.callKind}-${input.callId}.json`;
-}
+export const workspaceModelCallRecoveryCopySchema = strictContractObject({
+  state: z.enum(["pending", "ready", "missing"]),
+  sha256: z.string().min(1).optional()
+});
 
-export type TraceIssue = z.infer<typeof traceIssueSchema>;
-export type TraceImportSummary = z.infer<typeof traceImportSummarySchema>;
-export type TraceProfileBuildSummary = z.infer<typeof traceProfileBuildSummarySchema>;
-export type TraceChatSessionSummary = z.infer<typeof traceChatSessionSummarySchema>;
-export type TraceQueueOutboxSummary = z.infer<typeof traceQueueOutboxSummarySchema>;
-export type TraceWorkerRunSummary = z.infer<typeof traceWorkerRunSummarySchema>;
-export type TraceConsoleOverviewResponse = z.infer<typeof traceConsoleOverviewResponseSchema>;
-export type TraceConsoleProfileBuildDetailResponse = z.infer<typeof traceConsoleProfileBuildDetailResponseSchema>;
-export type TraceConsoleProfileBuildStepView = z.infer<typeof traceConsoleProfileBuildStepViewSchema>;
-export type TraceConsoleProfileBuildDomainProgress = z.infer<typeof traceConsoleProfileBuildDomainProgressSchema>;
-export type TraceConsoleProfileBuildExplainabilityResponse = z.infer<typeof traceConsoleProfileBuildExplainabilityResponseSchema>;
-export type TraceConsoleReplyStatusAudit = z.infer<typeof traceConsoleReplyStatusAuditSchema>;
-export type TraceConsoleChatDetailResponse = z.infer<typeof traceConsoleChatDetailResponseSchema>;
-export type PersonaChatModelCallKind = z.infer<typeof personaChatModelCallKindSchema>;
-export type PersonaChatModelCallStatus = z.infer<typeof personaChatModelCallStatusSchema>;
-export type PersonaChatModelCallRef = z.infer<typeof personaChatModelCallRefSchema>;
-export type PersonaChatModelCallListResponse = z.infer<typeof personaChatModelCallListResponseSchema>;
-export type PersonaChatModelCallPayloadResponse = z.infer<typeof personaChatModelCallPayloadResponseSchema>;
+export const workspaceModelCallCompleteCaptureSchema = strictContractObject({
+  state: z.literal("complete"),
+  completeRecordSha256: z.string().min(1),
+  redactionVersion: z.literal("model-call-redaction.v1"),
+  recoveryCopy: workspaceModelCallRecoveryCopySchema
+});
+
+export const workspaceModelCallRecordSchema = strictContractObject({
+  schemaVersion: z.literal("workspace-model-call-record.v1"),
+  modelCallId: idStringSchema,
+  workspaceId: idStringSchema,
+  origin: workspaceModelCallOriginSchema,
+  provider: z.string().min(1),
+  modelRef: z.string().min(1),
+  endpointPath: z.string().min(1),
+  providerSurfaceId: z.string().min(1),
+  promptTemplateId: z.string().min(1),
+  promptVersion: z.string().min(1),
+  contentHash: z.string().min(1),
+  experimentArm: z.string().min(1),
+  promptContractId: z.string().min(1),
+  supplyLayoutId: z.string().min(1),
+  responseSchemaId: z.string().min(1),
+  policyVersion: z.string().min(1),
+  startedAt: isoDateTimeStringSchema,
+  completedAt: isoDateTimeStringSchema,
+  durationMs: z.number().int().nonnegative(),
+  status: z.enum(["succeeded", "failed"]),
+  httpStatus: z.number().int().optional(),
+  providerStatus: z.string().min(1).optional(),
+  providerResponseId: z.string().min(1).optional(),
+  tokenUsage: workspaceModelCallTokenUsageSchema.optional(),
+  parameters: workspaceModelCallParametersSchema,
+  capture: workspaceModelCallCompleteCaptureSchema,
+  input: strictContractObject({
+    instructions: z.string().optional(),
+    messagesOrStructuredInput: z.unknown(),
+    tools: z.array(z.unknown()).optional(),
+    parameters: workspaceModelCallParametersSchema
+  }),
+  output: strictContractObject({
+    response: z.unknown().optional(),
+    modelToolCalls: z.array(z.unknown()).optional()
+  }).optional(),
+  providerResult: strictContractObject({
+    responseId: z.string().min(1).optional(),
+    finishReason: z.string().min(1).optional(),
+    httpStatus: z.number().int().optional()
+  }).optional(),
+  error: workspaceModelCallErrorSchema.optional()
+});
+
+export const workspaceModelCallMetadataSchema = strictContractObject({
+  modelCallId: idStringSchema,
+  workspaceId: idStringSchema,
+  origin: workspaceModelCallOriginSchema,
+  provider: z.string().min(1),
+  modelRef: z.string().min(1),
+  endpointPath: z.string().min(1),
+  providerSurfaceId: z.string().min(1),
+  promptTemplateId: z.string().min(1),
+  promptVersion: z.string().min(1),
+  contentHash: z.string().min(1),
+  experimentArm: z.string().min(1),
+  promptContractId: z.string().min(1),
+  supplyLayoutId: z.string().min(1),
+  responseSchemaId: z.string().min(1),
+  policyVersion: z.string().min(1),
+  startedAt: isoDateTimeStringSchema,
+  completedAt: isoDateTimeStringSchema,
+  durationMs: z.number().int().nonnegative(),
+  status: z.enum(["succeeded", "failed"]),
+  httpStatus: z.number().int().optional(),
+  providerStatus: z.string().min(1).optional(),
+  providerResponseId: z.string().min(1).optional(),
+  captureState: z.enum(["payload_pending", "payload_ready", "payload_missing", "payload_expired", "capture_size_limit_exceeded"]),
+  captureFailure: workspaceModelCallCaptureFailureSchema.optional(),
+  tokenUsage: workspaceModelCallTokenUsageSchema.optional(),
+  parameters: workspaceModelCallParametersSchema,
+  error: workspaceModelCallErrorSchema.optional()
+});
+
+// The canonical workspace Trace list is intentionally metadata-only. Full effective input/output is
+// available only through the separately authorized detail endpoint after it has read the current
+// canonical events.json snapshot; neither DTO exposes an object-store key or URI.
+// The retention aggregate is workspace-scoped and intentionally body-free. It is present under every
+// list availability envelope, including `current`, so an empty retained timeline never implies that a
+// workspace has no older model-call history. In particular it does not retain an event id, hash, object
+// key, prompt, output, or tombstone that could turn an unknown detail request into an expiry assertion.
+export const workspaceModelCallRetentionAvailabilitySchema = strictContractObject({
+  reason: z.literal("retention_expired").nullable(),
+  unavailableCount: z.number().int().nonnegative(),
+  range: strictContractObject({
+    oldestStartedAt: isoDateTimeStringSchema,
+    newestStartedAt: isoDateTimeStringSchema
+  }).optional()
+});
+
+// A warning is a complete, readable canonical snapshot that is approaching the fixed 64 MiB limit.
+// It is deliberately distinct from `current`: clients must show the capacity fact rather than silently
+// treating the snapshot as an unqualified success. No record is dropped at this threshold.
+export const workspaceModelCallSnapshotCapacityWarningDetailSchema = strictContractObject({
+  candidateBytes: z.number().int().nonnegative(),
+  warningBytes: z.literal(48 * 1024 * 1024),
+  limitBytes: z.literal(64 * 1024 * 1024),
+  retainedCount: z.number().int().nonnegative(),
+  retention: workspaceModelCallRetentionAvailabilitySchema
+});
+
+export const workspaceModelCallAvailabilitySchema = strictContractObject({
+  state: z.enum(["current", "warning", "pending", "stale", "failed", "unavailable"]),
+  code: z.string().min(1).optional(),
+  detail: z.record(z.string(), z.unknown()).optional()
+}).superRefine((value, context) => {
+  if (value.state !== "warning") {
+    return;
+  }
+  if (value.code !== "trace_snapshot_capacity_warning") {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["code"],
+      message: "warning availability requires trace_snapshot_capacity_warning"
+    });
+  }
+  const parsedDetail = workspaceModelCallSnapshotCapacityWarningDetailSchema.safeParse(value.detail);
+  if (!parsedDetail.success) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["detail"],
+      message: "warning availability requires fixed snapshot-capacity detail"
+    });
+  }
+});
+
+export const workspaceModelCallListResponseSchema = strictContractObject({
+  modelCalls: z.array(workspaceModelCallMetadataSchema),
+  nextCursor: z.string().min(1).optional(),
+  availability: workspaceModelCallAvailabilitySchema
+});
+
+export const workspaceModelCallDetailResponseSchema = strictContractObject({
+  modelCall: workspaceModelCallMetadataSchema,
+  // Undefined when an honest capture/snapshot/retention availability state prevents a complete
+  // canonical record from being served. It is never reconstructed from a legacy row or recovery key.
+  record: workspaceModelCallRecordSchema.optional(),
+  availability: workspaceModelCallAvailabilitySchema
+});
+
+export const workspaceModelCallSnapshotSchema = strictContractObject({
+  schemaVersion: z.literal("workspace-model-call-events.snapshot.v1"),
+  workspaceId: idStringSchema,
+  generation: z.number().int().nonnegative(),
+  consistency: z.literal("eventual"),
+  updatedAt: isoDateTimeStringSchema,
+  order: z.array(z.string().min(1)),
+  availability: z.record(z.string(), z.unknown()),
+  events: z.array(workspaceModelCallRecordSchema)
+});
+
+export type WorkspaceModelCallOrigin = z.infer<typeof workspaceModelCallOriginSchema>;
+export type WorkspaceModelCallTokenUsage = z.infer<typeof workspaceModelCallTokenUsageSchema>;
+export type WorkspaceModelCallParameters = z.infer<typeof workspaceModelCallParametersSchema>;
+export type WorkspaceModelCallCaptureFailure = z.infer<typeof workspaceModelCallCaptureFailureSchema>;
+export type WorkspaceModelCallRecord = z.infer<typeof workspaceModelCallRecordSchema>;
+export type WorkspaceModelCallMetadata = z.infer<typeof workspaceModelCallMetadataSchema>;
+export type WorkspaceModelCallAvailability = z.infer<typeof workspaceModelCallAvailabilitySchema>;
+export type WorkspaceModelCallSnapshotCapacityWarningDetail = z.infer<typeof workspaceModelCallSnapshotCapacityWarningDetailSchema>;
+export type WorkspaceModelCallRetentionAvailability = z.infer<typeof workspaceModelCallRetentionAvailabilitySchema>;
+export type WorkspaceModelCallListResponse = z.infer<typeof workspaceModelCallListResponseSchema>;
+export type WorkspaceModelCallDetailResponse = z.infer<typeof workspaceModelCallDetailResponseSchema>;
+export type WorkspaceModelCallSnapshot = z.infer<typeof workspaceModelCallSnapshotSchema>;
