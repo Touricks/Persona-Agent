@@ -1,9 +1,9 @@
 // E2 sanctioned rebuild (ADR-019 v12; build-side code change exception): re-imports the single
-// 1607-chapter1 source into the EXISTING E1 fixture workspace (retention discarded the raw text
+// 1604 chapter-0 source into the EXISTING E1 fixture workspace (retention discarded the raw text
 // after the successful E1 build), binds every parsed speaker back to the EXISTING roles by display
 // name, and runs one dual-target build on the v12 code. No new workspace, no extra sources.
 // Provider-backed; NOT part of the CI unit-test channel. Usage:
-//   pnpm exec tsx scripts/eval/e2-rebuild-1607.ts --workspace <id> [--out <fixtureJsonPath>]
+//   pnpm exec tsx scripts/eval/e2-rebuild-1604.ts --workspace <id> [--out <fixtureJsonPath>]
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadRuntimeEnv } from "../spikes/langchain-chat/common";
@@ -11,8 +11,8 @@ import { loadRuntimeEnv } from "../spikes/langchain-chat/common";
 const API_BASE = "http://127.0.0.1:8787";
 const TEST_USER_EMAIL = "f36meng@gmail.com";
 const TEST_USER_PASSWORD = "hm06050821";
-const SOURCE_PATH = "fixtures/chat-acceptance/1607-chapter1-feishu.txt";
-const TARGET_LABELS = ["「博士」", "少女"] as const;
+const SOURCE_PATH = "fixtures/chat-acceptance/1604-chapter0-feishu.txt";
+const TARGET_LABELS = ["雷利尔", "索琳蒂丝"] as const;
 const BUILD_POLL_INTERVAL_MS = 6000;
 const BUILD_POLL_TIMEOUT_MS = 40 * 60 * 1000;
 
@@ -37,12 +37,16 @@ async function main(): Promise<void> {
 
   const roleList = (await request(cookie, "GET", `/api/workspaces/${workspaceId}/roles`)) as { roles: RoleRow[] };
   const rolesByName = new Map(roleList.roles.map((role) => [role.displayName, role]));
+  const missingTargetLabels = TARGET_LABELS.filter((label) => rolesByName.get(label)?.profileClass !== "target");
+  if (missingTargetLabels.length > 0) {
+    throw new Error(`Workspace '${workspaceId}' is not a 1604 dual-target fixture; missing target roles: ${missingTargetLabels.join(", ")}.`);
+  }
 
   const rawText = readFileSync(join(process.cwd(), SOURCE_PATH), "utf8");
   const imported = (await request(cookie, "POST", `/api/workspaces/${workspaceId}/sources`, {
     sourceKind: "uploaded_conversation",
     sourceFormat: "feishu_text",
-    filename: "1607-chapter1-feishu.txt",
+    filename: "1604-chapter0-feishu.txt",
     rawText
   })) as { sourceDocument: { id: string } };
   const sourceDocumentId = imported.sourceDocument.id;
@@ -116,7 +120,7 @@ function parseArgs(argv: string[]): { workspaceId: string; outPath: string } {
 
   return {
     workspaceId,
-    outPath: flags.get("out") ?? "eval/reports/chat/e2-fixture-20260705.json"
+    outPath: flags.get("out") ?? "eval/reports/chat/e2-fixture-1604.json"
   };
 }
 

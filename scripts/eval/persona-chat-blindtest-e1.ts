@@ -3,7 +3,7 @@
 // in fresh sessions over the SAME persona commit, and records replies + trace ids + arm proof
 // (persona_chat_traces.prompt_version) for the judge and machine-metrics stages.
 // Provider-backed; NOT part of the CI unit-test channel. Usage:
-//   pnpm exec tsx scripts/eval/persona-chat-blindtest-e1.ts --fixture <e1-fixture.json> [--target 「博士」] [--rounds 2] [--out <runsJsonPath>]
+//   pnpm exec tsx scripts/eval/persona-chat-blindtest-e1.ts --fixture <e1-fixture.json> [--target 雷利尔] [--rounds 2] [--out <runsJsonPath>]
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -145,7 +145,7 @@ function parseArgs(argv: string[]): { fixturePath: string; targetDisplayName: st
   }
   const fixturePath = flags.get("fixture");
   if (fixturePath === undefined) {
-    throw new Error("Usage: --fixture <e1-fixture.json> [--target 「博士」] [--rounds 2] [--out <runsJsonPath>]");
+    throw new Error("Usage: --fixture <e1-fixture.json> [--target 雷利尔] [--rounds 2] [--out <runsJsonPath>]");
   }
   const rounds = Number.parseInt(flags.get("rounds") ?? "2", 10);
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > 5) {
@@ -154,7 +154,7 @@ function parseArgs(argv: string[]): { fixturePath: string; targetDisplayName: st
 
   return {
     fixturePath,
-    targetDisplayName: flags.get("target") ?? "「博士」",
+    targetDisplayName: flags.get("target") ?? "雷利尔",
     rounds,
     outPath: flags.get("out") ?? "eval/reports/chat/e1-blindtest-runs-20260705.json"
   };

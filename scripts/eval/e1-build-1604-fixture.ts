@@ -1,8 +1,8 @@
-// One-time E1 acceptance fixture builder: imports TestData/1607-chapter1-feishu.txt once into a fresh
+// One-time E1 acceptance fixture builder: imports the 1604 chapter-0 Feishu transcript once into a fresh
 // workspace owned by the documented test account and runs a single profile build for the two allowed
-// targets (「博士」 / 少女, everyone else context) per chat-module/CLAUDE.md cost discipline.
+// targets (雷利尔 / 索琳蒂丝, everyone else context) per the chat acceptance cost discipline.
 // Provider-backed; NOT part of the CI unit-test channel. Usage:
-//   pnpm exec tsx scripts/eval/e1-build-1607-fixture.ts [--out <fixtureJsonPath>]
+//   pnpm exec tsx scripts/eval/e1-build-1604-fixture.ts [--out <fixtureJsonPath>]
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadRuntimeEnv } from "../spikes/langchain-chat/common";
@@ -10,9 +10,9 @@ import { loadRuntimeEnv } from "../spikes/langchain-chat/common";
 const API_BASE = "http://127.0.0.1:8787";
 const TEST_USER_EMAIL = "f36meng@gmail.com";
 const TEST_USER_PASSWORD = "hm06050821";
-const WORKSPACE_NAME = "chat-e1-1607";
-const SOURCE_PATH = "fixtures/chat-acceptance/1607-chapter1-feishu.txt";
-const TARGET_LABELS = ["「博士」", "少女"] as const;
+const WORKSPACE_NAME = "chat-e1-1604";
+const SOURCE_PATH = "fixtures/chat-acceptance/1604-chapter0-feishu.txt";
+const TARGET_LABELS = ["雷利尔", "索琳蒂丝"] as const;
 const BUILD_POLL_INTERVAL_MS = 6000;
 const BUILD_POLL_TIMEOUT_MS = 40 * 60 * 1000;
 
@@ -48,7 +48,7 @@ async function main(): Promise<void> {
   const imported = (await request(cookie, "POST", `/api/workspaces/${workspaceId}/sources`, {
     sourceKind: "uploaded_conversation",
     sourceFormat: "feishu_text",
-    filename: "1607-chapter1-feishu.txt",
+    filename: "1604-chapter0-feishu.txt",
     rawText
   })) as { sourceDocument: { id: string } };
   const sourceDocumentId = imported.sourceDocument.id;
@@ -111,7 +111,7 @@ function parseOutPath(argv: string[]): string {
     return argv[index + 1] as string;
   }
 
-  return "eval/reports/chat/e1-fixture-20260705.json";
+  return "eval/reports/chat/e1-fixture-1604.json";
 }
 
 // Requires healthy TEXT provider configuration before any provider-backed build starts.

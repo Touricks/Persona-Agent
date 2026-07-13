@@ -31,7 +31,7 @@ Scope: Transfer / 迁移阶段的模块级真值——与 Source Import 完全�
 
 ### 数据限定
 
-1. **唯一数据集**：`fixtures/chat-acceptance/`（`1607-chapter1-feishu.txt` 单源 + `profile.json` 双 target「博士」/少女，其余说话人一律 context）。不得为 Transfer 验收追加新源文件或新数据集。
+1. **唯一数据集**：`fixtures/chat-acceptance/`（`1604-chapter0-feishu.txt` 单源 + `profile.json` 双 target 雷利尔/索琳蒂丝，其余说话人一律 context）。不得为 Transfer 验收追加新源文件或新数据集。
 2. **验收工作区复用**：Transfer 验收的源工作区 = 按 chat 成本纪律构建的既有验收工作区（persona commit 同周期复用）。Transfer 侧不为导出而重新 build——只有 build 侧代码变更才触发一次新构建。
 3. **坏包夹具程序化生成**：契约测试所需坏包（hash 篡改 / 版本失配 / kind 错位 / 超大文件）一律测试内由好包程序化篡改生成，不落静态夹具文件。
 
@@ -40,8 +40,8 @@ Scope: Transfer / 迁移阶段的模块级真值——与 Source Import 完全�
 | 链 | 内容 | provider 消耗 |
 |---|---|---|
 | ① 工作区往返 | 导出验收工作区 → 导入为新工作区 → 角色注册表/快照/origin 结构比对断言 | **零 LLM**（嵌入回填经 outbox 异步，断言不等待预热） |
-| ② 单人导入全链 | 导出「博士」→ 导入另一工作区 → 源导入（同一 `1607-chapter1`）→ speaker `bind_existing` → build 追加 `conversation_profile_merge` → chat 冒烟 | **唯一消耗链**：1 源导入 + 1 构建 + chat ≤2 轮 |
-| ③ 升格接通 | 导入「博士」→ 少女作为 counterpart 自动落 context → 导入少女包 → 升格 → 「博士」关系记忆同 roleId 接通（Preview 断名恢复断言） | **零 LLM** |
+| ② 单人导入全链 | 导出雷利尔 → 导入另一工作区 → 源导入（同一 `1604-chapter0`）→ speaker `bind_existing` → build 追加 `conversation_profile_merge` → chat 冒烟 | **唯一消耗链**：1 源导入 + 1 构建 + chat ≤2 轮 |
+| ③ 升格接通 | 导入雷利尔 → 索琳蒂丝作为 counterpart 自动落 context → 导入索琳蒂丝包 → 升格 → 雷利尔关系记忆同 roleId 接通（Preview 断名恢复断言） | **零 LLM** |
 
 链①③先跑、链②最后跑；链②构建产物同周期内可再复用。
 

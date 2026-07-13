@@ -52,8 +52,8 @@ Scope: Persona Chat 的 LangChain 运行时、工具面 v2、记忆 RAG 与会�
 
 ### 数据限定
 
-1. **唯一导入源**：`fixtures/chat-acceptance/1607-chapter1-feishu.txt`。不得追加其他源文件做验收。
-2. **target 角色仅限两位**：`fixtures/chat-acceptance/profile.json` 所列的 **「博士」** 与 **少女**。其余全部说话人一律绑定为 `context` 角色。
+1. **唯一导入源**：`fixtures/chat-acceptance/1604-chapter0-feishu.txt`。不得追加其他源文件做验收。
+2. **target 角色仅限两位**：`fixtures/chat-acceptance/profile.json` 所列的 **雷利尔** 与 **索琳蒂丝**。其余全部说话人一律绑定为 `context` 角色。
 3. **不做重复提取**：每次验收一个源、单次导入、单次构建；不测试多次提取的漂移性（漂移性评测归 eval-harness E2 轨道，用 `eval/data/` checksum 绑定数据集，不在真实接口验收范围内）。
 
 ### 执行纪律

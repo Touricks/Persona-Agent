@@ -12,6 +12,8 @@ export default tseslint.config(
     ignores: [
       "node_modules/**",
       ".pnpm-store/**",
+      ".claude/**",
+      ".codex/**",
       "dist/**",
       "build/**",
       "coverage/**",

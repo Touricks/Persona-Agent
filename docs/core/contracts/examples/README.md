@@ -10,7 +10,7 @@ Decision State: Accepted
 
 ## 1. Canonical Example Sources
 
-- Feishu input example: `docs/reference/input_example/feishu_input.txt`
+- Feishu input example: `fixtures/input_example/1604-chapter0-feishu.txt`
 - Postman root template: `docs/logs/postman/root.json`
 - Versioned Postman collections: `docs/logs/postman/version/*.json`
 - Contract parser tests: `packages/contracts/src/contracts.test.ts`

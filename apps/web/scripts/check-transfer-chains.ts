@@ -1,26 +1,22 @@
 // Playwright acceptance for the Transfer module (ADR-020) — the three chains from the module
-// CLAUDE.md cost discipline: ① workspace round trip and ③ upgrade connect run first with ZERO LLM
+// acceptance cost discipline: ① workspace round trip and ③ upgrade connect run first with ZERO LLM
 // spend; ② (person import → source import → one build append → chat smoke) runs last as the only
-// provider-consuming chain. The source acceptance workspace is REUSED (never rebuilt); chain ③
-// substitutes the actually-existing counterpart (玩家) because the built 博士 document references
-// 玩家/哥伦比娅 rather than 少女, and synthesizes 玩家's package programmatically with honest
-// hashes (the sanctioned programmatic-package discipline — 玩家 has no buildable document and the
-// cost rules forbid a new build for acceptance).
+// provider-consuming chain. The source acceptance workspace is REUSED (never rebuilt) and must be
+// supplied explicitly; chain ③ uses the real 雷利尔/索琳蒂丝 person packages from that workspace.
 //
 // Usage:
 //   pnpm --filter @persona-memory/web exec tsx scripts/check-transfer-chains.ts             # all three
 //   SKIP_CHAIN2=1 pnpm --filter @persona-memory/web exec tsx scripts/check-transfer-chains.ts  # ①③ only
-import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Page } from "playwright";
 
 const webBaseUrl = process.env.PERSONA_WEB_BASE_URL ?? "http://127.0.0.1:3000";
 const outputDir = resolve(process.cwd(), "output/playwright/transfer-chains");
 const testUserEmail = process.env.PERSONA_TEST_USER_EMAIL ?? "f36meng@gmail.com";
 const testUserPassword = process.env.PERSONA_TEST_USER_PASSWORD ?? "hm06050821";
-const acceptanceWorkspaceId = process.env.PERSONA_ACCEPTANCE_WORKSPACE_ID ?? "workspace_cccbb041-a4d4-4bdf-a0c9-8572153469c4";
-const fixtureTranscriptPath = resolve(process.cwd(), "../../fixtures/chat-acceptance/1607-chapter1-feishu.txt");
+const acceptanceWorkspaceId = requireAcceptanceWorkspaceId();
+const fixtureTranscriptPath = resolve(process.cwd(), "../../fixtures/chat-acceptance/1604-chapter0-feishu.txt");
 
 interface RoleRow {
   id: string;
@@ -28,6 +24,27 @@ interface RoleRow {
   profileClass: string;
   identityKind?: string;
   origin?: { workspaceId: string; roleId: string };
+}
+
+// Requires an explicit 1604 acceptance workspace so the retired 1607 fixture cannot be reused silently.
+function requireAcceptanceWorkspaceId(): string {
+  const workspaceId = process.env.PERSONA_ACCEPTANCE_WORKSPACE_ID?.trim();
+  if (workspaceId === undefined || workspaceId.length === 0) {
+    throw new Error("PERSONA_ACCEPTANCE_WORKSPACE_ID is required and must identify a 1604 workspace containing 雷利尔/索琳蒂丝.");
+  }
+
+  return workspaceId;
+}
+
+// Validates that the configured workspace is the current dual-target 1604 acceptance baseline.
+function requireAcceptanceRoles(roles: RoleRow[]): { rayel: RoleRow; solintis: RoleRow } {
+  const rayel = roles.find((role) => role.displayName === "雷利尔" && role.profileClass === "target");
+  const solintis = roles.find((role) => role.displayName === "索琳蒂丝" && role.profileClass === "target");
+  if (rayel === undefined || solintis === undefined) {
+    throw new Error("PERSONA_ACCEPTANCE_WORKSPACE_ID must reference a workspace with target roles 雷利尔 and 索琳蒂丝.");
+  }
+
+  return { rayel, solintis };
 }
 
 // Runs the three transfer acceptance chains and writes structured evidence plus screenshots.
@@ -38,9 +55,10 @@ async function main(): Promise<void> {
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
     await apiPost(page, "/api/auth/login", { email: testUserEmail, password: testUserPassword });
+    requireAcceptanceRoles(await listRoles(page, acceptanceWorkspaceId));
 
     evidence.chain1 = await runChainOneWorkspaceRoundTrip(page);
-    evidence.chain3 = await runChainThreeUpgradeConnect(page, browser);
+    evidence.chain3 = await runChainThreeUpgradeConnect(page);
     if (process.env.SKIP_CHAIN2 === "1") {
       evidence.chain2 = { skipped: true, reason: "SKIP_CHAIN2=1" };
     } else {
@@ -127,52 +145,48 @@ async function runChainOneWorkspaceRoundTrip(page: Page): Promise<Record<string,
   };
 }
 
-// Chain ③: import 博士 into a fresh workspace (counterparts auto-land as context), then import the
-// actually-existing counterpart 玩家's synthesized package → UI upgrade radio preselected → same
-// roleId becomes target and 博士's relationship memory resolves the name in Preview. Zero LLM.
-async function runChainThreeUpgradeConnect(page: Page, _browser: Browser): Promise<Record<string, unknown>> {
+// Chain ③: import 雷利尔 into a fresh workspace (counterparts auto-land as context), then import
+// 索琳蒂丝's real person package → UI upgrade radio preselected → same roleId becomes target and
+// 雷利尔's relationship memory resolves the upgraded name in Preview. Zero LLM.
+async function runChainThreeUpgradeConnect(page: Page): Promise<Record<string, unknown>> {
   const workspace = (await apiPost(page, "/api/workspaces", { displayName: "升格接通链" })) as { workspace: { id: string } };
   const workspaceId = workspace.workspace.id;
 
   const sourceRoles = await listRoles(page, acceptanceWorkspaceId);
-  const doctorSourceRole = sourceRoles.find((role) => role.displayName === "「博士」");
-  const playerSourceRole = sourceRoles.find((role) => role.displayName === "玩家");
-  if (doctorSourceRole === undefined || playerSourceRole === undefined) {
-    throw new Error("Acceptance workspace is missing 「博士」/玩家 roles.");
-  }
+  const { rayel: rayelSourceRole, solintis: solintisSourceRole } = requireAcceptanceRoles(sourceRoles);
 
-  // Step 1: UI import of 博士's real exported package through the 3-step Stepper.
-  const doctorPackage = await apiGetText(page, `/api/workspaces/${acceptanceWorkspaceId}/transfer/export?roleId=${doctorSourceRole.id}`);
-  const doctorPackagePath = resolve(outputDir, "chain3-doctor-package.json");
-  await writeFile(doctorPackagePath, doctorPackage, "utf8");
+  // Step 1: UI import of 雷利尔's real exported package through the 3-step Stepper.
+  const rayelPackage = await apiGetText(page, `/api/workspaces/${acceptanceWorkspaceId}/transfer/export?roleId=${rayelSourceRole.id}`);
+  const rayelPackagePath = resolve(outputDir, "chain3-rayel-package.json");
+  await writeFile(rayelPackagePath, rayelPackage, "utf8");
 
   await page.goto(`${webBaseUrl}/workspaces/${workspaceId}/transfer/import`, { waitUntil: "networkidle" });
-  await page.setInputFiles('[data-testid="transfer-import-file-input"]', doctorPackagePath);
+  await page.setInputFiles('[data-testid="transfer-import-file-input"]', rayelPackagePath);
   await page.waitForSelector('[data-testid="transfer-import-decision-step"]');
-  await page.screenshot({ path: resolve(outputDir, "chain3-doctor-decision-step.png"), fullPage: true });
+  await page.screenshot({ path: resolve(outputDir, "chain3-rayel-decision-step.png"), fullPage: true });
   await page.click('[data-testid="transfer-import-start"]');
   await page.waitForSelector('[data-testid="transfer-import-result-step"]', { timeout: 60000 });
-  await page.screenshot({ path: resolve(outputDir, "chain3-doctor-result-step.png"), fullPage: true });
+  await page.screenshot({ path: resolve(outputDir, "chain3-rayel-result-step.png"), fullPage: true });
 
-  const rolesAfterDoctor = await listRoles(page, workspaceId);
-  const doctorLanded = rolesAfterDoctor.find((role) => role.displayName === "「博士」");
-  const playerLanded = rolesAfterDoctor.find((role) => role.displayName === "玩家");
-  if (doctorLanded === undefined || playerLanded === undefined) {
-    throw new Error("Doctor import did not land 「博士」/玩家 in the target workspace.");
+  const rolesAfterRayel = await listRoles(page, workspaceId);
+  const rayelLanded = rolesAfterRayel.find((role) => role.displayName === "雷利尔");
+  const solintisLanded = rolesAfterRayel.find((role) => role.displayName === "索琳蒂丝");
+  if (rayelLanded === undefined || solintisLanded === undefined) {
+    throw new Error("雷利尔 import did not land 雷利尔/索琳蒂丝 in the target workspace.");
   }
-  const playerLandedAsContext = playerLanded.profileClass === "context";
-  const playerOriginSticky = playerLanded.origin?.roleId === playerSourceRole.id;
+  const solintisLandedAsContext = solintisLanded.profileClass === "context";
+  const solintisOriginSticky = solintisLanded.origin?.roleId === solintisSourceRole.id;
 
-  // Step 2: synthesize 玩家's own person package (honest hashes; origin = the acceptance identity).
-  const playerPackagePath = resolve(outputDir, "chain3-player-package.json");
-  await writeFile(
-    playerPackagePath,
-    JSON.stringify(buildSyntheticPlayerPackage(doctorSourceRole.id, playerSourceRole.id), null, 2),
-    "utf8"
+  // Step 2: export and import 索琳蒂丝's real person package from the same acceptance workspace.
+  const solintisPackage = await apiGetText(
+    page,
+    `/api/workspaces/${acceptanceWorkspaceId}/transfer/export?roleId=${solintisSourceRole.id}`
   );
+  const solintisPackagePath = resolve(outputDir, "chain3-solintis-package.json");
+  await writeFile(solintisPackagePath, solintisPackage, "utf8");
 
   await page.goto(`${webBaseUrl}/workspaces/${workspaceId}/transfer/import`, { waitUntil: "networkidle" });
-  await page.setInputFiles('[data-testid="transfer-import-file-input"]', playerPackagePath);
+  await page.setInputFiles('[data-testid="transfer-import-file-input"]', solintisPackagePath);
   await page.waitForSelector('[data-testid="transfer-import-decision-step"]');
   const upgradeRadio = page.locator('[data-testid="transfer-import-person-upgrade"] input');
   const upgradePreselected = await upgradeRadio.isChecked();
@@ -181,59 +195,56 @@ async function runChainThreeUpgradeConnect(page: Page, _browser: Browser): Promi
   await page.waitForSelector('[data-testid="transfer-import-result-step"]', { timeout: 60000 });
   await page.screenshot({ path: resolve(outputDir, "chain3-upgrade-result-step.png"), fullPage: true });
 
-  // Assertions: SAME roleId upgraded to target; 博士's relationship memory resolves 玩家's name.
+  // Assertions: SAME roleId upgraded to target; 雷利尔's relationship memory resolves 索琳蒂丝's name.
   const rolesAfterUpgrade = await listRoles(page, workspaceId);
-  const playerAfterUpgrade = rolesAfterUpgrade.find((role) => role.id === playerLanded.id);
-  const upgradedInPlace = playerAfterUpgrade?.profileClass === "target";
+  const solintisAfterUpgrade = rolesAfterUpgrade.find((role) => role.id === solintisLanded.id);
+  const upgradedInPlace = solintisAfterUpgrade?.profileClass === "target";
   const preview = (await apiGet(
     page,
-    `/api/workspaces/${workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(doctorLanded.id)}`
+    `/api/workspaces/${workspaceId}/profile-preview?targetRoleId=${encodeURIComponent(rayelLanded.id)}`
   )) as { roleDisplayNames: Record<string, string>; personaDocument?: { relationshipMemories: Array<{ counterpartRoleId: string }> } };
-  const doctorRelationshipCounterpartIds = preview.personaDocument?.relationshipMemories.map((memory) => memory.counterpartRoleId) ?? [];
-  const relationshipPointsAtUpgradedRole = doctorRelationshipCounterpartIds.includes(playerLanded.id);
-  const previewResolvesPlayerName = preview.roleDisplayNames[playerLanded.id] === "玩家";
-  await page.goto(`${webBaseUrl}/workspaces/${workspaceId}/profile/preview?targetRoleId=${encodeURIComponent(doctorLanded.id)}`, {
+  const rayelRelationshipCounterpartIds = preview.personaDocument?.relationshipMemories.map((memory) => memory.counterpartRoleId) ?? [];
+  const relationshipPointsAtUpgradedRole = rayelRelationshipCounterpartIds.includes(solintisLanded.id);
+  const previewResolvesSolintisName = preview.roleDisplayNames[solintisLanded.id] === "索琳蒂丝";
+  await page.goto(`${webBaseUrl}/workspaces/${workspaceId}/profile/preview?targetRoleId=${encodeURIComponent(rayelLanded.id)}`, {
     waitUntil: "networkidle"
   });
-  await page.screenshot({ path: resolve(outputDir, "chain3-doctor-preview-after-upgrade.png"), fullPage: true });
+  await page.screenshot({ path: resolve(outputDir, "chain3-rayel-preview-after-upgrade.png"), fullPage: true });
 
   return {
     workspaceId,
-    playerLandedAsContext,
-    playerOriginSticky,
+    solintisLandedAsContext,
+    solintisOriginSticky,
     upgradePreselected,
     upgradedInPlaceSameRoleId: upgradedInPlace,
     relationshipPointsAtUpgradedRole,
-    previewResolvesPlayerName,
-    substitutionNote: "博士 document references 玩家/哥伦比娅 (not 少女); 玩家 substituted per module CLAUDE.md fallback, its package synthesized programmatically (no extra build).",
+    previewResolvesSolintisName,
+    sourcePackages: ["雷利尔", "索琳蒂丝"],
     pass:
-      playerLandedAsContext &&
-      playerOriginSticky &&
+      solintisLandedAsContext &&
+      solintisOriginSticky &&
       upgradePreselected &&
       upgradedInPlace &&
       relationshipPointsAtUpgradedRole &&
-      previewResolvesPlayerName
+      previewResolvesSolintisName
   };
 }
 
-// Chain ②: the only provider-consuming chain — export 博士 → import into a fresh workspace →
-// source-import the SAME acceptance transcript → bind_existing the 「博士」 speaker to the imported
+// Chain ②: the only provider-consuming chain — export 雷利尔 → import into a fresh workspace →
+// source-import the SAME acceptance transcript → bind_existing the 雷利尔 speaker to the imported
 // role (all other speakers excluded as other, keeping the single sanctioned build minimal) → one
 // conversation_profile_merge build appended on the memory_import chain → chat smoke (1 round ≤ the
 // 2-round budget).
 async function runChainTwoFullPipeline(page: Page): Promise<Record<string, unknown>> {
   const sourceRoles = await listRoles(page, acceptanceWorkspaceId);
-  const doctorSourceRole = sourceRoles.find((role) => role.displayName === "「博士」");
-  if (doctorSourceRole === undefined) {
-    throw new Error("Acceptance workspace is missing 「博士」.");
-  }
-  const doctorPackage = await apiGetText(page, `/api/workspaces/${acceptanceWorkspaceId}/transfer/export?roleId=${doctorSourceRole.id}`);
+  const { rayel: rayelSourceRole } = requireAcceptanceRoles(sourceRoles);
+  const rayelPackage = await apiGetText(page, `/api/workspaces/${acceptanceWorkspaceId}/transfer/export?roleId=${rayelSourceRole.id}`);
   const workspace = (await apiPost(page, "/api/workspaces", { displayName: "单人全链" })) as { workspace: { id: string } };
   const workspaceId = workspace.workspace.id;
 
   const imported = (await apiPost(page, `/api/workspaces/${workspaceId}/transfer/import`, {
-    fileContent: doctorPackage,
-    personDecision: { kind: "create", displayName: "「博士」" },
+    fileContent: rayelPackage,
+    personDecision: { kind: "create", displayName: "雷利尔" },
     counterpartDecisions: []
   })) as { personRoleId: string; commitId: string; embeddingIndexing: string };
 
@@ -242,7 +253,7 @@ async function runChainTwoFullPipeline(page: Page): Promise<Record<string, unkno
   const sourceImported = (await apiPost(page, `/api/workspaces/${workspaceId}/sources`, {
     sourceKind: "uploaded_conversation",
     sourceFormat: "feishu_text",
-    filename: "1607-chapter1-feishu.txt",
+    filename: "1604-chapter0-feishu.txt",
     rawText
   })) as { sourceDocument: { id: string } };
   const sourceDocumentId = sourceImported.sourceDocument.id;
@@ -251,14 +262,14 @@ async function runChainTwoFullPipeline(page: Page): Promise<Record<string, unkno
   const speakers = (await apiGet(page, `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers`)) as {
     sourceSpeakers: Array<{ id: string; sourceSpeakerLabel: string }>;
   };
-  let boundDoctorSpeaker = false;
+  let boundRayelSpeaker = false;
   for (const speaker of speakers.sourceSpeakers) {
-    const isDoctor = speaker.sourceSpeakerLabel === "「博士」";
-    boundDoctorSpeaker = boundDoctorSpeaker || isDoctor;
+    const isRayel = speaker.sourceSpeakerLabel === "雷利尔";
+    boundRayelSpeaker = boundRayelSpeaker || isRayel;
     await apiPut(
       page,
       `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speakers/${speaker.id}/binding-draft`,
-      isDoctor ? { decision: "bind_existing_target", roleId: imported.personRoleId } : { decision: "other" }
+      isRayel ? { decision: "bind_existing_target", roleId: imported.personRoleId } : { decision: "other" }
     );
   }
   await apiPost(page, `/api/workspaces/${workspaceId}/sources/${sourceDocumentId}/speaker-bindings`, {});
@@ -298,7 +309,7 @@ async function runChainTwoFullPipeline(page: Page): Promise<Record<string, unkno
     targetRoleId: imported.personRoleId
   })) as { session: { id: string } };
   const sent = (await apiPost(page, `/api/workspaces/${workspaceId}/persona-chat/sessions/${session.session.id}/messages`, {
-    messageText: "你还记得那夏镇发生的事吗？"
+    messageText: "你在黑日王朝的特务机关里主要负责什么工作？"
   })) as { message: { id: string } };
   let chatStatus = "timeout";
   for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -320,7 +331,7 @@ async function runChainTwoFullPipeline(page: Page): Promise<Record<string, unkno
     importedPersonRoleId: imported.personRoleId,
     memoryImportCommitId: imported.commitId,
     embeddingIndexing: imported.embeddingIndexing,
-    boundDoctorSpeaker,
+    boundRayelSpeaker,
     buildRunId: started.run.id,
     buildStatus,
     activeCommitNumber: preview.activeCommit?.commitNumber,
@@ -328,108 +339,10 @@ async function runChainTwoFullPipeline(page: Page): Promise<Record<string, unkno
     chatStatus,
     pass:
       imported.embeddingIndexing === "queued" &&
-      boundDoctorSpeaker &&
+      boundRayelSpeaker &&
       ["completed", "completed_partial"].includes(buildStatus) &&
       (preview.activeCommit?.commitNumber ?? 0) >= 2 &&
       chatStatus === "completed"
-  };
-}
-
-// Builds 玩家's synthetic person package with honest hashes (same stableStringify/sha256 discipline
-// as the product): main role 玩家 carries the acceptance-workspace origin so the destination's
-// auto-created context role origin-matches into the upgrade suggestion.
-function buildSyntheticPlayerPackage(doctorSourceRoleId: string, playerSourceRoleId: string): unknown {
-  const formatVersion = "persona-transfer.v1";
-  const personaSchemaVersion = "persona-document.v12";
-  const playerPackageRoleId = "pkg_role_player";
-  const doctorPackageRoleId = "pkg_role_doctor";
-  const document = {
-    workspaceId: "pkg_workspace_origin",
-    targetRoleId: playerPackageRoleId,
-    personaCommitId: "pkg_commit_1",
-    roleProfile: {
-      summary: "沉默寡言的旅行者",
-      identityFacts: [{ factId: "fact_player_1", statement: "在那夏镇醒来的旅行者" }],
-      valuesAndMotivations: [],
-      preferencesAndBoundaries: []
-    },
-    dialogueStyleProfile: {
-      summary: "话少，内心独白多",
-      tonePatterns: [{ patternId: "tone_player_1", summary: "简短直接" }],
-      expressionPatterns: [],
-      repairAndBoundaryPatterns: []
-    },
-    decisionActionProfile: {
-      currentSummary: "遇事先调查再行动",
-      records: [
-        {
-          entryId: "decision_player_1",
-          importOrdinal: 1,
-          sourceDocumentIds: ["src_doc_synthetic_1"],
-          subject: "陌生环境",
-          summary: "先调查周围",
-          content: "在陌生环境里先观察调查，再决定行动。"
-        }
-      ]
-    },
-    relationshipMemories: [
-      {
-        counterpartRoleId: doctorPackageRoleId,
-        currentSummary: "对「博士」保持警惕的熟人",
-        entries: [
-          {
-            entryId: "relationship_player_1",
-            importOrdinal: 1,
-            sourceDocumentIds: ["src_doc_synthetic_1"],
-            summary: "与「博士」有过交锋",
-            knownFactsAboutCounterpart: [],
-            interactionPatterns: [],
-            relationshipBoundaries: []
-          }
-        ]
-      }
-    ],
-    topicMemories: []
-  };
-  const documentHash = sha256(
-    stableStringify({
-      workspaceId: document.workspaceId,
-      targetRoleId: document.targetRoleId,
-      roleProfile: document.roleProfile,
-      dialogueStyleProfile: document.dialogueStyleProfile,
-      decisionActionProfile: document.decisionActionProfile,
-      relationshipMemories: document.relationshipMemories,
-      topicMemories: document.topicMemories
-    })
-  );
-  const roles = [
-    {
-      id: doctorPackageRoleId,
-      displayName: "「博士」",
-      profileClass: "target",
-      identityKind: "imported",
-      origin: { workspaceId: acceptanceWorkspaceId, roleId: doctorSourceRoleId }
-    },
-    {
-      id: playerPackageRoleId,
-      displayName: "玩家",
-      profileClass: "target",
-      identityKind: "imported",
-      origin: { workspaceId: acceptanceWorkspaceId, roleId: playerSourceRoleId }
-    }
-  ].sort((left, right) => left.id.localeCompare(right.id));
-  const manifestDocuments = [{ roleId: playerPackageRoleId, documentHash }];
-  const packageHash = sha256(
-    stableStringify({ formatVersion, personaSchemaVersion, kind: "person", roles, documents: manifestDocuments })
-  );
-
-  return {
-    formatVersion,
-    personaSchemaVersion,
-    kind: "person",
-    manifest: { packageHash, documents: manifestDocuments },
-    roles,
-    documents: [{ roleId: playerPackageRoleId, document }]
   };
 }
 
@@ -437,25 +350,6 @@ function buildSyntheticPlayerPackage(doctorSourceRoleId: string, playerSourceRol
 async function listRoles(page: Page, workspaceId: string): Promise<RoleRow[]> {
   const response = (await apiGet(page, `/api/workspaces/${workspaceId}/roles`)) as { roles: RoleRow[] };
   return response.roles;
-}
-
-// Stringifies JSON values with sorted object keys (identical to the product hash discipline).
-function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(",")}]`;
-  }
-  if (typeof value === "object" && value !== null) {
-    return `{${Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
-// Hashes a string with sha256/hex.
-function sha256(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
 }
 
 // Issues one same-origin POST through the Next proxy with the browser session cookies.

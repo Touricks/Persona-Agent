@@ -300,7 +300,7 @@ function resolveMigrationPath(): string {
 
 // Reads the repository-owned Feishu transcript fixture.
 function readReferenceFeishuTranscript(): string {
-  return readFileSync(fileURLToPath(new URL("../../../fixtures/input_example/feishu_input.txt", import.meta.url)), "utf8");
+  return readFileSync(fileURLToPath(new URL("../../../fixtures/input_example/1604-chapter0-feishu.txt", import.meta.url)), "utf8");
 }
 
 test("system health route returns typed JSON", async () => {
@@ -987,7 +987,7 @@ test("source import with missing workspace returns WORKSPACE_NOT_FOUND", async (
       payload: {
         sourceKind: "uploaded_conversation",
         sourceFormat: "feishu_text",
-        filename: "feishu_input.txt",
+        filename: "1604-chapter0-feishu.txt",
         rawText: readReferenceFeishuTranscript()
       }
     });
@@ -1017,7 +1017,7 @@ test("runtime source import route uses real DB and ArtifactStore dependencies", 
       payload: {
         sourceKind: "uploaded_conversation",
         sourceFormat: "feishu_text",
-        filename: "feishu_input.txt",
+        filename: "1604-chapter0-feishu.txt",
         rawText: readReferenceFeishuTranscript()
       }
     });
@@ -1034,7 +1034,7 @@ test("runtime source import route uses real DB and ArtifactStore dependencies", 
       error: { code: "API_DEPENDENCY_MISSING" }
     });
     expect(importBody.storageUri).toMatch(/^artifact:\/\/local\//u);
-    expect(importBody.canonicalMessageCount).toBeGreaterThan(40);
+    expect(importBody.canonicalMessageCount).toBe(597);
     expect(counts).toMatchObject({
       sourceDocuments: 1,
       canonicalMessages: importBody.canonicalMessageCount,
@@ -1537,7 +1537,7 @@ test("successful source import touches workspace lastActivityAt", async () => {
       payload: {
         sourceKind: "uploaded_conversation",
         sourceFormat: "feishu_text",
-        filename: "feishu_input.txt",
+        filename: "1604-chapter0-feishu.txt",
         rawText: readReferenceFeishuTranscript()
       }
     });
@@ -1590,7 +1590,7 @@ test("source import route persists Feishu transcript rows and raw artifact", asy
       payload: {
         sourceKind: "uploaded_conversation",
         sourceFormat: "feishu_text",
-        filename: "feishu_input.txt",
+        filename: "1604-chapter0-feishu.txt",
         rawText: readReferenceFeishuTranscript()
       }
     });
@@ -1607,20 +1607,20 @@ test("source import route persists Feishu transcript rows and raw artifact", asy
 
     expect(importResponse.statusCode).toBe(201);
     expect(importBody.sourceDocument).toMatchObject({ parseStatus: "parsed", lifecycleStatus: "staged" });
-    expect(importBody.speakerCount).toBe(3);
-    expect(importBody.canonicalMessageCount).toBeGreaterThan(40);
+    expect(importBody.speakerCount).toBe(25);
+    expect(importBody.canonicalMessageCount).toBe(597);
     expect(importBody.importQuality.report).toMatchObject({
       status: "parsed",
       messageCount: importBody.canonicalMessageCount,
-      speakerCount: 3
+      speakerCount: 25
     });
     expect(counts).toEqual({
       sourceDocuments: 1,
-      sourceSpeakers: 3,
+      sourceSpeakers: 25,
       canonicalMessages: importBody.canonicalMessageCount,
       importQualityReports: 1
     });
-    expect(artifactText).toContain("文字记录");
+    expect(artifactText).toBe(readReferenceFeishuTranscript());
   });
 });
 
