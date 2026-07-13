@@ -549,6 +549,120 @@ export const personaChatModelCallRefs = pgTable(
   ]
 );
 
+// ADR-022 workspace-wide model-call write truth. This is intentionally independent from the legacy
+// Chat-only reference table above and stores only server-redacted metadata/availability plus a record hash.
+export const workspaceModelCallEvents = pgTable(
+  "workspace_model_call_events",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    origin: jsonb("origin").notNull().default(emptyObjectJson),
+    attempt: integer("attempt").notNull(),
+    provider: text("provider").notNull(),
+    modelRef: text("model_ref").notNull(),
+    endpointPath: text("endpoint_path").notNull(),
+    providerSurfaceId: text("provider_surface_id").notNull(),
+    promptTemplateId: text("prompt_template_id").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    contentHash: text("content_hash").notNull(),
+    experimentArm: text("experiment_arm").notNull(),
+    promptContractId: text("prompt_contract_id").notNull(),
+    supplyLayoutId: text("supply_layout_id").notNull(),
+    responseSchemaId: text("response_schema_id").notNull(),
+    policyVersion: text("policy_version").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    status: text("status").notNull(),
+    httpStatus: integer("http_status"),
+    providerStatus: text("provider_status"),
+    providerResponseId: text("provider_response_id"),
+    tokenUsage: jsonb("token_usage"),
+    parameters: jsonb("parameters").notNull().default(emptyObjectJson),
+    captureState: text("capture_state").notNull(),
+    captureFailure: jsonb("capture_failure"),
+    captureSha256: text("capture_sha256").notNull(),
+    error: jsonb("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index("workspace_model_call_events_timeline_idx").on(table.workspaceId, table.startedAt, table.id),
+    index("workspace_model_call_events_detail_idx").on(table.workspaceId, table.id),
+    index("workspace_model_call_events_retention_idx").on(table.workspaceId, table.startedAt)
+  ]
+);
+
+// Full redacted logical record and durable recovery-copy work state. The DB body remains projector truth
+// even when MinIO is temporarily unavailable; it is never a legacy artifact reference.
+export const workspaceModelCallCaptureOutbox = pgTable(
+  "workspace_model_call_capture_outbox",
+  {
+    modelCallId: text("model_call_id").primaryKey().references(() => workspaceModelCallEvents.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    logicalRecord: jsonb("logical_record").notNull(),
+    logicalRecordSha256: text("logical_record_sha256").notNull(),
+    logicalRecordBytes: integer("logical_record_bytes").notNull(),
+    recoveryCopyState: text("recovery_copy_state").notNull().default("pending"),
+    recoveryCopySha256: text("recovery_copy_sha256"),
+    recoveryCopyKey: text("recovery_copy_key"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    leaseOwner: text("lease_owner"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    lastErrorRedacted: text("last_error_redacted"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index("workspace_model_call_capture_outbox_claim_idx").on(table.recoveryCopyState, table.nextAttemptAt, table.createdAt),
+    index("workspace_model_call_capture_outbox_workspace_idx").on(table.workspaceId, table.createdAt)
+  ]
+);
+
+// Coalesced projection intent. `desiredEpoch` advances in the same transaction as each capture/state
+// change; a worker may project many advances in one serialized generation.
+export const workspaceModelCallProjectionJobs = pgTable("workspace_model_call_projection_jobs", {
+  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  desiredEpoch: integer("desired_epoch").notNull().default(0),
+  // Fixed at every desired-epoch advance so retries materialize the exact same retention set/body.
+  desiredEpochSnapshotAt: timestamp("desired_epoch_snapshot_at", { withTimezone: true }).notNull().defaultNow(),
+  status: text("status").notNull().default("pending"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  leaseOwner: text("lease_owner"),
+  leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+  lastErrorCode: text("last_error_code"),
+  lastErrorRedacted: text("last_error_redacted"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+// Last fully-published canonical snapshot state. This is the typed availability source when a current
+// DB metadata row has not yet reached `events.json` or a terminal capacity/collision fault occurs.
+export const workspaceModelCallProjectionStates = pgTable("workspace_model_call_projection_states", {
+  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  projectedEpoch: integer("projected_epoch").notNull().default(0),
+  generation: integer("generation").notNull().default(0),
+  canonicalSha256: text("canonical_sha256"),
+  canonicalBytes: integer("canonical_bytes"),
+  availabilityState: text("availability_state").notNull().default("pending"),
+  availabilityDetail: jsonb("availability_detail").notNull().default(emptyObjectJson),
+  lastProjectedAt: timestamp("last_projected_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+// Body-free evidence that a workspace's older Trace period expired; it lets a later API/UI distinguish an
+// empty timeline from retention removal without keeping event ids, prompts, outputs, or credentials.
+export const workspaceModelCallRetentionAccumulators = pgTable("workspace_model_call_retention_accumulators", {
+  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  expiredCount: integer("expired_count").notNull().default(0),
+  oldestExpiredStartedAt: timestamp("oldest_expired_started_at", { withTimezone: true }),
+  newestExpiredStartedAt: timestamp("newest_expired_started_at", { withTimezone: true }),
+  reason: text("reason").notNull().default("retention_expired"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+});
+
 export const workflowToolCalls = pgTable(
   "workflow_tool_calls",
   {
@@ -687,6 +801,11 @@ export const schemaTableNames = [
   "persona_chat_tool_calls",
   "persona_chat_traces",
   "persona_chat_model_call_refs",
+  "workspace_model_call_events",
+  "workspace_model_call_capture_outbox",
+  "workspace_model_call_projection_jobs",
+  "workspace_model_call_projection_states",
+  "workspace_model_call_retention_accumulators",
   "workflow_tool_calls",
   "trace_issues",
   "queue_outbox",

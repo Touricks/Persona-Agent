@@ -3,11 +3,11 @@ import { Pool } from "pg";
 import { createArkResponsesChatModel, PersonaChatOrchestrator, type PersonaChatRuntime } from "@persona-memory/deepagent-runtime";
 import {
   AgentChatTranscriptImportRepository,
-  PersonaChatModelCallRepository,
   PersonaChatReadRepository,
   PersonaChatTraceRepository,
   ProfileBuildRepository,
-  WorkerHeartbeatRepository
+  WorkerHeartbeatRepository,
+  WorkspaceModelCallRepository
 } from "@persona-memory/db";
 import { resolveActivePrompt } from "@persona-memory/ai";
 import {
@@ -37,7 +37,6 @@ import { loadTextProviderConfig, ResponsesProfileExtractionProvider } from "./pr
 import { ResponsesProfileMergeProvider } from "./profile-merge-provider";
 import type { ProfileMergeRuntime } from "./profile-merge-service";
 import { ResponsesPersonaChatReplyProvider } from "./persona-chat-reply-provider";
-import { createProviderModelCallTraceHook, loadProviderModelCallTraceMode } from "./provider-model-call-trace-hook";
 import { publishPendingOutbox } from "./outbox-publisher";
 import { QueueOutboxRepository } from "./outbox-repository";
 import { loadRedisRuntimeConfig } from "./redis-config";
@@ -45,22 +44,34 @@ import { WorkerRunRepository } from "./worker-run-repository";
 import { createQueueWorker, exhaustionFailureCode } from "./worker-runtime";
 import { createPersonaEmbeddingIndexer } from "./persona-embedding-indexer";
 import { createPersonaMemoryRagSearcher, isPersonaChatRagEnabled } from "@persona-memory/embedding";
-import { ArkChatSessionSummarizeProvider } from "@persona-memory/ai/client";
+import { ArkChatSessionSummarizeProvider, createArkPromptTraceIdentity } from "@persona-memory/ai/client";
+import { createWorkspaceModelCallHandoffHook } from "./workspace-model-call-handoff";
+import { createWorkspaceModelCallCaptureCoordinator } from "./workspace-model-call-capture";
+import { WorkspaceModelCallProjector } from "./workspace-model-call-projector";
 
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
 
-// Queues this worker process actually registers below; the heartbeat advertises exactly these so the
-// API health gate's `queues ? 'profile-build'` membership check stays in sync with what runs here.
-const registeredQueueNames = ["profile-build", "chat-transcript-import", "chat-response", "persona-embedding"] as const;
+// Queue names plus ADR-022 writer capability labels. The last two labels are not BullMQ queues: they
+// assert that this process owns the detached capture coordinator and projector, while the heartbeat's
+// Redis ping means a fresh label simultaneously proves Redis connectivity.
+const registeredQueueNames = [
+  "profile-build",
+  "chat-transcript-import",
+  "chat-response",
+  "persona-embedding",
+  "workspace-model-call-capture",
+  "workspace-model-call-projector"
+] as const;
 
 interface WorkerRuntimeHandles {
   pool: Pool;
   taskClient: BullMqTaskClient;
   workers: Array<{ close(): Promise<void> }>;
   interval: NodeJS.Timeout;
+  workspaceModelCallInterval: NodeJS.Timeout;
   heartbeat: WorkerHeartbeatHandle;
-  // 094 slice 2: present only when PERSONA_PROVIDER_TRACE=full; released on shutdown if it owns a client.
-  modelCallArtifactStore?: ArtifactStore;
+  // The ADR-022 projector owns the recovery-copy/canonical snapshot store for the worker lifetime.
+  workspaceModelCallArtifactStore: ArtifactStore;
 }
 
 // Starts the local worker process for implemented queues and outbox publication.
@@ -88,34 +99,33 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const profileMergeReasoningEffort = loadProfileMergeReasoningEffort(process.env);
   const personaChatReplyReasoningEffort = loadPersonaChatReplyReasoningEffort(process.env);
   const personaChatRetrievalThinkingDisabled = loadPersonaChatRetrievalThinking(process.env) === "disabled";
-  // 094 slice 2: the 087-A provider model-call trace hook, gated by PERSONA_PROVIDER_TRACE (off | meta_only
-  // | full). It attributes each Persona Chat provider call (every retrieval-loop round + the final reply) to
-  // the active chat turn via the AsyncLocalStorage call-context; non-chat jobs (profile-build) run outside
-  // that context and are skipped, so their prompt/output stays on the existing provider_traces channel. In
-  // "full" mode the redacted request/response blob is stored in the ArtifactStore; a put failure degrades
-  // to a reference-row-only write and never blocks reply generation.
-  const providerTraceMode = loadProviderModelCallTraceMode(process.env);
-  const modelCallArtifactStore = providerTraceMode === "full" ? createWorkerArtifactStore(process.env) : undefined;
-  await modelCallArtifactStore?.ensureBucket?.();
-  const chatModelCallTraceHook =
-    providerTraceMode === "off"
-      ? undefined
-      : createProviderModelCallTraceHook({
-          repository: new PersonaChatModelCallRepository(pool),
-          mode: providerTraceMode,
-          ...(modelCallArtifactStore === undefined ? {} : { artifactStore: modelCallArtifactStore })
-        });
+  // ADR-022/S2 requires a general ArtifactStore. The capture coordinator stores DB truth first and
+  // the projector writes recovery/canonical objects later.
+  const workspaceModelCallArtifactStore = createWorkerArtifactStore(process.env);
+  await workspaceModelCallArtifactStore.ensureBucket?.();
+  const workspaceModelCallRepository = new WorkspaceModelCallRepository(pool);
+  const workspaceModelCallCoordinator = createWorkspaceModelCallCaptureCoordinator({
+    repository: workspaceModelCallRepository,
+    onCaptureFailure: () => console.warn(JSON.stringify({ event: "model_call_capture_enqueue_failed" }))
+  });
+  const workspaceModelCallHandoffHook = createWorkspaceModelCallHandoffHook(workspaceModelCallCoordinator);
+  const workspaceModelCallProjector = new WorkspaceModelCallProjector({
+    repository: workspaceModelCallRepository,
+    artifactStore: workspaceModelCallArtifactStore,
+    onDiagnostic: (diagnostic) => console.warn(JSON.stringify(diagnostic))
+  });
   const profileExtractionProvider = new ResponsesProfileExtractionProvider(
     textProviderConfig,
     undefined,
-    profileExtractionReasoningEffort
+    profileExtractionReasoningEffort,
+    workspaceModelCallHandoffHook
   );
   const profileBuildRuntime = loadProfileBuildRuntime();
   const profileBuildSectionConcurrency = loadProfileBuildSectionConcurrency();
   const profileMergeRuntime = loadProfileMergeRuntime();
   const profileMergeProvider =
     profileMergeRuntime === "llm"
-      ? new ResponsesProfileMergeProvider(textProviderConfig, undefined, profileMergeReasoningEffort)
+      ? new ResponsesProfileMergeProvider(textProviderConfig, undefined, profileMergeReasoningEffort, workspaceModelCallHandoffHook)
       : undefined;
   // ADR-018/E4: undefined when EMBEDDING_*/QDRANT_URL are absent — builds then record a pending
   // embedding-index summary and the backfill CLI reconciles later; never mocked.
@@ -127,15 +137,13 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   const personaChatReadRepository = new PersonaChatReadRepository(pool, {
     ...(personaMemoryRagSearcher === undefined ? {} : { ragSearcher: personaMemoryRagSearcher })
   });
-  // 087-A provider model-call observability: the chat retrieval loop + final reply share the single
-  // chatModelCallTraceHook assembled above (gated by PERSONA_PROVIDER_TRACE; undefined in "off" so the
-  // provider/model construction stays byte-identical to the untraced path). The final-reply provider takes
-  // it as its 4th arg with the env-wired reasoning effort as the 3rd; the chat model takes it via onCall.
+  // Persona Chat's final reply and retrieval loop both use the ADR-022 workspace handoff hook. The
+  // retired 087 Chat reference writer and its per-call object payloads are no longer active producers.
   const personaChatReplyProvider = new ResponsesPersonaChatReplyProvider(
     textProviderConfig,
     undefined,
     personaChatReplyReasoningEffort,
-    chatModelCallTraceHook
+    workspaceModelCallHandoffHook
   );
   const personaChatRuntime = loadPersonaChatRuntime();
   // 087 D4 thinking split (094 slice 1 env-wired): the two langchain runtimes get independent model
@@ -143,26 +151,42 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   // PERSONA_CHAT_RETRIEVAL_THINKING (default disabled, byte-identical to the historical no-arg default);
   // the profile-build model's thinking comes from PROFILE_EXTRACTION_THINKING (default enabled). The
   // capability probe path is unaffected (it always runs thinking-disabled inside the client).
-  // 087-A: the chat model also carries the model-call trace hook + a static retrieval-loop traceContext
-  // bound to the persona.reply_signals.emit.v1 surface; the profile-build model below stays untraced
-  // (double safety with the ALS call-context, which is absent outside a chat turn).
+  // The chat and profile-build models carry complete, resolved prompt identities. The handoff hook only
+  // captures them when a job has established workspace context; startup capability probes stay system-only.
   const providerModelCallChatTracePrompt = resolveActivePrompt("persona.reply_signals.emit.v1");
   const personaChatLangChainModel =
     personaChatRuntime === "langchain"
       ? createArkResponsesChatModel(textProviderConfig, {
           thinkingDisabled: personaChatRetrievalThinkingDisabled,
-          ...(chatModelCallTraceHook === undefined ? {} : { onCall: chatModelCallTraceHook }),
+          onCall: workspaceModelCallHandoffHook,
           traceContext: {
-            providerSurfaceId: "persona.reply_signals.emit.v1",
-            promptTemplateId: providerModelCallChatTracePrompt.promptTemplateId,
-            policyVersion: providerModelCallChatTracePrompt.policyVersion
+            ...createArkPromptTraceIdentity({
+              prompt: providerModelCallChatTracePrompt,
+              providerSurfaceId: "persona.reply_signals.emit.v1",
+              promptContractId: "persona.reply_signals.emit.contract.retrieval_agent.v1",
+              supplyLayoutId: "persona.reply_signals.emit.supply.langchain_messages.v1",
+              responseSchemaId: "schema.persona.reply_signals.emit.output.v1"
+            })
           }
         })
       : undefined;
   await personaChatLangChainModel?.ensureFunctionCallingAvailable();
+  const providerModelProfileExtractionTracePrompt = resolveActivePrompt("profile.extract.section_signals.emit.v1");
   const profileBuildLangChainModel =
     profileBuildRuntime === "langchain"
-      ? createArkResponsesChatModel(textProviderConfig, { thinkingDisabled: profileExtractionThinkingDisabled })
+      ? createArkResponsesChatModel(textProviderConfig, {
+          thinkingDisabled: profileExtractionThinkingDisabled,
+          onCall: workspaceModelCallHandoffHook,
+          traceContext: {
+            ...createArkPromptTraceIdentity({
+              prompt: providerModelProfileExtractionTracePrompt,
+              providerSurfaceId: "profile.extract.section_signals.emit.v1",
+              promptContractId: "profile.extract.section.contract.evidence_agent.v1",
+              supplyLayoutId: "profile.extract.section.supply.cache_prefix.v1",
+              responseSchemaId: "schema.profile.extract.section_signals.emit.input.v1"
+            })
+          }
+        })
       : undefined;
   await profileBuildLangChainModel?.ensureFunctionCallingAvailable();
   const personaChatOrchestrator = new PersonaChatOrchestrator({
@@ -174,7 +198,7 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
   });
   const chatImportRepository = new AgentChatTranscriptImportRepository(pool, {
     // E5: real Ark summarizer — import fails typed (retryable) when TEXT_* is unhealthy, never mocks.
-    chatSessionSummarizer: new ArkChatSessionSummarizeProvider(textProviderConfig)
+    chatSessionSummarizer: new ArkChatSessionSummarizeProvider(textProviderConfig, { onCall: workspaceModelCallHandoffHook })
   });
   const outboxRepository = new QueueOutboxRepository(pool);
 
@@ -266,6 +290,8 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
 
   const interval = startOutboxPublisher(outboxRepository, taskClient, workerMaxQueuedJobs);
   await publishOnce(outboxRepository, taskClient, workerMaxQueuedJobs);
+  await workspaceModelCallProjector.runOnce();
+  const workspaceModelCallInterval = startWorkspaceModelCallProjector(workspaceModelCallProjector);
 
   // Write the first worker heartbeat before advertising readiness so the API health gate can observe a
   // fresh liveness row the moment this process is up.
@@ -287,7 +313,6 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
       profileBuildSectionConcurrency,
       workerQueueConcurrency,
       workerMaxQueuedJobs,
-      providerTraceMode,
       queues: [...registeredQueueNames],
       outboxPublisher: "enabled",
       heartbeat: "enabled"
@@ -299,14 +324,14 @@ export async function startDevWorker(): Promise<WorkerRuntimeHandles> {
     taskClient,
     workers,
     interval,
+    workspaceModelCallInterval,
     heartbeat,
-    ...(modelCallArtifactStore === undefined ? {} : { modelCallArtifactStore })
+    workspaceModelCallArtifactStore
   };
 }
 
-// Builds the worker's ArtifactStore that backs "full"-mode provider model-call payload blobs, mirroring the
-// API runtime's explicit ARTIFACT_STORE_DRIVER switch (no in-memory fallback). Only constructed when tracing
-// is "full", so an unset PERSONA_LOCAL_WORKSPACE_DIR/S3_* never blocks worker startup for off/meta_only.
+// Builds the worker's ArtifactStore for immutable recovery copies and the canonical events.json snapshot,
+// mirroring the API runtime's explicit ARTIFACT_STORE_DRIVER switch (no in-memory fallback).
 function createWorkerArtifactStore(env: Record<string, string | undefined>): ArtifactStore {
   if (resolveArtifactStoreDriver(env) === "s3") {
     return new S3ArtifactStore(loadS3ArtifactStoreConfig(env));
@@ -425,6 +450,23 @@ function startOutboxPublisher(
   }, intervalMs);
 }
 
+// Runs capture recovery + canonical projection at ADR-022's one-second idle cadence. A run never overlaps
+// itself, so a slow object store increases availability lag instead of creating local write races.
+function startWorkspaceModelCallProjector(projector: WorkspaceModelCallProjector): NodeJS.Timeout {
+  let running = false;
+  return setInterval(() => {
+    if (running) {
+      return;
+    }
+    running = true;
+    void projector.runOnce().catch(() => {
+      console.warn(JSON.stringify({ event: "workspace_model_call_projector_run_failed" }));
+    }).finally(() => {
+      running = false;
+    });
+  }, 1_000);
+}
+
 // Publishes one batch of pending queue outbox rows.
 async function publishOnce(
   outboxRepository: QueueOutboxRepository,
@@ -449,16 +491,17 @@ async function publishOnce(
 // Stops all local worker resources in dependency-safe order.
 async function stopDevWorker(handles: WorkerRuntimeHandles): Promise<void> {
   clearInterval(handles.interval);
+  clearInterval(handles.workspaceModelCallInterval);
   // Stop the heartbeat first (best-effort row delete) so the liveness signal flips before shutdown, and
   // while the pool is still open for the delete.
   await handles.heartbeat.stop();
   await Promise.all(handles.workers.map((worker) => worker.close()));
   await handles.taskClient.close();
-  destroyWorkerArtifactStore(handles.modelCallArtifactStore);
+  destroyWorkerArtifactStore(handles.workspaceModelCallArtifactStore);
   await handles.pool.end();
 }
 
-// Releases the model-call ArtifactStore's SDK client on shutdown (S3 adapter owns a network client).
+// Releases the workspace model-call ArtifactStore's SDK client on shutdown (S3 adapter owns a network client).
 function destroyWorkerArtifactStore(artifactStore: ArtifactStore | undefined): void {
   const destroyable = artifactStore as { destroy?: () => void } | undefined;
   if (destroyable !== undefined && typeof destroyable.destroy === "function") {

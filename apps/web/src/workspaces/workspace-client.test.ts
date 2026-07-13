@@ -238,9 +238,7 @@ function workspaceHomeSummaryResponse(): WorkspaceHomeSummaryResponse {
         profileBuildRunCount: 0,
         activePersonaHeadCount: 0,
         chatSessionCount: 0,
-        providerTraceCount: 0,
-        chatTraceCount: 0,
-        traceIssueCount: 0
+        modelCallCount: 0
       },
       modules: [
         { key: "import", status: "ready", primaryCount: 1, attentionCount: 1, updatedAt: workspace.lastActivityAt },

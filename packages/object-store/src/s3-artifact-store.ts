@@ -19,8 +19,15 @@ import {
   sha256Hex,
   toArtifactBytes
 } from "./artifact-uri";
-import { ArtifactNotFoundError } from "./errors";
-import type { ArtifactObject, ArtifactReference, ArtifactStore, PutArtifactInput, S3ArtifactStoreConfig } from "./types";
+import { ArtifactImmutableCollisionError, ArtifactNotFoundError } from "./errors";
+import type {
+  ArtifactObject,
+  ArtifactReference,
+  ArtifactStore,
+  PutArtifactInput,
+  PutIfAbsentArtifactResult,
+  S3ArtifactStoreConfig
+} from "./types";
 
 export class S3ArtifactStore implements ArtifactStore {
   private readonly client: S3Client;
@@ -91,6 +98,45 @@ export class S3ArtifactStore implements ArtifactStore {
       byteLength: body.byteLength,
       sha256
     };
+  }
+
+  // Creates an immutable object with S3's conditional If-None-Match write. A 412 race is a normal
+  // resume path only when the already-stored bytes verify to the exact same SHA-256.
+  async putIfAbsent(input: PutArtifactInput): Promise<PutIfAbsentArtifactResult> {
+    const key = normalizeArtifactKey(input.key);
+    const body = toArtifactBytes(input.body);
+    const contentType = input.contentType ?? defaultContentType;
+    const sha256 = sha256Hex(body);
+    const expected: ArtifactReference = {
+      storageUri: this.uriForKey(key),
+      storageKey: key,
+      contentType,
+      byteLength: body.byteLength,
+      sha256
+    };
+
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.config.bucket,
+          Key: key,
+          Body: Buffer.from(body),
+          ContentType: contentType,
+          Metadata: { sha256 },
+          IfNoneMatch: "*"
+        })
+      );
+      return { disposition: "created", reference: expected };
+    } catch (error) {
+      if (!isS3PreconditionFailed(error)) {
+        throw error;
+      }
+      const existing = await this.get(key);
+      if (existing.reference.sha256 !== expected.sha256 || existing.reference.byteLength !== expected.byteLength) {
+        throw new ArtifactImmutableCollisionError(key, expected.sha256, existing.reference.sha256);
+      }
+      return { disposition: "exists", reference: existing.reference };
+    }
   }
 
   // Reads artifact bytes and reference metadata by key.
@@ -214,6 +260,14 @@ function isS3NotFoundError(error: unknown): boolean {
 
   const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
   return candidate.name === "NoSuchKey" || candidate.name === "NotFound" || candidate.$metadata?.httpStatusCode === 404;
+}
+
+function isS3PreconditionFailed(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const candidate = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return candidate.name === "PreconditionFailed" || candidate.$metadata?.httpStatusCode === 412;
 }
 
 // Detects a missing-bucket HeadBucket error (S3 and MinIO surface 404 as NotFound/NoSuchBucket).

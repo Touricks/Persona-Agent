@@ -4,8 +4,8 @@ import { expect, test, vi } from "vitest";
 import {
   profileBuildRunLeaseExpiredErrorCode,
   profileBuildWorkerUnavailableErrorCode,
+  type ProfileBuildRunStatusResponse,
   type SourceBindingSummary,
-  type TraceConsoleProfileBuildExplainabilityResponse,
   type WorkspaceRole
 } from "@persona-memory/contracts";
 import { formatElapsedSeconds, ProfileBuildActionErrorBanner, ProfileBuildContent } from "./ProfileBuildPage";
@@ -142,7 +142,8 @@ test("profile build content shows the six build modules without the run-metadata
   expect(html).toContain("Prepare build");
   expect(html).toContain("Role &amp; Identity");
 
-  // The run-metadata module and both trace-link buttons are gone; issues/warnings live in Trace now.
+  // The former run-metadata module and its Trace links are gone; the build status contract has no
+  // model-call input/output payload and no legacy audit envelope.
   expect(html).not.toContain("Run metadata");
   expect(html).not.toContain("Redacted provider traces");
   expect(html).not.toContain("Candidate and rejection summary");
@@ -284,8 +285,6 @@ test("mission control timeline renders per-section agent run fields for a persis
 test("profile build content explains no-delta and failed run states", () => {
   const noDeltaDetail = completedRunDetailResponse();
   noDeltaDetail.run.status = "completed_no_delta";
-  noDeltaDetail.versionCommits = [];
-  noDeltaDetail.headMovements = [];
   const failedDetail = completedRunDetailResponse();
   failedDetail.run.status = "failed";
   const extractStep = failedDetail.stepViews[1];
@@ -569,10 +568,10 @@ function contextRole(): WorkspaceRole {
 function sectionStepView(
   stepName: string,
   label: string,
-  status: TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["status"]
-): NonNullable<TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["children"]>[number] {
+  status: ProfileBuildRunStatusResponse["stepViews"][number]["status"]
+): NonNullable<ProfileBuildRunStatusResponse["stepViews"][number]["children"]>[number] {
   return {
-    stepName: stepName as NonNullable<TraceConsoleProfileBuildExplainabilityResponse["stepViews"][number]["children"]>[number]["stepName"],
+    stepName: stepName as NonNullable<ProfileBuildRunStatusResponse["stepViews"][number]["children"]>[number]["stepName"],
     label,
     description: `${label} in an isolated per-domain extraction channel.`,
     status,
@@ -581,38 +580,10 @@ function sectionStepView(
   };
 }
 
-// Builds a completed persisted run detail fixture with candidate, version, and retention summaries.
-function completedRunDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
+// Builds a completed persisted business-status fixture.
+function completedRunDetailResponse(): ProfileBuildRunStatusResponse {
   const detail = runDetailResponse();
   detail.run.status = "completed";
-  detail.providerTraces = [
-    {
-      id: "provider_trace_1",
-      workspaceId: "workspace_profile_test",
-      profileBuildRunId: "profile_build_run_web",
-      providerSurfaceId: "text-provider",
-      promptTemplateId: "profile-build",
-      jsonSchemaId: "profile-signals",
-      policyVersion: "policy.v1",
-      requestHash: "sha256:redacted",
-      redactedRequest: { prompt: "redacted" },
-      redactedResponse: { status: "redacted" },
-      parseStatus: "parsed",
-      tokenUsage: { input: 100, output: 80 },
-      latencyMs: 250,
-      createdAt: "2026-06-30T09:01:00.000Z"
-    }
-  ];
-  detail.candidateDetail.summaries = [
-    {
-      targetRoleId: "role_target",
-      section: "role_profile",
-      totalCount: 3,
-      acceptedCount: 2,
-      rejectedCount: 1,
-      rejectionReasons: [{ reason: "quote_mismatch", count: 1 }]
-    }
-  ];
   detail.domainProgress[0] = {
     section: "role_profile",
     label: "Role & Identity",
@@ -621,42 +592,11 @@ function completedRunDetailResponse(): TraceConsoleProfileBuildExplainabilityRes
     verifiedCount: 2,
     rejectedCount: 1
   };
-  detail.mergeSummary = { targetsMerged: 1, acceptedSignals: 2 };
-  detail.versionCommits = [
-    {
-      id: "commit_profile_4",
-      workspaceId: "workspace_profile_test",
-      targetRoleId: "role_target",
-      commitNumber: 4,
-      trigger: "conversation_profile_merge",
-      sourceManifestHash: "sha256:manifest",
-      profileDocumentHash: "sha256:document",
-      createdAt: "2026-06-30T09:08:00.000Z"
-    }
-  ];
-  detail.headMovements = [
-    {
-      id: "head_move_4",
-      workspaceId: "workspace_profile_test",
-      targetRoleId: "role_target",
-      toCommitId: "commit_profile_4",
-      reason: "profile_merge_finalize",
-      requestedBy: "system",
-      createdAt: "2026-06-30T09:08:01.000Z"
-    }
-  ];
-  detail.retentionResult = {
-    workspaceId: "workspace_profile_test",
-    profileBuildRunId: "profile_build_run_web",
-    discardedSourceDocumentIds: ["source_processed"],
-    redactedCanonicalMessageCount: 7
-  };
-
   return detail;
 }
 
-// Builds a persisted Profile Build run detail fixture.
-function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
+// Builds a persisted Profile Build business-status fixture.
+function runDetailResponse(): ProfileBuildRunStatusResponse {
   return {
     run: {
       id: "profile_build_run_web",
@@ -673,30 +613,6 @@ function runDetailResponse(): TraceConsoleProfileBuildExplainabilityResponse {
       createdAt: "2026-06-30T09:00:00.000Z",
       updatedAt: "2026-06-30T09:00:00.000Z"
     },
-    steps: [
-      {
-        id: "profile_build_step_prepare",
-        workspaceId: "workspace_profile_test",
-        profileBuildRunId: "profile_build_run_web",
-        stepName: "prepare_build",
-        status: "queued",
-        inputRef: {},
-        outputSummary: {},
-        createdAt: "2026-06-30T09:00:00.000Z"
-      }
-    ],
-    workflowToolCalls: [],
-    providerTraces: [],
-    candidateDetail: {
-      workspaceId: "workspace_profile_test",
-      profileBuildRunId: "profile_build_run_web",
-      summaries: [],
-      candidatesByTargetRole: []
-    },
-    mergeSummary: {},
-    versionCommits: [],
-    headMovements: [],
-    issues: [],
     stepViews: [
       {
         stepName: "prepare_build",

@@ -26,10 +26,10 @@ import {
   profileBuildStepMetadataMap,
   profileBuildWorkerUnavailableErrorCode,
   type ProfileSection,
+  type ProfileBuildRunStatusResponse,
+  type ProfileBuildStatusDomainProgress,
+  type ProfileBuildStatusStepView,
   type SourceBindingSummary,
-  type TraceConsoleProfileBuildDomainProgress,
-  type TraceConsoleProfileBuildExplainabilityResponse,
-  type TraceConsoleProfileBuildStepView,
   type WorkspaceRole
 } from "@persona-memory/contracts";
 import { profileBuildStepSlug } from "../i18n/build-step-labels";
@@ -40,7 +40,6 @@ import { BoundedScrollPane } from "../shell/BoundedScrollPane";
 import { ExpandableListSection } from "../shell/ExpandableListSection";
 import { PageScrollShell } from "../shell/PageScrollShell";
 import { ScrollFillPane } from "../shell/ScrollFillPane";
-import { getTraceConsoleOverview } from "../trace/trace-console-client";
 import {
   isProfileBuildRunQueuedOverdue,
   profileBuildTopLevelStepNames,
@@ -55,6 +54,7 @@ import {
 import {
   buildDefaultProfileBuildRequest,
   loadProfileBuildRunDetail,
+  loadProfileBuildRuns,
   loadProfileBuildView,
   selectProcessedSources,
   selectUnavailableProcessedSources,
@@ -62,6 +62,7 @@ import {
   startProfileBuild,
   type ProfileBuildApiErrorState,
   type ProfileBuildRunDetailResult,
+  type ProfileBuildRunsResult,
   type ProfileBuildReadyState,
   type StartProfileBuildResult,
   type ProfileBuildViewState
@@ -83,17 +84,17 @@ type ProfileBuildMutationKind = "idle" | "starting";
 type ProfileBuildRunDetailState =
   | { status: "idle" }
   | { status: "loading"; profileBuildRunId: string }
-  | { status: "ready"; detail: TraceConsoleProfileBuildExplainabilityResponse }
+  | { status: "ready"; detail: ProfileBuildRunStatusResponse }
   | (ProfileBuildApiErrorState & { profileBuildRunId: string });
-type TimelineStepStatus = TraceConsoleProfileBuildStepView["status"] | "not_available";
-type TimelineStepRow = Omit<TraceConsoleProfileBuildStepView, "children" | "hasPersistedRow" | "outputSummary" | "status"> & {
+type TimelineStepStatus = ProfileBuildStatusStepView["status"] | "not_available";
+type TimelineStepRow = Omit<ProfileBuildStatusStepView, "children" | "hasPersistedRow" | "outputSummary" | "status"> & {
   children?: TimelineStepRow[] | undefined;
   hasPersistedRow?: boolean;
   outputSummary?: Record<string, unknown>;
   status: TimelineStepStatus;
 };
-type DomainProgressStatus = TraceConsoleProfileBuildDomainProgress["status"] | "not_available";
-type DomainProgressRow = Omit<TraceConsoleProfileBuildDomainProgress, "candidateCount" | "rejectedCount" | "status" | "verifiedCount"> & {
+type DomainProgressStatus = ProfileBuildStatusDomainProgress["status"] | "not_available";
+type DomainProgressRow = Omit<ProfileBuildStatusDomainProgress, "candidateCount" | "rejectedCount" | "status" | "verifiedCount"> & {
   candidateCount?: number;
   rejectedCount?: number;
   status: DomainProgressStatus;
@@ -141,11 +142,11 @@ export function useProfileBuildRunPolling(workspaceId: string): {
   // reconnectRun is never overwritten by an older latest run (088 mount-restore semantics).
   useEffect(() => {
     let cancelled = false;
-    void getTraceConsoleOverview(workspaceId, { limit: 1 }).then((result) => {
-      if (cancelled || result.status !== "ready") {
+    void loadProfileBuildRuns(workspaceId).then((result) => {
+      if (cancelled || isProfileBuildApiErrorState(result)) {
         return;
       }
-      const latestRunId = selectLatestProfileBuildRunId(result.data.profileBuilds);
+      const latestRunId = selectLatestProfileBuildRunId(result.runs);
       if (latestRunId === undefined) {
         return;
       }
@@ -166,7 +167,7 @@ export function useProfileBuildRunPolling(workspaceId: string): {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    // Polls the persisted trace detail route so browser state is never the durable run truth.
+    // Polls the server-owned business status route so browser state is never the durable run truth.
     async function pollRunDetail(): Promise<void> {
       const result = await loadProfileBuildRunDetail(workspaceId, profileBuildRunId);
       if (cancelled) {
@@ -217,12 +218,12 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
   // Resolves the run already queued/running for this workspace (newest-first), or undefined. Used by
   // the 409 conflict path to trust the same server-owned run truth (086 takeover semantics).
   const resolveInFlightRunId = useCallback(async (): Promise<string | undefined> => {
-    const result = await getTraceConsoleOverview(workspaceId, { limit: 1 });
-    if (result.status !== "ready") {
+    const result = await loadProfileBuildRuns(workspaceId);
+    if (isProfileBuildApiErrorState(result)) {
       return undefined;
     }
 
-    return selectResumableProfileBuildRunId(result.data.profileBuilds);
+    return selectResumableProfileBuildRunId(result.runs);
   }, [workspaceId]);
 
   useEffect(() => {
@@ -326,7 +327,7 @@ export function ProfileBuildPage({ workspaceId }: ProfileBuildPageProps): ReactN
 
 // Narrows Profile Build client results to typed API error states.
 function isProfileBuildApiErrorState(
-  result: ProfileBuildRunDetailResult | StartProfileBuildResult
+  result: ProfileBuildRunDetailResult | ProfileBuildRunsResult | StartProfileBuildResult
 ): result is ProfileBuildApiErrorState {
   return "status" in result && result.status === "error";
 }
@@ -845,10 +846,10 @@ function renderRunDetailState(t: TFunction<"profile">, runDetailState: ProfileBu
 // evaluated on every 2s poll re-render — no extra timer) switches to an amber warning state; a failed
 // run swaps in lifecycle-specific guidance when its resultSummary.failureCode names one of the
 // watchdog/lease outcomes.
-function BuildRunOutcomeBanner({ detail }: { detail: TraceConsoleProfileBuildExplainabilityResponse }): ReactNode {
+function BuildRunOutcomeBanner({ detail }: { detail: ProfileBuildRunStatusResponse }): ReactNode {
   const { t } = useTranslation("profile");
   const { run } = detail;
-  const copyByStatus: Record<TraceConsoleProfileBuildExplainabilityResponse["run"]["status"], { title: string; body: string }> = {
+  const copyByStatus: Record<ProfileBuildRunStatusResponse["run"]["status"], { title: string; body: string }> = {
     queued: { title: t("build.outcome.queuedTitle"), body: t("build.outcome.queuedBody") },
     running: { title: t("build.outcome.runningTitle"), body: t("build.outcome.runningBody") },
     completed: { title: t("build.outcome.completedTitle"), body: t("build.outcome.completedBody") },
@@ -895,7 +896,7 @@ function ProfileBuildSteps({
   expandListsForServerRender = false
 }: {
   expandListsForServerRender?: boolean;
-  steps: TraceConsoleProfileBuildStepView[] | undefined;
+  steps: ProfileBuildStatusStepView[] | undefined;
 }): ReactNode {
   const { t } = useTranslation("profile");
   const rows: TimelineStepRow[] = steps ?? buildUnavailableStepRows();
@@ -1122,7 +1123,7 @@ function buildSectionStatusChipSx(sectionStatus: string) {
 function ProfileBuildDomainProgressCards({
   domainProgress
 }: {
-  domainProgress: TraceConsoleProfileBuildDomainProgress[] | undefined;
+  domainProgress: ProfileBuildStatusDomainProgress[] | undefined;
 }): ReactNode {
   const { t } = useTranslation("profile");
   const rows: DomainProgressRow[] = domainProgress ?? buildUnavailableDomainRows();
@@ -1192,8 +1193,8 @@ function MetricBlock({
 }
 
 // Returns the user-facing display label for a profile domain.
-function profileDomainDisplayLabel(t: TFunction<"profile">, section: TraceConsoleProfileBuildDomainProgress["section"]): string {
-  const slug: Record<TraceConsoleProfileBuildDomainProgress["section"], string> = {
+function profileDomainDisplayLabel(t: TFunction<"profile">, section: ProfileBuildStatusDomainProgress["section"]): string {
+  const slug: Record<ProfileBuildStatusDomainProgress["section"], string> = {
     role_profile: "roleProfile",
     dialogue_style: "dialogueStyle",
     decision_action: "decisionAction",
@@ -1331,7 +1332,7 @@ function stepStatusChipSx(status: TimelineStepStatus) {
 }
 
 // Returns the border color for a persisted run status.
-function runStatusBorder(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]): string {
+function runStatusBorder(status: ProfileBuildRunStatusResponse["run"]["status"]): string {
   if (status === "completed") {
     return "rgba(45, 212, 191, 0.32)";
   }
@@ -1346,7 +1347,7 @@ function runStatusBorder(status: TraceConsoleProfileBuildExplainabilityResponse[
 }
 
 // Returns the text color for a persisted run status.
-function runStatusText(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]): string {
+function runStatusText(status: ProfileBuildRunStatusResponse["run"]["status"]): string {
   if (status === "completed") {
     return "#5eead4";
   }

@@ -146,7 +146,7 @@ describe("provider surface registry", () => {
     const surfacesById = new Map(listToolSurfaces().map((entry) => [entry.surfaceId, entry]));
 
     expect(personaConfig).toMatchObject({
-      systemPromptTemplateId: "prompt.persona.chat_agent.system.v2",
+      systemPromptTemplateId: "prompt.persona.chat_agent.system.v1",
       maxToolRounds: 6,
       checkpointMode: "trace_only",
       runtime: "fixed",
@@ -213,7 +213,7 @@ describe("provider surface registry", () => {
 
     expect(config).toMatchObject({
       agentName: "ProfileExtractionAgent",
-      systemPromptTemplateId: "prompt.profile.extract.section.v2",
+      systemPromptTemplateId: "prompt.profile.extract.section.v1",
       maxToolRounds: 8,
       runtime: "fixed",
       checkpointMode: "trace_only",

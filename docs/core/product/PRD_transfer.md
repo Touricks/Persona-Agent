@@ -4,7 +4,7 @@ Status: product truth candidate
 Owner: Product and engineering
 Last Updated: 2026-07-07
 Audience: product, design, engineering, implementation agents
-Depends On: `docs/core/product/PRD_v10.md`, `docs/core/decisions/ADR-020-transfer-export-import-remap.md`
+Depends On: `docs/core/product/PRD_general.md`, `docs/core/decisions/ADR-020-transfer-export-import-remap.md`
 Blocks: Transfer 模块实现
 
 ## 0. 一句话定义
@@ -25,7 +25,7 @@ Transfer 是与 Source Import、Roles、Profile Build、Chat、Trace 并列的**
 
 | # | 问题 | 决议 |
 |---|---|---|
-| 1 | 导出深度 | **仅 head 快照**：active PersonaDocument（v12 五域）+ 元数据。不导 commit 历史、evidence 索引、源文档、chat 会话、traces、profile blocks、qdrant 向量（后两者可确定性重建）。evidence id（`src{N}:{sourceMessageId}`）作为**不可验证的 provenance 元数据**原样保留在文档内，目标工作区的 Trace/Preview 将其显示为"外部来源，不可跳转"，不作坏链接处理 |
+| 1 | 导出深度 | **仅 head 快照**：active PersonaDocument（v12 五域）+ 元数据。不导 commit 历史、evidence 索引、源文档、chat 会话、traces、profile blocks、qdrant 向量（后两者可确定性重建）。evidence id（`src{N}:{sourceMessageId}`）作为**不可验证的 provenance 元数据**原样保留在文档内，目标工作区的 Preview 将其显示为“外部来源，不可跳转”；它不是 model-call Trace 数据，也不作坏链接处理。 |
 | 2 | 导入冲突 | 工作区级导入 = 新建工作区，天然无冲突。单人物导入：provenance 命中走决议 #10 升格流程；否则**强制用户重命名**（复用现有角色重命名表单组件），与已有角色同名时阻断下一步 |
 | 3 | 关系域 counterpart | **自动创建 context 角色并重映射 id**。导出包携带 counterpart 角色目录（id、displayName、profileClass、origin）；导入时为每个被引用 counterpart 自动建 context 角色。同名已有角色时给出**建议绑定**（用户确认）。理由：v12 关系域以 `counterpartRoleId` 为键；悬空 id 会造成 Preview 断名、chat roleplay `COUNTERPART_ROLE_NOT_FOUND` + FK 失败、LLM 见裸外来 id、后续构建记忆分裂四类延迟故障，而建 context 角色仅一行记录 |
 | 4 | 导入后地位 | **一等公民**：可继续 build / chat / restore / 再导出。新增 commit trigger 类型 `memory_import` 开链写 commit #1；该 commit 的 `source_manifest_hash` 指向导出包 manifest hash（provenance 指向"某次导出"而非源文档） |
@@ -55,7 +55,7 @@ Transfer 是与 Source Import、Roles、Profile Build、Chat、Trace 并列的**
 - **Roles / Speaker Binding**：导入落地的 target 角色是普通 workspace role，后续源导入的 speaker 可 `bind_existing` 到它——这是"导入人物参与 RoleBinding"的实现路径，无需 Roles 侧改动。
 - **Profile Build**：在导入的 commit #1 之上正常追加 `conversation_profile_merge` commit。链上 `memory_import` 段与本地构建段由 trigger 类型区分，审计可辨。
 - **Chat**：导入完成（同步部分）即满足"target + active PersonaDocument"的可聊条件；RAG 召回随嵌入回填变热。
-- **Trace**：导入产生的 commit 在版本时间线正常可见；外部 evidence id 显示为不可跳转的 provenance。
+- **Trace / Operations**：Transfer 导入的 commit、版本与 provenance 属于版本页或未来独立 Operations/Audit 业务 read path；它们不进入 model-only Trace。若 Transfer 触发一个 workspace-owned provider/model call，该调用本身才按 `PRD_trace.md` 成为 Trace event。
 
 ## 5. Non-goals（v1 显式不做）
 

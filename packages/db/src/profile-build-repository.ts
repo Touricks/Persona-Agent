@@ -11,7 +11,6 @@ import {
   profileBuildSectionStepName,
   profileBuildStepSchema,
   profileSectionSchema,
-  providerTraceSchema,
   restorePersonaHeadResultSchema,
   retentionCleanupResultSchema,
   savePersonaVersionResultSchema,
@@ -33,8 +32,6 @@ import {
   type ProfileDomainCandidateSummary,
   type ProfileExtractionSignalSet,
   type ProfilePatchSignal,
-  type ProviderTrace,
-  type ProviderTraceParseStatus,
   type ProfileSection,
   type RestorePersonaHeadRequest,
   type RestorePersonaHeadResult,
@@ -139,6 +136,22 @@ export interface GetProfileBuildSectionStatusViewInput {
   profileBuildRunId: string;
 }
 
+// Narrow identity for a read-only Profile Build run lookup. Do not reuse a worker lifecycle input
+// here: this endpoint does not accept or act on lease ownership fields.
+export interface GetProfileBuildRunStatusInput {
+  workspaceId: string;
+  profileBuildRunId: string;
+}
+
+// Read-model data for the Profile Build page. This deliberately excludes provider_traces, workflow
+// trace/audit rows, and any model request/response content; the API layer shapes it into the narrow
+// profile-build status DTO used after the S3 clean cutover.
+export interface ProfileBuildRunStatusData {
+  run: ProfileBuildRun;
+  steps: ProfileBuildStep[];
+  candidateSummaries: ProfileDomainCandidateSummary[];
+}
+
 // Read-only per-section extraction outcome for Profile Preview badges (B6b): the finalized status map
 // persisted on result_summary.sectionStatuses plus the worker-redacted noEvidenceReason recorded on each
 // empty_no_evidence section step. Both optional so a run without per-section outcomes (legacy or in-flight)
@@ -161,36 +174,10 @@ export interface PreparedProfileExtractionInput {
   targetRoles: ProfileExtractionTargetRole[];
 }
 
-export interface RecordProfileExtractionTraceInput {
-  workspaceId: string;
-  profileBuildRunId: string;
-  providerSurfaceId: string;
-  promptTemplateId: string;
-  jsonSchemaId: string;
-  policyVersion: string;
-  requestHash: string;
-  redactedRequest: Record<string, unknown>;
-  parseStatus: ProviderTraceParseStatus;
-  redactedResponse?: Record<string, unknown>;
-  rejectionReason?: string;
-  modelRef?: string;
-  tokenUsage?: Record<string, unknown>;
-  latencyMs?: number;
-  signalCount?: number;
-  warningCount?: number;
-}
-
-export interface RecordProfileExtractionTraceResult {
-  providerTrace: ProviderTrace;
-  step: ProfileBuildStep;
-  workflowToolCall: WorkflowToolCall;
-}
-
 export interface VerifyProfileExtractionCandidatesInput {
   workspaceId: string;
   profileBuildRunId: string;
   signalSet: ProfileExtractionSignalSet;
-  providerTraceId?: string;
 }
 
 export interface VerifyProfileExtractionCandidatesResult {
@@ -248,28 +235,6 @@ export interface MarkProfileBuildMergeSucceededResult {
   workflowToolCall: WorkflowToolCall;
 }
 
-export interface RecordProfileMergeProviderTraceInput {
-  workspaceId: string;
-  profileBuildRunId: string;
-  targetRoleId: string;
-  providerSurfaceId: string;
-  promptTemplateId: string;
-  jsonSchemaId: string;
-  policyVersion: string;
-  requestHash: string;
-  redactedRequest: Record<string, unknown>;
-  parseStatus: ProviderTraceParseStatus;
-  redactedResponse?: Record<string, unknown>;
-  rejectionReason?: string;
-  modelRef?: string;
-  tokenUsage?: Record<string, unknown>;
-  latencyMs?: number;
-}
-
-export interface RecordProfileMergeProviderTraceResult {
-  providerTrace: ProviderTrace;
-}
-
 export interface CompleteProfileBuildNoDeltaInput {
   profileBuildRunId: string;
   reason: string;
@@ -320,24 +285,6 @@ export interface FinalizeProfileBuildTraceResult {
   workflowToolCall: WorkflowToolCall;
 }
 
-// One provider trace to persist alongside a per-section extraction result (optional; fixed/langchain
-// runtimes attach the underlying call). The section identifier lives inside the redacted request/response
-// JSONB (no schema column added) so multi-call per-section traces stay attributable in Trace Console.
-export interface RecordProfileSectionProviderTraceInput {
-  providerSurfaceId: string;
-  promptTemplateId: string;
-  jsonSchemaId: string;
-  policyVersion: string;
-  requestHash: string;
-  redactedRequest: Record<string, unknown>;
-  parseStatus: ProviderTraceParseStatus;
-  redactedResponse?: Record<string, unknown>;
-  rejectionReason?: string;
-  modelRef?: string;
-  tokenUsage?: Record<string, unknown>;
-  latencyMs?: number;
-}
-
 // One append-only workflow tool-call row for a per-section extraction loop. Unlike the skeleton
 // upsert (`profile-build:{runId}:{toolName}`, overwrite-on-conflict), these use the append key form
 // `profile-build:{runId}:{section}:{seq}:{toolName}` with ON CONFLICT DO NOTHING so a loop can record
@@ -363,14 +310,12 @@ export interface RecordProfileSectionExtractionResultInput {
   noEvidenceReason?: string;
   agentRunSummary?: Record<string, unknown>;
   errorSummary?: Record<string, unknown>;
-  providerTrace?: RecordProfileSectionProviderTraceInput;
   toolCalls?: ProfileSectionExtractionToolCallInput[];
 }
 
 export interface RecordProfileSectionExtractionResultResult {
   step: ProfileBuildStep;
   workflowToolCalls: WorkflowToolCall[];
-  providerTrace?: ProviderTrace;
 }
 
 export interface VerifyProfileSectionCandidatesInput {
@@ -378,7 +323,6 @@ export interface VerifyProfileSectionCandidatesInput {
   profileBuildRunId: string;
   section: ProfileSection;
   signalSet: ProfileExtractionSignalSet;
-  providerTraceId?: string;
 }
 
 export interface VerifyProfileSectionCandidatesResult {
@@ -471,25 +415,6 @@ interface WorkflowToolCallRow {
   outputSummary: unknown;
   status: ProfileBuildStep["status"];
   idempotencyKey: string;
-  createdAt: Date;
-}
-
-interface ProviderTraceRow {
-  id: string;
-  workspaceId: string;
-  profileBuildRunId: string | null;
-  providerSurfaceId: string;
-  promptTemplateId: string;
-  jsonSchemaId: string;
-  policyVersion: string;
-  modelRef: string | null;
-  requestHash: string;
-  redactedRequest: unknown;
-  redactedResponse: unknown | null;
-  parseStatus: ProviderTraceParseStatus;
-  rejectionReason: string | null;
-  tokenUsage: unknown | null;
-  latencyMs: number | null;
   createdAt: Date;
 }
 
@@ -721,51 +646,6 @@ export class ProfileBuildRepository {
     }
   }
 
-  // Records provider extraction trace plus deterministic step and workflow toolcall state.
-  async recordProfileExtractionTrace(input: RecordProfileExtractionTraceInput): Promise<RecordProfileExtractionTraceResult> {
-    const client = await this.pool.connect();
-    try {
-      await client.query("BEGIN");
-      const run = await getProfileBuildRun(client, input);
-      const providerTrace = await insertProviderTrace(client, input);
-      const stepStatus = mapProviderParseStatusToStepStatus(input.parseStatus);
-      const outputSummary = {
-        providerTraceId: providerTrace.id,
-        signalCount: input.signalCount ?? 0,
-        warningCount: input.warningCount ?? 0,
-        parseStatus: input.parseStatus
-      };
-      const step = await upsertProfileBuildStep(client, {
-        id: deterministicStepId(run.id, "extract_profile_patch"),
-        run,
-        stepName: "extract_profile_patch",
-        status: stepStatus,
-        inputRef: {
-          providerSurfaceId: input.providerSurfaceId,
-          promptTemplateId: input.promptTemplateId,
-          jsonSchemaId: input.jsonSchemaId,
-          requestHash: input.requestHash
-        },
-        outputSummary,
-        markFinished: true
-      });
-      const workflowToolCall = await upsertWorkflowToolCall(client, run, {
-        toolName: "extract_profile_patch",
-        toolKind: "extract",
-        status: stepStatus,
-        outputSummary
-      });
-      await client.query("COMMIT");
-
-      return { providerTrace, step, workflowToolCall };
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
   // Verifies parsed provider candidates into durable backend-owned candidate read-model rows.
   async verifyProfileExtractionCandidates(input: VerifyProfileExtractionCandidatesInput): Promise<VerifyProfileExtractionCandidatesResult> {
     const client = await this.pool.connect();
@@ -783,8 +663,7 @@ export class ProfileBuildRepository {
         signalSet: input.signalSet,
         messages,
         speakerBindings,
-        targetRoles,
-        ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId })
+        targetRoles
       });
       const candidateDetail = await listProfileBuildCandidateDetail(client, run.workspaceId, run.id);
       const outputSummary = {
@@ -800,7 +679,6 @@ export class ProfileBuildRepository {
         status: "succeeded",
         inputRef: {
           profileBuildRunId: run.id,
-          providerTraceId: input.providerTraceId ?? null,
           signalCount: input.signalSet.signals.length
         },
         outputSummary,
@@ -847,9 +725,9 @@ export class ProfileBuildRepository {
     }
   }
 
-  // Records one per-section extraction result in a single transaction (B3+): an optional per-section
-  // provider trace (section tag lives inside the redacted request/response JSONB), the section step
-  // terminal state, and append-only workflow tool-call rows. Replay-safe: the step terminal write is a
+  // Records one per-section extraction result in a single transaction (B3+): the section step terminal
+  // state and append-only workflow tool-call rows. Provider model calls are captured only by the
+  // workspace-wide ADR-022 path, never by Profile Build rows. Replay-safe: the step terminal write is a
   // deterministic-id upsert and the tool-call rows use ON CONFLICT DO NOTHING on the append key, so a
   // redelivery of an already-recorded section is a no-op.
   async recordProfileSectionExtractionResult(
@@ -859,35 +737,13 @@ export class ProfileBuildRepository {
     try {
       await client.query("BEGIN");
       const run = await getProfileBuildRun(client, input);
-      const providerTrace =
-        input.providerTrace === undefined
-          ? undefined
-          : await insertProviderTrace(client, {
-              workspaceId: run.workspaceId,
-              profileBuildRunId: run.id,
-              providerSurfaceId: input.providerTrace.providerSurfaceId,
-              promptTemplateId: input.providerTrace.promptTemplateId,
-              jsonSchemaId: input.providerTrace.jsonSchemaId,
-              policyVersion: input.providerTrace.policyVersion,
-              requestHash: input.providerTrace.requestHash,
-              redactedRequest: { ...input.providerTrace.redactedRequest, section: input.section, stepName: profileBuildSectionStepName(input.section) },
-              parseStatus: input.providerTrace.parseStatus,
-              ...(input.providerTrace.redactedResponse === undefined
-                ? {}
-                : { redactedResponse: { ...input.providerTrace.redactedResponse, section: input.section } }),
-              ...(input.providerTrace.rejectionReason === undefined ? {} : { rejectionReason: input.providerTrace.rejectionReason }),
-              ...(input.providerTrace.modelRef === undefined ? {} : { modelRef: input.providerTrace.modelRef }),
-              ...(input.providerTrace.tokenUsage === undefined ? {} : { tokenUsage: input.providerTrace.tokenUsage }),
-              ...(input.providerTrace.latencyMs === undefined ? {} : { latencyMs: input.providerTrace.latencyMs })
-            });
       const stepStatus = isSucceededSectionStatus(input.sectionStatus) ? "succeeded" : "failed";
       const outputSummary = {
         sectionStatus: input.sectionStatus,
         ...(input.observationCount === undefined ? {} : { observationCount: input.observationCount }),
         ...(input.warningCount === undefined ? {} : { warningCount: input.warningCount }),
         ...(input.noEvidenceReason === undefined ? {} : { noEvidenceReason: input.noEvidenceReason }),
-        ...(input.agentRunSummary === undefined ? {} : { agentRunSummary: input.agentRunSummary }),
-        ...(providerTrace === undefined ? {} : { providerTraceId: providerTrace.id })
+        ...(input.agentRunSummary === undefined ? {} : { agentRunSummary: input.agentRunSummary })
       };
       const step = await upsertSectionExtractionResultStep(client, run, input.section, stepStatus, outputSummary, input.errorSummary);
       const workflowToolCalls: WorkflowToolCall[] = [];
@@ -896,7 +752,7 @@ export class ProfileBuildRepository {
       }
       await client.query("COMMIT");
 
-      return { step, workflowToolCalls, ...(providerTrace === undefined ? {} : { providerTrace }) };
+      return { step, workflowToolCalls };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -932,8 +788,7 @@ export class ProfileBuildRepository {
         context,
         signals: input.signalSet.signals,
         seenCandidateKeys: new Set<string>(),
-        ...(input.signalSet.warnings === undefined ? {} : { setWarnings: input.signalSet.warnings }),
-        ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId })
+        ...(input.signalSet.warnings === undefined ? {} : { setWarnings: input.signalSet.warnings })
       });
       const candidateDetail = await listProfileBuildCandidateDetail(client, run.workspaceId, run.id);
       await client.query("COMMIT");
@@ -1174,6 +1029,71 @@ export class ProfileBuildRepository {
     }
   }
 
+  // Lists recent workspace-owned runs for Profile Build's mount/reconnect flow. This is a business
+  // workflow read, not the former Trace Console overview, and never joins provider_traces.
+  async listProfileBuildRuns(workspaceId: string, limit = 20): Promise<ProfileBuildRun[]> {
+    const result = await this.pool.query<ProfileBuildRunRow>(
+      `SELECT
+         id,
+         workspace_id AS "workspaceId",
+         source_document_ids AS "sourceDocumentIds",
+         target_role_ids AS "targetRoleIds",
+         context_role_ids AS "contextRoleIds",
+         other_role_ids AS "otherRoleIds",
+         status,
+         policy_version AS "policyVersion",
+         prompt_version AS "promptVersion",
+         model_ref AS "modelRef",
+         result_summary AS "resultSummary",
+         warnings,
+         created_at AS "createdAt",
+         updated_at AS "updatedAt"
+       FROM profile_build_runs
+       WHERE workspace_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT $2`,
+      [workspaceId, Math.min(Math.max(limit, 1), 100)]
+    );
+    return result.rows.map(mapProfileBuildRunRow);
+  }
+
+  // Reads exactly the persisted run/step/candidate-summary facts required by the Profile Build page.
+  // It intentionally does not read `provider_traces` or reuse TraceConsoleRepository.
+  async getProfileBuildRunStatus(input: GetProfileBuildRunStatusInput): Promise<ProfileBuildRunStatusData> {
+    const client = await this.pool.connect();
+    try {
+      const run = await getProfileBuildRun(client, input);
+      // A pg Client runs one query at a time. Keep these reads serial on the transaction-bound
+      // client rather than issuing a misleading Promise.all that can interleave protocol frames.
+      const stepsResult = await client.query<ProfileBuildStepRow>(
+        `SELECT
+           id,
+           workspace_id AS "workspaceId",
+           profile_build_run_id AS "profileBuildRunId",
+           step_name AS "stepName",
+           status,
+           input_ref AS "inputRef",
+           output_summary AS "outputSummary",
+           error_summary AS "errorSummary",
+           started_at AS "startedAt",
+           finished_at AS "finishedAt",
+           created_at AS "createdAt"
+         FROM profile_build_steps
+         WHERE workspace_id = $1 AND profile_build_run_id = $2
+         ORDER BY created_at ASC, id ASC`,
+        [input.workspaceId, input.profileBuildRunId]
+      );
+      const candidateDetail = await listProfileBuildCandidateDetail(client, input.workspaceId, input.profileBuildRunId);
+      return {
+        run,
+        steps: stepsResult.rows.map(mapProfileBuildStepRow),
+        candidateSummaries: candidateDetail.summaries
+      };
+    } finally {
+      client.release();
+    }
+  }
+
   // Reads verified observations and the previous active document for deterministic merge.
   async getProfileMergeInput(input: GetProfileMergeInputInput): Promise<ProfileMergeTargetInput> {
     const client = await this.pool.connect();
@@ -1282,27 +1202,6 @@ export class ProfileBuildRepository {
       await client.query("COMMIT");
 
       return { step, workflowToolCall };
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  // Records one LLM merge-decision provider trace row scoped to a run target; step state stays with markProfileBuildMergeSucceeded.
-  async recordProfileMergeProviderTrace(input: RecordProfileMergeProviderTraceInput): Promise<RecordProfileMergeProviderTraceResult> {
-    const client = await this.pool.connect();
-    try {
-      await client.query("BEGIN");
-      await getProfileBuildRun(client, input);
-      const providerTrace = await insertProviderTrace(client, {
-        ...input,
-        redactedRequest: { ...input.redactedRequest, targetRoleId: input.targetRoleId, stepName: "merge_profile_patch" }
-      });
-      await client.query("COMMIT");
-
-      return { providerTrace };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -2025,54 +1924,8 @@ function buildExtractionRequestHash(
     .digest("hex");
 }
 
-// Inserts one provider trace row for extraction parsing or rejection.
-async function insertProviderTrace(client: PoolClient, input: RecordProfileExtractionTraceInput): Promise<ProviderTrace> {
-  const result = await client.query<ProviderTraceRow>(
-    `INSERT INTO provider_traces
-       (id, workspace_id, profile_build_run_id, provider_surface_id, prompt_template_id, json_schema_id, policy_version, model_ref, request_hash, redacted_request, redacted_response, parse_status, rejection_reason, token_usage, latency_ms)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $14::jsonb, $15)
-     RETURNING
-       id,
-       workspace_id AS "workspaceId",
-       profile_build_run_id AS "profileBuildRunId",
-       provider_surface_id AS "providerSurfaceId",
-       prompt_template_id AS "promptTemplateId",
-       json_schema_id AS "jsonSchemaId",
-       policy_version AS "policyVersion",
-       model_ref AS "modelRef",
-       request_hash AS "requestHash",
-       redacted_request AS "redactedRequest",
-       redacted_response AS "redactedResponse",
-       parse_status AS "parseStatus",
-       rejection_reason AS "rejectionReason",
-       token_usage AS "tokenUsage",
-       latency_ms AS "latencyMs",
-       created_at AS "createdAt"`,
-    [
-      prefixedId("provider_trace"),
-      input.workspaceId,
-      input.profileBuildRunId,
-      input.providerSurfaceId,
-      input.promptTemplateId,
-      input.jsonSchemaId,
-      input.policyVersion,
-      input.modelRef ?? null,
-      input.requestHash,
-      JSON.stringify(input.redactedRequest),
-      input.redactedResponse === undefined ? null : JSON.stringify(input.redactedResponse),
-      input.parseStatus,
-      input.rejectionReason ?? null,
-      input.tokenUsage === undefined ? null : JSON.stringify(input.tokenUsage),
-      input.latencyMs ?? null
-    ]
-  );
-
-  return mapProviderTraceRow(requiredFirstRow(result.rows, "provider trace insert"));
-}
-
 interface CandidateVerificationInput {
   messages: ProfileExtractionCanonicalMessage[];
-  providerTraceId?: string;
   run: ProfileBuildRun;
   signalSet: ProfileExtractionSignalSet;
   speakerBindings: ProfileExtractionSpeakerBinding[];
@@ -2096,8 +1949,7 @@ async function verifyCandidateSignals(
     context,
     signals: input.signalSet.signals,
     seenCandidateKeys: new Set<string>(),
-    ...(input.signalSet.warnings === undefined ? {} : { setWarnings: input.signalSet.warnings }),
-    ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId })
+    ...(input.signalSet.warnings === undefined ? {} : { setWarnings: input.signalSet.warnings })
   });
 }
 
@@ -2107,7 +1959,6 @@ interface PersistVerifiedSignalsInput {
   signals: ProfilePatchSignal[];
   seenCandidateKeys: Set<string>;
   setWarnings?: string[];
-  providerTraceId?: string;
 }
 
 // Shared verify-then-persist core called by both the aggregate legacy path (`verifyCandidateSignals`)
@@ -2151,7 +2002,6 @@ async function persistVerifiedSignals(
         section: signal.section,
         observation: decision.effectiveObservation,
         targetRoleHint: signal.targetRoleHint,
-        ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId }),
         validationStatus: decision.rejectionReason === undefined ? "validated" : "rejected",
         ...(decision.rejectionReason === undefined ? {} : { rejectionReason: decision.rejectionReason }),
         ...(decision.rejectionReason === undefined || decision.rejectedPointerMeta === undefined
@@ -2243,7 +2093,6 @@ async function insertObservationRecord(
   input: {
     evidenceRefIds: string[];
     observation: CandidateObservation;
-    providerTraceId?: string;
     rejectionReason?: ProfileCandidateRejectionReason;
     rejectedPointerMeta?: RejectedPointerMeta[];
     run: ProfileBuildRun;
@@ -2259,7 +2108,6 @@ async function insertObservationRecord(
   // Validated rows never store it (the accepted evidence rows already hold the real pointers).
   const scope = {
     targetRoleHint: input.targetRoleHint,
-    ...(input.providerTraceId === undefined ? {} : { providerTraceId: input.providerTraceId }),
     ...(input.observation.scopeHint === undefined ? {} : { scopeHint: input.observation.scopeHint }),
     // ADR-019 B1: the optional counterpart-view statement rides the free-form scope payload so the
     // merge applicator can consume it without widening the observation row contract.
@@ -2612,19 +2460,6 @@ function deterministicObservationRecordId(
 // Returns unique non-empty strings in insertion order.
 function uniqueStrings(values: string[]): string[] {
   return [...new Set(values.filter((value) => value.length > 0))];
-}
-
-// Maps provider trace parse status to profile build step status.
-function mapProviderParseStatusToStepStatus(parseStatus: ProviderTraceParseStatus): ProfileBuildStep["status"] {
-  if (parseStatus === "parsed") {
-    return "succeeded";
-  }
-
-  if (parseStatus === "rejected") {
-    return "rejected";
-  }
-
-  return "failed";
 }
 
 // Validates that the merged document belongs to the requested save scope.
@@ -3790,32 +3625,6 @@ function mapWorkflowToolCallRow(row: WorkflowToolCallRow): WorkflowToolCall {
   return workflowToolCallSchema.parse(
     row.profileBuildRunId === null ? dto : { ...dto, profileBuildRunId: row.profileBuildRunId }
   );
-}
-
-// Maps a PostgreSQL provider trace row into the public DTO.
-function mapProviderTraceRow(row: ProviderTraceRow): ProviderTrace {
-  const dto = {
-    id: row.id,
-    workspaceId: row.workspaceId,
-    providerSurfaceId: row.providerSurfaceId,
-    promptTemplateId: row.promptTemplateId,
-    jsonSchemaId: row.jsonSchemaId,
-    policyVersion: row.policyVersion,
-    requestHash: row.requestHash,
-    redactedRequest: parseRecord(row.redactedRequest),
-    parseStatus: row.parseStatus,
-    createdAt: row.createdAt.toISOString()
-  };
-
-  return providerTraceSchema.parse({
-    ...dto,
-    ...(row.profileBuildRunId === null ? {} : { profileBuildRunId: row.profileBuildRunId }),
-    ...(row.modelRef === null ? {} : { modelRef: row.modelRef }),
-    ...(row.redactedResponse === null ? {} : { redactedResponse: parseRecord(row.redactedResponse) }),
-    ...(row.rejectionReason === null ? {} : { rejectionReason: row.rejectionReason }),
-    ...(row.tokenUsage === null ? {} : { tokenUsage: parseRecord(row.tokenUsage) }),
-    ...(row.latencyMs === null ? {} : { latencyMs: row.latencyMs })
-  });
 }
 
 // Maps a PostgreSQL persona commit row into the public DTO.

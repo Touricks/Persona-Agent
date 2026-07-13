@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "api:check": "vitest run src/api.test.ts src/transfer.test.ts",
+    "api:check": "vitest run src/api.test.ts src/trace-readiness.test.ts src/transfer.test.ts",
     "dev": "tsx src/server.ts"
   },
   "dependencies": {

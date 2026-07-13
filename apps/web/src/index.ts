@@ -5,8 +5,9 @@ export { getActiveShellRoute, getWorkspaceShellReadModel } from "./shell/read-mo
 export { ProfileBuildPage } from "./profile/ProfileBuildPage";
 export { ProfilePreviewPage } from "./profile/ProfilePreviewPage";
 export { RoleRegistryPage } from "./roles/RoleRegistryPage";
-export { TraceConsoleWorkspaceView } from "./trace/TraceConsoleWorkspaceView";
-export { getTraceConsoleOverview } from "./trace/trace-console-client";
+export { WorkspaceModelCallTimelineView } from "./trace/WorkspaceModelCallTimelineView";
+export { WorkspaceModelCallDetailView } from "./trace/WorkspaceModelCallDetailView";
+export { getWorkspaceModelCall, listWorkspaceModelCalls } from "./trace/workspace-model-call-client";
 export { WorkbenchLandingPage } from "./workspaces/WorkbenchLandingPage";
 export { WorkspaceControlPage } from "./workspaces/WorkspaceControlPage";
 export { WorkspaceChatPage } from "./workspaces/WorkspaceModulePages";
@@ -17,7 +18,7 @@ export type {
   ShellScope,
   WorkspaceShellRoute
 } from "./shell/read-model";
-export type { TraceConsoleOverviewState } from "./trace/trace-console-client";
+export type { WorkspaceModelCallDetailState, WorkspaceModelCallListState } from "./trace/workspace-model-call-client";
 export type {
   WorkspaceApiClientOptions,
   WorkspaceApiErrorState,

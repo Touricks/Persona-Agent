@@ -8,7 +8,7 @@ describe("provider request preview", () => {
     const serialized = JSON.stringify(preview);
 
     expect(preview.model).toBe("<TEXT_ENDPOINT_ID>");
-    // v4 default systemPrompt is the all-Chinese contract layer (087 D3).
+    // Canonical v1 retains the all-Chinese contract layer byte-for-byte.
     expect(String(preview.instructions)).toContain("全局行为契约");
     // The preview mirrors the true instructions shape: the composed persona supply is spliced
     // between systemPrompt and taskPrompt at runtime (087 §7 preview placeholder).
@@ -19,14 +19,13 @@ describe("provider request preview", () => {
     expect(serialized).toContain("<PASTE_INPUT_JSON_HERE>");
   });
 
-  it("honors prompt overrides passed through env (v3 rollback arm)", () => {
-    const preview = buildProviderRequestPreview({
-      surfaceId: "persona.reply.generate.v1",
-      env: { AI_PROMPT_OVERRIDES: "persona.reply.generate.v1=prompt.persona.reply.generate.v3" }
-    });
+  it("exposes the canonical-v1 prompt identity", () => {
+    const preview = buildProviderRequestPreview({ surfaceId: "persona.reply.generate.v1" });
 
-    expect(String(preview.instructions)).toContain("bounded HistoryBlock strings");
-    expect(preview.preview).toMatchObject({ promptVersion: "persona-reply-generate-v3" });
+    expect(preview.preview).toMatchObject({
+      promptTemplateId: "prompt.persona.reply.generate.v1",
+      promptVersion: "persona-reply-generate-v1"
+    });
   });
 
   it("embeds provided sample input as the user input text", () => {

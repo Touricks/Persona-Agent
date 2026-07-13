@@ -4,18 +4,19 @@ import { join } from "node:path";
 import { Pool } from "pg";
 import {
   AgentChatTranscriptImportRepository,
+  createWorkspaceModelCallCaptureCoordinator,
   type ChatSessionSummarizer,
-  PersonaChatModelCallRepository,
   ProfileBuildRepository,
   ProfilePreviewRepository,
   PersonaChatTraceRepository,
   RoleRepository,
   SessionRepository,
   SourceImportRepository,
-  TraceConsoleRepository,
   TransferRepository,
   UserRepository,
   WorkerHeartbeatRepository,
+  type WorkspaceModelCallCaptureCoordinator,
+  WorkspaceModelCallRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
 import { resolvePersonaRagEnv } from "@persona-memory/embedding";
@@ -36,7 +37,8 @@ import { PersonaChatService } from "./persona-chat-service";
 import { ProfilePreviewService } from "./profile-preview-service";
 import { RoleBindingService } from "./role-binding-service";
 import { SourceImportService } from "./source-import-service";
-import { TraceConsoleService } from "./trace-console-service";
+import { WorkspaceModelCallTraceService } from "./workspace-model-call-trace-service";
+import { TraceObjectStoreCanary, TraceReadinessService } from "./trace-readiness";
 import { TransferService } from "./transfer-service";
 import { WorkspaceService } from "./workspace-service";
 
@@ -69,12 +71,13 @@ export interface ApiRuntimeServices {
   profilePreviewService: ProfilePreviewService;
   roleBindingService: RoleBindingService;
   sourceImportService: SourceImportService;
-  traceConsoleService: TraceConsoleService;
+  workspaceModelCallTraceService: WorkspaceModelCallTraceService;
   transferService: TransferService;
   workspaceService: WorkspaceService;
   // Exposed so the server bootstrap can await artifactStore.ensureBucket?.() before listening.
   artifactStore: ArtifactStore;
   readinessChecks: readonly SystemReadinessCheck[];
+  readinessProvider: TraceReadinessService;
   close(): Promise<void>;
 }
 
@@ -162,16 +165,29 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     personaChatTraceRepository: new PersonaChatTraceRepository(pool),
     profilePreviewService
   });
+  // The API-owned summary provider dispatches a real workspace model call. It must use the same S2
+  // DB/outbox capture coordinator as worker-owned calls; otherwise the lazy provider would silently
+  // observe an active AsyncLocalStorage context but discard its terminal transport handoff.
+  const workspaceModelCallCoordinator = createWorkspaceModelCallCaptureCoordinator({
+    repository: new WorkspaceModelCallRepository(pool),
+    env
+  });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({
     agentChatTranscriptImportRepository: new AgentChatTranscriptImportRepository(pool, {
-      chatSessionSummarizer: options.chatSessionSummarizer ?? createLazyArkChatSessionSummarizer(env)
+      chatSessionSummarizer: options.chatSessionSummarizer ?? createLazyArkChatSessionSummarizer(env, workspaceModelCallCoordinator)
     })
   });
-  const traceConsoleService = new TraceConsoleService({
-    traceConsoleRepository: new TraceConsoleRepository(pool),
-    // 087-A: read path for provider model-call reference rows + lazily-loaded ArtifactStore payloads.
-    personaChatModelCallRepository: new PersonaChatModelCallRepository(pool),
-    artifactStore
+  const workspaceModelCallTraceService = new WorkspaceModelCallTraceService({
+    artifactStore,
+    repository: new WorkspaceModelCallRepository(pool),
+    env
+  });
+  const traceCanary = new TraceObjectStoreCanary(artifactStore);
+  traceCanary.start();
+  const traceReadinessService = new TraceReadinessService({
+    canary: traceCanary,
+    database: pool,
+    workerHeartbeatRepository
   });
   const transferService = new TransferService({
     transferRepository: new TransferRepository(pool),
@@ -190,10 +206,11 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     profilePreviewService,
     roleBindingService,
     sourceImportService,
-    traceConsoleService,
+    workspaceModelCallTraceService,
     transferService,
     workspaceService,
     artifactStore,
+    readinessProvider: traceReadinessService,
     readinessChecks: [
       {
         name: "postgres-user-repository",
@@ -251,7 +268,7 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
         source: "runtime-dependency"
       },
       {
-        name: "postgres-trace-console-repository",
+        name: "postgres-workspace-model-call-repository",
         status: "ready",
         source: "runtime-dependency"
       },
@@ -301,7 +318,7 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
         source: "runtime-dependency"
       },
       {
-        name: "trace-console-service",
+        name: "workspace-model-call-trace-service",
         status: "ready",
         source: "runtime-dependency"
       },
@@ -314,6 +331,7 @@ export function createApiRuntimeServices(options: CreateApiRuntimeServicesOption
     close: async () => {
       // Stop the sweeper interval before ending the pool so no reconcile runs against a closed pool.
       profileBuildRunSweeper.stop();
+      traceCanary.stop();
 
       if (options.pool === undefined) {
         await pool.end();
@@ -423,13 +441,18 @@ function destroyArtifactStore(artifactStore: ArtifactStore): void {
 
 // E5: lazily constructs the Ark session summarizer on first use so missing TEXT_* config fails the
 // import call with a typed error instead of blocking API startup (no silent mock fallback).
-function createLazyArkChatSessionSummarizer(env: Env): ChatSessionSummarizer {
+function createLazyArkChatSessionSummarizer(
+  env: Env,
+  coordinator: WorkspaceModelCallCaptureCoordinator
+): ChatSessionSummarizer {
   let delegate: ChatSessionSummarizer | undefined;
   return {
     async summarizeChatSession(input) {
       if (delegate === undefined) {
-        const { ArkChatSessionSummarizeProvider, loadTextProviderConfig } = await import("@persona-memory/ai/client");
-        delegate = new ArkChatSessionSummarizeProvider(loadTextProviderConfig(env));
+        const { ArkChatSessionSummarizeProvider, createWorkspaceModelCallHandoffHook, loadTextProviderConfig } = await import("@persona-memory/ai/client");
+        delegate = new ArkChatSessionSummarizeProvider(loadTextProviderConfig(env), {
+          onCall: createWorkspaceModelCallHandoffHook(coordinator)
+        });
       }
       return delegate.summarizeChatSession(input);
     }

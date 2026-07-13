@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { ArtifactConfigError, ArtifactKeyError, ArtifactNotFoundError } from "./errors";
+import { ArtifactConfigError, ArtifactImmutableCollisionError, ArtifactKeyError, ArtifactNotFoundError } from "./errors";
 import { loadS3ArtifactStoreConfig, resolveArtifactStoreDriver } from "./config";
 import { LocalArtifactStore } from "./local-artifact-store";
 import { S3ArtifactStore } from "./s3-artifact-store";
@@ -95,6 +95,22 @@ test("local adapter rejects keys that escape the configured root", async () => {
   }
 });
 
+test("local immutable putIfAbsent serializes concurrent same-body creation and rejects a different body", async () => {
+  const rootDir = await createTempRoot();
+  const store = new LocalArtifactStore({ rootDir });
+  const key = "workspace_1/trace/model-calls/call_1.json";
+  const body = bytes('{"input":"prompt","output":"reply"}');
+  const results = await Promise.all([
+    store.putIfAbsent({ key, body, contentType: "application/json" }),
+    store.putIfAbsent({ key, body, contentType: "application/json" })
+  ]);
+
+  expect(results.map((result) => result.disposition).sort()).toEqual(["created", "exists"]);
+  expect(results[0]?.reference.sha256).toBe(sha256Hex(body));
+  await expect(store.putIfAbsent({ key, body: bytes('{"different":true}') })).rejects.toBeInstanceOf(ArtifactImmutableCollisionError);
+  expect(new TextDecoder().decode((await store.get(key)).body)).toBe('{"input":"prompt","output":"reply"}');
+});
+
 test("resolveArtifactStoreDriver maps explicit driver values", () => {
   expect(resolveArtifactStoreDriver({ ARTIFACT_STORE_DRIVER: "local" })).toBe("local");
   expect(resolveArtifactStoreDriver({ ARTIFACT_STORE_DRIVER: "minio" })).toBe("s3");
@@ -153,6 +169,26 @@ test("S3 adapter round-trips artifact bytes through the configured MinIO bucket"
 
   await expect(store.get(key)).rejects.toBeInstanceOf(ArtifactNotFoundError);
   store.destroy();
+});
+
+test("S3 immutable putIfAbsent resumes matching bytes and preserves a colliding existing generation", async () => {
+  const config = loadS3ArtifactStoreConfig(loadEnvLocalForTests());
+  const store = new S3ArtifactStore(config);
+  const key = `vitest/${randomUUID()}/events.generations/epoch-7.json`;
+  const body = bytes('{"events":[{"modelCallId":"call_1"}]}');
+  await store.ensureBucket();
+
+  try {
+    const first = await store.putIfAbsent({ key, body, contentType: "application/json" });
+    const resumed = await store.putIfAbsent({ key, body, contentType: "application/json" });
+    expect(first.disposition).toBe("created");
+    expect(resumed.disposition).toBe("exists");
+    await expect(store.putIfAbsent({ key, body: bytes('{"events":[]}') })).rejects.toBeInstanceOf(ArtifactImmutableCollisionError);
+    expect(new TextDecoder().decode((await store.get(key)).body)).toBe('{"events":[{"modelCallId":"call_1"}]}');
+  } finally {
+    await store.delete(key);
+    store.destroy();
+  }
 });
 
 test("artifact references leave product metadata ownership outside object-store", async () => {

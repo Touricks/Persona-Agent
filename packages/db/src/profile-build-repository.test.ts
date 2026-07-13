@@ -315,62 +315,6 @@ async function expectMarkStepRunningIsNoOpOnceRunning(): Promise<void> {
   expect(persisted?.startedAt).toBe(first?.startedAt);
 }
 
-// Verifies a running-mark call never resets a step that already reached a terminal status.
-async function expectMarkStepRunningIsNoOpOnceTerminal(): Promise<void> {
-  const scope = await createReadyBuildScope();
-  const started = await profileBuildRepository.startProfileBuild({
-    workspaceId: scope.workspaceId,
-    sourceDocumentIds: [scope.sourceDocumentId],
-    targetRoleIds: [scope.targetRoleId],
-    contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [],
-    policyVersion: "policy.v1",
-    promptVersion: "prompt.v1"
-  });
-  await profileBuildRepository.markProfileBuildStarted({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id
-  });
-  const prepared = await profileBuildRepository.prepareProfileExtractionInput({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id
-  });
-  await profileBuildRepository.recordProfileExtractionTrace({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id,
-    providerSurfaceId: "profile.extract.signal.v1",
-    promptTemplateId: "prompt.profile.extract.signal.v1",
-    jsonSchemaId: "schema.profile.extract.signal.output.v1",
-    policyVersion: "policy.v1",
-    requestHash: prepared.requestHash,
-    redactedRequest: { messageCount: prepared.messages.length },
-    redactedResponse: { signalCount: 1 },
-    parseStatus: "parsed",
-    signalCount: 1,
-    warningCount: 0
-  });
-  const beforeRunningMark = await profileBuildRepository.getProfileBuildStep({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id,
-    stepName: "extract_profile_patch"
-  });
-
-  const runningMarkResult = await profileBuildRepository.markProfileBuildStepRunning({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id,
-    stepName: "extract_profile_patch"
-  });
-  const afterRunningMark = await profileBuildRepository.getProfileBuildStep({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id,
-    stepName: "extract_profile_patch"
-  });
-
-  expect(beforeRunningMark?.status).toBe("succeeded");
-  expect(runningMarkResult).toBeUndefined();
-  expect(afterRunningMark).toEqual(beforeRunningMark);
-}
-
 // Verifies extraction input is prepared only after the build run is running.
 async function expectPrepareExtractionInputReadsCanonicalContext(): Promise<void> {
   const scope = await createReadyBuildScope();
@@ -404,102 +348,6 @@ async function expectPrepareExtractionInputReadsCanonicalContext(): Promise<void
   expect(prepared.messages.map((message) => message.sourceMessageId)).toEqual(["m1", "m2", "m3"]);
   expect(prepared.speakerBindings).toHaveLength(3);
   expect(prepared.targetRoles).toEqual([{ id: scope.targetRoleId, displayName: "Target", profileClass: "target" }]);
-}
-
-// Verifies parsed extraction output writes trace and workflow state without product memory writes.
-async function expectRecordExtractionTraceWritesTraceOnly(): Promise<void> {
-  const scope = await createReadyBuildScope();
-  const started = await profileBuildRepository.startProfileBuild({
-    workspaceId: scope.workspaceId,
-    sourceDocumentIds: [scope.sourceDocumentId],
-    targetRoleIds: [scope.targetRoleId],
-    contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [],
-    policyVersion: "policy.v1",
-    promptVersion: "prompt.v1",
-    modelRef: "model.v1"
-  });
-  await profileBuildRepository.markProfileBuildStarted({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id
-  });
-  const prepared = await profileBuildRepository.prepareProfileExtractionInput({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id
-  });
-  const result = await profileBuildRepository.recordProfileExtractionTrace({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id,
-    providerSurfaceId: "profile.extract.signal.v1",
-    promptTemplateId: "prompt.profile.extract.signal.v1",
-    jsonSchemaId: "schema.profile.extract.signal.output.v1",
-    policyVersion: "policy.v1",
-    modelRef: "model.v1",
-    requestHash: prepared.requestHash,
-    redactedRequest: { messageCount: prepared.messages.length },
-    redactedResponse: { signalCount: 1 },
-    parseStatus: "parsed",
-    tokenUsage: { total_tokens: 20 },
-    latencyMs: 50,
-    signalCount: 1,
-    warningCount: 0
-  });
-  const noMemoryWrites = await countProductMemoryRows(started.run.id);
-
-  expect(result.providerTrace.parseStatus).toBe("parsed");
-  expect(result.step).toMatchObject({ stepName: "extract_profile_patch", status: "succeeded" });
-  expect(result.workflowToolCall).toMatchObject({ toolName: "extract_profile_patch", status: "succeeded" });
-  expect(noMemoryWrites).toEqual({
-    evidenceRefs: 0,
-    observationRecords: 0,
-    personaDocuments: 0,
-    personaVersionCommits: 0,
-    personaHeads: 0
-  });
-}
-
-// Verifies rejected extraction output is traced without product memory writes.
-async function expectRejectedExtractionTraceWritesNoMemory(): Promise<void> {
-  const scope = await createReadyBuildScope();
-  const started = await profileBuildRepository.startProfileBuild({
-    workspaceId: scope.workspaceId,
-    sourceDocumentIds: [scope.sourceDocumentId],
-    targetRoleIds: [scope.targetRoleId],
-    contextRoleIds: [scope.contextRoleId],
-    otherRoleIds: [],
-    policyVersion: "policy.v1",
-    promptVersion: "prompt.v1"
-  });
-  await profileBuildRepository.markProfileBuildStarted({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id
-  });
-  const prepared = await profileBuildRepository.prepareProfileExtractionInput({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id
-  });
-  const result = await profileBuildRepository.recordProfileExtractionTrace({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: started.run.id,
-    providerSurfaceId: "profile.extract.signal.v1",
-    promptTemplateId: "prompt.profile.extract.signal.v1",
-    jsonSchemaId: "schema.profile.extract.signal.output.v1",
-    policyVersion: "policy.v1",
-    requestHash: prepared.requestHash,
-    redactedRequest: { messageCount: prepared.messages.length },
-    redactedResponse: { rawTextLength: 16 },
-    parseStatus: "rejected",
-    rejectionReason: "schema parse failed",
-    signalCount: 0,
-    warningCount: 0
-  });
-  const noMemoryWrites = await countProductMemoryRows(started.run.id);
-
-  expect(result.providerTrace).toMatchObject({ parseStatus: "rejected", rejectionReason: "schema parse failed" });
-  expect(result.step.status).toBe("rejected");
-  expect(result.workflowToolCall.status).toBe("rejected");
-  expect(noMemoryWrites.observationRecords).toBe(0);
-  expect(noMemoryWrites.evidenceRefs).toBe(0);
 }
 
 // Verifies the backend verifier accepts an exact quote and writes durable read-model rows.
@@ -1306,33 +1154,6 @@ async function countVersionRows(
   };
 }
 
-// Counts product-memory rows that Task 12 must not create.
-async function countProductMemoryRows(profileBuildRunId: string): Promise<{
-  evidenceRefs: number;
-  observationRecords: number;
-  personaDocuments: number;
-  personaVersionCommits: number;
-  personaHeads: number;
-}> {
-  const [evidenceRefs, observationRecords, personaDocuments, personaVersionCommits, personaHeads] = await Promise.all([
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM evidence_refs"),
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM observation_records WHERE profile_build_run_id = $1", [
-      profileBuildRunId
-    ]),
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_documents"),
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_version_commits"),
-    pool.query<{ count: number }>("SELECT count(*)::int AS count FROM persona_heads")
-  ]);
-
-  return {
-    evidenceRefs: evidenceRefs.rows[0]?.count ?? 0,
-    observationRecords: observationRecords.rows[0]?.count ?? 0,
-    personaDocuments: personaDocuments.rows[0]?.count ?? 0,
-    personaVersionCommits: personaVersionCommits.rows[0]?.count ?? 0,
-    personaHeads: personaHeads.rows[0]?.count ?? 0
-  };
-}
-
 // Creates a running build run ready for direct verifier service tests.
 async function createRunningBuildScope(): Promise<RunningBuildScope> {
   const scope = await createReadyBuildScope();
@@ -1931,40 +1752,6 @@ async function expectRecordSectionResultReplayIsIdempotent(): Promise<void> {
   expect(stepRows.rows[0]?.count).toBe(1);
   expect(stepRows.rows[0]?.status).toBe("succeeded");
   expect(toolCallRows.rows[0]?.count).toBe(2);
-}
-
-// B3: an optional per-section provider trace is tagged with the section and its step name inside the
-// redacted request JSONB (no new column) so multi-call per-section traces stay attributable.
-async function expectRecordSectionResultTagsProviderTrace(): Promise<void> {
-  const scope = await createRunningBuildScope();
-  await profileBuildRepository.ensureSectionExtractionSteps({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: scope.profileBuildRunId
-  });
-  const result = await profileBuildRepository.recordProfileSectionExtractionResult({
-    workspaceId: scope.workspaceId,
-    profileBuildRunId: scope.profileBuildRunId,
-    section: "role_profile",
-    sectionStatus: "extracted",
-    observationCount: 1,
-    providerTrace: {
-      providerSurfaceId: "profile.extract.section_signals.emit.v1",
-      promptTemplateId: "prompt.profile.extract.section.v1",
-      jsonSchemaId: "profileSectionExtractionEmit.v1",
-      policyVersion: "policy.v1",
-      requestHash: "hash_role_profile",
-      redactedRequest: { messageCount: 3 },
-      parseStatus: "parsed",
-      redactedResponse: { signalCount: 1 }
-    }
-  });
-  const traceRow = await pool.query<{ section: string; stepName: string }>(
-    "SELECT redacted_request->>'section' AS section, redacted_request->>'stepName' AS \"stepName\" FROM provider_traces WHERE id = $1",
-    [result.providerTrace?.id ?? ""]
-  );
-
-  expect(result.providerTrace).toBeDefined();
-  expect(traceRow.rows[0]).toMatchObject({ section: "role_profile", stepName: "extract_profile_patch:role_profile" });
 }
 
 // B3: per-section verify persists candidate rows but does NOT write the aggregate verify step, and stores
@@ -2688,10 +2475,7 @@ test("bootstrap partial unique index rejects a second in-flight run row", expect
 test("marks profile build started idempotently", expectMarkStartedIsIdempotent);
 test("marks a queued step running with an honest startedAt", expectMarkStepRunningSetsHonestStartedAt);
 test("running-mark is a no-op once a step is already running", expectMarkStepRunningIsNoOpOnceRunning);
-test("running-mark never resets a step that already finished", expectMarkStepRunningIsNoOpOnceTerminal);
 test("prepares extraction input from running build context", expectPrepareExtractionInputReadsCanonicalContext);
-test("records parsed extraction provider trace without product memory writes", expectRecordExtractionTraceWritesTraceOnly);
-test("records rejected extraction provider trace without product memory writes", expectRejectedExtractionTraceWritesNoMemory);
 test("verifier accepts exact quote and writes candidate rows", expectVerifierAcceptsExactQuote);
 test("verifier rejects quote mismatch", expectVerifierRejectsQuoteMismatch);
 test("verifier rejects message outside build scope", expectVerifierRejectsMessageOutsideBuildScope);
@@ -2720,7 +2504,6 @@ test("mark run failed never touches runs that already finished", expectMarkRunFa
 test("ensures per-section extraction steps idempotently", expectEnsureSectionExtractionStepsIsIdempotent);
 test("marks a per-section extraction step running", expectSectionExtractionStepMarksRunning);
 test("records a per-section extraction result idempotently on replay", expectRecordSectionResultReplayIsIdempotent);
-test("tags a per-section provider trace with its section", expectRecordSectionResultTagsProviderTrace);
 test("per-section verify records redaction-safe rejected-pointer metadata without the aggregate step", expectVerifySectionCandidatesRejectionMetaIsRedacted);
 test("per-section verify stamps pointerRepaired into repaired evidence source_span", expectVerifySectionCandidatesRecordsPointerRepaired);
 test("marks the aggregate verify step succeeded from durable stats", expectMarkVerifyCandidateSignalsSucceededWritesAggregate);

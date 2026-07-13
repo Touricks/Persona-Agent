@@ -33,6 +33,6 @@ UPDATE queue_outbox
    AND status IN ('pending','publishing','failed_retryable')
    AND payload->>'profileBuildRunId' IN (SELECT id FROM cancelled_runs);
 
-CREATE UNIQUE INDEX profile_build_runs_workspace_single_flight_idx
+CREATE UNIQUE INDEX IF NOT EXISTS profile_build_runs_workspace_single_flight_idx
   ON profile_build_runs(workspace_id)
   WHERE status IN ('queued','running');

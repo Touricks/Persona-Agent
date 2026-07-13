@@ -5,6 +5,7 @@ import {
   type AgentChatTranscriptImportResult
 } from "@persona-memory/contracts";
 import { AgentChatTranscriptImportRepository, AgentChatTranscriptImportRepositoryError } from "@persona-memory/db";
+import { runWithWorkspaceModelCallContext } from "@persona-memory/ai/client";
 import { ApiError } from "./errors";
 
 export interface AgentChatTranscriptImportServiceDependencies {
@@ -25,16 +26,20 @@ export class AgentChatTranscriptImportService {
     request: AgentChatTranscriptImportRequest
   ): Promise<AgentChatTranscriptImportResult> {
     try {
-      const result = await this.agentChatTranscriptImportRepository.importAgentChatTranscript({
-        workspaceId,
-        sessionId: request.sessionId,
-        allowedUpdateOwnerRoleId: request.allowedUpdateOwnerRoleId,
-        policyVersion: request.policyVersion,
-        promptVersion: request.promptVersion,
-        ...(request.sourceDocumentId === undefined ? {} : { sourceDocumentId: request.sourceDocumentId }),
-        ...(request.retentionPolicy === undefined ? {} : { retentionPolicy: request.retentionPolicy }),
-        ...(request.modelRef === undefined ? {} : { modelRef: request.modelRef })
-      });
+      const result = await runWithWorkspaceModelCallContext(
+        { workspaceId, origin: { kind: "chat_session.summarize", sessionId: request.sessionId } },
+        () =>
+          this.agentChatTranscriptImportRepository.importAgentChatTranscript({
+            workspaceId,
+            sessionId: request.sessionId,
+            allowedUpdateOwnerRoleId: request.allowedUpdateOwnerRoleId,
+            policyVersion: request.policyVersion,
+            promptVersion: request.promptVersion,
+            ...(request.sourceDocumentId === undefined ? {} : { sourceDocumentId: request.sourceDocumentId }),
+            ...(request.retentionPolicy === undefined ? {} : { retentionPolicy: request.retentionPolicy }),
+            ...(request.modelRef === undefined ? {} : { modelRef: request.modelRef })
+          })
+      );
 
       return agentChatTranscriptImportResultSchema.parse(result);
     } catch (error) {

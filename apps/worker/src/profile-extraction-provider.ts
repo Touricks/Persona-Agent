@@ -3,13 +3,10 @@ import type { JsonSchemaObject, ReasoningEffort } from "@persona-memory/ai";
 import {
   ArkResponsesClient,
   loadTextProviderConfig,
+  type ArkCallTraceHook,
+  type ArkPromptTraceIdentity,
   type TextProviderConfig
 } from "@persona-memory/ai/client";
-import {
-  loadLocalModelCallTraceConfig,
-  type LocalModelCallTraceConfig
-} from "./local-model-call-trace";
-import { createLocalTraceArkCallHook } from "./provider-trace-hook";
 
 export { loadTextProviderConfig };
 export type { TextProviderConfig };
@@ -25,6 +22,9 @@ export interface ProfileExtractionProviderRequest {
   promptTemplateId?: string;
   providerInput: Record<string, unknown>;
   providerSurfaceId?: string;
+  // S1: resolved effective prompt identity handed to the shared transport without changing the
+  // provider interface's business payload.
+  promptIdentity?: ArkPromptTraceIdentity;
   maxOutputTokens?: number;
   reasoningEffort?: ReasoningEffort;
 }
@@ -55,16 +55,20 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
   private readonly client: ArkResponsesClient;
   private readonly defaultReasoningEffort: ReasoningEffort;
 
-  // Creates a profile extraction provider on the shared Responses client with local JSONL tracing.
+  // Creates a profile extraction provider on the shared Responses client. ADR-022 capture is supplied
+  // through the workspace handoff hook; the retired local JSONL trace writer is intentionally not wired.
   // defaultReasoningEffort (094 slice 1, env PROFILE_EXTRACTION_REASONING_EFFORT) is the fallback used
   // only when a request omits reasoningEffort; the extraction service normally supplies the per-section
   // budget effort explicitly.
   constructor(
     config: TextProviderConfig,
-    localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig(),
-    defaultReasoningEffort: ReasoningEffort = "medium"
+    _retiredLocalTraceConfig: unknown = undefined,
+    defaultReasoningEffort: ReasoningEffort = "medium",
+    modelCallTraceHook?: ArkCallTraceHook
   ) {
-    this.client = new ArkResponsesClient(config, { onCall: createLocalTraceArkCallHook(localTraceConfig) });
+    this.client = new ArkResponsesClient(config, {
+      ...(modelCallTraceHook === undefined ? {} : { onCall: modelCallTraceHook })
+    });
     this.defaultReasoningEffort = defaultReasoningEffort;
   }
 
@@ -79,6 +83,7 @@ export class ResponsesProfileExtractionProvider implements ProfileExtractionProv
         reasoningEffort: request.reasoningEffort ?? this.defaultReasoningEffort,
         maxOutputTokens: request.maxOutputTokens ?? defaultExtractionMaxOutputTokens,
         traceContext: {
+          ...(request.promptIdentity === undefined ? {} : request.promptIdentity),
           jsonSchemaId: request.jsonSchemaId,
           ...(request.policyVersion === undefined ? {} : { policyVersion: request.policyVersion }),
           ...(request.promptTemplateId === undefined ? {} : { promptTemplateId: request.promptTemplateId }),

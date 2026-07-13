@@ -73,8 +73,7 @@ function buildFakeRepository(): { repository: ProfileBuildRepository; state: Fak
       state.steps.set(`extract_profile_patch:${String(input.section)}`, { status, outputSummary });
       return {
         step: { outputSummary },
-        workflowToolCalls: [],
-        providerTrace: input.providerTrace === undefined ? undefined : { id: `trace_${String(input.section)}` }
+        workflowToolCalls: []
       };
     },
     async verifyProfileSectionCandidates(input: Record<string, unknown>) {
@@ -457,12 +456,10 @@ test("langchain runtime drives all five sections through the agent loop with imm
   expect(state.verified).toHaveLength(5);
   const roleRecord = state.recorded.find((entry) => entry.section === "role_profile") as {
     agentRunSummary: Record<string, unknown>;
-    providerTrace: { tokenUsage: Record<string, unknown> };
     toolCalls: Array<Record<string, unknown>>;
   };
   expect(roleRecord.agentRunSummary).toMatchObject({ strategy: "langchain", stopReason: "completed", section: "role_profile" });
   expect(roleRecord.agentRunSummary.fallbackReason).toBeUndefined();
-  expect(roleRecord.providerTrace.tokenUsage).toMatchObject({ input_tokens: 100, input_tokens_details: { cached_tokens: 50 } });
   const toolCalls = roleRecord.toolCalls as Array<Record<string, unknown>>;
   expect(toolCalls[0]).toMatchObject({ toolName: "emit_profile_section_signals", toolKind: "extract" });
   expect((toolCalls[0]?.outputSummary as Record<string, unknown>).agentToolKind).toBe("extract_emit");
@@ -487,7 +484,6 @@ test("capability probe failure degrades each section to the fixed call with an e
   expect(calls).toHaveLength(5);
   const roleRecord = state.recorded.find((entry) => entry.section === "role_profile") as {
     agentRunSummary: Record<string, unknown>;
-    providerTrace: { tokenUsage: Record<string, unknown> };
     toolCalls: Array<Record<string, unknown>>;
   };
   expect(roleRecord.agentRunSummary).toMatchObject({ strategy: "fixed", fallbackReason: "capability_probe_failed" });

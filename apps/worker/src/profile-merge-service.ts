@@ -17,6 +17,7 @@ import {
   type SavePersonaVersionResult
 } from "@persona-memory/contracts";
 import { getProviderResponseSchema, getToolSurface, resolveActivePrompt } from "@persona-memory/ai";
+import { createArkPromptTraceIdentity } from "@persona-memory/ai/client";
 import {
   ProfileBuildRepository,
   ProfileBuildRepositoryError,
@@ -25,6 +26,7 @@ import {
 } from "@persona-memory/db";
 import type { PersonaEmbeddingIndexer, PersonaEmbeddingIndexSummary } from "./persona-embedding-indexer";
 import { WorkerFinalInvariantError } from "./errors";
+import { runWithWorkspaceModelCallContext } from "./provider-call-context";
 import { ProfileMergeProviderError, truncationRetryMaxOutputTokens, type ProfileMergeProvider } from "./profile-merge-provider";
 import {
   applySectionDecisions,
@@ -351,6 +353,20 @@ async function computeTargetMerge(
   targetRoleId: string,
   targetInput: ProfileMergeTargetInput
 ): Promise<TargetMergeComputation> {
+  return runWithWorkspaceModelCallContext(
+    {
+      workspaceId: input.workspaceId,
+      origin: { kind: "profile_build.merge", profileBuildRunId: input.profileBuildRunId }
+    },
+    () => computeTargetMergeInWorkspaceContext(input, targetRoleId, targetInput)
+  );
+}
+
+async function computeTargetMergeInWorkspaceContext(
+  input: RunProfileMergeAndVersionInput,
+  targetRoleId: string,
+  targetInput: ProfileMergeTargetInput
+): Promise<TargetMergeComputation> {
   if (input.runtime !== "llm" || input.provider === undefined) {
     return {
       mergeResult: mergeVerifiedObservations(targetInput),
@@ -368,11 +384,6 @@ async function computeTargetMerge(
   const context = buildLlmMergeContext(targetInput);
   const providerInput = buildProviderMergeInput(targetInput, context);
   const requestHash = `sha256:${hashId(stableStringify(providerInput))}`;
-  const redactedRequest = {
-    observationCount: context.observations.length,
-    excludedObservationCount: context.excludedWarnings.length,
-    requestHash
-  };
 
   let modelOutput: ProfileMergeModelOutput | undefined;
   let lastFallbackReason = "provider_error:unknown";
@@ -391,70 +402,27 @@ async function computeTargetMerge(
         promptTemplateId: registry.prompt.promptTemplateId,
         providerInput,
         providerSurfaceId: registry.surface.surfaceId,
+        promptIdentity: createArkPromptTraceIdentity({
+          prompt: registry.prompt,
+          providerSurfaceId: registry.surface.surfaceId,
+          promptContractId: "profile.merge.patch.contract.merge_decisions.v1",
+          supplyLayoutId: "profile.merge.patch.supply.system_task.v1",
+          responseSchemaId: registry.outputSchema.schemaId
+        }),
         ...(nextMaxOutputTokens === undefined ? {} : { maxOutputTokens: nextMaxOutputTokens })
       });
       const parsed = profileMergeModelOutputSchema.safeParse(response.parsedJson);
       if (!parsed.success) {
         const rejectionReason = parsed.error.issues[0]?.message ?? "Merge decision output failed contract parsing.";
-        await input.repository.recordProfileMergeProviderTrace({
-          workspaceId: input.workspaceId,
-          profileBuildRunId: input.profileBuildRunId,
-          targetRoleId,
-          providerSurfaceId: registry.surface.surfaceId,
-          promptTemplateId: registry.prompt.promptTemplateId,
-          jsonSchemaId: registry.outputSchema.schemaId,
-          policyVersion: registry.surface.policyVersion,
-          requestHash,
-          redactedRequest: { ...redactedRequest, attempt },
-          parseStatus: "rejected",
-          rejectionReason,
-          modelRef: response.modelRef,
-          redactedResponse: response.redactedResponse,
-          latencyMs: response.latencyMs,
-          ...(response.tokenUsage === undefined ? {} : { tokenUsage: response.tokenUsage })
-        });
         lastFallbackReason = `schema_rejected:${rejectionReason}`;
         continue;
       }
-      await input.repository.recordProfileMergeProviderTrace({
-        workspaceId: input.workspaceId,
-        profileBuildRunId: input.profileBuildRunId,
-        targetRoleId,
-        providerSurfaceId: registry.surface.surfaceId,
-        promptTemplateId: registry.prompt.promptTemplateId,
-        jsonSchemaId: registry.outputSchema.schemaId,
-        policyVersion: registry.surface.policyVersion,
-        requestHash,
-        redactedRequest: { ...redactedRequest, attempt },
-        parseStatus: "parsed",
-        redactedResponse: {
-          ...response.redactedResponse,
-          decisionCount: parsed.data.decisions.length,
-          sectionSummaryCount: parsed.data.sectionSummaries?.length ?? 0
-        },
-        modelRef: response.modelRef,
-        latencyMs: response.latencyMs,
-        ...(response.tokenUsage === undefined ? {} : { tokenUsage: response.tokenUsage })
-      });
       modelOutput = parsed.data;
     } catch (error) {
       if (error instanceof ProfileBuildRepositoryError) {
         throw error;
       }
       const failureReason = redactMergeError(error);
-      await input.repository.recordProfileMergeProviderTrace({
-        workspaceId: input.workspaceId,
-        profileBuildRunId: input.profileBuildRunId,
-        targetRoleId,
-        providerSurfaceId: registry.surface.surfaceId,
-        promptTemplateId: registry.prompt.promptTemplateId,
-        jsonSchemaId: registry.outputSchema.schemaId,
-        policyVersion: registry.surface.policyVersion,
-        requestHash,
-        redactedRequest: { ...redactedRequest, attempt },
-        parseStatus: "failed",
-        rejectionReason: failureReason
-      });
       lastFallbackReason = `provider_error:${failureReason}`;
       // Only a truncation escalates the next attempt's budget; other provider errors retry unchanged.
       if (error instanceof ProfileMergeProviderError && error.truncated) {

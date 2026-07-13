@@ -4,8 +4,8 @@ This directory stores developer Postman collections for local API smoke tests.
 
 ## Files
 
-- `root.json`: workspace creation, canonical JSONL source import, speaker binding, Profile Build start, trace detail read, Profile Preview read, Persona Chat session start gate, and workspace Trace overview.
-- `version/`: feature-specific smoke collections copied from `root.json` before adding module cases.
+- `root.json`: current smoke authority for workspace creation, canonical JSONL source import, speaker binding, Profile Build start/status, Profile Preview, Persona Chat session start, and canonical workspace model-call Trace list/detail.
+- `version/`: dated, immutable feature snapshots copied from the root collection at that time. They are historical acceptance evidence, not current route authority; older snapshots may intentionally call APIs later retired by a clean cutover.
 - `version/202607011847-chat-session-message-api.json`: Task 41 copy with Persona Chat session list/detail, message list/send, and response-status smoke cases.
 - `version/202607012301-ui-migration-phase5-chat-import.json`: UI Migration Phase 5 copy with Persona Chat landing/session/message/status, chat trace detail, and explicit transcript import smoke cases.
 - `version/202607012321-ui-migration-phase6-trace-console.json`: UI Migration Phase 6 copy with Trace overview, Profile Build trace detail, Persona Chat session trace detail, and Persona Chat message trace detail smoke cases.

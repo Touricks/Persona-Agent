@@ -1,7 +1,12 @@
-// 087-A: provider-call attribution context tests — the AsyncLocalStorage store is visible only inside
-// runWithProviderCallContext, and its sequence counter increments once per read across the whole run.
+// 087-A compatibility plus S1 generic workspace model-call attribution tests.
 import { expect, test } from "vitest";
-import { getProviderCallContext, runWithProviderCallContext } from "./provider-call-context";
+import {
+  getProviderCallContext,
+  getWorkspaceModelCallContext,
+  runWithProviderCallContext,
+  runWithWorkspaceModelCallContext,
+  runWithWorkspaceModelCallOrigin
+} from "./provider-call-context";
 
 const attribution = { workspaceId: "ws_1", sessionId: "sess_1", userMessageId: "msg_1" };
 
@@ -35,4 +40,32 @@ test("separate runs each start their sequence from 1", async () => {
 
   expect(first).toBe(1);
   expect(second).toBe(1);
+});
+
+test("generic context is absent outside an operation and preserves workspace metadata across a nested origin", async () => {
+  expect(getWorkspaceModelCallContext()).toBeUndefined();
+
+  const seen = await runWithWorkspaceModelCallContext(
+    {
+      workspaceId: "ws_2",
+      origin: { kind: "persona_chat.retrieval_loop", sessionId: "sess_2", userMessageId: "msg_2" }
+    },
+    async () => {
+      const firstAttempt = getWorkspaceModelCallContext()?.nextAttempt();
+      return runWithWorkspaceModelCallOrigin(
+        { kind: "persona_chat.final_reply" },
+        async () => {
+          const context = getWorkspaceModelCallContext();
+          return { workspaceId: context?.workspaceId, origin: context?.origin, attempts: [firstAttempt, context?.nextAttempt()] };
+        }
+      );
+    }
+  );
+
+  expect(seen).toEqual({
+    workspaceId: "ws_2",
+    origin: { kind: "persona_chat.final_reply", sessionId: "sess_2", userMessageId: "msg_2" },
+    attempts: [1, 2]
+  });
+  expect(getWorkspaceModelCallContext()).toBeUndefined();
 });

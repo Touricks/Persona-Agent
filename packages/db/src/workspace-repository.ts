@@ -58,9 +58,7 @@ interface WorkspaceHomeSummaryRow extends WorkspaceRow {
   profileBuildRunCount: number;
   activePersonaHeadCount: number;
   chatSessionCount: number;
-  providerTraceCount: number;
-  chatTraceCount: number;
-  traceIssueCount: number;
+  modelCallCount: number;
   latestSourceAt: Date | null;
   latestRoleUpdatedAt: Date | null;
   latestProfileBuildStatus: string | null;
@@ -247,9 +245,7 @@ export class WorkspaceRepository {
          (SELECT count(*)::int FROM profile_build_runs pbr WHERE pbr.workspace_id = w.id) AS "profileBuildRunCount",
          (SELECT count(*)::int FROM persona_heads ph WHERE ph.workspace_id = w.id AND ph.active_commit_id IS NOT NULL) AS "activePersonaHeadCount",
          (SELECT count(*)::int FROM persona_chat_sessions pcs WHERE pcs.workspace_id = w.id) AS "chatSessionCount",
-         (SELECT count(*)::int FROM provider_traces pt WHERE pt.workspace_id = w.id) AS "providerTraceCount",
-         (SELECT count(*)::int FROM persona_chat_traces pct WHERE pct.workspace_id = w.id) AS "chatTraceCount",
-         (SELECT count(*)::int FROM trace_issues ti WHERE ti.workspace_id = w.id) AS "traceIssueCount",
+         (SELECT count(*)::int FROM workspace_model_call_events event WHERE event.workspace_id = w.id) AS "modelCallCount",
          (SELECT max(sd.updated_at) FROM source_documents sd WHERE sd.workspace_id = w.id) AS "latestSourceAt",
          (SELECT max(wr.updated_at) FROM workspace_roles wr WHERE wr.workspace_id = w.id) AS "latestRoleUpdatedAt",
          (
@@ -262,16 +258,7 @@ export class WorkspaceRepository {
          (SELECT max(pbr.updated_at) FROM profile_build_runs pbr WHERE pbr.workspace_id = w.id) AS "latestProfileBuildAt",
          (SELECT max(ph.updated_at) FROM persona_heads ph WHERE ph.workspace_id = w.id) AS "latestPersonaHeadUpdatedAt",
          (SELECT max(pcs.updated_at) FROM persona_chat_sessions pcs WHERE pcs.workspace_id = w.id) AS "latestChatUpdatedAt",
-         (
-           SELECT max(trace_time)
-             FROM (
-               SELECT max(pt.created_at) AS trace_time FROM provider_traces pt WHERE pt.workspace_id = w.id
-               UNION ALL
-               SELECT max(pct.created_at) AS trace_time FROM persona_chat_traces pct WHERE pct.workspace_id = w.id
-               UNION ALL
-               SELECT max(ti.created_at) AS trace_time FROM trace_issues ti WHERE ti.workspace_id = w.id
-             ) trace_times
-         ) AS "latestTraceAt",
+         (SELECT max(event.started_at) FROM workspace_model_call_events event WHERE event.workspace_id = w.id) AS "latestTraceAt",
          (
            SELECT count(DISTINCT pvc.target_role_id)::int
              FROM persona_version_commits pvc
@@ -460,7 +447,7 @@ function mapWorkspaceHomeSummaryRow(row: WorkspaceHomeSummaryRow): WorkspaceHome
   const workspace = mapWorkspaceRow(row);
   const sourceDocumentCount = row.sourceDocumentCount;
   const roleCount = row.targetRoleCount + row.contextRoleCount;
-  const traceCount = row.providerTraceCount + row.chatTraceCount + row.traceIssueCount;
+  const traceCount = row.modelCallCount;
   const summary = workspaceHomeSummarySchema.parse({
     workspace,
     counts: {
@@ -471,9 +458,7 @@ function mapWorkspaceHomeSummaryRow(row: WorkspaceHomeSummaryRow): WorkspaceHome
       profileBuildRunCount: row.profileBuildRunCount,
       activePersonaHeadCount: row.activePersonaHeadCount,
       chatSessionCount: row.chatSessionCount,
-      providerTraceCount: row.providerTraceCount,
-      chatTraceCount: row.chatTraceCount,
-      traceIssueCount: row.traceIssueCount
+      modelCallCount: row.modelCallCount
     },
     modules: [
       buildWorkspaceHomeModule("import", sourceDocumentCount > 0 ? "ready" : "waiting", sourceDocumentCount, row.pendingSourceDocumentCount, row.latestSourceAt),
@@ -493,7 +478,7 @@ function mapWorkspaceHomeSummaryRow(row: WorkspaceHomeSummaryRow): WorkspaceHome
         row.latestPersonaHeadUpdatedAt
       ),
       buildWorkspaceHomeModule("chat", row.chatSessionCount > 0 ? "ready" : "waiting", row.chatSessionCount, 0, row.latestChatUpdatedAt),
-      buildWorkspaceHomeModule("trace", traceCount > 0 ? "ready" : "waiting", traceCount, row.traceIssueCount, row.latestTraceAt),
+      buildWorkspaceHomeModule("trace", traceCount > 0 ? "ready" : "waiting", traceCount, 0, row.latestTraceAt),
       // Transfer (ADR-020): export is ready once any role has an active PersonaDocument head;
       // import is always available. Import primaryCount = distinct roles whose commit chain opens
       // with a memory_import commit (#1).
@@ -568,7 +553,7 @@ function buildWorkspaceHomeActivity(row: WorkspaceHomeSummaryRow): WorkspaceHome
     activity,
     "trace",
     row.latestTraceAt,
-    row.providerTraceCount + row.chatTraceCount + row.traceIssueCount
+    row.modelCallCount
   );
 
   return activity.sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)).slice(0, 6);

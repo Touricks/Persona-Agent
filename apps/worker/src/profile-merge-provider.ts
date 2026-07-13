@@ -1,11 +1,12 @@
 // External provider boundary for LLM profile merge decisions over the shared AI Responses client.
 import type { JsonSchemaObject, ReasoningEffort } from "@persona-memory/ai";
-import { ArkResponsesClient, ArkResponsesClientError, type TextProviderConfig } from "@persona-memory/ai/client";
 import {
-  loadLocalModelCallTraceConfig,
-  type LocalModelCallTraceConfig
-} from "./local-model-call-trace";
-import { createLocalTraceArkCallHook } from "./provider-trace-hook";
+  ArkResponsesClient,
+  ArkResponsesClientError,
+  type ArkCallTraceHook,
+  type ArkPromptTraceIdentity,
+  type TextProviderConfig
+} from "@persona-memory/ai/client";
 
 // 094 S1 / 087/091 D4: reasoning tokens are counted inside max_output_tokens, so the medium-effort merge
 // (6.2k–10.6k reasoning tokens on doubao-seed-2-1-pro over the full document + observations) burned through
@@ -26,6 +27,7 @@ export interface ProfileMergeProviderRequest {
   promptTemplateId?: string;
   providerInput: Record<string, unknown>;
   providerSurfaceId?: string;
+  promptIdentity?: ArkPromptTraceIdentity;
   maxOutputTokens?: number;
 }
 
@@ -66,14 +68,18 @@ export class ResponsesProfileMergeProvider implements ProfileMergeProvider {
   private readonly client: ArkResponsesClient;
   private readonly reasoningEffort: ReasoningEffort;
 
-  // Creates a profile merge provider on the shared Responses client with local JSONL tracing.
+  // Creates a profile merge provider on the shared Responses client. The second constructor argument
+  // remains positional compatibility only; it no longer enables the retired local JSONL producer.
   // reasoningEffort (094 slice 1, env PROFILE_MERGE_REASONING_EFFORT) defaults to medium (091/D4).
   constructor(
     config: TextProviderConfig,
-    localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig(),
-    reasoningEffort: ReasoningEffort = "medium"
+    _retiredLocalTraceConfig: unknown = undefined,
+    reasoningEffort: ReasoningEffort = "medium",
+    modelCallTraceHook?: ArkCallTraceHook
   ) {
-    this.client = new ArkResponsesClient(config, { onCall: createLocalTraceArkCallHook(localTraceConfig) });
+    this.client = new ArkResponsesClient(config, {
+      ...(modelCallTraceHook === undefined ? {} : { onCall: modelCallTraceHook })
+    });
     this.reasoningEffort = reasoningEffort;
   }
 
@@ -88,6 +94,7 @@ export class ResponsesProfileMergeProvider implements ProfileMergeProvider {
         reasoningEffort: this.reasoningEffort,
         maxOutputTokens: request.maxOutputTokens ?? defaultMergeMaxOutputTokens,
         traceContext: {
+          ...(request.promptIdentity === undefined ? {} : request.promptIdentity),
           jsonSchemaId: request.jsonSchemaId,
           ...(request.policyVersion === undefined ? {} : { policyVersion: request.policyVersion }),
           ...(request.promptTemplateId === undefined ? {} : { promptTemplateId: request.promptTemplateId }),

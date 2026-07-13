@@ -10,10 +10,12 @@ import type { JsonSchemaObject, ProviderPromptTemplateEntry } from "../types";
 import { ArkResponsesClient } from "./ark-responses-client";
 import { loadTextProviderConfig, type TextProviderConfig } from "./config";
 import { ArkResponsesClientError } from "./errors";
-import type { ArkCallTraceHook } from "./trace";
+import { createArkPromptTraceIdentity, type ArkCallTraceHook } from "./trace";
 
 const chatSessionSummarizeSurfaceId = "persona.chat_session.summarize.v1";
 const chatSessionSummarizeOutputSchemaId = "schema.persona.chat_session.summarize.output.v1";
+const chatSessionSummarizePromptContractId = "persona.chat_session.summarize.contract.paraphrase.v1";
+const chatSessionSummarizeSupplyLayoutId = "persona.chat_session.summarize.supply.system_task.v1";
 
 export interface ChatSessionSummarizeMessage {
   speaker: "user" | "persona";
@@ -82,11 +84,15 @@ export class ArkChatSessionSummarizeProvider {
         // for a one-paragraph Chinese summary plus reasoning.
         maxOutputTokens: 4096,
         traceContext: {
+          ...createArkPromptTraceIdentity({
+            prompt,
+            providerSurfaceId: chatSessionSummarizeSurfaceId,
+            promptContractId: chatSessionSummarizePromptContractId,
+            supplyLayoutId: chatSessionSummarizeSupplyLayoutId,
+            responseSchemaId: chatSessionSummarizeOutputSchemaId
+          }),
           jsonSchemaId: chatSessionSummarizeOutputSchemaId,
           ...(binding.inputSchemaId === undefined ? {} : { inputSchemaId: binding.inputSchemaId }),
-          policyVersion: prompt.policyVersion,
-          promptTemplateId: prompt.promptTemplateId,
-          providerSurfaceId: chatSessionSummarizeSurfaceId
         }
       });
     } catch (error) {

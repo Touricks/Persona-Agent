@@ -274,7 +274,7 @@ async function runChainTwoFullPipeline(page: Page): Promise<Record<string, unkno
   let buildStatus = "timeout";
   for (let attempt = 0; attempt < 200; attempt += 1) {
     await new Promise((resolveSleep) => setTimeout(resolveSleep, 5000));
-    const trace = (await apiGet(page, `/api/workspaces/${workspaceId}/trace/profile-build/${started.run.id}`)) as {
+    const trace = (await apiGet(page, `/api/workspaces/${workspaceId}/profile-builds/${started.run.id}/status`)) as {
       run: { status: string };
     };
     if (["completed", "completed_no_delta", "completed_partial", "failed", "cancelled"].includes(trace.run.status)) {

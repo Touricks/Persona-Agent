@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PersonaMemory Product API
-  version: "2026-07-10"
+  version: "2026-07-13"
   description: Human-readable route skeleton. The runtime source of truth is GET /openapi.json from apps/api.
 paths:
   /api/system/health:
@@ -48,8 +48,13 @@ paths:
     patch:
       summary: Update workspace role
   /api/workspaces/{workspaceId}/profile-builds:
+    get:
+      summary: List workspace Profile Build business runs
     post:
       summary: Start profile build (workspace single-flight; 409 PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT when a queued/running run already exists)
+  /api/workspaces/{workspaceId}/profile-builds/{profileBuildRunId}/status:
+    get:
+      summary: Read Profile Build business status without model-call payloads
   /api/workspaces/{workspaceId}/profile-preview:
     get:
       summary: Read active or historical PersonaDocument preview
@@ -72,18 +77,15 @@ paths:
   /api/workspaces/{workspaceId}/persona-chat/sessions/{sessionId}/messages/{userMessageId}/response-status:
     get:
       summary: Read durable response status
+  /api/workspaces/{workspaceId}/persona-chat/sessions/{sessionId}/messages/{userMessageId}/context:
+    get:
+      summary: Read Persona Chat business context without model-call payloads
   /api/workspaces/{workspaceId}/chat-transcript-imports:
     post:
       summary: Explicitly import completed chat transcript
-  /api/workspaces/{workspaceId}/trace:
+  /api/workspaces/{workspaceId}/trace/model-calls:
     get:
-      summary: Trace overview
-  /api/workspaces/{workspaceId}/trace/profile-build/{profileBuildRunId}:
+      summary: List canonical workspace model-call Trace metadata
+  /api/workspaces/{workspaceId}/trace/model-calls/{modelCallId}:
     get:
-      summary: Profile Build trace detail
-  /api/workspaces/{workspaceId}/trace/chat/{sessionId}:
-    get:
-      summary: Persona Chat session trace detail
-  /api/workspaces/{workspaceId}/trace/chat/{sessionId}/{userMessageId}:
-    get:
-      summary: Persona Chat message trace detail
+      summary: Read one server-redacted canonical workspace model-call record

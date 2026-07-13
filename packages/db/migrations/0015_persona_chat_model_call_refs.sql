@@ -8,7 +8,7 @@
 -- Per the 0006/0011/0013/0014 bootstrap-sync convention the same table is mirrored into the evergreen 0000
 -- bootstrap (which fresh test schemas apply on their own), so 0000-only schemas match 0000-through-0015 DBs.
 
-CREATE TABLE persona_chat_model_call_refs (
+CREATE TABLE IF NOT EXISTS persona_chat_model_call_refs (
   id text PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   session_id text NOT NULL REFERENCES persona_chat_sessions(id) ON DELETE CASCADE,
@@ -31,6 +31,6 @@ CREATE TABLE persona_chat_model_call_refs (
   error_message text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX persona_chat_model_call_refs_scope_idx
+CREATE INDEX IF NOT EXISTS persona_chat_model_call_refs_scope_idx
   ON persona_chat_model_call_refs(workspace_id, session_id, user_message_id, call_seq);
 COMMENT ON TABLE persona_chat_model_call_refs IS 'Debug-only Persona Chat provider call references (087-A): one row per provider call, large blob in ArtifactStore. Gated by PERSONA_PROVIDER_TRACE. Not product truth.';

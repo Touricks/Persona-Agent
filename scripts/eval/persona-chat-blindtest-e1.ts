@@ -1,7 +1,7 @@
 // Persona Chat E1 blind test #1 driver: runs the fixed question set through the in-process
-// orchestrator for two prompt arms ({baseline v2, v3} via AI_PROMPT_OVERRIDES), each arm x N rounds
-// in fresh sessions over the SAME persona commit, and records replies + trace ids + arm proof
-// (persona_chat_traces.prompt_version) for the judge and machine-metrics stages.
+// orchestrator on the canonical v1 baseline for N rounds in fresh sessions over the SAME persona
+// commit, and records replies + trace ids + baseline prompt proof
+// (persona_chat_traces.prompt_version) for baseline audit and machine-metrics stages.
 // Provider-backed; NOT part of the CI unit-test channel. Usage:
 //   pnpm exec tsx scripts/eval/persona-chat-blindtest-e1.ts --fixture <e1-fixture.json> [--target 「博士」] [--rounds 2] [--out <runsJsonPath>]
 import { randomUUID } from "node:crypto";
@@ -24,9 +24,8 @@ interface FixtureFile {
   targetRoles: { roleId: string; displayName: string }[];
 }
 
-interface Arm {
+interface Baseline {
   armId: string;
-  override: string;
   expectedPromptVersion: string;
 }
 
@@ -50,21 +49,10 @@ interface RunRecord {
   turns: TurnRecord[];
 }
 
-// 087 §10.1 / D4 eval baseline: {v3, v4}. v2 was retired (087 §8) and can no longer be an override
-// arm, so the former baseline-v2 arm is retargeted to the v3 rollback arm and the second arm to the
-// v4 default. (This slice does not run the script; only the arm targets/assertions are synced.)
-const arms: Arm[] = [
-  {
-    armId: "v3",
-    override: "persona.reply.generate.v1=prompt.persona.reply.generate.v3",
-    expectedPromptVersion: "persona-reply-generate-v3"
-  },
-  {
-    armId: "v4",
-    override: "persona.reply.generate.v1=prompt.persona.reply.generate.v4",
-    expectedPromptVersion: "persona-reply-generate-v4"
-  }
-];
+const baseline: Baseline = {
+  armId: "baseline",
+  expectedPromptVersion: "persona-reply-generate-v1"
+};
 const defaultDatabaseUrl = "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
 const require = createRequire(import.meta.url);
 const { Pool } = require("../../apps/worker/node_modules/pg/lib/index.js") as {
@@ -89,31 +77,28 @@ async function main(): Promise<void> {
     const textProviderConfig = loadTextProviderConfig(env);
     const repository = new PersonaChatTraceRepository(pool as never);
     const runs: RunRecord[] = [];
-    for (const arm of arms) {
-      process.env.AI_PROMPT_OVERRIDES = arm.override;
-      for (let round = 1; round <= args.rounds; round += 1) {
-        const session = await repository.startPersonaChatSession({
-          workspaceId: fixture.workspaceId,
-          targetRoleId: targetRole.roleId,
-          defaultCommitId: activeCommitId,
-          title: `E1 blindtest ${arm.armId} r${round}`
-        });
-        console.log(`--- arm=${arm.armId} round=${round} session=${session.id} ---`);
-        const orchestrator = new PersonaChatOrchestrator({
-          profileReader: new PersonaChatReadRepository(pool as never),
-          provider: new ResponsesPersonaChatReplyProvider(textProviderConfig, { enabled: false, traceFilePath: "" }),
-          repository,
-          runtime: "langchain",
-          langchainModel: createArkResponsesChatModel(textProviderConfig)
-        });
-        const turns: TurnRecord[] = [];
-        for (const question of e1BlindTestQuestions) {
-          turns.push(await runTurn(pool, orchestrator, fixture.workspaceId, session.id, arm, question));
-        }
-        runs.push({ armId: arm.armId, round, sessionId: session.id, turns });
-      }
-    }
     delete process.env.AI_PROMPT_OVERRIDES;
+    for (let round = 1; round <= args.rounds; round += 1) {
+      const session = await repository.startPersonaChatSession({
+        workspaceId: fixture.workspaceId,
+        targetRoleId: targetRole.roleId,
+        defaultCommitId: activeCommitId,
+        title: `E1 blindtest ${baseline.armId} r${round}`
+      });
+      console.log(`--- arm=${baseline.armId} round=${round} session=${session.id} ---`);
+      const orchestrator = new PersonaChatOrchestrator({
+        profileReader: new PersonaChatReadRepository(pool as never),
+        provider: new ResponsesPersonaChatReplyProvider(textProviderConfig, { enabled: false, traceFilePath: "" }),
+        repository,
+        runtime: "langchain",
+        langchainModel: createArkResponsesChatModel(textProviderConfig)
+      });
+      const turns: TurnRecord[] = [];
+      for (const question of e1BlindTestQuestions) {
+        turns.push(await runTurn(pool, orchestrator, fixture.workspaceId, session.id, baseline, question));
+      }
+      runs.push({ armId: baseline.armId, round, sessionId: session.id, turns });
+    }
 
     const payload = {
       event: "persona_chat_blindtest_e1_runs",
@@ -186,13 +171,13 @@ async function requireActiveCommitId(pool: PgPool, workspaceId: string, targetRo
   return head.activeCommitId;
 }
 
-// Runs one question turn: inserts the user message (no outbox), generates the reply, and verifies the arm proof.
+// Runs one question turn: inserts the user message, generates the reply, and verifies baseline identity.
 async function runTurn(
   pool: PgPool,
   orchestrator: PersonaChatOrchestrator,
   workspaceId: string,
   sessionId: string,
-  arm: Arm,
+  baselineInput: Baseline,
   question: E1BlindTestQuestion
 ): Promise<TurnRecord> {
   const userMessageId = `chat_message_e1bt_${randomUUID()}`;
@@ -217,9 +202,9 @@ async function runTurn(
   if (row === undefined) {
     throw new Error(`Trace '${result.traceId}' has no persona reply row.`);
   }
-  if (row.promptVersion !== arm.expectedPromptVersion) {
+  if (row.promptVersion !== baselineInput.expectedPromptVersion) {
     throw new Error(
-      `Arm contamination: trace '${result.traceId}' recorded prompt_version '${row.promptVersion}', expected '${arm.expectedPromptVersion}'.`
+      `Baseline identity mismatch: trace '${result.traceId}' recorded prompt_version '${row.promptVersion}', expected '${baselineInput.expectedPromptVersion}'.`
     );
   }
   console.log(`  [${question.id}] status=${row.replyStatus} trace=${result.traceId} len=${row.replyText.length}`);

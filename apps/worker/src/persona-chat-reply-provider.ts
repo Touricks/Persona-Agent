@@ -18,18 +18,17 @@ import {
 import {
   ArkResponsesClient,
   ArkResponsesClientError,
+  createArkPromptTraceIdentity,
   loadTextProviderConfig,
   type ArkCallTraceHook,
   type TextProviderConfig
 } from "@persona-memory/ai/client";
-import {
-  loadLocalModelCallTraceConfig,
-  type LocalModelCallTraceConfig
-} from "./local-model-call-trace";
-import { createLocalTraceArkCallHook } from "./provider-trace-hook";
+import { runWithWorkspaceModelCallOrigin } from "./provider-call-context";
 
 const personaReplySurfaceId = "persona.reply.generate.v1";
 const personaReplyOutputSchemaId = "schema.persona.reply.generate.output.v1";
+const personaReplyPromptContractId = "persona.reply.generate.contract.status_locked.v1";
+const personaReplySupplyLayoutId = "persona.reply.generate.supply.persona_identity_between_system_task.v1";
 
 export type PersonaChatReplyProviderRequest = PersonaReplyGenerateInput;
 
@@ -63,17 +62,16 @@ export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvid
   private readonly jsonSchema: JsonSchemaObject;
   private readonly reasoningEffort: ReasoningEffort;
 
-  // Creates a Persona Chat final reply provider on the shared Responses client with local JSONL tracing.
+  // Creates a Persona Chat final reply provider. Its only active observability hook is the ADR-022
+  // workspace handoff; the former local JSONL and 087 Chat-reference writers are not wired.
   // reasoningEffort (094 slice 1, env PERSONA_CHAT_REPLY_REASONING_EFFORT) defaults to medium (091/D4).
-  // modelCallTraceHook (087-A / 094 slice 2) is the ArtifactStore/DB observability hook; when supplied it
-  // runs alongside the existing local JSONL hook (whose env-gated behavior is unchanged) via the client's
-  // onCall hook array, so the final reply also lands one 087-A model-call reference row when
-  // PERSONA_PROVIDER_TRACE is enabled. Omit it to keep the historical local-only tracing byte-identical.
+  // modelCallTraceHook is the ADR-022 handoff. It is deliberately best-effort and does not alter
+  // reply semantics when capture or projection later fails.
   constructor(
     config: TextProviderConfig = loadTextProviderConfig(),
-    localTraceConfig: LocalModelCallTraceConfig = loadLocalModelCallTraceConfig(),
+    _retiredLocalTraceConfig: unknown = undefined,
     reasoningEffort: ReasoningEffort = "medium",
-    modelCallTraceHook?: ArkCallTraceHook
+    modelCallTraceHook?: ArkCallTraceHook | readonly ArkCallTraceHook[]
   ) {
     const surface = getToolSurface(personaReplySurfaceId);
     const outputSchema = getProviderResponseSchema(personaReplyOutputSchemaId);
@@ -83,11 +81,8 @@ export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvid
     if (outputSchema === undefined || outputSchema.surfaceId !== personaReplySurfaceId) {
       throw new PersonaChatReplyProviderError("Persona Chat reply provider output schema is not registered.", false);
     }
-    const hooks = [
-      createLocalTraceArkCallHook(localTraceConfig),
-      ...(modelCallTraceHook === undefined ? [] : [modelCallTraceHook])
-    ];
-    this.client = new ArkResponsesClient(config, { onCall: hooks });
+    const hooks = modelCallTraceHook === undefined ? [] : Array.isArray(modelCallTraceHook) ? modelCallTraceHook : [modelCallTraceHook];
+    this.client = new ArkResponsesClient(config, hooks.length === 0 ? {} : { onCall: hooks });
     this.jsonSchema = outputSchema.jsonSchema;
     this.reasoningEffort = reasoningEffort;
   }
@@ -107,21 +102,29 @@ export class ResponsesPersonaChatReplyProvider implements PersonaChatReplyProvid
         : `${prompt.systemPrompt}\n\n${personaIdentity}\n\n${prompt.taskPrompt}`;
     let result: Awaited<ReturnType<ArkResponsesClient["generateStructuredJson"]>>;
     try {
-      result = await this.client.generateStructuredJson({
-        instructions,
-        providerInput: userFacingInput,
-        schemaName: personaReplyOutputSchemaId,
-        jsonSchema: this.jsonSchema,
-        reasoningEffort: this.reasoningEffort,
-        maxOutputTokens: 1024,
-        traceContext: {
-          jsonSchemaId: personaReplyOutputSchemaId,
-          ...(binding.inputSchemaId === undefined ? {} : { inputSchemaId: binding.inputSchemaId }),
-          policyVersion: prompt.policyVersion,
-          promptTemplateId: prompt.promptTemplateId,
-          providerSurfaceId: personaReplySurfaceId
-        }
-      });
+      result = await runWithWorkspaceModelCallOrigin(
+        { kind: "persona_chat.final_reply" },
+        () =>
+          this.client.generateStructuredJson({
+            instructions,
+            providerInput: userFacingInput,
+            schemaName: personaReplyOutputSchemaId,
+            jsonSchema: this.jsonSchema,
+            reasoningEffort: this.reasoningEffort,
+            maxOutputTokens: 1024,
+            traceContext: {
+              ...createArkPromptTraceIdentity({
+                prompt,
+                providerSurfaceId: personaReplySurfaceId,
+                promptContractId: personaReplyPromptContractId,
+                supplyLayoutId: personaReplySupplyLayoutId,
+                responseSchemaId: personaReplyOutputSchemaId
+              }),
+              jsonSchemaId: personaReplyOutputSchemaId,
+              ...(binding.inputSchemaId === undefined ? {} : { inputSchemaId: binding.inputSchemaId })
+            }
+          })
+      );
     } catch (error) {
       if (error instanceof ArkResponsesClientError) {
         throw new PersonaChatReplyProviderError(error.message, error.retryable);

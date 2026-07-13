@@ -1,5 +1,5 @@
 // Fastify API foundation tests for system routes, Zod parsing, errors, and OpenAPI export.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,29 +7,32 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { Client, Pool } from "pg";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { LocalArtifactStore } from "@persona-memory/object-store";
 import {
   AgentChatTranscriptImportRepository,
-  PersonaChatModelCallRepository,
+  computeWorkspaceModelCallRecordIntegrity,
+  materializeCompleteRecordIntegrity,
   PersonaChatTraceRepository,
   ProfileBuildRepository,
   ProfilePreviewRepository,
   RoleRepository,
   SessionRepository,
   SourceImportRepository,
-  TraceConsoleRepository,
   UserRepository,
   WorkerHeartbeatRepository,
+  WorkspaceModelCallRepository,
   WorkspaceRepository
 } from "@persona-memory/db";
 import {
-  buildPersonaChatModelCallArtifactKey,
   maxBulkDeleteWorkspaceCount,
   personaDocumentVersion,
   profileBuildWorkerUnavailableErrorCode,
   type SaveSpeakerBindingDraftRequest,
-  type WorkspaceHomeSummaryResponse
+  type WorkspaceHomeSummaryResponse,
+  type WorkspaceModelCallMetadata,
+  type WorkspaceModelCallRecord,
+  type WorkspaceModelCallRetentionAvailability
 } from "@persona-memory/contracts";
 import { AgentChatTranscriptImportService } from "./agent-chat-transcript-import-service";
 import { createApiApp, type CreateApiAppOptions } from "./app";
@@ -41,7 +44,7 @@ import { ProfilePreviewService } from "./profile-preview-service";
 import { RoleBindingService } from "./role-binding-service";
 import { createRuntimeApiApp, type RuntimeApiApp } from "./server";
 import { SourceImportService } from "./source-import-service";
-import { TraceConsoleService } from "./trace-console-service";
+import { WorkspaceModelCallTraceService } from "./workspace-model-call-trace-service";
 import { WorkspaceService } from "./workspace-service";
 
 interface SourceImportApiFixture {
@@ -55,7 +58,6 @@ interface SourceImportApiFixture {
   profilePreviewRepository: ProfilePreviewRepository;
   chatRepository: PersonaChatTraceRepository;
   agentChatTranscriptImportRepository: AgentChatTranscriptImportRepository;
-  traceConsoleRepository: TraceConsoleRepository;
   artifactStore: LocalArtifactStore;
   artifactRoot: string;
   testSchema: string;
@@ -147,7 +149,6 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
     }
   }
 });
-  const traceConsoleRepository = new TraceConsoleRepository(pool);
   const artifactRoot = await mkdtemp(join(tmpdir(), "persona-api-artifacts-"));
   const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
   const workspaceService = new WorkspaceService({ workspaceRepository });
@@ -163,10 +164,10 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
   const profilePreviewService = new ProfilePreviewService({ profileBuildRepository, profilePreviewRepository });
   const personaChatService = new PersonaChatService({ personaChatTraceRepository: chatRepository, profilePreviewService });
   const agentChatTranscriptImportService = new AgentChatTranscriptImportService({ agentChatTranscriptImportRepository });
-  const traceConsoleService = new TraceConsoleService({
-    traceConsoleRepository,
-    personaChatModelCallRepository: new PersonaChatModelCallRepository(pool),
-    artifactStore
+  const workspaceModelCallTraceService = new WorkspaceModelCallTraceService({
+    artifactStore,
+    repository: new WorkspaceModelCallRepository(pool),
+    env: {}
   });
   const authService = new AuthService({
     userRepository: new UserRepository(pool),
@@ -182,7 +183,7 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
       profilePreviewService,
       personaChatService,
       agentChatTranscriptImportService,
-      traceConsoleService,
+      workspaceModelCallTraceService,
       authService,
       serviceAccountToken: testServiceAccountToken
     })
@@ -199,7 +200,6 @@ async function createSourceImportApiFixture(): Promise<SourceImportApiFixture> {
     profilePreviewRepository,
     chatRepository,
     agentChatTranscriptImportRepository,
-    traceConsoleRepository,
     artifactStore,
     artifactRoot,
     testSchema
@@ -221,7 +221,7 @@ async function withSourceImportApi(assertion: (fixture: SourceImportApiFixture) 
 }
 
 // Creates the production bootstrap app with isolated DB schema and local artifacts.
-async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImportApiFixture> {
+async function createRuntimeSourceImportApiFixture(input: { useLazyArkSummarizer?: boolean } = {}): Promise<RuntimeSourceImportApiFixture> {
   const migrationSql = readFileSync(resolveMigrationPath(), "utf8");
   const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:persona_memory@localhost:5433/persona_memory";
   const testSchema = `persona_runtime_api_${randomUUID().replaceAll("-", "_")}`;
@@ -239,16 +239,27 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
     logger: false,
     env: {
       PERSONA_LOCAL_WORKSPACE_DIR: artifactWorkspaceDir,
-      EVAL_HARNESS_SERVICE_TOKEN: testServiceAccountToken
+      EVAL_HARNESS_SERVICE_TOKEN: testServiceAccountToken,
+      ...(input.useLazyArkSummarizer === true
+        ? {
+            TEXT_BASE_URL: "https://provider.example/api/v3",
+            TEXT_ENDPOINT_ID: "endpoint_runtime_session_summary",
+            TEXT_API_KEY: "test-runtime-session-summary-key"
+          }
+        : {})
     },
     pool,
     // E5: the summarizer is a true provider boundary — the runtime test injects a stub so the
     // real service wiring is exercised without TEXT_* calls.
-    chatSessionSummarizer: {
-      async summarizeChatSession() {
-        return { summaryText: "双方就近况交换了看法，气氛平和，话题留待下次继续。" };
-      }
-    }
+    ...(input.useLazyArkSummarizer === true
+      ? {}
+      : {
+          chatSessionSummarizer: {
+            async summarizeChatSession() {
+              return { summaryText: "双方就近况交换了看法，气氛平和，话题留待下次继续。" };
+            }
+          }
+        })
   });
 
   return {
@@ -267,8 +278,11 @@ async function createRuntimeSourceImportApiFixture(): Promise<RuntimeSourceImpor
 }
 
 // Creates and cleans up a production-bootstrap API fixture around an assertion.
-async function withRuntimeSourceImportApi(assertion: (fixture: RuntimeSourceImportApiFixture) => Promise<void>): Promise<void> {
-  const fixture = await createRuntimeSourceImportApiFixture();
+async function withRuntimeSourceImportApi(
+  assertion: (fixture: RuntimeSourceImportApiFixture) => Promise<void>,
+  options: { useLazyArkSummarizer?: boolean } = {}
+): Promise<void> {
+  const fixture = await createRuntimeSourceImportApiFixture(options);
   try {
     await assertion(fixture);
   } finally {
@@ -313,6 +327,23 @@ test("system health route returns typed JSON", async () => {
     expect(body.service).toBe("persona-memory-api");
     expect(body.verbose).toBe(false);
   });
+});
+
+test("system health remains process liveness and does not invoke the dynamic readiness provider", async () => {
+  const getChecks = vi.fn().mockResolvedValue([
+    { name: "trace-object-store-canary", source: "trace-readiness" as const, status: "not_ready" as const, code: "canary_stale" }
+  ]);
+  await withApiApp(async (app) => {
+    const health = await app.inject({ method: "GET", url: "/api/system/health" });
+
+    expect(health.statusCode).toBe(200);
+    expect(getChecks).not.toHaveBeenCalled();
+    const ready = await app.inject({ method: "GET", url: "/api/system/ready" });
+
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json()).toMatchObject({ status: "not_ready" });
+    expect(getChecks).toHaveBeenCalledTimes(1);
+  }, { readinessProvider: { getChecks } });
 });
 
 test("system readiness route returns foundation readiness checks", async () => {
@@ -398,7 +429,7 @@ test("runtime server bootstrap injects workspace source import role binding and 
       status: "ready"
     });
     expect(body.checks).toContainEqual({
-      name: "trace-console-service",
+      name: "workspace-model-call-trace-service",
       source: "runtime-dependency",
       status: "ready"
     });
@@ -408,7 +439,7 @@ test("runtime server bootstrap injects workspace source import role binding and 
       status: "ready"
     });
     expect(body.checks).toContainEqual({
-      name: "postgres-trace-console-repository",
+      name: "postgres-workspace-model-call-repository",
       source: "runtime-dependency",
       status: "ready"
     });
@@ -450,14 +481,11 @@ test("OpenAPI export contains registered system routes and no test route", async
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/profile-preview/restore-head");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/persona-chat/sessions");
     expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/chat-transcript-imports");
-    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace");
-    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId");
-    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId");
-    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId");
-    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls");
-    expect(Object.keys(document.paths)).toContain(
-      "/api/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId/model-calls/:modelCallId"
-    );
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/model-calls");
+    expect(Object.keys(document.paths)).toContain("/api/workspaces/:workspaceId/trace/model-calls/:modelCallId");
+    expect(Object.keys(document.paths)).not.toContain("/api/workspaces/:workspaceId/trace");
+    expect(Object.keys(document.paths)).not.toContain("/api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId");
+    expect(Object.keys(document.paths)).not.toContain("/api/workspaces/:workspaceId/trace/chat/:sessionId");
     expect(Object.keys(document.paths)).not.toContain("/test");
   });
 });
@@ -1084,17 +1112,17 @@ test("runtime profile build route uses real ProfileBuildService dependencies", a
       }
     });
     const body = response.json() as { run?: { id: string; status: string }; error?: { code: string } };
-    const traceResponse = await fixture.app.inject({
+    const statusResponse = await fixture.app.inject({
       method: "GET",
-      url: `/api/workspaces/${ready.workspaceId}/trace`
+      url: `/api/workspaces/${ready.workspaceId}/profile-builds/${body.run?.id ?? "missing"}/status`
     });
-    const traceBody = traceResponse.json() as { profileBuilds?: Array<{ profileBuildRunId: string }> };
+    const statusBody = statusResponse.json() as { run?: { id: string; status: string } };
 
     expect(response.statusCode).toBe(201);
     expect(body).not.toMatchObject({ error: { code: "API_DEPENDENCY_MISSING" } });
     expect(body.run).toMatchObject({ status: "queued" });
-    expect(traceResponse.statusCode).toBe(200);
-    expect(traceBody.profileBuilds?.map((run) => run.profileBuildRunId)).toContain(body.run?.id);
+    expect(statusResponse.statusCode).toBe(200);
+    expect(statusBody.run).toMatchObject({ id: body.run?.id, status: "queued" });
   });
 });
 
@@ -1177,6 +1205,688 @@ test("runtime agent chat transcript import route uses real AgentChatTranscriptIm
       status: "queued"
     });
   });
+});
+
+test("runtime transcript-import route captures the lazy Ark summary terminal handoff into event and outbox without delaying success", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+    id: "resp_runtime_summary_1",
+    status: "completed",
+    output: [{
+      type: "message",
+      content: [{ type: "output_text", text: JSON.stringify({ summary: "用户希望将自己的计划偏好记录下来，后续可以继续讨论。" }) }]
+    }],
+    usage: { input_tokens: 11, output_tokens: 7, total_tokens: 18 }
+  }), { status: 200, headers: { "content-type": "application/json" } }));
+  vi.stubGlobal("fetch", fetcher);
+
+  try {
+    await withRuntimeSourceImportApi(async (fixture) => {
+      const scope = await prepareAgentChatImportScopeViaApi(fixture);
+      const response = await fixture.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${scope.workspaceId}/chat-transcript-imports`,
+        payload: {
+          sessionId: scope.sessionId,
+          allowedUpdateOwnerRoleId: scope.userRoleId,
+          policyVersion: "persona-memory-v10-p0",
+          promptVersion: "prompt.agent-chat-import.v1"
+        }
+      });
+      const body = response.json() as { sessionSummary?: string; error?: { code: string } };
+
+      expect(response.statusCode).toBe(201);
+      expect(body).not.toMatchObject({ error: { code: "CHAT_SUMMARY_GENERATION_FAILED" } });
+      expect(body.sessionSummary).toContain("计划偏好");
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      const captured = await waitForWorkspaceModelCallCapture(fixture.pool, scope.workspaceId);
+      expect(captured).toMatchObject({
+        origin: { kind: "chat_session.summarize", sessionId: scope.sessionId },
+        provider_surface_id: "persona.chat_session.summarize.v1",
+        prompt_template_id: "prompt.persona.chat_session.summarize.v1",
+        status: "succeeded",
+        logical_record: {
+          origin: { kind: "chat_session.summarize", sessionId: scope.sessionId },
+          capture: { redactionVersion: "model-call-redaction.v1" },
+          output: { response: { id: "resp_runtime_summary_1" } }
+        }
+      });
+      await expect(fixture.pool.query("SELECT count(*)::int AS count FROM persona_chat_model_call_refs")).resolves.toMatchObject({ rows: [{ count: 0 }] });
+      await expect(fixture.pool.query("SELECT count(*)::int AS count FROM provider_traces")).resolves.toMatchObject({ rows: [{ count: 0 }] });
+    }, { useLazyArkSummarizer: true });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("canonical Trace routes read only ADR-022 metadata and the current events.json snapshot", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+    id: "resp_canonical_trace_1",
+    status: "completed",
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ summary: "canonical trace response" }) }] }],
+    usage: { input_tokens: 11, output_tokens: 7, total_tokens: 18 }
+  }), { status: 200, headers: { "content-type": "application/json" } }));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await withRuntimeSourceImportApi(async (fixture) => {
+      const scope = await prepareAgentChatImportScopeViaApi(fixture);
+      const response = await fixture.app.inject({
+        method: "POST",
+        url: `/api/workspaces/${scope.workspaceId}/chat-transcript-imports`,
+        payload: {
+          sessionId: scope.sessionId,
+          allowedUpdateOwnerRoleId: scope.userRoleId,
+          policyVersion: "persona-memory-v10-p0",
+          promptVersion: "prompt.agent-chat-import.v1"
+        }
+      });
+      expect(response.statusCode).toBe(201);
+      const captured = await waitForWorkspaceModelCallCapture(fixture.pool, scope.workspaceId);
+      const job = await fixture.pool.query<{ desired_epoch: number; desired_epoch_snapshot_at: Date }>(
+        "SELECT desired_epoch, desired_epoch_snapshot_at FROM workspace_model_call_projection_jobs WHERE workspace_id = $1",
+        [scope.workspaceId]
+      );
+      const epoch = job.rows[0]?.desired_epoch;
+      const snapshotAt = job.rows[0]?.desired_epoch_snapshot_at;
+      if (epoch === undefined || snapshotAt === undefined) {
+        throw new Error("Expected a canonical projection job for captured model call.");
+      }
+      const canonicalRecord = {
+        ...captured.logical_record,
+        capture: {
+          ...(captured.logical_record.capture as Record<string, unknown>),
+          recoveryCopy: { state: "missing" }
+        }
+      };
+      const traceRepository = new WorkspaceModelCallRepository(fixture.pool);
+      const dbMetadata = await traceRepository.getWorkspaceModelCallMetadata(scope.workspaceId, captured.id);
+      const dbIntegrity = await traceRepository.getWorkspaceModelCallReadIntegrity(scope.workspaceId, captured.id);
+      if (dbMetadata === undefined) {
+        throw new Error("Expected captured model-call metadata.");
+      }
+      const { captureState: _captureState, captureFailure: _captureFailure, ...dbImmutableMetadata } = dbMetadata;
+      expect(canonicalRecord).toMatchObject(dbImmutableMetadata);
+      expect(dbIntegrity).toEqual({
+        attempt: dbMetadata.origin.attempt ?? 1,
+        captureSha256: captured.logical_record_sha256,
+        logicalRecordSha256: captured.logical_record_sha256
+      });
+      const availability = { snapshotState: "current", retention: { unavailableCount: 0, reason: null } };
+      const snapshot = {
+        schemaVersion: "workspace-model-call-events.snapshot.v1",
+        workspaceId: scope.workspaceId,
+        generation: epoch,
+        consistency: "eventual",
+        updatedAt: snapshotAt.toISOString(),
+        order: ["startedAt:asc", "modelCallId:asc"],
+        availability,
+        events: [canonicalRecord]
+      };
+      const snapshotBody = JSON.stringify(snapshot);
+      const snapshotSha256 = createHash("sha256").update(snapshotBody, "utf8").digest("hex");
+      const artifactStore = new LocalArtifactStore({ rootDir: join(fixture.artifactWorkspaceDir, ".persona", "artifacts") });
+      await artifactStore.put({ key: `${scope.workspaceId}/trace/events.json`, body: snapshotBody, contentType: "application/json" });
+      await fixture.pool.query(
+        `UPDATE workspace_model_call_projection_states
+            SET projected_epoch = $2, generation = $2, canonical_sha256 = $3, canonical_bytes = $4,
+                availability_state = 'current', availability_detail = $5::jsonb
+          WHERE workspace_id = $1`,
+        [scope.workspaceId, epoch, snapshotSha256, Buffer.byteLength(snapshotBody, "utf8"), JSON.stringify(availability)]
+      );
+
+      const list = await fixture.app.inject({ method: "GET", url: `/api/workspaces/${scope.workspaceId}/trace/model-calls` });
+      const listBody = list.json() as { modelCalls: Array<{ modelCallId: string }>; availability: { state: string } };
+      const detail = await fixture.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${scope.workspaceId}/trace/model-calls/${captured.id}`
+      });
+      const detailBody = detail.json() as { modelCall: { modelCallId: string }; record?: { modelCallId: string }; availability: { state: string } };
+
+      expect(list.statusCode).toBe(200);
+      expect(listBody.modelCalls.map((item) => item.modelCallId)).toContain(captured.id);
+      expect(listBody.availability.state).toBe("current");
+      expect((detailBody as unknown as { error?: unknown }).error).toBeUndefined();
+      expect(detail.statusCode).toBe(200);
+      expect(detailBody.modelCall.modelCallId).toBe(captured.id);
+      expect((detailBody.availability as { code?: string }).code).toBeUndefined();
+      expect(detailBody.availability.state).toBe("current");
+      expect(detailBody.record).toMatchObject({ modelCallId: captured.id });
+      expect(JSON.stringify(detailBody.record)).toContain("canonical trace response");
+      expect(JSON.stringify(detailBody)).not.toContain("test-runtime-session-summary-key");
+
+      // Even an attacker who can replace events.json and update its raw projection SHA/byte metadata
+      // cannot make altered effective input/output pass the capture-time content binding.
+      const tamperedSnapshot = {
+        ...snapshot,
+        events: [{
+          ...canonicalRecord,
+          output: { response: { output: "TAMPERED_CANONICAL_OUTPUT" } }
+        }]
+      };
+      const tamperedBody = JSON.stringify(tamperedSnapshot);
+      const tamperedSha256 = createHash("sha256").update(tamperedBody, "utf8").digest("hex");
+      await artifactStore.put({
+        key: `${scope.workspaceId}/trace/events.json`,
+        body: tamperedBody,
+        contentType: "application/json"
+      });
+      await fixture.pool.query(
+        `UPDATE workspace_model_call_projection_states
+            SET canonical_sha256 = $2, canonical_bytes = $3, availability_state = 'current',
+                availability_detail = $4::jsonb
+          WHERE workspace_id = $1`,
+        [scope.workspaceId, tamperedSha256, Buffer.byteLength(tamperedBody, "utf8"), JSON.stringify(availability)]
+      );
+      const tamperedDetail = await fixture.app.inject({
+        method: "GET",
+        url: `/api/workspaces/${scope.workspaceId}/trace/model-calls/${captured.id}`
+      });
+      const tamperedDetailBody = tamperedDetail.json() as {
+        record?: unknown;
+        availability: { state: string; code?: string };
+      };
+      expect(tamperedDetail.statusCode).toBe(200);
+      expect(tamperedDetailBody.record).toBeUndefined();
+      expect(tamperedDetailBody.availability).toMatchObject({
+        state: "unavailable",
+        code: "canonical_snapshot_record_identity_mismatch"
+      });
+      expect(JSON.stringify(tamperedDetailBody)).not.toContain("TAMPERED_CANONICAL_OUTPUT");
+    }, { useLazyArkSummarizer: true });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("canonical Trace unknown detail is a generic 404 with only workspace-level retention availability", async () => {
+  await withSourceImportApi(async (fixture) => {
+    const workspaceId = await createWorkspaceViaApi(fixture, "Trace expiry");
+    await fixture.pool.query(
+      `INSERT INTO workspace_model_call_retention_accumulators (
+         workspace_id, expired_count, oldest_expired_started_at, newest_expired_started_at, reason
+       ) VALUES ($1, 2, $2, $3, 'retention_expired')`,
+      [workspaceId, "2026-06-01T00:00:00.000Z", "2026-06-02T00:00:00.000Z"]
+    );
+
+    const response = await fixture.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${workspaceId}/trace/model-calls/unknown_after_cleanup`
+    });
+    const body = response.json() as {
+      error?: { code?: string; context?: { traceAvailability?: { detail?: { retention?: Record<string, unknown> } } } };
+    };
+    const serialized = JSON.stringify(body);
+
+    expect(response.statusCode).toBe(404);
+    expect(body.error?.code).toBe("WORKSPACE_MODEL_CALL_NOT_FOUND");
+    expect(body.error?.context?.traceAvailability?.detail?.retention).toEqual({
+      reason: "retention_expired",
+      unavailableCount: 2,
+      range: {
+        oldestStartedAt: "2026-06-01T00:00:00.000Z",
+        newestStartedAt: "2026-06-02T00:00:00.000Z"
+      }
+    });
+    expect(serialized).not.toContain("unknown_after_cleanup");
+    expect(serialized).not.toContain("retention_expired\"}");
+  });
+});
+
+test("canonical Trace list binds normalized filters to its cursor and derives pending/stale/failed from the fixed epoch clock", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-07-12T12:00:00.000Z"));
+  const metadata = workspaceModelCallMetadataFixture();
+  let projectionSnapshotAt = new Date("2026-07-12T11:59:01.000Z");
+  let projectionAvailabilityDetail: Record<string, unknown> = {};
+  let retentionAggregate: WorkspaceModelCallRetentionAvailability = { reason: null, unavailableCount: 0 };
+  const repository = {
+    listWorkspaceModelCallMetadata: vi.fn().mockResolvedValue({ modelCalls: [metadata], hasMore: true }),
+    getProjectionReadState: vi.fn(async () => ({
+      workspaceId: metadata.workspaceId,
+      projectedEpoch: 1,
+      desiredEpoch: 2,
+      desiredEpochSnapshotAt: projectionSnapshotAt,
+      generation: 1,
+      availabilityState: "current",
+      availabilityDetail: projectionAvailabilityDetail,
+      jobStatus: "retryable" as const
+    })),
+    getWorkspaceModelCallRetentionAggregate: vi.fn(async () => retentionAggregate)
+  } as unknown as WorkspaceModelCallRepository;
+  const service = new WorkspaceModelCallTraceService({ artifactStore: {} as never, repository, env: {} });
+  const filters = {
+    workspaceId: metadata.workspaceId,
+    status: "succeeded" as const,
+    modelRef: metadata.modelRef,
+    providerSurfaceId: metadata.providerSurfaceId,
+    from: new Date("2026-07-12T10:00:00.000Z"),
+    to: new Date("2026-07-12T12:00:00.000Z")
+  };
+
+  try {
+    const pending = await service.listWorkspaceModelCalls(filters);
+    expect(pending.availability).toMatchObject({ state: "pending", detail: { retention: { reason: null, unavailableCount: 0 } } });
+    expect(pending.nextCursor).toEqual(expect.any(String));
+    expect((repository.listWorkspaceModelCallMetadata as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]).toMatchObject(filters);
+    const cursor = pending.nextCursor;
+    if (cursor === undefined) {
+      throw new Error("Expected a filter-bound next cursor");
+    }
+
+    await expect(service.listWorkspaceModelCalls({ ...filters, cursor })).resolves.toMatchObject({ availability: { state: "pending" } });
+    await expect(service.listWorkspaceModelCalls({ ...filters, modelRef: "different-model", cursor })).rejects.toMatchObject({
+      statusCode: 400,
+      code: "TRACE_CURSOR_FILTER_MISMATCH"
+    });
+
+    projectionSnapshotAt = new Date("2026-07-12T11:58:59.000Z");
+    await expect(service.listWorkspaceModelCalls(filters)).resolves.toMatchObject({ availability: { state: "stale" } });
+    projectionSnapshotAt = new Date("2026-07-12T11:45:00.000Z");
+    await expect(service.listWorkspaceModelCalls(filters)).resolves.toMatchObject({ availability: { state: "failed" } });
+
+    // A generation has published its retention gap but cleanup has not yet removed metadata/outbox.
+    // List must surface the pending range, then retain the exact body-free aggregate after cleanup clears
+    // the transient projection detail. This is deliberately a normal test, never a skipped timing test.
+    projectionSnapshotAt = new Date("2026-07-12T11:59:59.000Z");
+    projectionAvailabilityDetail = {
+      retention: {
+        reason: "retention_expired",
+        unavailableCount: 1,
+        range: { oldestStartedAt: "2026-06-01T00:00:00.000Z", newestStartedAt: "2026-06-01T00:00:00.000Z" }
+      }
+    };
+    await expect(service.listWorkspaceModelCalls(filters)).resolves.toMatchObject({
+      availability: {
+        detail: { retention: { reason: "retention_expired", unavailableCount: 1 } }
+      }
+    });
+    projectionAvailabilityDetail = {};
+    retentionAggregate = {
+      reason: "retention_expired",
+      unavailableCount: 1,
+      range: { oldestStartedAt: "2026-06-01T00:00:00.000Z", newestStartedAt: "2026-06-01T00:00:00.000Z" }
+    };
+    await expect(service.listWorkspaceModelCalls(filters)).resolves.toMatchObject({
+      availability: {
+        detail: { retention: { reason: "retention_expired", unavailableCount: 1 } }
+      }
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("canonical Trace keeps a 48 MiB capacity-warning snapshot readable with typed warning availability", async () => {
+  const metadata = workspaceModelCallMetadataFixture({ modelCallId: "wmc_api_warning", workspaceId: "workspace_api_warning" });
+  const snapshotAt = new Date("2026-07-12T12:00:00.000Z");
+  const { captureState: _captureState, captureFailure: _captureFailure, ...recordMetadata } = metadata;
+  expect(_captureState).toBe("payload_ready");
+  expect(_captureFailure).toBeUndefined();
+  const materializedRecord = materializeCompleteRecordIntegrity({
+    schemaVersion: "workspace-model-call-record.v1",
+    ...recordMetadata,
+    capture: {
+      state: "complete",
+      completeRecordSha256: "",
+      redactionVersion: "model-call-redaction.v1",
+      recoveryCopy: { state: "pending" }
+    },
+    input: { messagesOrStructuredInput: { prompt: "effective input" }, parameters: metadata.parameters },
+    output: { response: { output: "effective output" } }
+  });
+  const record: WorkspaceModelCallRecord = {
+    ...materializedRecord,
+    capture: { ...materializedRecord.capture, recoveryCopy: { state: "ready", sha256: "warning" } }
+  };
+  const logicalRecordSha256 = computeWorkspaceModelCallRecordIntegrity(record).logicalRecordSha256;
+  const warningDetail = {
+    snapshotState: "current",
+    code: "trace_snapshot_capacity_warning",
+    candidateBytes: 52 * 1024 * 1024,
+    warningBytes: 48 * 1024 * 1024,
+    limitBytes: 64 * 1024 * 1024,
+    retainedCount: 1,
+    retention: { reason: null, unavailableCount: 0 }
+  };
+  const snapshotBody = JSON.stringify({
+    schemaVersion: "workspace-model-call-events.snapshot.v1",
+    workspaceId: metadata.workspaceId,
+    generation: 7,
+    consistency: "eventual",
+    updatedAt: snapshotAt.toISOString(),
+    order: ["startedAt:asc", "modelCallId:asc"],
+    availability: warningDetail,
+    events: [record]
+  });
+  const repository = {
+    listWorkspaceModelCallMetadata: vi.fn().mockResolvedValue({ modelCalls: [metadata], hasMore: false }),
+    getWorkspaceModelCallMetadata: vi.fn().mockResolvedValue(metadata),
+    getProjectionReadState: vi.fn().mockResolvedValue({
+      workspaceId: metadata.workspaceId,
+      projectedEpoch: 7,
+      desiredEpoch: 7,
+      desiredEpochSnapshotAt: snapshotAt,
+      generation: 7,
+      canonicalSha256: createHash("sha256").update(snapshotBody, "utf8").digest("hex"),
+      canonicalBytes: Buffer.byteLength(snapshotBody, "utf8"),
+      availabilityState: "warning",
+      availabilityDetail: warningDetail,
+      jobStatus: "pending" as const
+    }),
+    getWorkspaceModelCallReadIntegrity: vi.fn().mockResolvedValue({
+      attempt: 1,
+      captureSha256: logicalRecordSha256,
+      logicalRecordSha256
+    }),
+    getWorkspaceModelCallRetentionAggregate: vi.fn().mockResolvedValue({ reason: null, unavailableCount: 0 })
+  } as unknown as WorkspaceModelCallRepository;
+  const artifactRoot = await mkdtemp(join(tmpdir(), "persona-api-warning-snapshot-"));
+  const artifactStore = new LocalArtifactStore({ rootDir: artifactRoot });
+  try {
+    await artifactStore.put({
+      key: `${metadata.workspaceId}/trace/events.json`,
+      body: snapshotBody,
+      contentType: "application/json"
+    });
+    const service = new WorkspaceModelCallTraceService({ artifactStore, repository, env: {} });
+
+    await expect(service.listWorkspaceModelCalls({ workspaceId: metadata.workspaceId })).resolves.toMatchObject({
+      availability: {
+        state: "warning",
+        code: "trace_snapshot_capacity_warning",
+        detail: expect.objectContaining({
+          candidateBytes: warningDetail.candidateBytes,
+          warningBytes: warningDetail.warningBytes,
+          limitBytes: warningDetail.limitBytes,
+          retainedCount: warningDetail.retainedCount,
+          retention: warningDetail.retention
+        })
+      }
+    });
+    await expect(service.getWorkspaceModelCall(metadata.workspaceId, metadata.modelCallId)).resolves.toMatchObject({
+      record: { modelCallId: metadata.modelCallId, output: { response: { output: "effective output" } } },
+      availability: {
+        state: "warning",
+        code: "trace_snapshot_capacity_warning",
+        detail: expect.objectContaining({
+          candidateBytes: warningDetail.candidateBytes,
+          warningBytes: warningDetail.warningBytes,
+          limitBytes: warningDetail.limitBytes,
+          retainedCount: warningDetail.retainedCount,
+          retention: warningDetail.retention
+        })
+      }
+    });
+  } finally {
+    await rm(artifactRoot, { recursive: true, force: true });
+  }
+});
+
+test("canonical Trace detail returns HTTP 200 without a record when DB generation 2 sees a stale generation 1 body", async () => {
+  const metadata = workspaceModelCallMetadataFixture({ modelCallId: "wmc_stale_generation", workspaceId: "workspace_stale_generation" });
+  const record = workspaceModelCallRecordFixture(metadata, "1".repeat(64), "STALE_GENERATION_OLD_OUTPUT");
+  const service = canonicalTraceServiceFixture({ metadata, record, snapshotGeneration: 1, projectionGeneration: 2 });
+
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls/${metadata.modelCallId}`
+    });
+    const body = response.json() as { record?: unknown; availability: { state: string; code?: string } };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.record).toBeUndefined();
+    expect(body.availability).toMatchObject({ state: "unavailable", code: "canonical_snapshot_generation_mismatch" });
+    expect(JSON.stringify(body)).not.toContain("STALE_GENERATION_OLD_OUTPUT");
+  }, canonicalTraceAppOptions(service));
+});
+
+test("canonical Trace detail rejects an exact-body SHA mismatch without exposing the output", async () => {
+  const metadata = workspaceModelCallMetadataFixture({ modelCallId: "wmc_sha_mismatch", workspaceId: "workspace_sha_mismatch" });
+  const record = workspaceModelCallRecordFixture(metadata, "2".repeat(64), "SHA_MISMATCH_OUTPUT");
+  const service = canonicalTraceServiceFixture({
+    metadata,
+    record,
+    snapshotGeneration: 2,
+    projectionGeneration: 2,
+    canonicalSha256: "0".repeat(64)
+  });
+
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls/${metadata.modelCallId}`
+    });
+    const body = response.json() as { record?: unknown; availability: { state: string; code?: string } };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.record).toBeUndefined();
+    expect(body.availability).toMatchObject({ state: "unavailable", code: "canonical_snapshot_checksum_mismatch" });
+    expect(JSON.stringify(body)).not.toContain("SHA_MISMATCH_OUTPUT");
+  }, canonicalTraceAppOptions(service));
+});
+
+test("canonical Trace detail rejects a same-id immutable DB metadata mismatch without exposing the output", async () => {
+  const metadata = workspaceModelCallMetadataFixture({ modelCallId: "wmc_identity_mismatch", workspaceId: "workspace_identity_mismatch" });
+  const record = workspaceModelCallRecordFixture(
+    { ...metadata, provider: "substituted-provider" },
+    "3".repeat(64),
+    "IDENTITY_MISMATCH_OUTPUT"
+  );
+  const service = canonicalTraceServiceFixture({ metadata, record, snapshotGeneration: 3, projectionGeneration: 3 });
+
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls/${metadata.modelCallId}`
+    });
+    const body = response.json() as { record?: unknown; availability: { state: string; code?: string } };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.record).toBeUndefined();
+    expect(body.availability).toMatchObject({ state: "unavailable", code: "canonical_snapshot_record_identity_mismatch" });
+    expect(JSON.stringify(body)).not.toContain("IDENTITY_MISMATCH_OUTPUT");
+    expect(JSON.stringify(body)).not.toContain("substituted-provider");
+  }, canonicalTraceAppOptions(service));
+});
+
+test("canonical Trace detail rejects a forged complete-record self label", async () => {
+  const metadata = workspaceModelCallMetadataFixture({ modelCallId: "wmc_forged_label", workspaceId: "workspace_forged_label" });
+  const validRecord = workspaceModelCallRecordFixture(metadata, "forged-label", "FORGED_LABEL_OUTPUT");
+  const record: WorkspaceModelCallRecord = {
+    ...validRecord,
+    capture: { ...validRecord.capture, completeRecordSha256: `sha256:${"0".repeat(64)}` }
+  };
+  const service = canonicalTraceServiceFixture({ metadata, record, snapshotGeneration: 3, projectionGeneration: 3 });
+
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls/${metadata.modelCallId}`
+    });
+    const body = response.json() as { record?: unknown; availability: { state: string; code?: string } };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.record).toBeUndefined();
+    expect(body.availability).toMatchObject({ state: "unavailable", code: "canonical_snapshot_record_identity_mismatch" });
+    expect(JSON.stringify(body)).not.toContain("FORGED_LABEL_OUTPUT");
+  }, canonicalTraceAppOptions(service));
+});
+
+test("canonical Trace detail serves a current generation only after all projection and immutable-identity gates match", async () => {
+  const metadata = workspaceModelCallMetadataFixture({ modelCallId: "wmc_current_identity", workspaceId: "workspace_current_identity" });
+  const record = workspaceModelCallRecordFixture(metadata, "4".repeat(64), "CURRENT_MATCHING_OUTPUT");
+  const service = canonicalTraceServiceFixture({ metadata, record, snapshotGeneration: 4, projectionGeneration: 4 });
+
+  await withApiApp(async (app) => {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls/${metadata.modelCallId}`
+    });
+    const body = response.json() as { record?: { output?: { response?: unknown } }; availability: { state: string } };
+
+    expect(response.statusCode).toBe(200);
+    expect(body.availability.state).toBe("current");
+    expect(body.record?.output?.response).toBe("CURRENT_MATCHING_OUTPUT");
+  }, canonicalTraceAppOptions(service));
+});
+
+test("canonical Trace re-redacts every response branch with secrets learned after persistence", async () => {
+  const lateSecret = "late-configured-trace-secret-987";
+  const env: Record<string, string | undefined> = {};
+  const metadata = workspaceModelCallMetadataFixture({
+    modelCallId: "wmc_late_secret",
+    workspaceId: "workspace_late_secret",
+    status: "failed",
+    error: {
+      name: "ProviderError",
+      code: "UPSTREAM_FAILURE",
+      message: `provider retained ${lateSecret}`
+    },
+    tokenUsage: { inputTokens: 11, cachedInputTokens: 2, outputTokens: 7, reasoningTokens: 3, totalTokens: 18 },
+    parameters: { maxOutputTokens: 512 }
+  });
+  const record = workspaceModelCallRecordFixture(metadata, "5".repeat(64), {
+    text: `canonical output retained ${lateSecret}`,
+    [`output-${lateSecret}`]: "configured secret was an object key",
+    access_tokens: "oauth-access-secret",
+    refreshTokens: "oauth-refresh-secret",
+    session_tokens: "oauth-session-secret",
+    usage: {
+      input_tokens: 11,
+      output_tokens: 7,
+      total_tokens: 18,
+      input_tokens_details: { cached_tokens: 2, access_tokens: "nested-oauth-access-secret" }
+    }
+  });
+  const currentService = canonicalTraceServiceFixture({
+    metadata,
+    record,
+    snapshotGeneration: 5,
+    projectionGeneration: 5,
+    env
+  });
+  const unavailableDetail = {
+    diagnostic: `projection retained ${lateSecret}`,
+    [`availability-${lateSecret}`]: "configured secret was an availability key",
+    access_tokens: "availability-oauth-access-secret",
+    refreshTokens: "availability-oauth-refresh-secret",
+    session_tokens: "availability-oauth-session-secret",
+    tokenUsage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 }
+  };
+  const unavailableRepository = {
+    listWorkspaceModelCallMetadata: vi.fn().mockResolvedValue({ modelCalls: [metadata], hasMore: false }),
+    getWorkspaceModelCallMetadata: vi.fn(async (_workspaceId: string, modelCallId: string) =>
+      modelCallId === metadata.modelCallId ? metadata : undefined),
+    getProjectionReadState: vi.fn().mockResolvedValue({
+      workspaceId: metadata.workspaceId,
+      projectedEpoch: 6,
+      desiredEpoch: 6,
+      desiredEpochSnapshotAt: new Date("2026-07-12T12:00:00.000Z"),
+      generation: 6,
+      availabilityState: "failed_projection",
+      availabilityDetail: unavailableDetail,
+      jobStatus: "failed" as const
+    }),
+    getWorkspaceModelCallRetentionAggregate: vi.fn().mockResolvedValue({ reason: null, unavailableCount: 0 }),
+    getWorkspaceModelCallReadIntegrity: vi.fn().mockResolvedValue(undefined)
+  } as unknown as WorkspaceModelCallRepository;
+  const unavailableService = new WorkspaceModelCallTraceService({
+    artifactStore: {} as never,
+    repository: unavailableRepository,
+    env
+  });
+
+  // Both services already exist and the simulated persisted rows/snapshot still contain the value.
+  // Adding it to runtime config now must affect every subsequent response envelope.
+  env.TEXT_API_KEY = lateSecret;
+
+  await withApiApp(async (app) => {
+    const list = await app.inject({ method: "GET", url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls` });
+    const detail = await app.inject({
+      method: "GET",
+      url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls/${metadata.modelCallId}`
+    });
+    const listBody = list.json() as {
+      modelCalls: Array<{ error?: { message?: string }; tokenUsage?: { totalTokens?: number }; parameters: { maxOutputTokens?: number } }>;
+    };
+    const detailBody = detail.json() as {
+      modelCall: { error?: { message?: string }; tokenUsage?: { totalTokens?: number }; parameters: { maxOutputTokens?: number } };
+      record?: { output?: { response?: Record<string, unknown> } };
+      availability: { state: string; code?: string };
+    };
+
+    expect(list.statusCode).toBe(200);
+    expect(detail.statusCode).toBe(200);
+    expect(JSON.stringify({ listBody, detailBody })).not.toContain(lateSecret);
+    expect(listBody.modelCalls[0]?.error?.message).toContain("[REDACTED]");
+    expect(listBody.modelCalls[0]?.tokenUsage?.totalTokens).toBe(18);
+    expect(listBody.modelCalls[0]?.parameters.maxOutputTokens).toBe(512);
+    expect(detailBody.modelCall.tokenUsage?.totalTokens).toBe(18);
+    expect(detailBody.modelCall.parameters.maxOutputTokens).toBe(512);
+    expect(detailBody.availability).toEqual(expect.objectContaining({ state: "current" }));
+    expect(detailBody.availability.code).toBeUndefined();
+    expect(detailBody.record?.output?.response).toMatchObject({
+      "[REDACTED_KEY_1]": "configured secret was an object key",
+      access_tokens: "[REDACTED]",
+      refreshTokens: "[REDACTED]",
+      session_tokens: "[REDACTED]",
+      usage: {
+        input_tokens: 11,
+        output_tokens: 7,
+        total_tokens: 18,
+        input_tokens_details: { cached_tokens: 2, access_tokens: "[REDACTED]" }
+      }
+    });
+  }, canonicalTraceAppOptions(currentService));
+
+  await withApiApp(async (app) => {
+    const list = await app.inject({ method: "GET", url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls` });
+    const unavailable = await app.inject({
+      method: "GET",
+      url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls/${metadata.modelCallId}`
+    });
+    const unknown = await app.inject({
+      method: "GET",
+      url: `/api/workspaces/${metadata.workspaceId}/trace/model-calls/unknown_late_secret`
+    });
+    const unavailableBody = unavailable.json() as {
+      record?: unknown;
+      availability: { state: string; code?: string; detail?: Record<string, unknown> };
+    };
+    const unknownBody = unknown.json() as {
+      error?: { context?: { traceAvailability?: { state?: string; code?: string; detail?: Record<string, unknown> } } };
+    };
+    const serialized = JSON.stringify({ list: list.json(), unavailableBody, unknownBody });
+
+    expect(list.statusCode).toBe(200);
+    expect(unavailable.statusCode).toBe(200);
+    expect(unavailableBody.record).toBeUndefined();
+    expect(unavailableBody.availability).toEqual(expect.objectContaining({ state: "failed", code: "failed_projection" }));
+    expect(unavailableBody.availability.detail).toMatchObject({
+      "[REDACTED_KEY_1]": "configured secret was an availability key",
+      diagnostic: "projection retained [REDACTED]",
+      access_tokens: "[REDACTED]",
+      refreshTokens: "[REDACTED]",
+      session_tokens: "[REDACTED]",
+      tokenUsage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 }
+    });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknownBody.error?.context?.traceAvailability).toEqual(expect.objectContaining({ state: "failed", code: "failed_projection" }));
+    expect(unknownBody.error?.context?.traceAvailability?.detail).toMatchObject({
+      "[REDACTED_KEY_1]": "configured secret was an availability key",
+      diagnostic: "projection retained [REDACTED]",
+      access_tokens: "[REDACTED]"
+    });
+    expect(serialized).not.toContain(lateSecret);
+    for (const oauthSecret of [
+      "availability-oauth-access-secret",
+      "availability-oauth-refresh-secret",
+      "availability-oauth-session-secret"
+    ]) {
+      expect(serialized).not.toContain(oauthSecret);
+    }
+  }, canonicalTraceAppOptions(unavailableService));
 });
 
 test("profile preview route returns no-document empty state for target role", async () => {
@@ -2289,255 +2999,21 @@ test("agent chat transcript import route queues user-owned profile build", async
   });
 });
 
-test("trace console overview route returns data-backed read-only summaries", async () => {
+test("retired mixed Trace routes are not registered", async () => {
   await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    const before = await countApiTraceRows(fixture.pool, scope.workspaceId);
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace?limit=10`
-    });
-    const body = response.json() as {
-      imports: Array<{ sourceDocumentId: string }>;
-      profileBuilds: Array<{ profileBuildRunId: string; providerTraceCount: number }>;
-      chatSessions: Array<{ sessionId: string; traceCount: number }>;
-      queueOutbox: unknown[];
-      issues: Array<{ scopeId: string }>;
-    };
-    const after = await countApiTraceRows(fixture.pool, scope.workspaceId);
+    const legacyPaths = [
+      "/api/workspaces/workspace_legacy/trace",
+      "/api/workspaces/workspace_legacy/trace/profile-build/run_legacy",
+      "/api/workspaces/workspace_legacy/trace/chat/session_legacy",
+      "/api/workspaces/workspace_legacy/trace/chat/session_legacy/message_legacy",
+      "/api/workspaces/workspace_legacy/trace/chat/session_legacy/message_legacy/model-calls",
+      "/api/workspaces/workspace_legacy/trace/chat/session_legacy/message_legacy/model-calls/call_legacy"
+    ];
 
-    expect(response.statusCode).toBe(200);
-    expect(body.imports).toContainEqual(expect.objectContaining({ sourceDocumentId: scope.sourceDocumentId }));
-    expect(body.profileBuilds).toContainEqual(
-      expect.objectContaining({ profileBuildRunId: scope.profileBuildRunId, providerTraceCount: 1 })
-    );
-    expect(body.chatSessions).toContainEqual(expect.objectContaining({ sessionId: scope.chatSessionId, traceCount: 1 }));
-    expect(body.queueOutbox.length).toBeGreaterThan(0);
-    expect(body.issues).toContainEqual(expect.objectContaining({ scopeId: scope.profileBuildRunId }));
-    expect(after).toEqual(before);
-  });
-});
-
-test("trace console profile build route returns persisted detail rows", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace/profile-build/${scope.profileBuildRunId}`
-    });
-    const body = response.json() as {
-      run: { id: string };
-      steps: Array<{ stepName: string }>;
-      workflowToolCalls: Array<{ toolName: string }>;
-      providerTraces: Array<{ parseStatus: string }>;
-      candidateDetail: { summaries: unknown[]; candidatesByTargetRole: unknown[] };
-    };
-
-    expect(response.statusCode).toBe(200);
-    expect(body.run.id).toBe(scope.profileBuildRunId);
-    expect(body.steps.map((step) => step.stepName)).toContain("extract_profile_patch");
-    expect(body.workflowToolCalls.map((toolCall) => toolCall.toolName)).toContain("extract_profile_patch");
-    expect(body.providerTraces).toContainEqual(expect.objectContaining({ parseStatus: "parsed" }));
-    expect(body.candidateDetail).toMatchObject({ summaries: [], candidatesByTargetRole: [] });
-  });
-});
-
-test("trace console profile build route includes durable candidate summaries", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    await fixture.profileBuildRepository.verifyProfileExtractionCandidates({
-      workspaceId: scope.workspaceId,
-      profileBuildRunId: scope.profileBuildRunId,
-      signalSet: {
-        signals: [
-          {
-            targetRoleHint: "Target",
-            section: "dialogue_style",
-            observations: [
-              {
-                claim: "Target prefers concise samples.",
-                evidencePointers: [{ messageId: "m1", quote: "A sample" }]
-              },
-              {
-                claim: "Target prefers unsupported samples.",
-                evidencePointers: [{ messageId: "m1", quote: "not in canonical text" }]
-              }
-            ]
-          }
-        ]
-      }
-    });
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace/profile-build/${scope.profileBuildRunId}`
-    });
-    const body = response.json() as {
-      candidateDetail: {
-        summaries: Array<{ acceptedCount: number; rejectedCount: number; rejectionReasons: Array<{ reason: string; count: number }> }>;
-        candidatesByTargetRole: Array<{ targetRoleId: string; sections: Array<{ observations: Array<{ claim: string }> }> }>;
-      };
-      issues: Array<{ issueCode: string }>;
-    };
-
-    expect(response.statusCode).toBe(200);
-    expect(body.candidateDetail.summaries).toContainEqual(
-      expect.objectContaining({
-        acceptedCount: 1,
-        rejectedCount: 1,
-        rejectionReasons: [expect.objectContaining({ reason: "quote_mismatch", count: 1 })]
-      })
-    );
-    expect(body.candidateDetail.candidatesByTargetRole).toContainEqual(
-      expect.objectContaining({
-        targetRoleId: scope.targetRoleId,
-        sections: [expect.objectContaining({ observations: expect.arrayContaining([expect.objectContaining({ claim: "Target prefers concise samples." })]) })]
-      })
-    );
-    expect(body.issues).toContainEqual(expect.objectContaining({ issueCode: "PROFILE_CANDIDATE_REJECTED" }));
-  });
-});
-
-test("trace console chat route returns reply-status audit detail", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}`
-    });
-    const body = response.json() as {
-      session: { id: string };
-      messages: Array<{ sender: string }>;
-      toolCalls: Array<{ toolName: string }>;
-      traces: unknown[];
-      replyStatusAudit: {
-        statusToolCallCount: number;
-        personaMessageCount: number;
-        statusToolCallSeenBeforePersonaMessage: boolean;
-      };
-    };
-
-    expect(response.statusCode).toBe(200);
-    expect(body.session.id).toBe(scope.chatSessionId);
-    expect(body.messages.map((message) => message.sender).sort()).toEqual(["assistant", "user"]);
-    expect(body.toolCalls.map((toolCall) => toolCall.toolName)).toContain("assess_persona_reply_status");
-    expect(body.traces).toHaveLength(1);
-    expect(body.replyStatusAudit).toEqual({
-      statusToolCallCount: 1,
-      personaMessageCount: 1,
-      statusToolCallSeenBeforePersonaMessage: true
-    });
-  });
-});
-
-test("trace console model-calls route lists reference rows in call_seq order", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    await seedModelCalls(fixture, scope);
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}/model-calls`
-    });
-    const body = response.json() as { modelCalls: Array<{ callSeq: number; callKind: string }> };
-
-    expect(response.statusCode).toBe(200);
-    expect(body.modelCalls.map((call) => call.callSeq)).toEqual([1, 2, 3]);
-    expect(body.modelCalls.map((call) => call.callKind)).toEqual(["retrieval_loop", "final_reply", "retrieval_loop"]);
-  });
-});
-
-test("trace console model-call payload route lazily returns the stored ArtifactStore payload", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    const seeded = await seedModelCalls(fixture, scope);
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}/model-calls/${seeded.finalId}`
-    });
-    const body = response.json() as { ref: { id: string }; payload: { meta: { callKind: string } } | null; reason?: string };
-
-    // The object was seeded under a key that folds in the row id; retrieving its payload here proves the
-    // read path reconstructs the same key from ref.id (not the opaque artifactUri) and hits the right blob.
-    expect(response.statusCode).toBe(200);
-    expect(body.ref.id).toBe(seeded.finalId);
-    expect(body.reason).toBeUndefined();
-    expect(body.payload?.meta.callKind).toBe("final_reply");
-  });
-});
-
-test("trace console model-call payload route degrades to payload_missing for a dangling reference", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    const seeded = await seedModelCalls(fixture, scope);
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}/model-calls/${seeded.metaOnlyId}`
-    });
-    const body = response.json() as { payload: unknown; reason?: string };
-
-    expect(response.statusCode).toBe(200);
-    expect(body.payload).toBeNull();
-    expect(body.reason).toBe("payload_missing");
-  });
-});
-
-test("trace console model-call payload route rejects a reference from another message with 404", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    const seeded = await seedModelCalls(fixture, scope);
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/user_message_other/model-calls/${seeded.finalId}`
-    });
-    const body = response.json() as { error: { code: string } };
-
-    expect(response.statusCode).toBe(404);
-    expect(body.error.code).toBe("CHAT_MODEL_CALL_NOT_FOUND");
-  });
-});
-
-test("trace console model-call payload route surfaces a typed 502 when the stored object is unreadable", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const scope = await prepareTraceConsoleApiScope(fixture);
-    const repository = new PersonaChatModelCallRepository(fixture.pool);
-    const id = `mcref_${randomUUID()}`;
-    const base = { workspaceId: scope.workspaceId, sessionId: scope.chatSessionId, userMessageId: scope.userMessageId };
-    // Seed a reference whose artifactUri is set (so the read path attempts a store get) but whose object body
-    // is not valid JSON — the parse throws a non-not-found error, which must map to a typed 502 rather than
-    // the payload_missing degradation reserved for a genuinely absent object.
-    const key = buildPersonaChatModelCallArtifactKey({ ...base, callSeq: 1, callKind: "retrieval_loop", callId: id });
-    const stored = await fixture.artifactStore.put({ key, body: "not-json{", contentType: "application/json" });
-    await repository.insertModelCallRef({
-      ...base,
-      id,
-      callSeq: 1,
-      callKind: "retrieval_loop",
-      modelRef: "endpoint_test",
-      status: "succeeded",
-      latencyMs: 12,
-      truncated: false,
-      artifactUri: stored.storageUri
-    });
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: `/api/workspaces/${scope.workspaceId}/trace/chat/${scope.chatSessionId}/${scope.userMessageId}/model-calls/${id}`
-    });
-    const body = response.json() as { error: { code: string } };
-
-    expect(response.statusCode).toBe(502);
-    expect(body.error.code).toBe("MODEL_CALL_PAYLOAD_READ_FAILED");
-  });
-});
-
-test("trace console route returns typed not-found API errors", async () => {
-  await withSourceImportApi(async (fixture) => {
-    const response = await fixture.app.inject({
-      method: "GET",
-      url: "/api/workspaces/workspace_missing/trace"
-    });
-    const body = response.json() as { error: { code: string } };
-
-    expect(response.statusCode).toBe(404);
-    expect(body.error.code).toBe("WORKSPACE_NOT_FOUND");
+    for (const url of legacyPaths) {
+      const response = await fixture.app.inject({ method: "GET", url });
+      expect(response.statusCode).toBe(404);
+    }
   });
 });
 
@@ -2642,16 +3118,6 @@ interface AgentChatImportApiScope {
   sessionId: string;
 }
 
-interface TraceConsoleApiScope {
-  workspaceId: string;
-  sourceDocumentId: string;
-  targetRoleId: string;
-  contextRoleId: string;
-  profileBuildRunId: string;
-  chatSessionId: string;
-  userMessageId: string;
-}
-
 // Prepares a source, classified roles, and confirmed bindings through public API routes.
 async function prepareProfileBuildScopeViaApi(fixture: ApiInjectFixture): Promise<ReadyProfileBuildApiScope> {
   const workspaceId = await createWorkspaceViaApi(fixture, "Build API WS");
@@ -2708,125 +3174,164 @@ async function prepareAgentChatImportScopeViaApi(fixture: AgentChatImportApiFixt
   return { workspaceId, userRoleId, personaTargetRoleId, sessionId: session.id };
 }
 
-// Prepares source, profile build, provider trace, issue, and chat rows for Trace Console routes.
-async function prepareTraceConsoleApiScope(fixture: SourceImportApiFixture): Promise<TraceConsoleApiScope> {
-  const ready = await prepareProfileBuildScopeViaApi(fixture);
-  const response = await fixture.app.inject({
-    method: "POST",
-    url: `/api/workspaces/${ready.workspaceId}/profile-builds`,
-    payload: {
-      sourceDocumentIds: [ready.sourceDocumentId],
-      targetRoleIds: [ready.targetRoleId],
-      contextRoleIds: [ready.contextRoleId],
-      otherRoleIds: [],
-      policyVersion: "policy.trace.v1",
-      promptVersion: "prompt.trace.v1"
+// The S2 handoff is deliberately detached from the provider response path. Poll the real isolated-schema
+// DB instead of making route success depend on capture latency, then prove the event and complete outbox
+// body both arrived before fixture cleanup.
+async function waitForWorkspaceModelCallCapture(pool: Pool, workspaceId: string): Promise<{
+  id: string;
+  origin: Record<string, unknown>;
+  provider_surface_id: string;
+  prompt_template_id: string;
+  status: string;
+  logical_record: Record<string, unknown>;
+  logical_record_sha256: string;
+}> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const result = await pool.query<{
+      id: string;
+      origin: Record<string, unknown>;
+      provider_surface_id: string;
+      prompt_template_id: string;
+      status: string;
+      logical_record: Record<string, unknown>;
+      logical_record_sha256: string;
+    }>(
+      `SELECT event.id, event.origin, event.provider_surface_id, event.prompt_template_id, event.status,
+              outbox.logical_record, outbox.logical_record_sha256
+         FROM workspace_model_call_events event
+         JOIN workspace_model_call_capture_outbox outbox ON outbox.model_call_id = event.id
+        WHERE event.workspace_id = $1
+        ORDER BY event.started_at ASC, event.id ASC`,
+      [workspaceId]
+    );
+    const captured = result.rows[0];
+    if (captured !== undefined) {
+      return captured;
     }
-  });
-  const body = response.json() as { run: { id: string } };
-  const profileBuildRunId = body.run.id;
-  const traceId = randomUUID().slice(0, 8);
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
 
-  expect(response.statusCode).toBe(201);
-  await fixture.profileBuildRepository.markProfileBuildStarted({ workspaceId: ready.workspaceId, profileBuildRunId });
-  await fixture.profileBuildRepository.recordProfileExtractionTrace({
-    workspaceId: ready.workspaceId,
-    profileBuildRunId,
-    providerSurfaceId: "profile.extract.signal.v1",
-    promptTemplateId: "prompt.profile.extract.signal.v1",
-    jsonSchemaId: "schema.profile.extract.signal.output.v1",
-    policyVersion: "policy.trace.v1",
-    requestHash: `hash-${traceId}`,
-    redactedRequest: { sourceDocumentIds: [ready.sourceDocumentId] },
-    parseStatus: "parsed",
-    redactedResponse: { signalCount: 1 },
-    signalCount: 1,
-    warningCount: 0
-  });
-  await fixture.pool.query(
-    `INSERT INTO trace_issues (id, workspace_id, trace_scope, scope_id, severity, issue_code, message)
-     VALUES ($1, $2, 'profile_build', $3, 'info', 'trace_api_fixture', 'Trace API fixture issue')`,
-    [`trace_issue_${traceId}`, ready.workspaceId, profileBuildRunId]
-  );
-  const session = await fixture.chatRepository.startPersonaChatSession({
-    workspaceId: ready.workspaceId,
-    targetRoleId: ready.targetRoleId,
-    title: "Trace Console chat"
-  });
-  const turn = await fixture.chatRepository.recordPersonaChatTurn({
-    workspaceId: ready.workspaceId,
-    sessionId: session.id,
-    userMessageText: "How would this profile answer?",
-    personaMessageText: "It would answer from stored profile blocks.",
-    targetRoleIds: [ready.targetRoleId],
-    usedPersonaCommitIds: [],
-    usedProfileBlockIds: [],
-    replyStatus: "answered",
-    promptVersion: "prompt.persona.reply.generate.v1",
-    policyVersion: "policy.trace.v1",
-    toolCalls: [
-      {
-        toolName: "assess_persona_reply_status",
-        toolKind: "reply_status",
-        inputSummary: { profileBlockIds: [] },
-        outputSummary: { status: "answered", reasonCode: "ok_profile_context" },
-        status: "succeeded"
-      }
-    ]
-  });
+  throw new Error("Timed out waiting for the detached workspace model-call capture.");
+}
 
+// Minimal complete metadata fixture for API-only projection/cursor contract tests. It intentionally has
+// no object key or recovery fields because those must never cross the list boundary.
+function workspaceModelCallMetadataFixture(overrides: Partial<WorkspaceModelCallMetadata> = {}): WorkspaceModelCallMetadata {
   return {
-    workspaceId: ready.workspaceId,
-    sourceDocumentId: ready.sourceDocumentId,
-    targetRoleId: ready.targetRoleId,
-    contextRoleId: ready.contextRoleId,
-    profileBuildRunId,
-    chatSessionId: session.id,
-    userMessageId: turn.userMessage.id
+    modelCallId: "wmc_api_cursor",
+    workspaceId: "workspace_api_cursor",
+    origin: { kind: "profile_build.extraction", profileBuildRunId: "run_api_cursor", attempt: 1 },
+    provider: "ark",
+    modelRef: "endpoint_api_cursor",
+    endpointPath: "/api/v3/responses",
+    providerSurfaceId: "profile.extract.section_signals.emit.v1",
+    promptTemplateId: "prompt.profile.extract.v1",
+    promptVersion: "v1",
+    contentHash: "sha256:api-cursor",
+    experimentArm: "baseline",
+    promptContractId: "profile.extract.contract.v1",
+    supplyLayoutId: "profile.extract.supply.v1",
+    responseSchemaId: "profile.extract.schema.v1",
+    policyVersion: "policy.v1",
+    startedAt: "2026-07-12T11:00:00.000Z",
+    completedAt: "2026-07-12T11:00:00.042Z",
+    durationMs: 42,
+    status: "succeeded",
+    captureState: "payload_ready",
+    parameters: {},
+    ...overrides
   };
 }
 
-// Seeds 087-A provider model-call reference rows (+ ArtifactStore payload objects) for one chat message:
-// seq1 retrieval_loop and seq2 final_reply both carry a stored payload; seq3 is meta_only (no artifactUri)
-// so the payload route exercises the payload_missing degradation. Returns the row ids for the read tests.
-async function seedModelCalls(
-  fixture: SourceImportApiFixture,
-  scope: TraceConsoleApiScope
-): Promise<{ retrievalId: string; finalId: string; metaOnlyId: string }> {
-  const repository = new PersonaChatModelCallRepository(fixture.pool);
-  const base = { workspaceId: scope.workspaceId, sessionId: scope.chatSessionId, userMessageId: scope.userMessageId };
-  const rows = [
-    { id: `mcref_${randomUUID()}`, callSeq: 1, callKind: "retrieval_loop" as const, store: true },
-    { id: `mcref_${randomUUID()}`, callSeq: 2, callKind: "final_reply" as const, store: true },
-    { id: `mcref_${randomUUID()}`, callSeq: 3, callKind: "retrieval_loop" as const, store: false }
-  ];
-  const ids = { retrievalId: rows[0]!.id, finalId: rows[1]!.id, metaOnlyId: rows[2]!.id };
-
-  for (const row of rows) {
-    let artifactUri: string | undefined;
-    if (row.store) {
-      const key = buildPersonaChatModelCallArtifactKey({ ...base, callSeq: row.callSeq, callKind: row.callKind, callId: row.id });
-      const body = JSON.stringify({
-        request: { instructions: "seeded instructions", input: [] },
-        meta: { modelRef: "endpoint_test", callKind: row.callKind, durationMs: 12 }
-      });
-      const reference = await fixture.artifactStore.put({ key, body, contentType: "application/json" });
-      artifactUri = reference.storageUri;
+function workspaceModelCallRecordFixture(
+  metadata: WorkspaceModelCallMetadata,
+  _legacyHashSeed: string,
+  response: unknown
+): WorkspaceModelCallRecord {
+  const { captureState: _captureState, captureFailure: _captureFailure, ...immutableMetadata } = metadata;
+  const materialized = materializeCompleteRecordIntegrity({
+    schemaVersion: "workspace-model-call-record.v1",
+    ...immutableMetadata,
+    capture: {
+      state: "complete",
+      completeRecordSha256: "",
+      redactionVersion: "model-call-redaction.v1",
+      recoveryCopy: { state: "pending" }
+    },
+    input: {
+      messagesOrStructuredInput: { prompt: "effective input" },
+      parameters: metadata.parameters
+    },
+    output: { response }
+  });
+  return {
+    ...materialized,
+    capture: {
+      ...materialized.capture,
+      recoveryCopy: { state: "ready", sha256: computeWorkspaceModelCallRecordIntegrity(materialized).logicalRecordSha256 }
     }
-    await repository.insertModelCallRef({
-      ...base,
-      id: row.id,
-      callSeq: row.callSeq,
-      callKind: row.callKind,
-      modelRef: "endpoint_test",
-      status: "succeeded",
-      latencyMs: 12,
-      truncated: false,
-      ...(artifactUri === undefined ? {} : { artifactUri })
-    });
-  }
+  };
+}
 
-  return ids;
+function canonicalTraceServiceFixture(input: {
+  metadata: WorkspaceModelCallMetadata;
+  record: WorkspaceModelCallRecord;
+  snapshotGeneration: number;
+  projectionGeneration: number;
+  canonicalSha256?: string;
+  env?: Record<string, string | undefined>;
+}): WorkspaceModelCallTraceService {
+  const snapshotAt = new Date("2026-07-12T12:00:00.000Z");
+  const availability = { snapshotState: "current", retention: { reason: null, unavailableCount: 0 } };
+  const snapshotBody = JSON.stringify({
+    schemaVersion: "workspace-model-call-events.snapshot.v1",
+    workspaceId: input.metadata.workspaceId,
+    generation: input.snapshotGeneration,
+    consistency: "eventual",
+    updatedAt: snapshotAt.toISOString(),
+    order: ["startedAt:asc", "modelCallId:asc"],
+    availability,
+    events: [input.record]
+  });
+  const logicalRecordSha256 = computeWorkspaceModelCallRecordIntegrity(input.record).logicalRecordSha256;
+  const repository = {
+    listWorkspaceModelCallMetadata: vi.fn().mockResolvedValue({ modelCalls: [input.metadata], hasMore: false }),
+    getWorkspaceModelCallMetadata: vi.fn().mockResolvedValue(input.metadata),
+    getProjectionReadState: vi.fn().mockResolvedValue({
+      workspaceId: input.metadata.workspaceId,
+      projectedEpoch: input.projectionGeneration,
+      desiredEpoch: input.projectionGeneration,
+      desiredEpochSnapshotAt: snapshotAt,
+      generation: input.projectionGeneration,
+      canonicalSha256: input.canonicalSha256 ?? createHash("sha256").update(snapshotBody, "utf8").digest("hex"),
+      canonicalBytes: Buffer.byteLength(snapshotBody, "utf8"),
+      availabilityState: "current",
+      availabilityDetail: availability,
+      jobStatus: "pending" as const
+    }),
+    getWorkspaceModelCallRetentionAggregate: vi.fn().mockResolvedValue({ reason: null, unavailableCount: 0 }),
+    getWorkspaceModelCallReadIntegrity: vi.fn().mockResolvedValue({
+      attempt: input.metadata.origin.attempt ?? 1,
+      captureSha256: logicalRecordSha256,
+      logicalRecordSha256
+    })
+  } as unknown as WorkspaceModelCallRepository;
+  return new WorkspaceModelCallTraceService({
+    artifactStore: {
+      get: vi.fn().mockResolvedValue({ body: Buffer.from(snapshotBody, "utf8") })
+    } as never,
+    repository,
+    env: input.env ?? {}
+  });
+}
+
+function canonicalTraceAppOptions(service: WorkspaceModelCallTraceService): CreateApiAppOptions {
+  return {
+    workspaceModelCallTraceService: service,
+    workspaceService: {
+      getWorkspaceOwnerId: vi.fn().mockResolvedValue("user_service_eval")
+    } as unknown as WorkspaceService
+  };
 }
 
 // Creates a workspace role through the public API and returns its id.
@@ -3028,45 +3533,4 @@ async function countApiVersionRestoreRows(pool: Pool, workspaceId: string, targe
   );
 
   return result.rows[0] ?? { activeCommitId: null, personaDocuments: 0, personaHeadMoveAudits: 0, personaVersionCommits: 0 };
-}
-
-// Counts rows that Trace Console API calls must not change.
-async function countApiTraceRows(pool: Pool, workspaceId: string): Promise<{
-  sourceDocuments: number;
-  profileBuildRuns: number;
-  profileBuildSteps: number;
-  workflowToolCalls: number;
-  providerTraces: number;
-  chatMessages: number;
-  chatToolCalls: number;
-  chatTraces: number;
-}> {
-  const result = await pool.query<{
-    sourceDocuments: number;
-    profileBuildRuns: number;
-    profileBuildSteps: number;
-    workflowToolCalls: number;
-    providerTraces: number;
-    chatMessages: number;
-    chatToolCalls: number;
-    chatTraces: number;
-  }>(
-    `SELECT
-       (SELECT count(*)::int FROM source_documents WHERE workspace_id = $1) AS "sourceDocuments",
-       (SELECT count(*)::int FROM profile_build_runs WHERE workspace_id = $1) AS "profileBuildRuns",
-       (SELECT count(*)::int FROM profile_build_steps WHERE workspace_id = $1) AS "profileBuildSteps",
-       (SELECT count(*)::int FROM workflow_tool_calls WHERE workspace_id = $1) AS "workflowToolCalls",
-       (SELECT count(*)::int FROM provider_traces WHERE workspace_id = $1) AS "providerTraces",
-       (SELECT count(*)::int FROM persona_chat_messages WHERE workspace_id = $1) AS "chatMessages",
-       (SELECT count(*)::int FROM persona_chat_tool_calls WHERE workspace_id = $1) AS "chatToolCalls",
-       (SELECT count(*)::int FROM persona_chat_traces WHERE workspace_id = $1) AS "chatTraces"`,
-    [workspaceId]
-  );
-
-  const row = result.rows[0];
-  if (row === undefined) {
-    throw new Error("Missing trace count row.");
-  }
-
-  return row;
 }

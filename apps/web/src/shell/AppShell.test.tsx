@@ -1,7 +1,7 @@
 // AppShell render tests for workspace identity and account footer behavior.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test } from "vitest";
-import { AppShell } from "./AppShell";
+import { AppShell, workspaceShellLayoutContract } from "./AppShell";
 import { getWorkspaceShellReadModel } from "./read-model";
 import {
   clearWorkspaceShellIdentityCache,
@@ -104,6 +104,24 @@ test("workspace shell falls back to the loading label on a first visit with an e
   );
 
   expect(html).toContain("Loading workspace");
+});
+
+test("mobile workspace navigation stays in layout flow instead of relying on a guessed top offset", () => {
+  const html = renderToStaticMarkup(
+    <AppShell activeRoute="trace" workspaceDisplayName="Local Test Workspace" workspaceId="workspace_shell_test">
+      <main>Trace content</main>
+    </AppShell>
+  );
+
+  expect(workspaceShellLayoutContract).toEqual({
+    frameFlexDirection: { xs: "column", md: "row" },
+    mainHeight: { xs: "auto", md: "100%" },
+    mainPaddingY: { xs: 2.5, md: 4.5 },
+    mobileNavPosition: "relative"
+  });
+  expect(html).toContain('data-testid="workspace-shell-frame"');
+  expect(html).toContain('data-testid="mobile-workspace-nav"');
+  expect(html).toContain("Trace content");
 });
 
 // The sidebar build-warning badge was removed (093): quote_mismatch rejections are the verification

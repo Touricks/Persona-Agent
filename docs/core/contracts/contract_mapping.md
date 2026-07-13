@@ -2,7 +2,7 @@
 
 Status: Accepted synthesis
 Owner: API and contracts maintainers
-Last Updated: 2026-07-10
+Last Updated: 2026-07-13
 Applies To: Product API, Next proxies, Postman, UI migration
 Depends On: `packages/contracts`, `apps/api/src/routes`, `apps/web/app/api`
 Blocks: UI/API integration changes
@@ -17,11 +17,11 @@ Decision State: Accepted
 | Sources | `POST /api/workspaces/:workspaceId/sources`, `GET /api/workspaces/:workspaceId/sources`, `DELETE /api/workspaces/:workspaceId/sources/:sourceDocumentId` |
 | Roles | `GET/POST /api/workspaces/:workspaceId/roles`, `PATCH /api/workspaces/:workspaceId/roles/:roleId` |
 | Speaker binding | `GET /api/workspaces/:workspaceId/sources/:sourceDocumentId/speakers`, `POST /api/workspaces/:workspaceId/sources/:sourceDocumentId/speaker-bindings` |
-| Profile Build | `POST /api/workspaces/:workspaceId/profile-builds` (409 `PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT` when the workspace already has a queued/running run) |
+| Profile Build | `GET/POST /api/workspaces/:workspaceId/profile-builds`, `GET /api/workspaces/:workspaceId/profile-builds/:profileBuildRunId/status` (409 `PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT` when the workspace already has a queued/running run) |
 | Profile Preview | `GET /api/workspaces/:workspaceId/profile-preview`, `POST /api/workspaces/:workspaceId/profile-preview/restore-head` |
-| Persona Chat | `GET/POST /api/workspaces/:workspaceId/persona-chat/sessions`, session detail/messages/response-status subroutes |
+| Persona Chat | `GET/POST /api/workspaces/:workspaceId/persona-chat/sessions`, session detail/messages/response-status and message-context subroutes |
 | Chat Import | `POST /api/workspaces/:workspaceId/chat-transcript-imports` |
-| Trace | `GET /api/workspaces/:workspaceId/trace`, `GET /api/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId`, chat trace detail routes |
+| Trace | `GET /api/workspaces/:workspaceId/trace/model-calls`, `GET /api/workspaces/:workspaceId/trace/model-calls/:modelCallId` |
 
 ## 2. Next Proxy Rule
 
@@ -38,10 +38,11 @@ Next route handlers are same-origin proxies for web UI. They should:
 |---|---|---|
 | Workspace | `packages/contracts/src/workspace.ts` | Workbench, AppShell, Workspace Home |
 | Source and roles | `workspace.ts`, `roles.ts` | Import, Roles, Profile Build |
-| Profile Build | `profile-build.ts`, `trace-console.ts` | Profile Build, Trace |
+| Profile Build | `profile-build.ts` | Profile Build |
 | Profile Preview | `profile-preview.ts` | Profile Preview, Chat entry |
-| Persona Chat | `chat.ts` | Chat entry, Chat session, Trace |
-| Queue | `queue.ts` | Worker tests, Trace, readiness |
+| Persona Chat | `chat.ts` | Chat entry and Chat session |
+| Workspace model-call Trace | `trace-console.ts` | Trace timeline and model-call detail |
+| Queue | `queue.ts` | Worker tests and readiness |
 
 Workspace DTO constraints (2026-07-02):
 
@@ -69,12 +70,18 @@ Profile Build single-flight (2026-07-10): a workspace allows at most one
 `errorCode = PROFILE_BUILD_RUN_ALREADY_IN_FLIGHT` (contract constant
 `profileBuildRunConflictErrorCode` in `packages/contracts/src/profile-build.ts`).
 The 409 message mentions the existing runId for humans, but clients must not
-parse it: the web UI recovers the existing run via the trace overview
-(`resolveInFlightRunId`) and resumes polling. Enforcement is a partial unique
+parse it: the web UI re-lists Profile Build business runs, selects the queued or
+running run, and resumes polling through the dedicated status route. Enforcement is a partial unique
 index (`profile_build_runs_workspace_single_flight_idx`) plus an
 in-transaction pre-check; both paths return the same error code. The old
 assumption that one workspace may run multiple builds concurrently is
 obsolete.
+
+Trace clean cutover (2026-07-13): Trace exposes only workspace-wide model-call
+list/detail contracts. Profile Build workflow status and Persona Chat context
+use their dedicated business routes; neither route returns model input/output
+or a legacy Trace envelope. The canonical Trace API never falls back to old
+Profile/Chat Trace routes, `provider_traces`, or per-call recovery objects.
 
 Profile Preview restore uses `ProfilePreviewRestoreHeadRequest` and
 `ProfilePreviewRestoreHeadResponse` through the same-origin Next proxy. It moves

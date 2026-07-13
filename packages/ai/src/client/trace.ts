@@ -1,8 +1,55 @@
 // Trace hook contract for observing shared Ark Responses client calls without owning any storage.
+import { createHash } from "node:crypto";
+import type { ProviderPromptTemplateEntry } from "../types";
+
+// Immutable prompt identity forwarded with every workspace-owned model call. The hash deliberately
+// covers the resolved prompt content (not the mutable registry selector), so AI_PROMPT_OVERRIDES
+// produces the identity of the prompt that actually became effective for the call.
+export interface ArkPromptTraceIdentity {
+  providerSurfaceId: string;
+  promptTemplateId: string;
+  promptVersion: string;
+  contentHash: string;
+  experimentArm: string;
+  promptContractId: string;
+  supplyLayoutId: string;
+  responseSchemaId: string;
+  policyVersion: string;
+}
+
+// Creates a stable SHA-256 identity for an already-resolved provider prompt. Supply and response
+// contract identifiers are independent of promptVersion so a later lineage reset cannot silently
+// change runtime behaviour by renaming a version string.
+export function createArkPromptTraceIdentity(input: {
+  prompt: ProviderPromptTemplateEntry;
+  providerSurfaceId: string;
+  promptContractId: string;
+  supplyLayoutId: string;
+  responseSchemaId: string;
+  effectivePromptContent?: string;
+  experimentArm?: string;
+}): ArkPromptTraceIdentity {
+  const effectivePromptContent = input.effectivePromptContent ?? `${input.prompt.systemPrompt}\n\n${input.prompt.taskPrompt}`;
+  return {
+    providerSurfaceId: input.providerSurfaceId,
+    promptTemplateId: input.prompt.promptTemplateId,
+    promptVersion: input.prompt.promptVersion,
+    contentHash: `sha256:${createHash("sha256").update(effectivePromptContent, "utf8").digest("hex")}`,
+    experimentArm: input.experimentArm ?? "baseline",
+    promptContractId: input.promptContractId,
+    supplyLayoutId: input.supplyLayoutId,
+    responseSchemaId: input.responseSchemaId,
+    policyVersion: input.prompt.policyVersion
+  };
+}
 
 export interface ArkCallTraceEvent {
   endpointPath: string;
   modelRef: string;
+  // `startedAt` is captured immediately before the actual fetch dispatch. `completedAt` is captured
+  // for every terminal transport path before its hook is emitted; durationMs is exactly their delta.
+  startedAt: string;
+  completedAt: string;
   durationMs: number;
   status: "succeeded" | "failed";
   httpStatus?: number;

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx src/dev-worker.ts",
     "ready": "tsx src/readiness-cli.ts",
-    "worker:check": "vitest run src/queue-runtime.test.ts src/provider-call-context.test.ts src/provider-model-call-trace-hook.test.ts src/local-model-call-trace.test.ts"
+    "worker:check": "vitest run src/queue-runtime.test.ts src/provider-call-context.test.ts src/workspace-model-call-handoff.test.ts src/workspace-model-call-capture.test.ts src/workspace-model-call-projector.test.ts src/workspace-model-call-projector-postgres.test.ts src/redact-secrets.test.ts"
   },
   "dependencies": {
     "@persona-memory/contracts": "workspace:^",

@@ -49,6 +49,10 @@
     {
       "key": "chatSessionId",
       "value": ""
+    },
+    {
+      "key": "modelCallId",
+      "value": ""
     }
   ],
   "item": [
@@ -358,10 +362,10 @@
           ]
         },
         {
-          "name": "Get Profile Build Trace Detail",
+          "name": "Get Profile Build Status",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/profile-build/{{profileBuildRunId}}"
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/profile-builds/{{profileBuildRunId}}/status"
           },
           "event": [
             {
@@ -369,7 +373,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('profile build trace detail returned', function () {",
+                  "pm.test('profile build business status returned', function () {",
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(pm.response.json().run.id).to.eql(pm.collectionVariables.get('profileBuildRunId'));",
                   "});"
@@ -438,10 +442,10 @@
           ]
         },
         {
-          "name": "Get Workspace Trace Overview",
+          "name": "List Workspace Model Calls",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace"
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/model-calls?limit=20"
           },
           "event": [
             {
@@ -449,14 +453,51 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('workspace trace overview returned', function () {",
+                  "pm.test('workspace model-call list returned', function () {",
                   "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json().workspaceId).to.eql(pm.collectionVariables.get('workspaceId'));",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.modelCalls).to.be.an('array');",
+                  "  if (json.modelCalls.length > 0) {",
+                  "    pm.collectionVariables.set('modelCallId', json.modelCalls[0].modelCallId);",
+                  "  }",
                   "});"
                 ]
               }
             }
           ]
+        },
+        {
+          "name": "Get Workspace Model Call Detail",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('modelCallId')) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('workspace model-call detail returned', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.modelCall.modelCallId).to.eql(pm.collectionVariables.get('modelCallId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/workspaces/{{workspaceId}}/trace/model-calls/{{modelCallId}}"
+          }
         }
       ]
     }

@@ -3,7 +3,6 @@ export * from "./agent-chat-transcript-import-handler";
 export * from "./bullmq-task-client";
 export * from "./chat-response-handler";
 export * from "./errors";
-export * from "./local-model-call-trace";
 export * from "./outbox-publisher";
 export * from "./outbox-repository";
 export * from "./profile-extraction-provider";

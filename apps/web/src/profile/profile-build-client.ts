@@ -2,18 +2,20 @@
 import {
   sourceBindingSummaryListResponseSchema,
   startProfileBuildResponseSchema,
-  traceConsoleProfileBuildExplainabilityResponseSchema,
+  profileBuildRunListResponseSchema,
+  profileBuildRunStatusResponseSchema,
   workspaceRoleListResponseSchema,
   type SourceBindingSummary,
   type StartProfileBuildRequest,
   type StartProfileBuildResponse,
-  type TraceConsoleProfileBuildExplainabilityResponse,
+  type ProfileBuildRunListResponse,
+  type ProfileBuildRunStatusResponse,
   type WorkspaceRole
 } from "@persona-memory/contracts";
 import { buildWebApiUrl, resolvePersonaMemoryWebApiBaseUrl } from "../workspaces/workspace-client";
 
 export const defaultProfileBuildPolicyVersion = "persona-memory-v10-p0";
-export const defaultProfileBuildPromptVersion = "profile-extract-section-v2";
+export const defaultProfileBuildPromptVersion = "profile-extract-section-v1";
 
 export interface ProfileBuildApiErrorState {
   status: "error";
@@ -31,7 +33,8 @@ export interface ProfileBuildReadyState {
 
 export type ProfileBuildViewState = { status: "loading" } | ProfileBuildReadyState | ProfileBuildApiErrorState;
 export type StartProfileBuildResult = StartProfileBuildResponse | ProfileBuildApiErrorState;
-export type ProfileBuildRunDetailResult = TraceConsoleProfileBuildExplainabilityResponse | ProfileBuildApiErrorState;
+export type ProfileBuildRunDetailResult = ProfileBuildRunStatusResponse | ProfileBuildApiErrorState;
+export type ProfileBuildRunsResult = ProfileBuildRunListResponse | ProfileBuildApiErrorState;
 
 export interface ProfileBuildApiClientOptions {
   apiBaseUrl?: string;
@@ -117,7 +120,8 @@ export async function startProfileBuild(
   }
 }
 
-// Loads one persisted Profile Build run detail through the same-origin Trace Console proxy.
+// Loads one persisted Profile Build business-status read. This deliberately replaced the legacy Trace
+// Console detail endpoint, so it contains no provider trace payload or audit envelope.
 export async function loadProfileBuildRunDetail(
   workspaceId: string,
   profileBuildRunId: string,
@@ -125,7 +129,7 @@ export async function loadProfileBuildRunDetail(
 ): Promise<ProfileBuildRunDetailResult> {
   const result = await requestJson(
     "GET",
-    `/api/workspaces/${encodeURIComponent(workspaceId)}/trace/profile-build/${encodeURIComponent(profileBuildRunId)}`,
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/profile-builds/${encodeURIComponent(profileBuildRunId)}/status`,
     undefined,
     options
   );
@@ -134,7 +138,24 @@ export async function loadProfileBuildRunDetail(
   }
 
   try {
-    return traceConsoleProfileBuildExplainabilityResponseSchema.parse(result.body);
+    return profileBuildRunStatusResponseSchema.parse(result.body);
+  } catch (error) {
+    return responseParseError(error);
+  }
+}
+
+// Lists business Profile Build runs for mount/reconnect selection without reading the retired Trace
+// Console overview.
+export async function loadProfileBuildRuns(
+  workspaceId: string,
+  options: ProfileBuildApiClientOptions = {}
+): Promise<ProfileBuildRunsResult> {
+  const result = await requestJson("GET", `/api/workspaces/${encodeURIComponent(workspaceId)}/profile-builds?limit=1`, undefined, options);
+  if (!result.ok) {
+    return result.error;
+  }
+  try {
+    return profileBuildRunListResponseSchema.parse(result.body);
   } catch (error) {
     return responseParseError(error);
   }

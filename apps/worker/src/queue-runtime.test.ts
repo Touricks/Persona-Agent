@@ -722,14 +722,14 @@ test("multi-source extraction qualifies message ids and verification accepts ech
   expect(acceptedRows.rows.map((row) => row.validation_status)).toEqual(["validated"]);
 });
 
-test("per-section extraction records five parsed section traces and no-evidence emits write no memory", async () => {
+test("per-section extraction writes no legacy provider traces and no-evidence emits write no memory", async () => {
   const profileBuildRepository = new ProfileBuildRepository(pool);
   const started = await createReadyProfileBuildRun();
   await profileBuildRepository.markProfileBuildStarted({
     workspaceId: "workspace_test",
     profileBuildRunId: started.run.id
   });
-  // Every section takes the empty exit: extraction stays trace-only (no product memory rows).
+  // Every section takes the empty exit: no product memory rows and no legacy provider trace rows.
   const provider = sectionProviderFake(started.run.id, {});
   const result = await runProfileSectionExtraction({
     repository: profileBuildRepository,
@@ -758,11 +758,7 @@ test("per-section extraction records five parsed section traces and no-evidence 
     "empty_no_evidence",
     "empty_no_evidence"
   ]);
-  expect(traceRows.rows).toHaveLength(5);
-  expect(traceRows.rows.every((row) => row.parse_status === "parsed")).toBe(true);
-  expect(new Set(traceRows.rows.map((row) => String(row.redacted_request.section)))).toEqual(
-    new Set(["role_profile", "dialogue_style", "decision_action", "relationship_memory", "topic_memory"])
-  );
+  expect(traceRows.rows).toHaveLength(0);
   expect(sectionSteps.rows).toHaveLength(5);
   for (const row of sectionSteps.rows) {
     expect(row.status).toBe("succeeded");
@@ -812,11 +808,11 @@ test("core section schema failure retries once in-delivery then fails the run te
   // 094 slice 1: the fail-fast serial gate is retired — all five domains run in the concurrency pool
   // (role_profile twice for its bounded in-delivery retry; the four non-core domains once each, landing
   // noEvidence on the default responder). The core validation failure still fails the run terminally
-  // after the aggregation pass, and noEvidence domains write a parsed provider trace but zero product
-  // memory, so no observations/evidence leak from the failed run.
+  // after the aggregation pass. No legacy provider trace is written, and no observations/evidence leak
+  // from the failed run.
   expect(provider.callCount()).toBe(6);
   expect(provider.sectionCallCount("role_profile")).toBe(2);
-  expect(countParseStatuses(traceRows.rows)).toEqual({ rejected: 1, parsed: 4 });
+  expect(traceRows.rows).toHaveLength(0);
   expect(memoryCounts.observationRecords).toBe(0);
   expect(memoryCounts.evidenceRefs).toBe(0);
 });
@@ -848,9 +844,9 @@ test("profile build handler rejects core-section schema output without product m
   const memoryCounts = await countWorkerProductMemoryRows(started.run.id);
 
   // 094 slice 1: core-section schema rejection still fails the run terminally, but the four non-core
-  // domains now run concurrently and land noEvidence (parsed trace, zero product memory) instead of
-  // being skipped by the retired fail-fast gate.
-  expect(countParseStatuses(traceRows.rows)).toEqual({ rejected: 1, parsed: 4 });
+  // domains now run concurrently and land noEvidence (zero product memory) instead of being skipped by
+  // the retired fail-fast gate. Legacy provider traces remain unwritten.
+  expect(traceRows.rows).toHaveLength(0);
   expect(memoryCounts).toEqual({
     evidenceRefs: 0,
     observationRecords: 0,
@@ -1358,10 +1354,9 @@ test("profile build worker run classifies provider failures as retryable", async
 
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({ status: "retryable_failed", queueName: "profile-build" });
-  // 094 slice 1: every domain runs in the concurrency pool, so a provider that fails for all sections
-  // records five failed provider traces (was one under the retired fail-fast gate). The core failure
-  // still classifies the run as retryable_provider.
-  expect(countParseStatuses(traceRows.rows)).toEqual({ failed: 5 });
+  // Every domain runs in the concurrency pool, but model-call observability now uses ADR-022 capture;
+  // the retired provider_traces sink remains empty. The core failure is still retryable_provider.
+  expect(traceRows.rows).toHaveLength(0);
 });
 
 test("agent chat transcript import handler queues user-owned profile build", async () => {
@@ -2401,15 +2396,6 @@ function sectionFromRequestGuidance(providerInput: Record<string, unknown>): str
 }
 
 // Builds a per-section emit response echoing the pinned section (the B4 provider output shape).
-// Tallies provider_traces parse_status values into a count map so assertions stay order-independent
-// under the 094 slice 1 concurrent five-domain fan-out (row order is no longer deterministic).
-function countParseStatuses(rows: ReadonlyArray<{ parse_status: string }>): Record<string, number> {
-  return rows.reduce<Record<string, number>>((acc, row) => {
-    acc[row.parse_status] = (acc[row.parse_status] ?? 0) + 1;
-    return acc;
-  }, {});
-}
-
 function sectionEmitResponse(section: string, body: Record<string, unknown>): ProfileExtractionProviderResponse {
   return {
     responseId: `resp_${section}`,

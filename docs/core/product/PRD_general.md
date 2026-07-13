@@ -43,7 +43,7 @@ P0 is successful when a user can:
 5. Build or update PersonaDocuments for target roles.
 6. Restore a target role to a previous PersonaDocument version by moving the active head pointer.
 7. Chat with a target role through Persona Chat.
-8. Inspect read-only Trace Console records for import, profile build, tool calls, merge, version, and chat.
+8. Inspect the workspace's read-only model-call Trace Console: effective input/output, start time, duration, token usage, model surface, and actual model parameters.
 9. Optionally import a user-agent chat transcript to update only the user's own profile or user-owned relationship memory.
 
 ## 2. Product boundaries
@@ -63,7 +63,7 @@ P0 is successful when a user can:
 | Version History | User sees versions and can select a historical version as active. | Restore moves `PersonaHead.activeCommitId`; it does not create a new memory commit. |
 | Persona Chat | User asks/chat with target Persona Agent. | DeepAgent orchestrator must use profile read tools and reply-status toolcall. |
 | Agent Chat Import | User can explicitly import a completed user-agent conversation. | It updates only user-owned profile / user-owned relationship memory. |
-| Trace Console | Research/development audit is read-only and data-backed. | No `/test`, no manual DTO builder, no fake product state. |
+| Trace Console | Workspace owner inspects persisted model-call interactions: effective input/output and compact execution facts. | Model-only, read-only; no `/test`, no manual DTO builder, no fake product state, and no business/operations timeline. See `PRD_trace.md`. |
 | Local Debug Workspace | Developers may configure local trace/debug directories. | `.persona/traces/` trace artifacts and `.persona/documents/` test/template documents are debug artifacts, not product truth. |
 
 ### 2.2 Out of scope for current version
@@ -190,7 +190,7 @@ A Persona Agent is not the real person. It is a product object backed by uploade
 | Version History | See version list, source type, affected targets, change summary; restore by selecting active version. | Version diff/profile evolution. | Restore moves head pointer; no restore commit. |
 | Persona Chat | Chat with target Persona Agent from active or selected commit. | Full IM runtime and proactive message candidates. | DeepAgent must use profile tools and reply-status toolcall. |
 | Chat Import | User explicitly imports user-agent session. | Optional memory settings. | Only user-owned profile or user-owned RelationshipMemory can change. |
-| Trace Console | Read workflow/tool/provider/merge/version/chat traces. | Release quality dashboard. | Read-only; no `/test`; no manual DTO construction. |
+| Trace Console | Read workspace model-call input/output and execution metadata. | Behavior comparison through immutable prompt identities. | Model-only and read-only; no `/test`, manual DTO construction, replay, or business/operations audit cards. See `PRD_trace.md`. |
 
 ## 5. Product lifecycle
 
@@ -312,7 +312,7 @@ Stable or recurring topics from the role's conversations.
 `EvidenceGap[]` is removed from PersonaDocument. Evidence insufficiency, conflict, or missing context appears only as:
 
 - `ProfileBuildRun.warnings[]`
-- Trace Console `TraceIssue[]`
+- internal investigation / future Operations-Audit `TraceIssue[]`（不进入 model-only Trace Console）
 - investigation / evaluation report findings
 - reply-local boundary note when `PersonaReplyStatus = "insufficient_profile"`
 
@@ -481,23 +481,9 @@ Ordinary chat does not update long-term memory by default.
 
 ## 9. Trace and audit
 
-Trace Console replaces `/test` as the inspection surface.
+Trace Console replaces `/test` as the workspace owner's persisted, read-only **model-call** inspection surface. Its canonical routes, sensitive-data boundary, effective input/output display, prompt v1 baseline identity, model-only information architecture and responsive acceptance matrix are specified in `PRD_trace.md`.
 
-Trace Console shows:
-
-- import and normalization state;
-- speaker binding and role classification state;
-- profile build run and steps;
-- provider/tool call trace;
-- candidate extraction and rejection summaries;
-- profile merge summary;
-- PersonaDocument version save;
-- head movement audit;
-- profile block retrieval;
-- reply-status toolcall;
-- chat trace.
-
-Trace Console must be read-only and data-backed. DTO fixture builders, manual DTO construction, contract rejection forms, and synthetic test fixtures belong to tests/CLI/CI, not product UI.
+Import, binding, profile workflow, merge/version/head, Chat business status, queue/worker and generic issue audit facts do not belong to this Trace UI. A future Operations/Audit surface may be specified separately; it is not a Trace fallback or compatibility view. Before legacy Trace readers are removed, any Profile Build/Persona Chat business screen that uses one for auxiliary data must move to its own business read path; new Trace never supplies that compatibility DTO. DTO fixture builders, manual DTO construction, contract rejection forms, and synthetic test fixtures belong to tests/CLI/CI, not product UI.
 
 ## 10. Product quality gates
 
@@ -566,7 +552,7 @@ P0 is not complete until these gates pass.
 
 ### H. Trace / persistence / queue gates
 
-41. Trace Console is read-only and has no manual DTO construction UI.
+41. Trace Console is a model-only, read-only workspace owner surface with no manual DTO construction UI; effective input/output is server-redacted before capture and response.
 42. Postgres is durable product truth.
 43. Redis/BullMQ is queue/runtime/cache only and never accepted memory truth.
 44. All write tools are idempotent under retry.

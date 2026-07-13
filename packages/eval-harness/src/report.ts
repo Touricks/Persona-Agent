@@ -14,10 +14,8 @@ import {
 } from "@persona-memory/contracts/eval";
 import type { ProfileSection } from "@persona-memory/contracts";
 import {
-  profileBuildCandidateDetailResponseSchema,
-  type ProfileBuildCandidateDetailResponse,
+  profileBuildRunStatusResponseSchema,
   type ProfileCandidateRejectionReason,
-  type ProfileDomainCandidateSummary
 } from "@persona-memory/contracts/profile-build";
 
 export interface AssembleReportInput {
@@ -96,7 +94,7 @@ function renderSummaryMarkdown(report: EvalReport): string {
     "",
     "## Provider tokens",
     "",
-    `traced runs ${report.metrics.tokenUsage.tracedRunCount} / provider traces ${report.metrics.tokenUsage.traceCount} / total ${report.metrics.tokenUsage.totalTokens}`,
+    `traced runs ${report.metrics.tokenUsage.tracedRunCount} / model calls ${report.metrics.tokenUsage.traceCount} / total ${report.metrics.tokenUsage.totalTokens}`,
     "",
     `input ${report.metrics.tokenUsage.inputTokens} / cached input ${report.metrics.tokenUsage.cachedInputTokens} / output ${report.metrics.tokenUsage.outputTokens} / reasoning ${report.metrics.tokenUsage.reasoningTokens}`,
     "",
@@ -127,17 +125,19 @@ function renderSummaryMarkdown(report: EvalReport): string {
 
 const profileSections: ProfileSection[] = ["role_profile", "dialogue_style", "decision_action", "relationship_memory", "topic_memory"];
 
-// Reads profile-build trace artifacts and aggregates candidate acceptance/rejection quality metrics.
+// Reads safe Profile Build status artifacts and aggregates candidate acceptance/rejection quality
+// metrics. The retired Trace envelope carried individual candidates and provider content; this path
+// intentionally keeps only durable per-section counts and therefore has no rejection-reason breakdown.
 export function collectCandidateQuality(runs: EvalRunRecord[], runsRoot: string | undefined): EvalCandidateQualityMetrics {
   const runMetrics: EvalCandidateQualityRun[] = [];
   const aggregateSections = new Map<ProfileSection, MutableCandidateQualitySection>();
   for (const run of runs) {
-    const candidateDetail = loadCandidateDetail(runsRoot, run.runId);
-    if (candidateDetail === undefined) {
+    const buildStatus = loadProfileBuildStatus(runsRoot, run.runId);
+    if (buildStatus === undefined) {
       continue;
     }
 
-    const sections = summarizeSections(candidateDetail.summaries);
+    const sections = summarizeStatusDomainProgress(buildStatus.domainProgress);
     const runMetric: EvalCandidateQualityRun = {
       runId: run.runId,
       roleKey: run.roleKey,
@@ -163,7 +163,8 @@ export function collectCandidateQuality(runs: EvalRunRecord[], runsRoot: string 
   };
 }
 
-// Reads profile-build trace artifacts and aggregates provider token usage for cost reporting.
+// Reads canonical model-call metadata artifacts and aggregates provider token usage for cost reporting.
+// The metadata is scoped in the API client to the Profile Build run and contains no effective input/output.
 export function collectTokenUsage(runs: EvalRunRecord[], runsRoot: string | undefined): EvalTokenUsageMetrics {
   const totals: EvalTokenUsageMetrics = {
     tracedRunCount: 0,
@@ -176,14 +177,14 @@ export function collectTokenUsage(runs: EvalRunRecord[], runsRoot: string | unde
   };
 
   for (const run of runs) {
-    const traces = loadProviderTraceUsages(runsRoot, run.runId);
-    if (traces === undefined) {
+    const modelCalls = loadProfileBuildModelCallUsages(runsRoot, run.runId);
+    if (modelCalls === undefined) {
       continue;
     }
 
     totals.tracedRunCount += 1;
-    totals.traceCount += traces.length;
-    for (const usage of traces) {
+    totals.traceCount += modelCalls.length;
+    for (const usage of modelCalls) {
       totals.inputTokens += usage.inputTokens;
       totals.cachedInputTokens += usage.cachedInputTokens;
       totals.outputTokens += usage.outputTokens;
@@ -195,19 +196,22 @@ export function collectTokenUsage(runs: EvalRunRecord[], runsRoot: string | unde
   return totals;
 }
 
-// Loads one run trace's candidate detail block when the artifact exists.
-function loadCandidateDetail(runsRoot: string | undefined, runId: string): ProfileBuildCandidateDetailResponse | undefined {
+// Loads one terminal Profile Build status artifact when it exists. It is a narrow business DTO, not a
+// fallback Trace response, and validates that the run artifact still matches the public status contract.
+function loadProfileBuildStatus(
+  runsRoot: string | undefined,
+  runId: string
+): ReturnType<typeof profileBuildRunStatusResponseSchema.parse> | undefined {
   if (runsRoot === undefined) {
     return undefined;
   }
 
-  const tracePath = join(runsRoot, runId, "profile-build-trace.json");
-  if (!existsSync(tracePath)) {
+  const statusPath = join(runsRoot, runId, "profile-build-status.json");
+  if (!existsSync(statusPath)) {
     return undefined;
   }
 
-  const trace = JSON.parse(readFileSync(tracePath, "utf8")) as Record<string, unknown>;
-  return profileBuildCandidateDetailResponseSchema.parse(trace.candidateDetail);
+  return profileBuildRunStatusResponseSchema.parse(JSON.parse(readFileSync(statusPath, "utf8")));
 }
 
 interface TraceTokenUsage {
@@ -218,24 +222,25 @@ interface TraceTokenUsage {
   totalTokens: number;
 }
 
-// Loads normalized token usage rows from one run trace when provider traces exist.
-function loadProviderTraceUsages(runsRoot: string | undefined, runId: string): TraceTokenUsage[] | undefined {
+// Loads normalized token usage rows from one run's canonical model-call metadata artifact. The stored
+// list was already origin-scoped by EvalApiClient and must never be substituted with a retired provider sink.
+function loadProfileBuildModelCallUsages(runsRoot: string | undefined, runId: string): TraceTokenUsage[] | undefined {
   if (runsRoot === undefined) {
     return undefined;
   }
 
-  const tracePath = join(runsRoot, runId, "profile-build-trace.json");
-  if (!existsSync(tracePath)) {
+  const modelCallsPath = join(runsRoot, runId, "profile-build-model-calls.json");
+  if (!existsSync(modelCallsPath)) {
     return undefined;
   }
 
-  const trace = JSON.parse(readFileSync(tracePath, "utf8")) as { providerTraces?: Array<{ tokenUsage?: Record<string, unknown> }> };
-  return (trace.providerTraces ?? []).flatMap((providerTrace) => {
-    if (providerTrace.tokenUsage === undefined) {
+  const modelCalls = JSON.parse(readFileSync(modelCallsPath, "utf8")) as Array<{ tokenUsage?: Record<string, unknown> }>;
+  return modelCalls.flatMap((modelCall) => {
+    if (modelCall.tokenUsage === undefined) {
       return [];
     }
 
-    return [normalizeTokenUsage(providerTrace.tokenUsage)];
+    return [normalizeTokenUsage(modelCall.tokenUsage)];
   });
 }
 
@@ -245,9 +250,9 @@ function normalizeTokenUsage(usage: Record<string, unknown>): TraceTokenUsage {
   const outputDetails = readRecord(usage.output_tokens_details) ?? readRecord(usage.outputTokensDetails);
   return {
     inputTokens: readInt(usage.input_tokens) ?? readInt(usage.inputTokens) ?? 0,
-    cachedInputTokens: readInt(inputDetails?.cached_tokens) ?? readInt(inputDetails?.cachedTokens) ?? 0,
+    cachedInputTokens: readInt(inputDetails?.cached_tokens) ?? readInt(inputDetails?.cachedTokens) ?? readInt(usage.cachedInputTokens) ?? 0,
     outputTokens: readInt(usage.output_tokens) ?? readInt(usage.outputTokens) ?? 0,
-    reasoningTokens: readInt(outputDetails?.reasoning_tokens) ?? readInt(outputDetails?.reasoningTokens) ?? 0,
+    reasoningTokens: readInt(outputDetails?.reasoning_tokens) ?? readInt(outputDetails?.reasoningTokens) ?? readInt(usage.reasoningTokens) ?? 0,
     totalTokens: readInt(usage.total_tokens) ?? readInt(usage.totalTokens) ?? 0
   };
 }
@@ -267,10 +272,18 @@ function readInt(value: unknown): number | undefined {
 }
 
 // Aggregates possibly repeated target-role summaries into one per-section metric list.
-function summarizeSections(summaries: ProfileDomainCandidateSummary[]): EvalCandidateQualitySection[] {
+function summarizeStatusDomainProgress(
+  progress: ReadonlyArray<{ section: ProfileSection; candidateCount: number; verifiedCount: number; rejectedCount: number }>
+): EvalCandidateQualitySection[] {
   const bySection = new Map<ProfileSection, MutableCandidateQualitySection>();
-  for (const summary of summaries) {
-    addSection(bySection, summary);
+  for (const summary of progress) {
+    addSection(bySection, {
+      section: summary.section,
+      totalCount: summary.candidateCount,
+      acceptedCount: summary.verifiedCount,
+      rejectedCount: summary.rejectedCount,
+      rejectionReasons: []
+    });
   }
 
   return finalizeSections(bySection);
@@ -285,7 +298,7 @@ interface MutableCandidateQualitySection {
 }
 
 // Adds one section summary into a mutable aggregate.
-function addSection(target: Map<ProfileSection, MutableCandidateQualitySection>, source: ProfileDomainCandidateSummary | EvalCandidateQualitySection): void {
+function addSection(target: Map<ProfileSection, MutableCandidateQualitySection>, source: EvalCandidateQualitySection): void {
   const existing =
     target.get(source.section) ??
     ({

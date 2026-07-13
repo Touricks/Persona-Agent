@@ -3,7 +3,7 @@
 // DELIBERATELY does NOT import apps/web/scripts/check-viewport-fit.ts. Slice A of the fix has the
 // implementer edit that script, so trusting it for acceptance would let the party under review write
 // its own exam. This file re-measures the same per-viewport reflow invariants with its own logic and
-// is stricter (main-scroll enforced unconditionally; trace detail scroll-to-bottom exercised directly).
+// is stricter (main-scroll enforced unconditionally for the canonical Trace timeline).
 //
 // Lives in apps/web/scripts (not the task's eval/ dir) so `playwright` resolves from apps/web/node_modules
 // like its sibling check-*.ts scripts; the acceptance matrix/spec that drives it is
@@ -75,11 +75,10 @@ const ROUTE_SPECS: RouteSpec[] = [
   },
   {
     anchors: ["[data-testid='trace-console-title']"],
-    critical: ["[data-testid='trace-detail-pane']", "[data-testid='trace-timeline-pane']"],
-    detailPane: "[data-testid='trace-detail-pane']",
+    critical: ["[data-testid='trace-model-call-timeline']"],
     label: "trace",
     path: (workspaceId) => `/workspaces/${encodeURIComponent(workspaceId)}/trace`,
-    timelinePane: "[data-testid='trace-timeline-pane']"
+    timelinePane: "[data-testid='trace-model-call-timeline']"
   }
 ];
 

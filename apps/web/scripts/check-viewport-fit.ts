@@ -66,7 +66,7 @@ const criticalComponentSelectors: Record<string, string[]> = {
   "profile-preview": ["[data-testid='preview-read-model-title']", "#topic-memory-header"],
   chat: ["[data-testid='chat-memory-context-title']"],
   "workspace-home": ["[data-testid='workspace-home-module-grid']", "[data-testid='workspace-home-activity']"],
-  trace: ["[data-testid='trace-detail-pane']", "[data-testid='trace-timeline-pane']"]
+  trace: ["[data-testid='trace-model-call-timeline']"]
 };
 
 interface WorkspaceCatalogResponse {
@@ -191,21 +191,9 @@ function buildViewportRoutes(workspaceId: string | undefined): ViewportFitRoute[
     { label: "trace", path: `/workspaces/${encodedWorkspaceId}/trace` }
   );
 
-  const chatSessionId = process.env.PERSONA_CHECK_CHAT_SESSION_ID;
-  const userMessageId = process.env.PERSONA_CHECK_CHAT_USER_MESSAGE_ID;
-  const profileBuildRunId = process.env.PERSONA_CHECK_PROFILE_BUILD_RUN_ID;
-  if (chatSessionId !== undefined) {
-    const encodedSessionId = encodeURIComponent(chatSessionId);
-    routes.push({ label: "trace-chat-session", path: `/workspaces/${encodedWorkspaceId}/trace/chat/${encodedSessionId}` });
-    if (userMessageId !== undefined) {
-      routes.push({
-        label: "trace-chat-message",
-        path: `/workspaces/${encodedWorkspaceId}/trace/chat/${encodedSessionId}/${encodeURIComponent(userMessageId)}`
-      });
-    }
-  }
-  if (profileBuildRunId !== undefined) {
-    routes.push({ label: "trace-profile-build", path: `/workspaces/${encodedWorkspaceId}/trace/profile-build/${encodeURIComponent(profileBuildRunId)}` });
+  const modelCallId = process.env.PERSONA_CHECK_MODEL_CALL_ID;
+  if (modelCallId !== undefined) {
+    routes.push({ label: "trace-model-call", path: `/workspaces/${encodedWorkspaceId}/trace/model-calls/${encodeURIComponent(modelCallId)}` });
   }
 
   return routes;

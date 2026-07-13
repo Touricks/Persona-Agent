@@ -19,22 +19,28 @@ export interface SystemHealthResponse {
 }
 
 export interface SystemReadinessResponse {
-  status: "ready";
+  status: "ready" | "not_ready";
   service: "persona-memory-api";
   checks: SystemReadinessCheck[];
 }
 
 export interface SystemReadinessCheck {
   name: string;
-  status: "ready";
-  source: "api-foundation" | "runtime-dependency";
+  status: "ready" | "not_ready";
+  source: "api-foundation" | "runtime-dependency" | "trace-readiness";
+  code?: string;
+}
+
+export interface SystemReadinessProvider {
+  getChecks(): Promise<readonly SystemReadinessCheck[]>;
 }
 
 // Registers dependency-neutral system routes for the API foundation.
 export function registerSystemRoutes(
   app: FastifyInstance,
   routes: OpenApiRoute[],
-  runtimeChecks: readonly SystemReadinessCheck[] = []
+  runtimeChecks: readonly SystemReadinessCheck[] = [],
+  readinessProvider?: SystemReadinessProvider
 ): void {
   registerZodRoute(
     app,
@@ -65,10 +71,9 @@ export function registerSystemRoutes(
       summary: "Get API readiness",
       tags: ["system"],
       responseDescription: "System readiness",
-      handler: (): SystemReadinessResponse => ({
-        status: "ready",
-        service: "persona-memory-api",
-        checks: [
+      handler: async (): Promise<SystemReadinessResponse> => {
+        const dynamicChecks = readinessProvider === undefined ? [] : await readinessProvider.getChecks();
+        const checks: SystemReadinessCheck[] = [
           {
             name: "fastify",
             status: "ready",
@@ -84,9 +89,15 @@ export function registerSystemRoutes(
             status: "ready",
             source: "api-foundation"
           },
-          ...runtimeChecks
-        ]
-      })
+          ...runtimeChecks,
+          ...dynamicChecks
+        ];
+        return {
+          status: checks.every((check) => check.status === "ready") ? "ready" : "not_ready",
+          service: "persona-memory-api",
+          checks
+        };
+      }
     },
     routes
   );

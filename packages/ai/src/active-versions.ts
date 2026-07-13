@@ -1,4 +1,4 @@
-// Active prompt version bindings with strict AI_PROMPT_OVERRIDES switching between registered immutable templates.
+// Canonical-v1 prompt bindings with strict AI_PROMPT_OVERRIDES validation.
 import { providerPromptTemplates } from "./prompts/index";
 import { surfaceIds, type ProviderPromptTemplateEntry, type SurfaceId } from "./types";
 
@@ -19,39 +19,16 @@ export class ActivePromptResolutionError extends Error {
 }
 
 export const defaultActivePromptBindings: readonly ActivePromptBinding[] = [
-  { surfaceId: "profile.extract.section_signals.emit.v1", promptTemplateId: "prompt.profile.extract.section.v2" },
-  { surfaceId: "profile.merge.patch.v1", promptTemplateId: "prompt.profile.merge.patch.v3" },
-  { surfaceId: "persona.reply.generate.v1", promptTemplateId: "prompt.persona.reply.generate.v4", inputSchemaId: "schema.persona.reply.generate.input.v3" },
-  { surfaceId: "persona.reply_signals.emit.v1", promptTemplateId: "prompt.persona.chat_agent.system.v2" },
+  { surfaceId: "profile.extract.section_signals.emit.v1", promptTemplateId: "prompt.profile.extract.section.v1" },
+  { surfaceId: "profile.merge.patch.v1", promptTemplateId: "prompt.profile.merge.patch.v1" },
+  { surfaceId: "persona.reply.generate.v1", promptTemplateId: "prompt.persona.reply.generate.v1", inputSchemaId: "schema.persona.reply.generate.input.v3" },
+  { surfaceId: "persona.reply_signals.emit.v1", promptTemplateId: "prompt.persona.chat_agent.system.v1" },
   {
     surfaceId: "persona.chat_session.summarize.v1",
     promptTemplateId: "prompt.persona.chat_session.summarize.v1",
     inputSchemaId: "schema.persona.chat_session.summarize.input.v1"
   }
 ];
-
-// E3 Voice-Core: the orchestrator now always sends personaIdentity, so BOTH the v3 rollback arm and
-// the v4 default pair the input.v3 shape — the trace inputSchemaId must describe the actual request.
-const templateInputSchemaPairs: Readonly<Record<string, string>> = {
-  "prompt.persona.reply.generate.v1": "schema.persona.reply.generate.input.v1",
-  "prompt.persona.reply.generate.v2": "schema.persona.reply.generate.input.v3",
-  "prompt.persona.reply.generate.v3": "schema.persona.reply.generate.input.v3",
-  "prompt.persona.reply.generate.v4": "schema.persona.reply.generate.input.v3",
-  "prompt.persona.chat_session.summarize.v1": "schema.persona.chat_session.summarize.input.v1"
-};
-
-// Retired prompt templates: kept registered for historical-trace explainability and as immutable
-// artifacts, but no longer activatable. AI_PROMPT_OVERRIDES that names any of these fails fast — env
-// residue must never silently re-activate a superseded contract for the whole fleet.
-// - Persona reply (087 §8): v4 is the default and v3 is the sole rollback arm; v1 (once referenced by
-//   persona-chat-tools metadata) and v2 (a former rollback fixture) are retired.
-// - Profile extract section (095): v2 is the default (de-scenario role_profile/dialogue_style
-//   guidance); v1 is retired so scene-bound-behaviour-as-trait guidance can never be re-activated.
-export const retiredPromptTemplateIds: ReadonlySet<string> = new Set<string>([
-  "prompt.persona.reply.generate.v1",
-  "prompt.persona.reply.generate.v2",
-  "prompt.profile.extract.section.v1"
-]);
 
 const mutableOverridePattern = /\b(latest|prod|production|external:|provider-console|prompt-hub)\b/i;
 
@@ -72,15 +49,10 @@ export function resolveActivePromptBinding(
   }
 
   const template = requireRegisteredTemplate(surfaceId, overrideTemplateId);
-  const pairedInputSchemaId = templateInputSchemaPairs[template.promptTemplateId];
   return {
     surfaceId,
     promptTemplateId: template.promptTemplateId,
-    ...(pairedInputSchemaId === undefined
-      ? defaultBinding.inputSchemaId === undefined
-        ? {}
-        : { inputSchemaId: defaultBinding.inputSchemaId }
-      : { inputSchemaId: pairedInputSchemaId })
+    ...(defaultBinding.inputSchemaId === undefined ? {} : { inputSchemaId: defaultBinding.inputSchemaId })
   };
 }
 
@@ -116,9 +88,6 @@ function parsePromptOverrides(rawValue: string | undefined): Map<SurfaceId, stri
     }
     if (mutableOverridePattern.test(promptTemplateId)) {
       throw new ActivePromptResolutionError(`Mutable prompt reference '${promptTemplateId}' is not allowed in ${promptOverridesEnvKey}.`);
-    }
-    if (retiredPromptTemplateIds.has(promptTemplateId)) {
-      throw new ActivePromptResolutionError(`Retired prompt template '${promptTemplateId}' cannot be activated through ${promptOverridesEnvKey}.`);
     }
     overrides.set(surfaceId, promptTemplateId);
   }

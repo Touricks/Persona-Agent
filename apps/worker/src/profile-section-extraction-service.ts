@@ -11,7 +11,6 @@
 // differs. Failure semantics are unchanged from the serial design: role_profile (core) failure still
 // fails the whole run, non-core failures still land completed_partial on the final delivery and force a
 // redelivery on non-final ones (the profileBuildSectionFailureAudit table in errors.ts is authoritative).
-import { createHash } from "node:crypto";
 import {
   buildExtractionSourceIndexMap,
   parseProfileSectionExtractionEmit,
@@ -58,6 +57,8 @@ import {
   WorkerProviderError,
   resolveSectionFailureAction
 } from "./errors";
+import { createArkPromptTraceIdentity } from "@persona-memory/ai/client";
+import { runWithWorkspaceModelCallContext } from "./provider-call-context";
 import {
   ProfileExtractionProviderError,
   type ProfileExtractionProvider,
@@ -115,6 +116,7 @@ export interface RunProfileSectionExtractionResult {
 interface SectionExtractionRegistry {
   surfaceId: string;
   policyVersion: string;
+  prompt: ReturnType<typeof resolveActivePrompt>;
   promptTemplateId: string;
   systemPrompt: string;
   taskPrompt: string;
@@ -252,6 +254,21 @@ async function processSection(
   section: ProfileSection,
   attemptContext: ProfileBuildAttemptContext
 ): Promise<SectionExtractionOutcome> {
+  return runWithWorkspaceModelCallContext(
+    {
+      workspaceId: input.workspaceId,
+      origin: { kind: "profile_build.extraction", profileBuildRunId: input.profileBuildRunId, section }
+    },
+    () => processSectionInWorkspaceContext(input, context, section, attemptContext)
+  );
+}
+
+async function processSectionInWorkspaceContext(
+  input: RunProfileSectionExtractionInput,
+  context: SharedExtractionContext,
+  section: ProfileSection,
+  attemptContext: ProfileBuildAttemptContext
+): Promise<SectionExtractionOutcome> {
   const stepName = profileBuildSectionStepName(section);
   const existing = await input.repository.getProfileBuildStep({
     workspaceId: input.workspaceId,
@@ -274,12 +291,11 @@ async function processSection(
     throw new WorkerFinalInvariantError(`Missing section budget for '${section}' in ${extractionAgentConfigId}.`);
   }
 
-  const sectionRequestHash = deriveSectionRequestHash(context.prepared.requestHash, section);
   if ((input.runtime ?? "fixed") === "langchain") {
-    return processSectionViaAgent(input, context, section, attemptContext, budget, sectionRequestHash);
+    return processSectionViaAgent(input, context, section, attemptContext, budget);
   }
 
-  return processSectionViaFixed(input, context, section, attemptContext, budget, sectionRequestHash);
+  return processSectionViaFixed(input, context, section, attemptContext, budget);
 }
 
 // Runs the fixed single-structured-call channel for one section. Also serves as the per-section
@@ -291,13 +307,11 @@ async function processSectionViaFixed(
   section: ProfileSection,
   attemptContext: ProfileBuildAttemptContext,
   budget: Readonly<{ maxOutputTokens: number; reasoningEffort: ReasoningEffort }>,
-  sectionRequestHash: string,
   fixedFallbackReason?: string
 ): Promise<SectionExtractionOutcome> {
   const seqBase = attemptContext.attemptsMade * (providerAttemptsPerDelivery + 2);
   const toolCalls: ProfileSectionExtractionToolCallInput[] = [];
   let providerCallCount = 0;
-  let lastProviderResponse: ProfileExtractionProviderResponse | undefined;
   let lastFailure: { kind: "provider" | "validation"; message: string } | undefined;
   let emit: ProfileSectionExtractionEmit | undefined;
 
@@ -313,6 +327,13 @@ async function processSectionViaFixed(
         policyVersion: context.registry.policyVersion,
         promptTemplateId: context.registry.promptTemplateId,
         providerSurfaceId: context.registry.surfaceId,
+        promptIdentity: createArkPromptTraceIdentity({
+          prompt: context.registry.prompt,
+          providerSurfaceId: context.registry.surfaceId,
+          promptContractId: "profile.extract.section.contract.evidence_agent.v1",
+          supplyLayoutId: "profile.extract.section.supply.cache_prefix.v1",
+          responseSchemaId: context.registry.jsonSchemaId
+        }),
         providerInput: buildSectionProviderInput(context.sharedPayload, section),
         maxOutputTokens: budget.maxOutputTokens,
         reasoningEffort: budget.reasoningEffort
@@ -323,7 +344,6 @@ async function processSectionViaFixed(
       continue;
     }
 
-    lastProviderResponse = providerResponse;
     const normalized = parseProfileSectionExtractionEmit(providerResponse.parsedJson, section);
     if (!normalized.ok) {
       lastFailure = { kind: "validation", message: normalized.message };
@@ -350,13 +370,8 @@ async function processSectionViaFixed(
       sectionStatus: lastFailure?.kind === "provider" ? "failed_provider" : "failed_validation",
       failureMessage: lastFailure?.message ?? "Section extraction produced no parsable emit.",
       providerCallCount,
-      sectionRequestHash,
       toolCalls,
       ...(fixedFallbackReason === undefined ? {} : { fixedFallbackReason }),
-      // Attach the HTTP response only when the terminal failure is a contract rejection of that same
-      // response; a transport failure on the last attempt must not inherit an earlier attempt's usage.
-      lastProviderResponse: lastFailure?.kind === "validation" ? lastProviderResponse : undefined,
-      context
     });
   }
 
@@ -371,10 +386,6 @@ async function processSectionViaFixed(
       warningCount: emit.warnings?.length ?? 0,
       noEvidenceReason: redacted.sanitized,
       agentRunSummary: buildAgentRunSummary(providerCallCount, redacted.redactedCount, "completed", fixedFallbackReason),
-      providerTrace: buildSectionProviderTrace(context, sectionRequestHash, section, "parsed", lastProviderResponse, {
-        noEvidence: true,
-        warningCount: emit.warnings?.length ?? 0
-      }),
       toolCalls
     });
 
@@ -390,7 +401,7 @@ async function processSectionViaFixed(
   }
 
   const observationCount = countEmitObservations(emit);
-  const recorded = await input.repository.recordProfileSectionExtractionResult({
+  await input.repository.recordProfileSectionExtractionResult({
     workspaceId: input.workspaceId,
     profileBuildRunId: input.profileBuildRunId,
     section,
@@ -398,11 +409,6 @@ async function processSectionViaFixed(
     observationCount,
     warningCount: emit.warnings?.length ?? 0,
     agentRunSummary: buildAgentRunSummary(providerCallCount, 0, "completed", fixedFallbackReason),
-    providerTrace: buildSectionProviderTrace(context, sectionRequestHash, section, "parsed", lastProviderResponse, {
-      signalCount: emit.signals?.length ?? 0,
-      observationCount,
-      warningCount: emit.warnings?.length ?? 0
-    }),
     toolCalls
   });
 
@@ -414,8 +420,7 @@ async function processSectionViaFixed(
     workspaceId: input.workspaceId,
     profileBuildRunId: input.profileBuildRunId,
     section,
-    signalSet: buildSignalSetFromEmit(emit, section),
-    ...(recorded.providerTrace === undefined ? {} : { providerTraceId: recorded.providerTrace.id })
+    signalSet: buildSignalSetFromEmit(emit, section)
   });
 
   return {
@@ -439,8 +444,7 @@ async function processSectionViaAgent(
   context: SharedExtractionContext,
   section: ProfileSection,
   attemptContext: ProfileBuildAttemptContext,
-  budget: Readonly<{ maxOutputTokens: number; reasoningEffort: ReasoningEffort }>,
-  sectionRequestHash: string
+  budget: Readonly<{ maxOutputTokens: number; reasoningEffort: ReasoningEffort }>
 ): Promise<SectionExtractionOutcome> {
   const model = input.langchainModel;
   if (model === undefined) {
@@ -464,7 +468,7 @@ async function processSectionViaAgent(
   } catch (error) {
     if (error instanceof ProfileBuildCapabilityProbeError) {
       // Chat-aligned circuit posture: the section still completes through the permanent fixed path.
-      return processSectionViaFixed(input, context, section, attemptContext, budget, sectionRequestHash, "capability_probe_failed");
+      return processSectionViaFixed(input, context, section, attemptContext, budget, "capability_probe_failed");
     }
     if (error instanceof ProfileBuildAgentProviderError) {
       await input.repository.recordProfileSectionExtractionResult({
@@ -480,10 +484,6 @@ async function processSectionViaAgent(
           rounds: error.rounds,
           stopReason: "failed_provider"
         },
-        providerTrace: buildAgentProviderTrace(context, sectionRequestHash, section, "failed", {
-          tokenUsage: error.tokenUsage,
-          latencyMs: 0
-        }, error.message.slice(0, 300)),
         toolCalls: mapAgentToolCalls(error.toolCalls, seqBase, section)
       });
       return {
@@ -514,7 +514,6 @@ async function processSectionViaAgent(
       warningCount: 0,
       errorSummary: { kind: "failed_validation", message: failureMessage, rounds: agentResult.run.rounds },
       agentRunSummary,
-      providerTrace: buildAgentProviderTrace(context, sectionRequestHash, section, "rejected", agentResult, failureMessage),
       toolCalls
     });
     return {
@@ -551,7 +550,6 @@ async function processSectionViaAgent(
         ...agentRunSummary,
         ...(redacted.redactedCount > 0 ? { noEvidenceReasonRedactions: redacted.redactedCount } : {})
       },
-      providerTrace: buildAgentProviderTrace(context, sectionRequestHash, section, "parsed", agentResult),
       toolCalls
     });
     return {
@@ -566,7 +564,7 @@ async function processSectionViaAgent(
   }
 
   const observationCount = countEmitObservations(sanitizedEmit);
-  const recorded = await input.repository.recordProfileSectionExtractionResult({
+  await input.repository.recordProfileSectionExtractionResult({
     workspaceId: input.workspaceId,
     profileBuildRunId: input.profileBuildRunId,
     section,
@@ -574,15 +572,13 @@ async function processSectionViaAgent(
     observationCount,
     warningCount: sanitizedEmit.warnings?.length ?? 0,
     agentRunSummary,
-    providerTrace: buildAgentProviderTrace(context, sectionRequestHash, section, "parsed", agentResult),
     toolCalls
   });
   const verification: VerifyProfileSectionCandidatesResult = await input.repository.verifyProfileSectionCandidates({
     workspaceId: input.workspaceId,
     profileBuildRunId: input.profileBuildRunId,
     section,
-    signalSet: buildSignalSetFromEmit(sanitizedEmit, section),
-    ...(recorded.providerTrace === undefined ? {} : { providerTraceId: recorded.providerTrace.id })
+    signalSet: buildSignalSetFromEmit(sanitizedEmit, section)
   });
 
   return {
@@ -661,43 +657,6 @@ function mapAgentToolCalls(
   }));
 }
 
-// Builds the section provider-trace payload for an agent-loop run (token usage is the raw sum over
-// loop rounds so eval cost accounting reads one shape across both runtimes).
-function buildAgentProviderTrace(
-  context: SharedExtractionContext,
-  sectionRequestHash: string,
-  section: ProfileSection,
-  parseStatus: "parsed" | "rejected" | "failed",
-  agentRun: Pick<ProfileSectionAgentResult, "tokenUsage" | "latencyMs"> & { run?: ProfileSectionAgentResult["run"] },
-  rejectionReason?: string
-): NonNullable<Parameters<ProfileBuildRepository["recordProfileSectionExtractionResult"]>[0]["providerTrace"]> {
-  return {
-    providerSurfaceId: context.registry.surfaceId,
-    promptTemplateId: context.registry.promptTemplateId,
-    jsonSchemaId: context.registry.jsonSchemaId,
-    policyVersion: context.registry.policyVersion,
-    requestHash: sectionRequestHash,
-    redactedRequest: {
-      profileBuildRunId: context.prepared.run.id,
-      runRequestHash: context.prepared.requestHash,
-      section,
-      strategy: "langchain",
-      sourceDocumentCount: context.prepared.run.sourceDocumentIds.length,
-      targetRoleCount: context.prepared.targetRoles.length,
-      speakerBindingCount: context.prepared.speakerBindings.length,
-      messageCount: context.prepared.messages.length
-    },
-    parseStatus,
-    redactedResponse: {
-      strategy: "langchain",
-      ...(agentRun.run === undefined ? {} : { rounds: agentRun.run.rounds, stopReason: agentRun.run.stopReason })
-    },
-    tokenUsage: agentRun.tokenUsage as unknown as Record<string, unknown>,
-    latencyMs: agentRun.latencyMs,
-    ...(rejectionReason === undefined ? {} : { rejectionReason: rejectionReason.slice(0, 300) })
-  };
-}
-
 // Records a section's terminal failure state and returns its outcome without throwing.
 async function recordFailedSection(
   input: RunProfileSectionExtractionInput,
@@ -706,10 +665,7 @@ async function recordFailedSection(
     sectionStatus: Extract<ProfileBuildSectionStatus, "failed_provider" | "failed_validation">;
     failureMessage: string;
     providerCallCount: number;
-    sectionRequestHash: string;
     toolCalls: ProfileSectionExtractionToolCallInput[];
-    lastProviderResponse: ProfileExtractionProviderResponse | undefined;
-    context: SharedExtractionContext;
     fixedFallbackReason?: string;
   }
 ): Promise<SectionExtractionOutcome> {
@@ -726,15 +682,6 @@ async function recordFailedSection(
       providerCallCount: failure.providerCallCount
     },
     agentRunSummary: buildAgentRunSummary(failure.providerCallCount, 0, failure.sectionStatus, failure.fixedFallbackReason),
-    providerTrace: buildSectionProviderTrace(
-      failure.context,
-      failure.sectionRequestHash,
-      section,
-      failure.sectionStatus === "failed_provider" ? "failed" : "rejected",
-      failure.lastProviderResponse,
-      {},
-      failure.failureMessage
-    ),
     toolCalls: failure.toolCalls
   });
 
@@ -795,6 +742,7 @@ function resolveSectionExtractionRegistry(reasoningEffortOverride?: ReasoningEff
   return {
     surfaceId: surface.surfaceId,
     policyVersion: surface.policyVersion,
+    prompt,
     promptTemplateId: prompt.promptTemplateId,
     systemPrompt: prompt.systemPrompt,
     taskPrompt: prompt.taskPrompt,
@@ -878,44 +826,6 @@ function buildSignalSetFromEmit(emit: ProfileSectionExtractionEmit, section: Pro
   };
 }
 
-// Builds the section-scoped provider trace payload persisted alongside the section step.
-function buildSectionProviderTrace(
-  context: SharedExtractionContext,
-  sectionRequestHash: string,
-  section: ProfileSection,
-  parseStatus: "parsed" | "rejected" | "failed",
-  providerResponse: ProfileExtractionProviderResponse | undefined,
-  responseExtras: Record<string, unknown>,
-  rejectionReason?: string
-): NonNullable<Parameters<ProfileBuildRepository["recordProfileSectionExtractionResult"]>[0]["providerTrace"]> {
-  return {
-    providerSurfaceId: context.registry.surfaceId,
-    promptTemplateId: context.registry.promptTemplateId,
-    jsonSchemaId: context.registry.jsonSchemaId,
-    policyVersion: context.registry.policyVersion,
-    requestHash: sectionRequestHash,
-    redactedRequest: {
-      profileBuildRunId: context.prepared.run.id,
-      runRequestHash: context.prepared.requestHash,
-      section,
-      sourceDocumentCount: context.prepared.run.sourceDocumentIds.length,
-      targetRoleCount: context.prepared.targetRoles.length,
-      speakerBindingCount: context.prepared.speakerBindings.length,
-      messageCount: context.prepared.messages.length
-    },
-    parseStatus,
-    ...(providerResponse === undefined
-      ? {}
-      : {
-          modelRef: providerResponse.modelRef,
-          redactedResponse: { ...providerResponse.redactedResponse, ...responseExtras },
-          latencyMs: providerResponse.latencyMs,
-          ...(providerResponse.tokenUsage === undefined ? {} : { tokenUsage: providerResponse.tokenUsage })
-        }),
-    ...(rejectionReason === undefined ? {} : { rejectionReason: rejectionReason.slice(0, 300) })
-  };
-}
-
 // Builds one per-attempt emit toolcall row (append-only; seq offsets by delivery attempt).
 function buildAttemptToolCall(
   seq: number,
@@ -960,11 +870,6 @@ function buildReplayOutcome(section: ProfileSection, outputSummary: Record<strin
     providerCallCount: 0,
     replayed: true
   };
-}
-
-// Derives the deterministic per-section request hash from the run-level prepared-input hash.
-function deriveSectionRequestHash(runRequestHash: string, section: ProfileSection): string {
-  return createHash("sha256").update(`${runRequestHash}:${section}`).digest("hex");
 }
 
 // Collapses per-section outcomes into the contracts section-status map.

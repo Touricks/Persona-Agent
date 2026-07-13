@@ -164,8 +164,8 @@ test("merge resolves parenthetical counterpart hints and attaches the evidenced 
   expect(view?.evidenceRefs[0]).toEqual({ messageId: "message_1", quote: "A sample" });
 });
 
-// Verifies LLM add and merge_into decisions are applied with strategy metadata and provider trace rows.
-test("llm merge applies add and merge_into decisions and records a parsed provider trace", async () => {
+// Verifies LLM add and merge_into decisions are applied with strategy metadata.
+test("llm merge applies add and merge_into decisions", async () => {
   const harness = createLlmHarness({
     acceptedObservations: [dialogueObservation("observation_add"), dialogueObservation("observation_merge", "Prefers direct answers under pressure.")],
     previousDocument: previousDocumentWithTonePattern(),
@@ -194,7 +194,6 @@ test("llm merge applies add and merge_into decisions and records a parsed provid
   expect(harness.savedDocument?.dialogueStyleProfile.tonePatterns[0]?.summary).toBe("Prefers concise, direct answers.");
   expect(harness.savedDocument?.dialogueStyleProfile.tonePatterns[0]?.examples).toContain("A direct sample");
   expect(harness.savedDocument?.dialogueStyleProfile.summary).toBe("Concise and direct, also under pressure.");
-  expect(harness.mergeTraces[0]).toMatchObject({ parseStatus: "parsed", targetRoleId: "role_target" });
   expect(harness.mergeSummaries[0]).toMatchObject({ mergeStrategy: "llm" });
 });
 
@@ -247,11 +246,10 @@ test("llm merge falls back to deterministic merge when the provider fails", asyn
     mergePolicyVersion: "deterministic-profile-merge.phase6.v2"
   });
   expect(result.mergeResults[0]?.fallbackReason).toContain("provider_error");
-  expect(harness.mergeTraces[0]).toMatchObject({ parseStatus: "failed" });
   expect(harness.savedDocument?.dialogueStyleProfile.tonePatterns).toHaveLength(1);
 });
 
-// Verifies schema-invalid model output falls back and records a rejected provider trace.
+// Verifies schema-invalid model output falls back without using a Profile provider-trace sink.
 test("llm merge falls back when model output fails contract parsing", async () => {
   const harness = createLlmHarness({
     acceptedObservations: [dialogueObservation("observation_1")],
@@ -262,7 +260,6 @@ test("llm merge falls back when model output fails contract parsing", async () =
 
   expect(result.mergeResults[0]?.mergeStrategy).toBe("deterministic_fallback");
   expect(result.mergeResults[0]?.fallbackReason).toContain("schema_rejected");
-  expect(harness.mergeTraces[0]).toMatchObject({ parseStatus: "rejected" });
 });
 
 // Verifies redelivery replays persisted decisions without another provider call and keeps the hash stable.
@@ -631,7 +628,6 @@ interface LlmHarnessOptions {
 interface LlmHarness {
   input: Parameters<typeof runProfileMergeAndVersion>[0];
   provider: { calls: number };
-  mergeTraces: Array<Record<string, unknown>>;
   mergeSummaries: Array<Record<string, unknown>>;
   providerRequests: ProfileMergeProviderRequest[];
   savedDocument?: PersonaDocument;
@@ -647,7 +643,6 @@ function createLlmHarness(options: LlmHarnessOptions): LlmHarness {
   const providerState = { calls: 0 };
   const harness: LlmHarness = {
     provider: providerState,
-    mergeTraces: [],
     mergeSummaries: [],
     providerRequests: [],
     saveCalls: 0,
@@ -680,10 +675,6 @@ function createLlmHarness(options: LlmHarnessOptions): LlmHarness {
         targetRoleId: "role_target",
         totalObservationCount: options.acceptedObservations.length
       }) as ProfileMergeTargetInput,
-    recordProfileMergeProviderTrace: async (input: Record<string, unknown>) => {
-      harness.mergeTraces.push(input);
-      return { providerTrace: { id: "provider_trace_merge_1" } };
-    },
     markProfileBuildMergeSucceeded: async (input: { mergeSummary: Record<string, unknown> }) => {
       harness.mergeSummaries.push(input.mergeSummary);
       return undefined;

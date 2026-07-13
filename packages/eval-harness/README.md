@@ -8,10 +8,10 @@
 |---|---|
 | `src/cli.ts` | CLI 入口：`manifest:generate`（重扫 sources 生成/刷新 manifest，保留手工编辑的 roles 等段落）、`build`（跑评估管线并装配报告）、`dedup-check`（B3 去重验收场景）、`drift-analyze`（E2 漂移分析，`--embedding on|off` 默认 on）、`extraction-quality`（对已装配报告做纯本地抽取质量再分析，`--baseline` 附 95% recall gate）、`calibration:pack`（生成人工盲评包）与 `calibration:score`（回读人工标注并校准阈值）。 |
 | `src/manifest.ts` | `dataset.manifest.json` 的生成、加载、逐文件 sha256 与数据集级 checksum 校验。 |
-| `src/api-client.ts` | Product API 薄 HTTP 客户端（fetch + 超时 + 类型化错误）。评估链路只允许通过这里触达产品。Product API 的 workspace 路由现在要求鉴权：客户端在 `EVAL_HARNESS_SERVICE_TOKEN`（或构造参数 `serviceAccountToken`）存在时自动带上 `Authorization: Bearer` 头，由 API 端解析为固定的 `user_service_eval` 服务账号，从而在无浏览器会话的前提下继续正常调用。 |
-| `src/pipeline-driver.ts` | 单角色管线编排：建 workspace → 逐源导入 → 按 manifest 别名确认 binding → 发起 build → 轮询至终态 → 拉取 preview。阶段粒度断点续跑。 |
-| `src/run-store.ts` | `eval/runs/<runId>/` 落盘：run-record.json（含阶段时间线）+ 命名 JSON 工件（导入响应、build trace、PersonaDocument preview）。 |
-| `src/report.ts` | 汇总 run records 与本地 `profile-build-trace.json` 为 `eval-report.json` + `summary.md`，含 build completion、candidateQuality、tokenUsage 指标与 provider/policy/prompt/git 指纹。 |
+| `src/api-client.ts` | Product API 薄 HTTP 客户端（fetch + 超时 + 类型化错误）。评估链路只允许通过这里触达产品；Profile Build 轮询走专用 status，token 只读取 canonical model-call metadata 的 origin/usage 字段，绝不读取 Trace input/output。Product API 的 workspace 路由现在要求鉴权：客户端在 `EVAL_HARNESS_SERVICE_TOKEN`（或构造参数 `serviceAccountToken`）存在时自动带上 `Authorization: Bearer` 头，由 API 端解析为固定的 `user_service_eval` 服务账号，从而在无浏览器会话的前提下继续正常调用。 |
+| `src/pipeline-driver.ts` | 单角色管线编排：建 workspace → 逐源导入 → 按 manifest 别名确认 binding → 发起 build → 轮询专用 status 至终态 → 落盘 status、origin-scoped model-call metadata 与 preview。阶段粒度断点续跑。 |
+| `src/run-store.ts` | `eval/runs/<runId>/` 落盘：run-record.json（含阶段时间线）+ 命名 JSON 工件（导入响应、Profile Build status、body-free model-call metadata、PersonaDocument preview）。 |
+| `src/report.ts` | 汇总 run records 与本地 `profile-build-status.json`、`profile-build-model-calls.json` 为 `eval-report.json` + `summary.md`，含 build completion、candidateQuality、tokenUsage 指标与 provider/policy/prompt/git 指纹。 |
 | `src/embedding-client.ts` | embedding 适配层（ADR-018 Addendum 提炼后）：实现移入共享包 `@persona-memory/embedding`，此处保留历史导出面（`EmbeddingClient`+`cacheDir` 选项 / `resolveEmbeddingEnv` / `requireEmbeddingEnv` / `cosineSimilarity`）并在构造时注入 `eval/cache/embeddings/` 磁盘缓存（缓存键 `sha256(endpointId+text)` 与提炼前逐字节兼容，重跑零重复计费；产品运行时默认内存缓存、不写 eval/ 目录）。 |
 | `src/evaluators/drift.ts` | E2 漂移评估器：按角色/五域两两比较 PersonaDocument block，输出结构/内容/证据三层漂移。内容层主判据为 embedding 余弦相似度（对齐下限 0.5，内容阈值初值 0.85，以人工校准为准）；char n-gram Jaccard 仅作显式 fallback，其产出的报告标注"不得对外引用"。校准块只透传人工结果，绝不自动生成 manual 标签。 |
 | `src/evaluators/extraction-quality.ts` | B3 抽取质量评估器（纯本地报告分析，零 provider/API/DB/embedding 调用）：输入 = 已装配 `eval-report.json` 的 `metrics.buildCompletion.attempted` 与 `metrics.candidateQuality.runs[]`。输出 `buildTotalLossRate`（候选数 0 的 run / attempted）、`chatReadiness`（role_profile accepted>0 的 run / attempted）、`sectionCoverage`（五域各一行 accepted>0 的 run 占比）、`perSectionAcceptedCount`（每域接受观察数数据集聚合 sum + per-run 明细 + 95% recall gate 阈值），并提供 `evaluateRecallGate` 做候选 vs 基线的 B5 kill criterion 判定。报告标签用 `extraction-fixed-baseline`/`extraction-agentic`（刻意命名而非编号，不占用 E3 忠实度 / E4 A/B 盲测编号）。 |
@@ -27,7 +27,7 @@
 - **B3 去重验收**：`dedup-check` 把同一 source 导入同一 workspace 两次并各跑一次 build，第二次 build 必须 `completed_no_delta`。结果依赖抽取稳定性：小数据集 `eval/data/dedup-smoke`（manifest checksum 绑定）是验收数据集；更大数据集可能因抽取采样方差合法地产生 delta。
 - **Provider 门禁**：`build --provider real` 前置执行 `pnpm local:provider:check`，失败即中止；`--provider fixture` 当前直接报错（deterministic fixture provider 尚未实现，见 quality_test_roadmap Phase 1）。
 - **失败是合法终态**：build `failed`/`cancelled` 记入 run record 与报告，不中断整个 suite。
-- **候选质量与成本可本地重放**：报告读取每个 run 目录的 `profile-build-trace.json`，汇总 per-section 接受/拒绝计数与 rejection reason 分布到 `metrics.candidateQuality`，并从 provider traces 汇总 token 成本到 `metrics.tokenUsage`，不重新调用 Product API 或 provider。
+- **候选质量与成本可本地重放**：报告读取每个 run 目录的 `profile-build-status.json`，从安全的 per-section candidate/verified/rejected 计数汇总 `metrics.candidateQuality`（不再保留逐条 rejection reason）；从 origin-scoped `profile-build-model-calls.json` 的 canonical metadata tokenUsage 汇总 `metrics.tokenUsage`。两种工件都不含模型 input/output、provider 响应或对象存储引用，报告阶段不重新调用 Product API 或 provider。
 - **Embedding 门禁（无静默降级）**：`drift-analyze`/`calibration:pack` 默认 `--embedding on`；`EMBEDDING_BASE_URL`/`EMBEDDING_ENDPOINT_ID`/`EMBEDDING_API_KEY` 未配置时直接报错退出。显式 `--embedding off` 走 n-gram fallback，`metrics.drift.method` 与 summary.md 顶部标注内容漂移数字不得对外引用。embedding 向量走 `eval/cache/embeddings/` 内容寻址缓存，同输入同输出、重跑零重复调用。
 - **抽取质量指标先自证再验收**：`extraction-quality` 是纯本地报告再分析，对 E2 历史报告 `202607031350-e2baseline-drift` 必须复现 `buildTotalLossRate=40%`、`chatReadiness=40%`（p3 roadmap §4 验收）。denominator 恒为 `buildCompletion.attempted`；总损口径 = 该 run 无候选 trace 或 `totalCount=0` 均计为损失；`perSectionAcceptedCount` 走数据集聚合口径（sum + per-run，B5 recall 护栏基础，逐 run 逐 section 硬压会被方差误杀）。报告标签 `extraction-fixed-baseline`/`extraction-agentic` 刻意命名，不占用 E3/E4 编号。
 - **人工校准不可代劳**：`calibration:pack` 产出的 `pack.md` 必须由真人填写 same/different（也接受 是/否、相同/不同）与理由（盲评：包内不含相似度与自动判定）；`calibration:score --annotator <name>` 回读标注计算一致率，<80% 时在纯本地搜索可达标阈值，最终阈值/一致率/标注人/日期写入 `calibration-result.json`，经 `drift-analyze --calibration` 进入报告 `metrics.drift.calibration`。agent 代填 manual 标签是上一轮验收降级的直接原因，被明令禁止。
@@ -65,7 +65,7 @@ pnpm eval -- calibration:pack --tag e2baseline --pairs 10
 pnpm eval -- calibration:score --pack eval/calibration/<ts> --annotator <name>
 ```
 
-产物：`eval/runs/<runId>/`（断点续跑用，含 `profile-build-trace.json` 与 `persona-document-preview.json`）、`eval/reports/<reportId>/eval-report.json|summary.md`、`eval/calibration/<ts>/pack.md|pairs.jsonl|pack-meta.json|calibration-result.json` 与 `eval/cache/embeddings/`（gitignore）。
+产物：`eval/runs/<runId>/`（断点续跑用，含 `profile-build-status.json`、`profile-build-model-calls.json` 与 `persona-document-preview.json`）、`eval/reports/<reportId>/eval-report.json|summary.md`、`eval/calibration/<ts>/pack.md|pairs.jsonl|pack-meta.json|calibration-result.json` 与 `eval/cache/embeddings/`（gitignore）。
 
 ## 依赖
 

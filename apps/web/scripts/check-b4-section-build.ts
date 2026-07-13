@@ -49,15 +49,14 @@ async function main(): Promise<void> {
     const run = await runBuild(page, workspaceId);
     evidence.completedRun = run;
 
-    // Trace Console detail: the five per-section rows plus the per-section emit toolcalls.
-    await page.goto(`${webBaseUrl}/workspaces/${workspaceId}/trace/profile-build/${run.runId}`, { waitUntil: "networkidle" });
+    // Profile Build business page: the five per-section rows plus per-section emit toolcalls.
+    await page.goto(`${webBaseUrl}/workspaces/${workspaceId}/profile/build`, { waitUntil: "networkidle" });
     await page.screenshot({ path: resolve(outputDir, "trace-detail-sections.png"), fullPage: true });
     const traceText = (await page.textContent("body")) ?? "";
     evidence.traceDetailSectionRows = sectionStepLabels.map((label) => ({ label, visible: traceText.includes(label) }));
     evidence.traceDetailShowsEmitToolcalls = traceText.includes("emit_profile_section_signals");
 
-    // Build page renders the timeline only for a queued/running run (completed runs live in Trace
-    // Console), so the live-polling evidence is captured DURING a second build: open the page while
+    // Capture live-polling evidence during a second build: open the page while
     // the run is running, then stage a durable completed_partial state mid-run and assert polling
     // terminates on it with the partial banner (the fixed provider path cannot fail one domain on
     // demand, so the terminal state is staged via direct DB update of this real running run).
@@ -136,7 +135,7 @@ async function runBuild(page: Page, workspaceId: string): Promise<{ runId: strin
 
   for (let attempt = 0; attempt < 80; attempt += 1) {
     await new Promise((resolveSleep) => setTimeout(resolveSleep, 3000));
-    const trace = (await apiGet(page, `/api/workspaces/${workspaceId}/trace/profile-build/${started.run.id}`)) as {
+    const trace = (await apiGet(page, `/api/workspaces/${workspaceId}/profile-builds/${started.run.id}/status`)) as {
       run: { status: string; resultSummary: Record<string, unknown> };
     };
     if (["completed", "completed_no_delta", "completed_partial", "failed", "cancelled"].includes(trace.run.status)) {

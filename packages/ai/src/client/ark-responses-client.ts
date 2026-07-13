@@ -67,11 +67,15 @@ const functionCallingProbes = new Map<string, Promise<void>>();
 export class ArkResponsesClient {
   private readonly config: Required<ArkResponsesClientConfig>;
   private readonly onCall: ArkCallTraceHook | undefined;
+  private readonly now: () => Date;
 
   // Creates a shared Responses transport client with optional per-call trace hooks. onCall accepts either
   // a single hook (historical wiring) or an array of hooks composed into one best-effort fan-out (094: the
   // worker attaches the local JSONL trace and the 087-A model-call recorder to the same client).
-  constructor(config: ArkResponsesClientConfig, hooks: { onCall?: ArkCallTraceHook | readonly ArkCallTraceHook[] } = {}) {
+  constructor(
+    config: ArkResponsesClientConfig,
+    hooks: { onCall?: ArkCallTraceHook | readonly ArkCallTraceHook[]; now?: () => Date } = {}
+  ) {
     this.config = {
       baseUrl: normalizeResponsesBaseUrl(config.baseUrl),
       endpointId: config.endpointId,
@@ -79,6 +83,7 @@ export class ArkResponsesClient {
       timeoutMs: config.timeoutMs ?? defaultTimeoutMs
     };
     this.onCall = normalizeTraceHooks(hooks.onCall);
+    this.now = hooks.now ?? (() => new Date());
   }
 
   // Calls the endpoint with a strict json_schema text format and returns parsed structured output.
@@ -192,7 +197,9 @@ export class ArkResponsesClient {
       ],
       toolChoice: "required",
       maxOutputTokens: 256,
-      traceContext: { probe: "persona_chat_capability_probe" }
+      // A capability probe has no workspace owner. This explicit system scope is consumed by the 101
+      // workspace capture seam so probes can never become synthetic workspace timeline rows.
+      traceContext: { captureScope: "system", probe: "persona_chat_capability_probe" }
     });
 
     if (result.functionCalls.length === 0) {
@@ -205,10 +212,17 @@ export class ArkResponsesClient {
     requestBody: Record<string, unknown>,
     traceContext: Record<string, unknown> | undefined
   ): Promise<{ body: Record<string, unknown>; latencyMs: number; httpStatus: number }> {
-    const startedAt = Date.now();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
     const endpointPath = `${this.config.baseUrl.replace(/\/$/u, "")}/responses`;
+    let body: Record<string, unknown> | undefined;
+    let httpStatus: number | undefined;
+    let failure: ArkResponsesClientError | undefined;
+    let succeeded = false;
+    // This is deliberately the final action before fetch: database insertion, response completion,
+    // and hook work must never stand in for actual request dispatch time.
+    const startedAt = this.now();
+    let completedAt: Date | undefined;
     try {
       const response = await fetch(endpointPath, {
         method: "POST",
@@ -220,45 +234,60 @@ export class ArkResponsesClient {
         signal: controller.signal
       });
       const bodyText = await response.text();
-      const latencyMs = Date.now() - startedAt;
-      const body = parseResponseBody(bodyText);
+      httpStatus = response.status;
+      body = parseResponseBody(bodyText);
 
       if (!response.ok) {
-        const failure = new ArkResponsesClientError(
+        failure = new ArkResponsesClientError(
           `Provider request failed with HTTP ${response.status}: ${summarizeProviderErrorBody(body)}`,
           { retryable: true, httpStatus: response.status }
         );
-        await this.emitTrace({ endpointPath, startedAt, status: "failed", httpStatus: response.status, requestBody, responseBody: body, error: failure, traceContext });
-        throw failure;
-      }
-      if (body.status !== "completed") {
-        const failure = new ArkResponsesClientError(`Provider response status was '${String(body.status ?? "unknown")}'.`, {
+      } else if (body.status !== "completed") {
+        failure = new ArkResponsesClientError(`Provider response status was '${String(body.status ?? "unknown")}'.`, {
           retryable: true,
           httpStatus: response.status,
           providerStatus: typeof body.status === "string" ? body.status : "unknown"
         });
-        await this.emitTrace({ endpointPath, startedAt, status: "failed", httpStatus: response.status, requestBody, responseBody: body, error: failure, traceContext });
-        throw failure;
+      } else {
+        succeeded = true;
       }
-
-      await this.emitTrace({ endpointPath, startedAt, status: "succeeded", httpStatus: response.status, requestBody, responseBody: body, traceContext });
-      return { body, latencyMs, httpStatus: response.status };
     } catch (error) {
-      if (error instanceof ArkResponsesClientError) {
-        throw error;
+      if (failure === undefined) {
+        failure = error instanceof ArkResponsesClientError ? error : new ArkResponsesClientError(error instanceof Error ? error.message : "Provider request failed.");
       }
-      const failure = new ArkResponsesClientError(error instanceof Error ? error.message : "Provider request failed.");
-      await this.emitTrace({ endpointPath, startedAt, status: "failed", requestBody, error: failure, traceContext });
-      throw failure;
     } finally {
+      // One terminal path emits exactly one event. This covers success, HTTP/provider-status failures,
+      // invalid JSON, timeout/abort, and transport failures with the same completedAt/duration invariant.
+      completedAt = this.now();
       clearTimeout(timer);
+      await this.emitTrace({
+        endpointPath,
+        startedAt,
+        completedAt,
+        status: succeeded && failure === undefined ? "succeeded" : "failed",
+        ...(httpStatus === undefined ? {} : { httpStatus }),
+        requestBody,
+        ...(body === undefined ? {} : { responseBody: body }),
+        ...(failure === undefined ? {} : { error: failure }),
+        traceContext
+      });
     }
+
+    if (failure !== undefined) {
+      throw failure;
+    }
+    if (body === undefined || httpStatus === undefined || completedAt === undefined) {
+      throw new ArkResponsesClientError("Provider request completed without a terminal response body.");
+    }
+
+    return { body, latencyMs: elapsedMs(startedAt, completedAt), httpStatus };
   }
 
   // Emits one best-effort trace hook event without letting hook failures break the call.
   private async emitTrace(input: {
     endpointPath: string;
-    startedAt: number;
+    startedAt: Date;
+    completedAt: Date;
     status: "succeeded" | "failed";
     httpStatus?: number | undefined;
     requestBody: Record<string, unknown>;
@@ -272,14 +301,18 @@ export class ArkResponsesClient {
     const event: ArkCallTraceEvent = {
       endpointPath: input.endpointPath,
       modelRef: this.config.endpointId,
-      durationMs: Date.now() - input.startedAt,
+      startedAt: input.startedAt.toISOString(),
+      completedAt: input.completedAt.toISOString(),
+      durationMs: elapsedMs(input.startedAt, input.completedAt),
       status: input.status,
       ...(input.httpStatus === undefined ? {} : { httpStatus: input.httpStatus }),
       ...(typeof input.responseBody?.status === "string" ? { providerStatus: input.responseBody.status } : {}),
       providerResponseId: typeof input.responseBody?.id === "string" ? input.responseBody.id : null,
       requestBody: input.requestBody,
       ...(input.responseBody === undefined ? {} : { responseBody: input.responseBody }),
-      ...(input.error === undefined ? {} : { error: { name: input.error.name, message: input.error.message.slice(0, 500) } }),
+      ...(input.error === undefined
+        ? {}
+        : { error: { name: input.error.name, message: sanitizeTraceErrorMessage(input.error.message, this.config.apiKey) } }),
       ...(input.traceContext === undefined ? {} : { traceContext: input.traceContext })
     };
     try {
@@ -288,6 +321,40 @@ export class ArkResponsesClient {
       return;
     }
   }
+}
+
+// Gives every terminal event one exact duration definition. A mocked clock can move backwards; model
+// call duration remains non-negative rather than publishing an invalid negative metric.
+function elapsedMs(startedAt: Date, completedAt: Date): number {
+  return Math.max(0, completedAt.getTime() - startedAt.getTime());
+}
+
+// Trace errors are observable but never a route for provider credentials. Full recursive body redaction
+// happens in the S2 capture coordinator; this transport-level pass removes values that can surface in a
+// thrown transport error before any hook receives it.
+function sanitizeTraceErrorMessage(message: string, configuredApiKey: string): string {
+  if (!message.includes("=") && !message.includes(":") && !message.includes("Bearer ") && !message.includes(configuredApiKey)) {
+    return message.slice(0, 500);
+  }
+
+  return message
+    .replaceAll(configuredApiKey, "[REDACTED]")
+    .replace(/\bBearer\s+[^\s,;]+/giu, "Bearer [REDACTED]")
+    .replace(
+      /(["']?(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[_-]?key|apiKey|access_token|refresh_token|session_token|id_token|client_secret|secret|password|token|bearer|TEXT_API_KEY|(?:DATABASE|POSTGRES(?:QL)?|REDIS|MYSQL|MONGO(?:DB)?|AMQP)_URL)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/giu,
+      "$1[REDACTED]"
+    )
+    .replace(
+      /(\b[A-Z][A-Z0-9_]{0,64}_(?:API_?KEY|SECRET|TOKEN|PASSWORD|COOKIE)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/gu,
+      "$1[REDACTED]"
+    )
+    // Connection diagnostics often include a complete DSN. Treat database/cache/broker URLs as secrets
+    // even when they omit an explicit password: they can reveal private topology and credentials.
+    .replace(/\b(?:postgres(?:ql)?|redis(?:s)?|mysql(?:s)?|mongodb(?:\+srv)?|amqp(?:s)?):\/\/[^\s'"<>]+/giu, "[REDACTED_CONNECTION_URL]")
+    // Catch any non-standard scheme carrying user:password@host credentials before it reaches a hook.
+    .replace(/\b(?:https?|wss?|ftp|s3|ssh):\/\/[^/\s:@]+(?::[^@\s/]*)?@[^\s'"<>]+/giu, "[REDACTED_CREDENTIAL_URL]")
+    .replace(/\bdata:[^\s,;]+(?:;base64)?,[^\s]+/giu, "[REDACTED_DATA_URL]")
+    .slice(0, 500);
 }
 
 // Normalizes the onCall option (single hook, hook array, or absent) into one hook or undefined.

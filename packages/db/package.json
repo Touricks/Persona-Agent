@@ -6,14 +6,13 @@
   "scripts": {
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:check": "tsx scripts/check.ts && vitest run src/schema.test.ts src/source-import-repository.test.ts src/role-repository.test.ts src/profile-build-repository.test.ts src/profile-preview-repository.test.ts src/persona-chat-read-repository.test.ts src/persona-chat-trace-repository.test.ts src/persona-chat-model-call-repository.test.ts src/agent-chat-transcript-import-repository.test.ts src/trace-console-repository.test.ts src/worker-heartbeat-repository.test.ts src/user-repository.test.ts src/session-repository.test.ts"
+    "db:check": "tsx scripts/check.ts && vitest run src/schema.test.ts src/source-import-repository.test.ts src/role-repository.test.ts src/profile-build-repository.test.ts src/profile-preview-repository.test.ts src/persona-chat-read-repository.test.ts src/persona-chat-trace-repository.test.ts src/workspace-model-call-repository.test.ts src/agent-chat-transcript-import-repository.test.ts src/worker-heartbeat-repository.test.ts src/user-repository.test.ts src/session-repository.test.ts"
   },
   "exports": {
     ".": "./src/index.ts",
     "./agent-chat-transcript-import-repository": "./src/agent-chat-transcript-import-repository.ts",
     "./persona-chat-read-repository": "./src/persona-chat-read-repository.ts",
     "./persona-chat-trace-repository": "./src/persona-chat-trace-repository.ts",
-    "./persona-chat-model-call-repository": "./src/persona-chat-model-call-repository.ts",
     "./profile-build-repository": "./src/profile-build-repository.ts",
     "./profile-preview-repository": "./src/profile-preview-repository.ts",
     "./role-repository": "./src/role-repository.ts",
@@ -21,7 +20,6 @@
     "./schema": "./src/schema.ts",
     "./session-repository": "./src/session-repository.ts",
     "./source-import-repository": "./src/source-import-repository.ts",
-    "./trace-console-repository": "./src/trace-console-repository.ts",
     "./transfer-repository": "./src/transfer-repository.ts",
     "./user-repository": "./src/user-repository.ts",
     "./worker-heartbeat-repository": "./src/worker-heartbeat-repository.ts",

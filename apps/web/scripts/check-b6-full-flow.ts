@@ -98,7 +98,7 @@ async function main(): Promise<void> {
     let runStatus = "running";
     for (let attempt = 0; attempt < 90; attempt += 1) {
       await page.waitForTimeout(3000);
-      const trace = (await apiGet(page, `/api/workspaces/${workspaceId}/trace/profile-build/${started.run.id}`)) as {
+      const trace = (await apiGet(page, `/api/workspaces/${workspaceId}/profile-builds/${started.run.id}/status`)) as {
         run: { status: string; resultSummary: Record<string, unknown> };
       };
       runStatus = trace.run.status;

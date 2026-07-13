@@ -1,6 +1,7 @@
 // Persona Chat API service for target discovery-backed session creation.
 import {
   personaChatMessageListResponseSchema,
+  personaChatMessageContextResponseSchema,
   personaChatResponseStatusSchema,
   personaChatSessionDetailResponseSchema,
   personaChatSessionListResponseSchema,
@@ -8,6 +9,7 @@ import {
   sendPersonaChatMessageResponseSchema,
   startPersonaChatSessionResponseSchema,
   type PersonaChatMessageListResponse,
+  type PersonaChatMessageContextResponse,
   type PersonaChatResponseStatus,
   type PersonaChatSessionDetailResponse,
   type PersonaChatSessionListResponse,
@@ -132,6 +134,18 @@ export class PersonaChatService {
     try {
       return personaChatResponseStatusSchema.parse(
         await this.personaChatTraceRepository.getPersonaChatResponseStatus({ workspaceId, sessionId, userMessageId })
+      );
+    } catch (error) {
+      throw mapPersonaChatServiceError(error);
+    }
+  }
+
+  // Dedicated business-page context for a selected user message. This explicitly replaces the prior
+  // dependency on the legacy Trace Console detail and carries no model input/output or trace envelope.
+  async getMessageContext(workspaceId: string, sessionId: string, userMessageId: string): Promise<PersonaChatMessageContextResponse> {
+    try {
+      return personaChatMessageContextResponseSchema.parse(
+        await this.personaChatTraceRepository.getPersonaChatMessageContext({ workspaceId, sessionId, userMessageId })
       );
     } catch (error) {
       throw mapPersonaChatServiceError(error);

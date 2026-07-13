@@ -2,7 +2,7 @@
 
 Status: Accepted synthesis
 Owner: Frontend maintainers
-Last Updated: 2026-07-03
+Last Updated: 2026-07-13
 Applies To: Next.js App Router, MUI shell, route IA, completed UI migration, and follow-up planning
 Depends On: `docs/archive/prompts/07011230-frontend-design/design-prd.md`, implementation task summaries
 Blocks: UI route changes that could drift from Product API-backed target state
@@ -31,10 +31,8 @@ Implemented routes:
 | `/workspaces/:workspaceId/profile/preview` | Active PersonaDocument dashboard. |
 | `/workspaces/:workspaceId/chat` | Target role chat entry. |
 | `/workspaces/:workspaceId/chat/:sessionId` | Durable Persona Chat session. |
-| `/workspaces/:workspaceId/trace` | Trace overview. |
-| `/workspaces/:workspaceId/trace/profile-build/:profileBuildRunId` | Profile Build trace detail. |
-| `/workspaces/:workspaceId/trace/chat/:sessionId` | Chat session trace detail. |
-| `/workspaces/:workspaceId/trace/chat/:sessionId/:userMessageId` | Message trace detail. |
+| `/workspaces/:workspaceId/trace` | Workspace-wide model-call timeline, ordered by request start time. |
+| `/workspaces/:workspaceId/trace/model-calls/:modelCallId` | One authorized, server-redacted model-call input/output detail. |
 
 Root compatibility routes `/import`, `/roles`, `/profile`, `/chat`, and `/trace`
 render workspace-selection blockers only. They do not host old module page
@@ -82,9 +80,9 @@ Applied surfaces:
 4. Roles processed source history. The pending source queue intentionally does
    NOT collapse: it is actionable work that must stay visible.
 5. Workspace Home recent activity.
-6. Trace Console event timeline (selecting an event inside the dialog closes
-   it so the read-only detail panel is visible; category filters stay on the
-   page; no write actions inside the dialog).
+6. Workspace model-call Trace timeline (model/status/surface/time filters only)
+   and URL-addressable model-call detail with collapsible effective Input and
+   Output sections; no workflow categories or write actions.
 
 ### 2.2 Persona Chat Reply Polling (2026-07-02)
 
@@ -134,7 +132,7 @@ Completed target-state replacement coverage:
 4. Profile Build.
 5. Profile Preview and restore-head confirmation.
 6. Persona Chat and explicit chat transcript import confirmation.
-7. Trace overview, Chat Trace detail, Message Trace detail, and Profile Build Trace detail.
+7. Workspace model-call Trace timeline and canonical model-call input/output detail.
 
 The first viewport should always answer:
 
@@ -166,7 +164,7 @@ Delivered UI migration order:
 4. Profile Build explainability redesign.
 5. Profile Preview dashboard visual system.
 6. Chat session and chat import confirmation polish.
-7. Trace Console density/readability pass.
+7. Workspace model-call Trace timeline/detail clean cutover and responsive readability pass.
 
 ## 6. Acceptance Tests
 
@@ -190,8 +188,6 @@ Delivered UI migration order:
 
 - Move the Import submit button above the long text area (smoke item SM-2 is
   currently violated; see `docs/audit/claude/20260702_ui_gap_attribution_report.md` F3).
-- Add `timeZone: "UTC"` to the three Trace Console date formatters to close the
-  documented hydration-mismatch risk (same report, F4).
 - Whether `/workspaces` becomes an alias for `/`.
 - Dedicated Persona Agent card/read model only if future product scope needs it.
 - Chat role-list filtering hardening before richer role-resolution UX.

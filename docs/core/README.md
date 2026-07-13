@@ -27,9 +27,9 @@ pointer, do not trust the stale section.
 
 ## 2. Reading Order
 
-1. `product/PRD_general.md`（产品总纲）→ 模块 PRD:`product/PRD_chat.md`、`product/PRD_transfer.md`
+1. `product/PRD_general.md`（产品总纲）→ 模块 PRD:`product/PRD_chat.md`、`product/PRD_trace.md`、`product/PRD_transfer.md`
 2. `architecture/domain.md` → `runtime_flow.md` → `frontend.md` → `backend.md` → `agent.md` → `security.md`
-3. `decisions/README.md`（ADR-001~020 索引；原文与 Addendum 同目录）
+3. `decisions/README.md`（ADR-001~022 索引；原文与 Addendum 同目录）
 4. `techstack/00`–`14`（编号技术标准；10/13 已归档）
 5. `architecture/modules/<module>.md`（chat / personaBuild / evaluation / transfer / i18n 每模块一页真值）
 6. `contracts/contract_mapping.md`、`contracts/openapi.yaml`、`contracts/screen-to-contract-matrix.md`、`contracts/dto_index.md`
@@ -43,8 +43,8 @@ core 内每个目录的职责(新增文件须先在此登记,防无序膨胀):
 
 ```text
 docs/core/
-  product/          产品真值:PRD_general.md(总纲)+ PRD_<scope>.md(模块 PRD:chat / transfer)。
-  decisions/        ADR-001~020 原文(含 Addendum)+ 索引 README + 模板;append-only。
+  product/          产品真值:PRD_general.md(总纲)+ PRD_<scope>.md(模块 PRD:chat / trace / transfer)。
+  decisions/        ADR-001~022 原文(含 Addendum)+ 索引 README + 模板;append-only。
   contracts/        contract_mapping.md(API 路由映射)、openapi.yaml(骨架;运行时真值 GET /openapi.json)、
                     screen-to-contract-matrix.md、dto_index.md(只放指针,类型真值在 packages/contracts/src/)。
   techstack/        00-14 编号技术标准(10/13 已归档,见 docs/archive/techstack/)。
@@ -89,13 +89,13 @@ Current implemented surfaces include:
   (Qdrant + Ark embedding, ADR-018), session identity (`interlocutorMode`),
   session precipitation (ADR-003 Addendum). Chat E1–E6 completed, E7 pending —
   see `architecture/modules/chat/`.
-- Read-only Trace Console.
+- Read-only workspace model-call Trace：按 `startedAt` 查看所有 workspace provider attempts，并下钻服务端脱敏的实际 input/output；legacy mixed audit UI 已由 101 clean cutover 取代。
 - Auth (email+password sessions) and workspace ownership isolation.
 
 ## 5. Current Evidence
 
 - 验收与证据包（历史记录）：`docs/archive/audit/`、`docs/archive/chat-module/report/`、`docs/archive/personaBuild-module/report/`
-- Screen-to-contract matrix: `contracts/screen-to-contract-matrix.md`（partially outdated，E7 要求刷新）
+- Screen-to-contract matrix: `contracts/screen-to-contract-matrix.md`（2026-07-13 current-state authority）
 - Per-phase summaries: `docs/{feat,fix,chore,test,eval}/`（各 INDEX.md 索引;旧 task_summary 路径映射见 `docs/chore/081-docs-reorg-v2-mapping.md`）
 
 ## 6. Non-Negotiable Boundaries
@@ -103,7 +103,7 @@ Current implemented surfaces include:
 - Postgres is durable product truth.
 - Redis/BullMQ is runtime transport only.
 - DeepAgent orchestrates tools; it does not own memory truth (ADR-006/010).
-- Trace Console is read-only and data-backed.
+- Workspace model-call Trace is read-only and backed by ADR-022 DB/outbox write truth plus the canonical MinIO snapshot.
 - Ordinary Persona Chat does not update long-term memory; only explicit
   import / eligible session precipitation enters the profile-build workflow
   (ADR-003 + Addendum).

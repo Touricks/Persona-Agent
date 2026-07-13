@@ -1,17 +1,13 @@
-// Profile Build explainability adapters for persisted Trace Console detail rows.
+// Profile Build presentation helpers for persisted business-status rows.
 import {
-  profileBuildDomainMetadataMap,
   profileBuildExplainabilityStepNames,
+  profileBuildDomainMetadataMap,
   profileBuildSectionStepNames,
-  profileBuildStepMetadataMap,
-  traceConsoleProfileBuildExplainabilityResponseSchema,
-  type ProfileBuildExplainabilityStepName,
+  type ProfileBuildRun,
+  type ProfileBuildRunStatusResponse,
+  type ProfileBuildStatusDomainProgress,
+  type ProfileBuildStatusStepView,
   type ProfileSection,
-  type TraceConsoleProfileBuildDetailResponse,
-  type TraceConsoleProfileBuildDomainProgress,
-  type TraceConsoleProfileBuildExplainabilityResponse,
-  type TraceConsoleProfileBuildStepView,
-  type TraceProfileBuildSummary,
   type WorkflowToolCall
 } from "@persona-memory/contracts";
 
@@ -60,55 +56,21 @@ export interface GroupedProfileBuildToolCalls {
 }
 
 // Builds a UI-facing explainability response while preserving the persisted trace detail payload.
-export function buildProfileBuildExplainabilityResponse(
-  detail: TraceConsoleProfileBuildDetailResponse
-): TraceConsoleProfileBuildExplainabilityResponse {
-  return traceConsoleProfileBuildExplainabilityResponseSchema.parse({
-    ...detail,
-    stepViews: buildProfileBuildStepViews(detail),
-    domainProgress: buildProfileBuildDomainProgress(detail)
-  });
+// The business status endpoint now constructs these views server-side. The exported aliases below keep
+// Profile Build-only presentation helpers independent of the retired Trace Console DTO vocabulary.
+export type ProfileBuildStepView = ProfileBuildStatusStepView;
+export type ProfileBuildDomainProgress = ProfileBuildStatusDomainProgress;
+
+// Retained as a deterministic pure helper for local UI tests; it accepts persisted business status
+// facts, not a Trace Console envelope.
+export function buildProfileBuildStepViews(detail: Pick<ProfileBuildRunStatusResponse, "stepViews">): ProfileBuildStepView[] {
+  return detail.stepViews;
 }
 
-// Expands persisted step rows into the logical Profile Build steps: seven top-level steps, with the
-// five per-domain extraction steps nested as `children` under the `extract_profile_patch` rollup (D2,
-// surfaced as not_started until B4 produces them). Step-name coordinates are unchanged; only the tree
-// shape differs from the previous flat projection.
-export function buildProfileBuildStepViews(detail: TraceConsoleProfileBuildDetailResponse): TraceConsoleProfileBuildStepView[] {
-  const persistedStepsByName = new Map(detail.steps.map((step) => [step.stepName, step]));
-
-  const toStepView = (stepName: ProfileBuildExplainabilityStepName): TraceConsoleProfileBuildStepView => {
-    const metadata = profileBuildStepMetadataMap[stepName];
-    const persistedStep = persistedStepsByName.get(stepName);
-    if (persistedStep === undefined) {
-      return {
-        stepName,
-        label: metadata.label,
-        description: metadata.description,
-        status: "not_started",
-        hasPersistedRow: false,
-        outputSummary: {}
-      };
-    }
-
-    return {
-      stepName,
-      label: metadata.label,
-      description: metadata.description,
-      status: persistedStep.status,
-      hasPersistedRow: true,
-      outputSummary: persistedStep.outputSummary,
-      ...(persistedStep.errorSummary === undefined ? {} : { errorSummary: persistedStep.errorSummary }),
-      ...(persistedStep.startedAt === undefined ? {} : { startedAt: persistedStep.startedAt }),
-      ...(persistedStep.finishedAt === undefined ? {} : { finishedAt: persistedStep.finishedAt })
-    };
-  };
-
-  return profileBuildTopLevelStepNames.map((stepName) =>
-    stepName === "extract_profile_patch"
-      ? { ...toStepView(stepName), children: profileBuildSectionStepNames.map((sectionStepName) => toStepView(sectionStepName)) }
-      : toStepView(stepName)
-  );
+export function buildProfileBuildDomainProgress(
+  detail: Pick<ProfileBuildRunStatusResponse, "domainProgress">
+): ProfileBuildDomainProgress[] {
+  return detail.domainProgress;
 }
 
 // Aggregate n/5 progress over a rollup's section children: completed = succeeded count, total = child
@@ -121,51 +83,31 @@ export function summarizeSectionStepProgress(children: readonly { status: string
   };
 }
 
-// Builds five-domain progress from durable candidate summaries.
-export function buildProfileBuildDomainProgress(
-  detail: Pick<TraceConsoleProfileBuildDetailResponse, "candidateDetail">
-): TraceConsoleProfileBuildDomainProgress[] {
-  return profileBuildDomainSections.map((section) => ({
-    section,
-    label: profileBuildDomainMetadataMap[section].label,
-    status: detail.candidateDetail.summaries.some((summary) => summary.section === section && summary.totalCount > 0) ? "recorded" : "not_started",
-    candidateCount: detail.candidateDetail.summaries
-      .filter((summary) => summary.section === section)
-      .reduce((total, summary) => total + summary.totalCount, 0),
-    verifiedCount: detail.candidateDetail.summaries
-      .filter((summary) => summary.section === section)
-      .reduce((total, summary) => total + summary.acceptedCount, 0),
-    rejectedCount: detail.candidateDetail.summaries
-      .filter((summary) => summary.section === section)
-      .reduce((total, summary) => total + summary.rejectedCount, 0)
-  }));
-}
-
 // Returns whether a build run should continue polling persisted state.
-export function shouldPollProfileBuildRun(status: TraceConsoleProfileBuildExplainabilityResponse["run"]["status"]): boolean {
+export function shouldPollProfileBuildRun(status: ProfileBuildRunStatusResponse["run"]["status"]): boolean {
   return status === "queued" || status === "running";
 }
 
 // Selects the profileBuildRunId to resume polling for after a fresh mount/reload, when the latest
 // run for this workspace is still queued or running; undefined otherwise. Assumes profileBuilds is
-// already sorted newest-first (the Trace Console overview API orders by createdAt DESC).
-export function selectResumableProfileBuildRunId(profileBuilds: readonly TraceProfileBuildSummary[]): string | undefined {
+// already sorted newest-first (the business run-list API orders by createdAt DESC).
+export function selectResumableProfileBuildRunId(profileBuilds: readonly ProfileBuildRun[]): string | undefined {
   const latest = profileBuilds[0];
   if (latest === undefined || !shouldPollProfileBuildRun(latest.status)) {
     return undefined;
   }
 
-  return latest.profileBuildRunId;
+  return latest.id;
 }
 
 // Selects the newest run for this workspace regardless of status, for the mount-restore path (D3), or
-// undefined when there are no runs. Assumes profileBuilds is newest-first (overview orders by createdAt
+// undefined when there are no runs. Assumes profileBuilds is newest-first (run list orders by createdAt
 // DESC). Unlike selectResumableProfileBuildRunId this does not gate on status: a terminal run is still
 // restored so the reloaded page shows its read-only detail, while the poller stops after a single fetch
 // (shouldPollProfileBuildRun is false for terminal statuses). The 409 conflict path keeps using the
 // resumable selector, so the takeover semantics from 086 are unchanged.
-export function selectLatestProfileBuildRunId(profileBuilds: readonly TraceProfileBuildSummary[]): string | undefined {
-  return profileBuilds[0]?.profileBuildRunId;
+export function selectLatestProfileBuildRunId(profileBuilds: readonly ProfileBuildRun[]): string | undefined {
+  return profileBuilds[0]?.id;
 }
 
 // Narrows the untyped `outputSummary.agentRunSummary` record into a typed runtime view, or undefined

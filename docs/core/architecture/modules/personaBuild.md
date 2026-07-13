@@ -24,7 +24,7 @@ Scope: profileBuild 的运行触发约束（workspace 单飞行）、run 生命�
 - DB 部分唯一索引 `profile_build_runs_workspace_single_flight_idx ON profile_build_runs(workspace_id) WHERE status IN ('queued','running')`（迁移 `packages/db/migrations/0013_profile_build_single_flight.sql`，bootstrap 已同步）——insert-insert 竞态的硬兜底（23505 经 `mapSingleFlightUniqueViolation` 收敛到同一错误码）；
 - 事务内预检 `assertNoInFlightProfileBuildRun`（`packages/db/src/profile-build-repository.ts`）——命中时给出带既有 runId 的友好 message。`agent-chat-transcript-import-repository` 的 `insertProfileBuildRun` 路径同样收敛到该错误码。
 
-前端收到 409 后不解析 message，经 trace overview（`resolveInFlightRunId`）自动接管既有 run 并接续轮询；in-flight 时构建入口禁用。实施与验收记录：`docs/fix/085-profile-build-run-idle-diagnosis/implementation.md`。
+前端收到 409 后不解析 message，而是重新读取专用 Profile Build run list，选择 `queued`/`running` run，并通过 `/profile-builds/:profileBuildRunId/status` 接续轮询；in-flight 时构建入口禁用。实施与验收记录：`docs/fix/085-profile-build-run-idle-diagnosis/implementation.md`。
 
 ## run 生命周期监护（2026-07-10 起）
 

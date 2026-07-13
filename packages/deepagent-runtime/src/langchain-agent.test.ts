@@ -74,6 +74,55 @@ describe("Persona Chat LangChain retrieval loop", () => {
       fallbackReason: "max_rounds_without_signals"
     });
   });
+
+  it("099: does not echo a plain-text round back to the provider and forces emit on the next round", async () => {
+    const { model, calls } = createCapturingModel([
+      plainTextReply("Hello there! How's your day going?"),
+      toolCall("emit_persona_reply_signals", { ambiguitySignals: [], missingProfileSignals: [], topicHint: null })
+    ]);
+    const result = await runLangChainRetrieval(baseLoopInput(model));
+
+    expect(calls).toHaveLength(2);
+    // Round 1 ran under auto; because the plain-text reply is NOT pushed into messages, round 2's request
+    // tail stays a user item — no trailing assistant continuation item that doubao-seed-2-1-pro rejects.
+    const round2Messages = calls[1]?.messages ?? [];
+    expect(round2Messages[round2Messages.length - 1]?._getType()).toBe("human");
+    expect(round2Messages.some((message) => message._getType() === "ai")).toBe(false);
+    // The plain-text round escalates the next round to force signal emission.
+    expect(calls[1]?.toolChoice).toBe("emit_persona_reply_signals");
+    expect(result.run).toMatchObject({ strategy: "langchain", stopReason: "completed", rounds: 2 });
+  });
+
+  it("099: round1 plain-text then round2 forced emit closes with signals, not a fallback", async () => {
+    const { model } = createCapturingModel([
+      plainTextReply("Hi! Nice to hear from you."),
+      toolCall("emit_persona_reply_signals", { ambiguitySignals: [], missingProfileSignals: [], topicHint: "planning" })
+    ]);
+    const result = await runLangChainRetrieval(baseLoopInput(model));
+
+    expect(result.run).toMatchObject({ strategy: "langchain", stopReason: "completed", rounds: 2 });
+    expect(result.run.fallbackReason).toBeUndefined();
+    expect(result.topicHint).toBe("planning");
+    // The plain-text round is still recorded as a trace-channel row (trace truthfulness) even though it
+    // was never echoed back to the provider.
+    expect(result.loopMessages.map((message) => message.content.kind)).toEqual(["text", "tool_use", "tool_result"]);
+  });
+
+  it("099: terminates via the max_rounds fallback when the forced-emit round still returns no tool call", async () => {
+    const { model, calls } = createCapturingModel([plainTextReply("Hello!"), plainTextReply("Still chatting.")]);
+    const result = await runLangChainRetrieval(baseLoopInput(model));
+
+    // Round 1 plain-text escalates; round 2 is forced to emit but still returns text, so the loop breaks
+    // early into the max_rounds fallback instead of spinning all the way to maxToolRounds (6 here).
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.toolChoice).toBe("emit_persona_reply_signals");
+    expect(result.run).toMatchObject({
+      strategy: "langchain",
+      stopReason: "max_rounds",
+      fallbackReason: "max_rounds_without_signals",
+      rounds: 2
+    });
+  });
 });
 
 // Creates the common loop input fixture for LangChain tests.
@@ -144,6 +193,33 @@ function createScriptedModel(script: AIMessage[]): PersonaChatLangChainModel {
       return message;
     }
   };
+}
+
+// Creates a scripted model that also records each invoke's messages and tool_choice (099: lets tests
+// assert the request tail and the escalated tool_choice, not just the run outcome).
+function createCapturingModel(script: AIMessage[]): {
+  model: PersonaChatLangChainModel;
+  calls: Array<{ messages: BaseMessage[]; toolChoice: string }>;
+} {
+  const calls: Array<{ messages: BaseMessage[]; toolChoice: string }> = [];
+  let index = 0;
+  const model: PersonaChatLangChainModel = {
+    async ensureFunctionCallingAvailable() {
+      return;
+    },
+    async invoke(messages, options) {
+      calls.push({ messages: [...messages], toolChoice: options.tool_choice });
+      const message = script[index] ?? noToolCall();
+      index += 1;
+      return message;
+    }
+  };
+  return { model, calls };
+}
+
+// Builds a plain-text AIMessage (a chit-chat round with no tool call).
+function plainTextReply(text: string): AIMessage {
+  return new AIMessage({ content: text });
 }
 
 // Builds an AIMessage containing one tool call.

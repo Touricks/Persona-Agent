@@ -52,6 +52,17 @@ import {
 
 const drawerWidth = 260;
 
+// Mobile workspace navigation participates in the shell's flex layout, so the main scroll root
+// always starts after the nav's measured height (including localization or font-driven wrapping).
+// This exported assertion seam keeps component tests coupled to the geometry contract rather than
+// to any one observed nav height.
+export const workspaceShellLayoutContract = {
+  frameFlexDirection: { xs: "column", md: "row" },
+  mainHeight: { xs: "auto", md: "100%" },
+  mainPaddingY: { xs: 2.5, md: 4.5 },
+  mobileNavPosition: "relative"
+} as const;
+
 const routeIcons: Record<ShellRouteKey, ReactNode> = {
   workbench: <DashboardOutlinedIcon fontSize="small" />,
   workspace: <DashboardOutlinedIcon fontSize="small" />,
@@ -196,7 +207,14 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
   }
 
   return (
-    <Box sx={{ ...observatoryRootSx, display: "flex" }}>
+    <Box
+      data-testid="workspace-shell-frame"
+      sx={{
+        ...observatoryRootSx,
+        display: "flex",
+        flexDirection: workspaceShellLayoutContract.frameFlexDirection
+      }}
+    >
       <ObservatoryBackdrop />
       <MobileWorkspaceNav activeRoute={activeRouteItem} readModel={readModel} />
       <DesktopWorkspaceSidebar activeRoute={activeRouteItem} readModel={readModel} sessionUser={sessionUser} />
@@ -204,16 +222,16 @@ export function AppShell({ activeRoute, children, moduleStates, workspaceDisplay
         component="main"
         data-testid="app-shell-scroll-root"
         sx={{
-          flexGrow: 1,
-          height: "100%",
+          flex: 1,
+          height: workspaceShellLayoutContract.mainHeight,
           minHeight: 0,
           minWidth: 0,
           overflowX: "hidden",
           overflowY: "auto",
           position: "relative",
           px: { xs: 2.5, sm: 3, lg: 5.5 },
-          py: { xs: 11, md: 4.5 },
-          width: { md: `calc(100% - ${drawerWidth}px)` },
+          py: workspaceShellLayoutContract.mainPaddingY,
+          width: { xs: "100%", md: `calc(100% - ${drawerWidth}px)` },
           zIndex: 1
         }}
       >
@@ -396,19 +414,19 @@ function MobileWorkspaceNav({
   const { t } = useTranslation("common");
   return (
     <Box
+      data-testid="mobile-workspace-nav"
       sx={{
         bgcolor: "rgba(9, 11, 24, 0.90)",
         backdropFilter: "blur(18px)",
         borderBottom: "1px solid rgba(255, 255, 255, 0.10)",
         display: { xs: "block", md: "none" },
-        left: 0,
-        position: "fixed",
-        right: 0,
-        top: 0,
+        flexShrink: 0,
+        position: workspaceShellLayoutContract.mobileNavPosition,
+        width: "100%",
         zIndex: 10
       }}
     >
-      <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between", px: 2, py: 1.25 }}>
+      <Box sx={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: 1.5, justifyContent: "space-between", px: 2, py: 1.25 }}>
         <BrandMark compact />
         <Box sx={{ alignItems: "center", display: "flex", gap: 1 }}>
           <LanguageSwitcher compact />

@@ -3,6 +3,7 @@ import type { AgentChatTranscriptImportResult } from "@persona-memory/contracts"
 import type { QueueTask } from "@persona-memory/contracts/queue";
 import { AgentChatTranscriptImportRepository, AgentChatTranscriptImportRepositoryError } from "@persona-memory/db";
 import { WorkerFinalInvariantError, WorkerFinalValidationError } from "./errors";
+import { runWithWorkspaceModelCallContext } from "./provider-call-context";
 
 export interface HandleAgentChatTranscriptImportTaskInput {
   repository: AgentChatTranscriptImportRepository;
@@ -13,21 +14,30 @@ export interface HandleAgentChatTranscriptImportTaskInput {
 export async function handleAgentChatTranscriptImportTask(
   input: HandleAgentChatTranscriptImportTaskInput
 ): Promise<AgentChatTranscriptImportResult> {
-  if (input.task.jobName !== "import_agent_chat_transcript") {
-    throw new WorkerFinalValidationError(`Unsupported chat transcript import job '${input.task.jobName}'.`);
+  const task = input.task;
+  if (task.jobName !== "import_agent_chat_transcript") {
+    throw new WorkerFinalValidationError(`Unsupported chat transcript import job '${task.jobName}'.`);
   }
+  const payload = task.payload;
 
   try {
-    return await input.repository.importAgentChatTranscript({
-      workspaceId: input.task.payload.workspaceId,
-      sessionId: input.task.payload.sessionId,
-      sourceDocumentId: input.task.payload.sourceDocumentId,
-      allowedUpdateOwnerRoleId: input.task.payload.allowedUpdateOwnerRoleId,
-      policyVersion: input.task.payload.policyVersion,
-      promptVersion: input.task.payload.promptVersion,
-      ...(input.task.payload.retentionPolicy === undefined ? {} : { retentionPolicy: input.task.payload.retentionPolicy }),
-      ...(input.task.payload.modelRef === undefined ? {} : { modelRef: input.task.payload.modelRef })
-    });
+    return await runWithWorkspaceModelCallContext(
+      {
+        workspaceId: payload.workspaceId,
+        origin: { kind: "chat_session.summarize", sessionId: payload.sessionId }
+      },
+      () =>
+        input.repository.importAgentChatTranscript({
+          workspaceId: payload.workspaceId,
+          sessionId: payload.sessionId,
+          sourceDocumentId: payload.sourceDocumentId,
+          allowedUpdateOwnerRoleId: payload.allowedUpdateOwnerRoleId,
+          policyVersion: payload.policyVersion,
+          promptVersion: payload.promptVersion,
+          ...(payload.retentionPolicy === undefined ? {} : { retentionPolicy: payload.retentionPolicy }),
+          ...(payload.modelRef === undefined ? {} : { modelRef: payload.modelRef })
+        })
+    );
   } catch (error) {
     if (error instanceof AgentChatTranscriptImportRepositoryError) {
       // E5: summary provider/guard failures stay retryable (BullMQ backoff) — the import wrote

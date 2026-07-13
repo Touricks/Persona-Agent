@@ -1,5 +1,5 @@
 // Database foundation tests for PersonaMemory v10 schema, migration, and purge coverage.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -14,14 +14,26 @@ const databaseUrl = process.env.DATABASE_URL ?? "postgres://persona_memory:perso
 const testSchema = `persona_test_${randomUUID().replaceAll("-", "_")}`;
 const client = new Client({ connectionString: databaseUrl });
 
-// Resolves migration SQL whether tests run from repo root or package root.
-function getMigrationPath(): string {
-  const packageRootPath = join(process.cwd(), "migrations/0000_persona_memory_v10.sql");
+// Resolves the migrations directory whether tests run from repo root or package root.
+function getMigrationsDir(): string {
+  const packageRootPath = join(process.cwd(), "migrations");
   if (existsSync(packageRootPath)) {
     return packageRootPath;
   }
 
-  return join(process.cwd(), "packages/db/migrations/0000_persona_memory_v10.sql");
+  return join(process.cwd(), "packages/db/migrations");
+}
+
+// Resolves migration SQL whether tests run from repo root or package root.
+function getMigrationPath(): string {
+  return join(getMigrationsDir(), "0000_persona_memory_v10.sql");
+}
+
+// Reads every SQL migration in the same deterministic filename order as the migration runner.
+function listMigrationFiles(): string[] {
+  return readdirSync(getMigrationsDir())
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
 }
 
 // Opens an isolated schema on the real local Postgres service for migration checks.
@@ -138,3 +150,79 @@ test("keeps Drizzle schema and initial migration table names in parity", expectS
 test("covers every workspace-scoped table in purge metadata", expectWorkspacePurgeCoverage);
 test("applies initial migration to local Postgres with representative constraints", expectMigrationToMaterializePostgresState);
 test("mirrors the task 086 lifecycle-guard lease columns and worker_heartbeats table into 0000", expectLifecycleGuardMirror);
+
+test("applies the evergreen bootstrap followed by every historical migration", async () => {
+  const chainSchema = `persona_migration_chain_${randomUUID().replaceAll("-", "_")}`;
+  const chainClient = new Client({ connectionString: databaseUrl });
+  await chainClient.connect();
+
+  try {
+    await chainClient.query(`CREATE SCHEMA ${chainSchema}`);
+    await chainClient.query(`SET search_path TO ${chainSchema}`);
+
+    for (const file of listMigrationFiles()) {
+      await chainClient.query(readFileSync(join(getMigrationsDir(), file), "utf8"));
+    }
+
+    const tables = await chainClient.query<{ table_name: string }>(
+      `SELECT table_name
+         FROM information_schema.tables
+        WHERE table_schema = $1
+          AND table_name IN (
+            'worker_heartbeats',
+            'persona_chat_model_call_refs',
+            'workspace_model_call_events',
+            'workspace_model_call_projection_jobs'
+          )
+        ORDER BY table_name`,
+      [chainSchema]
+    );
+    expect(tables.rows.map((row) => row.table_name)).toEqual([
+      "persona_chat_model_call_refs",
+      "worker_heartbeats",
+      "workspace_model_call_events",
+      "workspace_model_call_projection_jobs"
+    ]);
+
+    const indexes = await chainClient.query<{ indexname: string }>(
+      `SELECT indexname
+         FROM pg_indexes
+        WHERE schemaname = $1
+          AND indexname IN (
+            'profile_build_runs_workspace_single_flight_idx',
+            'persona_chat_model_call_refs_scope_idx',
+            'workspace_model_call_events_timeline_idx'
+          )
+        ORDER BY indexname`,
+      [chainSchema]
+    );
+    expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      "persona_chat_model_call_refs_scope_idx",
+      "profile_build_runs_workspace_single_flight_idx",
+      "workspace_model_call_events_timeline_idx"
+    ]);
+
+    const columns = await chainClient.query<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name
+         FROM information_schema.columns
+        WHERE table_schema = $1
+          AND (
+            (table_name = 'profile_build_runs' AND column_name IN ('lease_expires_at', 'lease_owner'))
+            OR (table_name = 'workspace_model_call_projection_jobs' AND column_name = 'desired_epoch_snapshot_at')
+          )
+        ORDER BY table_name, column_name`,
+      [chainSchema]
+    );
+    expect(columns.rows).toEqual([
+      { table_name: "profile_build_runs", column_name: "lease_expires_at" },
+      { table_name: "profile_build_runs", column_name: "lease_owner" },
+      {
+        table_name: "workspace_model_call_projection_jobs",
+        column_name: "desired_epoch_snapshot_at"
+      }
+    ]);
+  } finally {
+    await chainClient.query(`DROP SCHEMA IF EXISTS ${chainSchema} CASCADE`);
+    await chainClient.end();
+  }
+});

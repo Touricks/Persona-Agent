@@ -210,7 +210,9 @@ After successful version save:
 2. canonical messages may be deleted or redacted;
 3. source manifests and hashes remain;
 4. PersonaDocument and version history remain readable;
-5. Trace Console may keep redacted summaries;
+5. ADR-022 Trace may retain complete server-redacted model-call records within
+   its own 14-day retention window; Profile Build workflow summaries remain in
+   the dedicated business read model and do not enter Trace;
 6. local debug files do not become product truth.
 
 ## 11. Idempotency
@@ -237,8 +239,9 @@ Two enforcement layers converge on the same error code:
 
 `FOR UPDATE` locking is deliberately not used: the constraint is "no in-flight row exists",
 so there is no existing row to lock; the partial unique index is the correct concurrency
-backstop. The client must not parse the 409 message; the web UI recovers the existing runId
-via the trace overview and resumes polling it.
+backstop. The client must not parse the 409 message; the web UI re-lists the workspace's
+Profile Build business runs, selects the queued/running run, and resumes polling through
+`GET /api/workspaces/:workspaceId/profile-builds/:profileBuildRunId/status`.
 
 ### Step-level idempotency keys
 
@@ -255,22 +258,25 @@ Idempotency keys:
 
 DB uniqueness must enforce idempotency; Redis locks are optional coordination only.
 
-## 12. Trace requirements
+## 12. Observability boundaries
 
-Trace Console must reconstruct:
+The Profile Build page reconstructs its business chain from dedicated run,
+step, domain-progress, candidate, version, and head read models. If a future
+cross-workflow audit is needed, it belongs to a separately specified Workspace
+Operations/Audit surface.
 
-```text
-source -> binding -> role class -> extraction calls -> candidate parse -> verifier rejection/acceptance -> merge patch -> version save -> head movement -> retention cleanup
-```
-
-Trace Console must not expose raw secrets or provide manual DTO writing.
+Trace records only the extraction/merge provider attempts within that chain:
+the actual server-redacted model input/output, request start time, duration,
+usage, parameters, status, and prompt identity. It does not render source
+binding, verifier, version/head, retention-cleanup, queue, or workflow state and
+never exposes raw secrets or manual DTO writing.
 
 ## 13. Quality gates
 
 - All steps appear in `profile_build_steps` or `workflow_tool_calls`.
 - Provider output with forbidden fields is rejected.
-- Verified candidate count and merge delta count are visible.
-- Completed_no_delta writes trace but no PersonaVersionCommit.
+- Verified candidate count and merge delta count are visible on Profile Build business surfaces.
+- A completed-no-delta run creates no PersonaVersionCommit; any provider calls it made are independently captured by the model-call seam.
 - Failed version save does not move head.
 - Source discard does not break PersonaDocument read.
 - Agent chat transcript import cannot update simulated target profile.

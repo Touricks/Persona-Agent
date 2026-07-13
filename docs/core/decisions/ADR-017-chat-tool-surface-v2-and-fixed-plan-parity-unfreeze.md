@@ -40,3 +40,18 @@ voice 是人格的存在方式而非证据，必须走确定性通道常开；�
 - **档位（D4 裁决）**：最终成稿 reasoning.effort minimal→medium；检索环 thinking 保持 disabled（与 profile-build loop 的 enabled 分治）。
 - **档位注（094）**：上列档位/thinking 值自 094 起不再硬编码，而是经 env 注入的默认值（loader `apps/worker/src/model-reasoning-config.ts`）——代码默认即本 D4 裁决值，未设 env 字节复现 D4 行为，`.env.local` 可覆盖（本地 merge 档已设 low）。此为供给机制变化，D4 裁决值本身不变。
 - 运行时复现证据与完整设计：`docs/fix/091-chat-roleplay-startup-trace/`（prompt-assembly-redesign.md、evidence-note.md）。
+
+## Addendum（2026-07-12，chore/101）：canonical v1 prompt baseline
+
+为后续 A/B 实验建立无历史回滚臂的基线，所有 provider prompt surface 重置为唯一
+canonical v1。该重置只改变 prompt lineage identity，不回退 091 已接受的四层供给行为：
+
+- `persona.reply.generate.v1` 的 canonical prompt v1 逐字节保留重置前当前有效的全中文
+  四层 prompt 内容；其他 surface 同样保留各自重置前当前有效内容。非当前 prompt source、
+  rollback arm 与 compatibility fallback 从仓库物理移除。
+- 本 Addendum **取代** 2026-07-10 Addendum 中“按 `promptVersion` 分支供给布局”的裁决。
+  Orchestrator 固定使用独立身份 `compose-persona-supply.v6`；prompt、supply layout、input/output
+  schema 与 policy 各自独立版本化，运行时不得再以 `promptVersion` 选择行为。
+- 历史 Trace 继续保留当时真实的 v2/v3/v4 identity；当前与未来调用记录 canonical v1 的
+  content hash 与 `experimentArm=baseline`。未来实验从 v2 开始并使用显式、不可变的 arm
+  identity，不复活已删除版本。

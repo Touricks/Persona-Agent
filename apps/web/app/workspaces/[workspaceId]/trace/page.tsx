@@ -1,9 +1,9 @@
-// Workspace-scoped Trace Console App Router page.
+// Workspace-scoped canonical model-call Trace timeline.
 import type { ReactNode } from "react";
 
-import { TraceConsoleWorkspaceView } from "../../../../src/trace/TraceConsoleWorkspaceView";
-import { resolveTraceConsoleRequestHeaders, resolveTraceConsoleWebBaseUrl } from "../../../../src/trace/trace-page-base-url";
-import { getTraceConsoleOverview } from "../../../../src/trace/trace-console-client";
+import { WorkspaceModelCallTimelineView } from "../../../../src/trace/WorkspaceModelCallTimelineView";
+import { resolveWorkspaceModelCallRequestHeaders, resolveWorkspaceModelCallWebBaseUrl } from "../../../../src/trace/workspace-model-call-page-request";
+import { listWorkspaceModelCalls } from "../../../../src/trace/workspace-model-call-client";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +13,13 @@ interface WorkspaceTracePageProps {
   }>;
 }
 
-// Renders the workspace Trace Console route from Product API read models.
+// Renders the model-only workspace Trace route from canonical metadata.
 export default async function WorkspaceTracePage({ params }: WorkspaceTracePageProps): Promise<ReactNode> {
   const { workspaceId } = await params;
-  const state = await getTraceConsoleOverview(workspaceId, { apiBaseUrl: await resolveTraceConsoleWebBaseUrl(),
-    requestHeaders: await resolveTraceConsoleRequestHeaders() });
+  const state = await listWorkspaceModelCalls(workspaceId, {}, {
+    apiBaseUrl: await resolveWorkspaceModelCallWebBaseUrl(),
+    requestHeaders: await resolveWorkspaceModelCallRequestHeaders()
+  });
 
-  return <TraceConsoleWorkspaceView workspaceId={workspaceId} state={state} />;
+  return <WorkspaceModelCallTimelineView initialState={state} workspaceId={workspaceId} />;
 }
