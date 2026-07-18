@@ -1,0 +1,26 @@
+{
+  "schema": "rd-runtime-closeout/v1",
+  "mode": "managed_server",
+  "protocol": "rd-runtime-adapter/v1",
+  "working_directory": ".",
+  "profile": "replace-with-repository-profile",
+  "required_services": [
+    "replace-with-required-service"
+  ],
+  "approval_urls": [
+    "replace-with-user-approval-url"
+  ],
+  "timeouts_seconds": {
+    "inspect": 30,
+    "restart": 120,
+    "health": 120,
+    "recover": 120
+  },
+  "health_policy": {
+    "consecutive_passes": 2,
+    "interval_seconds": 1
+  },
+  "adapter_argv": [
+    "replace-with-repo-owned-adapter"
+  ]
+}
